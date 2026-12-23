@@ -16,6 +16,7 @@ use wgpu::{
 const INITIAL_DRAWS: usize = 64;
 pub(super) const DRAW_STRIDE: u64 = 256;
 pub const SHADERS_3D_WGSL: &str = include_str!("shaders.wgsl");
+pub const SHADOW_3D_WGSL: &str = include_str!("shadow.wgsl");
 pub const TONEMAP_3D_WGSL: &str = include_str!("tonemap.wgsl");
 const VERT_ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4];
@@ -36,6 +37,8 @@ pub struct LightsEnvUniform3d {
     pub spot_dir: [[f32; 4]; 8],
     pub spot_extra: [[f32; 4]; 8],
     pub fog_sky: [[f32; 4]; 5],
+    pub shadow_vp: [[f32; 4]; 4],
+    pub shadow_params: [f32; 4],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -59,6 +62,7 @@ pub struct Renderer3d {
     pub hdr_format: TextureFormat,
     pub(super) depth: Option<([u32; 2], Texture, TextureView)>,
     pub(super) hdr: Option<([u32; 2], Texture, TextureView, BindGroup)>,
+    pub(super) shadow: Option<(u32, Texture, TextureView, BindGroup)>,
     pub(super) primitives: HashMap<Primitive3d, GpuMesh3d>,
     pub camera_buf: Buffer,
     pub lights_buf: Buffer,
@@ -66,12 +70,15 @@ pub struct Renderer3d {
     pub draw_capacity: usize,
     pub frame_layout: BindGroupLayout,
     pub draw_layout: BindGroupLayout,
+    pub shadow_layout: BindGroupLayout,
     pub frame_group: BindGroup,
     pub draw_group: BindGroup,
+    pub shadow_sampler: wgpu::Sampler,
     pub pipeline_layout: PipelineLayout,
     pub solid_cull: wgpu::RenderPipeline,
     pub solid_nocull: wgpu::RenderPipeline,
     pub sky_pipe: wgpu::RenderPipeline,
+    pub shadow_pipe: wgpu::RenderPipeline,
     pub tonemap_pipe: wgpu::RenderPipeline,
 }
 
@@ -144,7 +151,7 @@ impl Renderer3d {
         };
         let frame_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("d3_frame_layout"),
-            entries: &[ent(0, vf, false), ent(1, Stages::FRAGMENT, false)],
+            entries: &[ent(0, vf, false), ent(1, vf, false)],
         });
         let draw_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("d3_draw_layout"),
@@ -174,6 +181,43 @@ impl Renderer3d {
             bind_group_layouts: &[Some(&frame_layout), Some(&draw_layout)],
             immediate_size: 0,
         });
+        let shadow_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d3_shadow_layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: Stages::FRAGMENT,
+                    count: None,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: Stages::FRAGMENT,
+                    count: None,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                },
+            ],
+        });
+        let shadow_sampler = dev.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("d3_shadow_samp"),
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let solid_pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d3_solid_pl"),
+            bind_group_layouts: &[
+                Some(&frame_layout),
+                Some(&draw_layout),
+                Some(&shadow_layout),
+            ],
+            immediate_size: 0,
+        });
         let hdr_format = crate::compose::effect_format(&crate::compose::device_caps(gpu));
         let mk_sh = |l, s: &str| {
             dev.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -181,13 +225,15 @@ impl Renderer3d {
                 source: wgpu::ShaderSource::Wgsl(s.into()),
             })
         };
-        let (sh, tm_sh) = (
+        let (sh, tm_sh, sh_sh) = (
             mk_sh("d3_shaders", SHADERS_3D_WGSL),
             mk_sh("d3_tm", TONEMAP_3D_WGSL),
+            mk_sh("d3_sh_wgsl", SHADOW_3D_WGSL),
         );
-        let mk_pipe = |cull| make_solid_pipeline(dev, &pipeline_layout, &sh, hdr_format, cull);
+        let mk_pipe = |cull| make_solid_pipeline(dev, &solid_pl, &sh, hdr_format, cull);
         let (solid_cull, solid_nocull) = (mk_pipe(Some(wgpu::Face::Back)), mk_pipe(None));
         let sky_pipe = make_sky_pipe(dev, &pipeline_layout, &sh, hdr_format);
+        let shadow_pipe = make_shadow_pipe(dev, &pipeline_layout, &sh_sh);
         let targets = [Some(color_format.into())];
         let tonemap_pipe = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d3_tm"),
@@ -215,6 +261,7 @@ impl Renderer3d {
             hdr_format,
             depth: None,
             hdr: None,
+            shadow: None,
             primitives,
             camera_buf,
             lights_buf,
@@ -222,12 +269,15 @@ impl Renderer3d {
             draw_capacity: INITIAL_DRAWS,
             frame_layout,
             draw_layout,
+            shadow_layout,
             frame_group,
             draw_group,
+            shadow_sampler,
             pipeline_layout,
             solid_cull,
             solid_nocull,
             sky_pipe,
+            shadow_pipe,
             tonemap_pipe,
         }
     }
@@ -330,6 +380,83 @@ impl Renderer3d {
         });
         self.hdr = Some((sz, tex, view, bg));
     }
+    pub fn ensure_shadow(&mut self, gpu: &Gpu, res: u32) {
+        if self.shadow.as_ref().is_some_and(|s| s.0 == res) {
+            return;
+        }
+        let size = wgpu::Extent3d {
+            width: res,
+            height: res,
+            depth_or_array_layers: 1,
+        };
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d3_shadow"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: TextureFormat::Depth24Plus,
+            usage,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&Default::default());
+        let entries = [
+            Bge {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            Bge {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&self.shadow_sampler),
+            },
+        ];
+        let bg = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d3_shadow_bg"),
+            layout: &self.shadow_layout,
+            entries: &entries,
+        });
+        self.shadow = Some((res, tex, view, bg));
+    }
+}
+
+fn make_shadow_pipe(
+    dev: &wgpu::Device,
+    layout: &PipelineLayout,
+    shader: &wgpu::ShaderModule,
+) -> wgpu::RenderPipeline {
+    let ds = wgpu::DepthStencilState {
+        format: TextureFormat::Depth24Plus,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::Less),
+        stencil: Default::default(),
+        bias: wgpu::DepthBiasState {
+            constant: 2,
+            slope_scale: 2.0,
+            clamp: 0.0,
+        },
+    };
+    let buffers = [Some(vertex_layout_3d())];
+    dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("d3_shadow"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &buffers,
+        },
+        fragment: None,
+        primitive: wgpu::PrimitiveState {
+            cull_mode: Some(wgpu::Face::Back),
+            front_face: wgpu::FrontFace::Ccw,
+            ..Default::default()
+        },
+        depth_stencil: Some(ds),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 fn make_sky_pipe(

@@ -6,6 +6,8 @@ struct LightsEnvUniform {
     spot_dir: array<vec4<f32>, 8>,
     spot_extra: array<vec4<f32>, 8>,
     fog_sky: array<vec4<f32>, 5>,
+    shadow_vp: mat4x4<f32>,
+    shadow_params: vec4<f32>,
 }
 struct DrawUniform {
     model: mat4x4<f32>,
@@ -17,6 +19,8 @@ struct DrawUniform {
 @group(0) @binding(0) var<uniform> cam: CameraUniform;
 @group(0) @binding(1) var<uniform> env: LightsEnvUniform;
 @group(1) @binding(0) var<uniform> draw: DrawUniform;
+@group(2) @binding(0) var shadow_tex: texture_depth_2d;
+@group(2) @binding(1) var shadow_samp: sampler_comparison;
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) world_pos: vec3<f32>,
@@ -83,6 +87,21 @@ fn apply_fog(rgb: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let hf = exp(-max(wp.y, 0.0) * max(env.fog_sky[1].y, 0.0));
     return mix(rgb, env.fog_sky[0].rgb, clamp(1.0 - exp(-dens * fd * hf), 0.0, 1.0));
 }
+fn shadow_vis(wp: vec3<f32>, n: vec3<f32>, dl: vec3<f32>) -> f32 {
+    let nb = n * (env.shadow_params.z * (1.25 - max(dot(n, dl), 0.0)));
+    let sc = env.shadow_vp * vec4<f32>(wp + nb, 1.0);
+    let suv = vec2<f32>(sc.x * 0.5 + 0.5, 0.5 - sc.y * 0.5);
+    let d = sc.z / sc.w;
+    let ts = env.shadow_params.y * 0.5;
+    let pcf = 0.25 * (
+        textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(-ts, -ts), d)
+        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(ts, -ts), d)
+        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(-ts, ts), d)
+        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(ts, ts), d)
+    );
+    let oob = suv.x <= 0.0 || suv.x >= 1.0 || suv.y <= 0.0 || suv.y >= 1.0 || d <= 0.0 || d >= 1.0;
+    return select(select(1.0, pcf, env.shadow_params.x > 0.5), 1.0, oob);
+}
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let albedo = draw.base_color.rgb;
@@ -99,9 +118,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let v = normalize(-in.world_pos);
     let f0 = mix(vec3<f32>(0.04), albedo, metal);
     var lit = vec3<f32>(0.0);
+    let dl = normalize(-env.dir_hemi[0].xyz);
+    let svis = shadow_vis(in.world_pos, n, dl);
     if (env.dir_hemi[0].w > 0.5) {
-        let dl = normalize(-env.dir_hemi[0].xyz);
-        lit = lit + eval_light(n, v, dl, env.dir_hemi[1].rgb * env.dir_hemi[1].w, albedo, f0, rough, metal, toon);
+        lit = lit + eval_light(n, v, dl, env.dir_hemi[1].rgb * env.dir_hemi[1].w * svis, albedo, f0, rough, metal, toon);
     }
     for (var i: u32 = 0u; i < 8u; i = i + 1u) {
         if (f32(i) >= env.dir_hemi[3].w) { break; }

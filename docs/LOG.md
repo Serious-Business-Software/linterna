@@ -12744,3 +12744,15 @@ First failing test: `crates/render/tests/d3_sky_fog_tonemap.rs` (`CARGO_INCREMEN
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_` passed (`4 passed; 0 failed`), `cargo test -p render --features d3` passed (`458 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 270 lines (`d3/pipelines.rs` +121/-7, `d3/mod.rs` +65/-12, `d3/shaders.wgsl` +33/-4, `d3/tonemap.wgsl` +28).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_sky_fog_tonemap.rs` (`d3_sky_fog_tonemap.rs` uses `#![cfg(feature = "d3")]`).
+
+## [R3-7] Directional shadow mapping (Depth24Plus, slope bias, 4-tap PCF)
+
+Plan: add `crates/render/src/d3/shadow.wgsl` (`SHADOW_3D_WGSL`, depth-only vertex pass reading `shadow_vp` from `LightsEnvUniform3d`), extend `LightsEnvUniform3d` and `Renderer3d` in `crates/render/src/d3/pipelines.rs` with `shadow_layout` (`@group(2)` depth texture + `LessEqual` comparison sampler), `shadow_pipe` (`DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 }`, back-face culled), and lazy `ensure_shadow` (`2048` on `Full`, `1024` on `Reduced`, `1x1` when unshadowed), compute tight light-space orthographic bounds around `cast_shadows == true` items and record `d3_shadow_pass` in `crates/render/src/d3/mod.rs`, and apply normal-offset receiver bias + 4-tap uniform-control-flow PCF comparison sampling (`textureSampleCompare`) to the directional light in `crates/render/src/d3/shaders.wgsl`.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_shadows.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_shadows::`), failing on `feat/3d-roadmap` (`c918cb2f`) with exit code 101 (`error[E0432]: unresolved import render::d3::SHADOW_3D_WGSL`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_` passed (`5 passed; 0 failed`), `cargo test -p render --features d3` passed (`459 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 289 lines (`d3/pipelines.rs` +130/-3, `d3/mod.rs` +119/-5, `d3/shaders.wgsl` +22/-2, `d3/shadow.wgsl` +8).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_shadows.rs` (`d3_shadows.rs` uses `#![cfg(feature = "d3")]`).

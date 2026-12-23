@@ -6,6 +6,7 @@ pub use pipelines::*;
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
 use game::d3::{DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d, Tonemap3d};
+use game::render::Quality;
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
 use render_core::game_frame::GameFrame;
 use render_core::palette::srgb_to_linear;
@@ -65,8 +66,13 @@ impl Renderer3d {
         size: [u32; 2],
         frame: &GameFrame,
     ) {
+        let s_res = if frame.plan.quality_override() == Some(Quality::Reduced) {
+            1024
+        } else {
+            2048
+        };
         for f3d in build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, size) {
-            self.render_one(gpu, target, size, frame.curr_3d, &f3d);
+            self.render_one(gpu, target, size, frame.curr_3d, &f3d, s_res);
         }
     }
 
@@ -77,6 +83,7 @@ impl Renderer3d {
         size: [u32; 2],
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
+        s_res: u32,
     ) {
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
         let (mut draws, mut jobs) = (Vec::new(), Vec::new());
@@ -104,7 +111,7 @@ impl Renderer3d {
                 params: [byte(m.roughness), byte(m.metallic), 0.5, sh],
                 _pad: [[0.0; 4]; 6],
             });
-            jobs.push((shape, m.double_sided));
+            jobs.push((shape, m.double_sided, inst.cast_shadows));
         }
         let vp = f3d.viewport_px;
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
@@ -120,7 +127,8 @@ impl Renderer3d {
             cam_rot: crot,
             params: [inv[0], inv[1], vp[2] as f32, vp[3] as f32],
         };
-        let lights_ubo = pack_lights_env(curr_3d, f3d, &lin);
+        let lights_ubo = pack_lights_env(curr_3d, f3d, &lin, s_res);
+        let shadow_on = lights_ubo.shadow_params[0] > 0.5;
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
@@ -130,9 +138,40 @@ impl Renderer3d {
         }
         self.ensure_depth(gpu, size);
         self.ensure_hdr(gpu, size);
+        self.ensure_shadow(gpu, if shadow_on { s_res } else { 1 });
         let depth_view = &self.depth.as_ref().expect("just ensured").2;
         let (_, _, hdr_view, tm_group) = self.hdr.as_ref().expect("just ensured");
+        let (_, _, shadow_view, shadow_group) = self.shadow.as_ref().expect("just ensured");
         let mut enc = gpu.device.create_command_encoder(&Default::default());
+        {
+            let da = RenderPassDepthStencilAttachment {
+                view: shadow_view,
+                depth_ops: Some(ops(LoadOp::Clear(1.0))),
+                stencil_ops: None,
+            };
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("d3_shadow_pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(da),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if shadow_on {
+                pass.set_pipeline(&self.shadow_pipe);
+                pass.set_bind_group(0, &self.frame_group, &[]);
+                for (i, (shape, _, cast)) in jobs.iter().enumerate() {
+                    if !*cast {
+                        continue;
+                    }
+                    let mesh = &self.primitives[shape];
+                    pass.set_bind_group(1, &self.draw_group, &[i as u32 * DRAW_STRIDE as u32]);
+                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                }
+            }
+        }
         {
             let ca = RenderPassColorAttachment {
                 view: hdr_view,
@@ -158,7 +197,8 @@ impl Renderer3d {
             pass.set_bind_group(1, &self.draw_group, &[0]);
             pass.set_pipeline(&self.sky_pipe);
             pass.draw(0..3, 0..1);
-            for (i, (shape, dbl)) in jobs.iter().enumerate() {
+            pass.set_bind_group(2, shadow_group, &[]);
+            for (i, (shape, dbl, _)) in jobs.iter().enumerate() {
                 let mesh = &self.primitives[shape];
                 pass.set_pipeline([&self.solid_cull, &self.solid_nocull][usize::from(*dbl)]);
                 pass.set_bind_group(1, &self.draw_group, &[i as u32 * DRAW_STRIDE as u32]);
@@ -182,6 +222,7 @@ fn pack_lights_env(
     curr_3d: &DrawList3d,
     f3d: &Frame3d,
     lin: &impl Fn(game::Rgba) -> [f32; 3],
+    s_res: u32,
 ) -> LightsEnvUniform3d {
     let fx = |v: fixed::Fx| v.0 as f32 / 65536.0;
     let norm3 = |v: fixed::Vec3Fx| {
@@ -221,20 +262,26 @@ fn pack_lights_env(
         Tonemap3d::Aces => 1.0,
         Tonemap3d::None => 2.0,
     };
+    let mut dir_shadows = false;
     for (_, _, item) in curr_3d.items() {
         if let DrawItem3d::Light {
             kind: Light3dKind::Directional { direction },
             color,
             intensity,
-            ..
+            shadows,
         } = *item
         {
             let [dx, dy, dz] = norm3(direction);
             let [r, g, b] = lin(color.rgba());
             u.dir_hemi[0] = [dx, dy, dz, 1.0];
             u.dir_hemi[1] = [r, g, b, fx(intensity)];
+            dir_shadows = shadows;
             break;
         }
+    }
+    if dir_shadows {
+        let [dx, dy, dz] = [u.dir_hemi[0][0], u.dir_hemi[0][1], u.dir_hemi[0][2]];
+        (u.shadow_vp, u.shadow_params) = dir_shadow_vp([dx, dy, dz], f3d, s_res);
     }
     let count = f3d.lights.0.len().min(8);
     for (k, &(idx, pos)) in f3d.lights.0.iter().take(count).enumerate() {
@@ -278,4 +325,71 @@ fn pack_lights_env(
     };
     u.dir_hemi[3] = [ground[0], ground[1], ground[2], count as f32];
     u
+}
+
+fn dir_shadow_vp(fwd: [f32; 3], f3d: &Frame3d, s_res: u32) -> ([[f32; 4]; 4], [f32; 4]) {
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let norm = |v: [f32; 3]| {
+        let l = dot(v, v).sqrt().max(1e-6);
+        [v[0] / l, v[1] / l, v[2] / l]
+    };
+    let up_ref = if fwd[1].abs() > 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let right = norm(cross(fwd, up_ref));
+    let up = cross(right, fwd);
+    let (mut min_b, mut max_b) = ([f32::MAX; 3], [f32::MIN; 3]);
+    let mut any = false;
+    for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
+        if !inst.cast_shadows {
+            continue;
+        }
+        any = true;
+        let r = 0.5
+            * (inst.scale[0] * inst.scale[0]
+                + inst.scale[1] * inst.scale[1]
+                + inst.scale[2] * inst.scale[2])
+                .sqrt()
+            + 2.0;
+        let c = [
+            dot(inst.cam_rel_pos, right),
+            dot(inst.cam_rel_pos, up),
+            dot(inst.cam_rel_pos, fwd),
+        ];
+        for i in 0..3 {
+            min_b[i] = min_b[i].min(c[i] - r);
+            max_b[i] = max_b[i].max(c[i] + r);
+        }
+    }
+    if !any {
+        return ([[0.0; 4]; 4], [0.0; 4]);
+    }
+    min_b[2] -= 6.0;
+    max_b[2] += 4.0;
+    let [sx, sy, sz] = [
+        2.0 / (max_b[0] - min_b[0]).max(1.0),
+        2.0 / (max_b[1] - min_b[1]).max(1.0),
+        1.0 / (max_b[2] - min_b[2]).max(1.0),
+    ];
+    let tx = -(max_b[0] + min_b[0]) * 0.5 * sx;
+    let ty = -(max_b[1] + min_b[1]) * 0.5 * sy;
+    let tz = -min_b[2] * sz;
+    let vp = [
+        [right[0] * sx, up[0] * sy, fwd[0] * sz, 0.0],
+        [right[1] * sx, up[1] * sy, fwd[1] * sz, 0.0],
+        [right[2] * sx, up[2] * sy, fwd[2] * sz, 0.0],
+        [tx, ty, tz, 1.0],
+    ];
+    let texel = 1.0 / s_res as f32;
+    let n_bias = (2.0 / sx.min(sy)) * texel * 2.0;
+    (vp, [1.0, texel, n_bias, 0.0])
 }
