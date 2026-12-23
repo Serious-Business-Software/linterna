@@ -13013,6 +13013,15 @@ Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 ca
 
 Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/agent/tests/branch_command.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs`.
 
+### Step `[S3-7]` - Back `Arena3d` with `Scene3dDoc` and register 2.5D/3D agent previews
+
+Added `crates/samples/arena_3d.json` (two-room courtyard with `floor_south`, `floor_north`, `divider_left`, `divider_right`, `divider_lintel`, `door_blocker` portcullis raised at `y = "6"`, `player_spawn`, and `exit` landmarks) and `crates/samples/tactics_25d.json`, embedded `Scene3dDoc` in `Arena3dConfig` (`#[cfg(feature = "d3")]`) with `door_blocker: WorldPos3` (`serde_pos3`, hashed) and `Scene3d::draw`/`describe_spatial` + 1.5m forward bolt muzzle offset + brightened shadow/floor contrast in `crates/samples/src/arena_3d.rs`, and registered `tactics_25d` and `arena_3d` under `#[cfg(feature = "fixtures")]` `.preview()` in `crates/app/src/registry.rs`. Verified red failure on parent `7b0fd9b2` (`UnknownGame: unknown game "arena_3d"`) in `crates/app/tests/agent_3d_preview_branch.rs`.
+
+Results: `cargo test -p scene3d -p agent -p app --all-features` passed (`scene3d`: `11 passed; 0 failed`, `agent`: `181 passed; 0 failed`, `app`: `270 passed; 0 failed`), `cargo test -p samples --features d3` (`57 passed; 0 failed`), `cargo test -p samples` (`57 passed; 0 failed`), `cargo check -p app --no-default-features`, `cargo check -p samples --no-default-features --lib --bins`, `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff is 111 changed lines (`84` added, `27` deleted: `arena_3d.rs` +72/-27, `registry.rs` +12).
+
+Gate flags: none.
+
+
 
 
 

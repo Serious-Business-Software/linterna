@@ -1,3 +1,5 @@
+#[path = "../agent_3d_preview_branch.rs"]
+mod agent_3d_preview_branch;
 #[path = "../agent_acceptance.rs"]
 mod agent_acceptance;
 #[path = "../agent_capture_background.rs"]

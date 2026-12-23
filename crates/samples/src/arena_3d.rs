@@ -17,8 +17,8 @@ fn arena_heights() -> Vec<u16> {
                 h[r * ARENA + c] = 4;
             } else if matches!((c, r), (3, 3) | (8, 3) | (3, 8) | (8, 8)) {
                 h[r * ARENA + c] = 3;
-            } else if (5..=6).contains(&c) && (5..=6).contains(&r) {
-                h[r * ARENA + c] = 2;
+            } else {
+                h[r * ARENA + c] = 0;
             }
         }
     }
@@ -28,13 +28,13 @@ fn arena_heights() -> Vec<u16> {
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Arena3dConfig {
     pub move_speed_q16: i32,
+    #[cfg(feature = "d3")]
+    pub scene: linterna::scene3d::Scene3dDoc,
 }
 
 impl Default for Arena3dConfig {
     fn default() -> Self {
-        Self {
-            move_speed_q16: 8_192,
-        }
+        serde_json::from_str(include_str!("../arena_3d.json")).expect("valid arena_3d.json")
     }
 }
 
@@ -67,6 +67,11 @@ pub struct Arena3dState {
     pub hits: u32,
     pub tick: u32,
     pub speed_q16: i32,
+    #[serde(with = "linterna::game::serde_pos3")]
+    pub door_blocker: WorldPos3,
+    #[cfg(feature = "d3")]
+    #[serde(skip)]
+    pub scene: linterna::scene3d::Scene3d,
 }
 
 pub struct Arena3d;
@@ -114,6 +119,29 @@ impl Game for Arena3d {
     const TICK_RATE: u32 = 60;
 
     fn init(config: &Self::Config, _seed: u32) -> Result<Self::State, ConfigError> {
+        #[cfg(feature = "d3")]
+        let (scene, door_blocker) = {
+            let scene = linterna::scene3d::Scene3d::from_doc(
+                &config.scene,
+                linterna::game::ContentSet::empty_ref(),
+            )
+            .map_err(|e| ConfigError::Invalid {
+                field: "scene".into(),
+                problem: e.to_string(),
+            })?;
+            let door_blocker = scene
+                .node_by_name("door_blocker")
+                .and_then(|id| scene.world_pose(id))
+                .map(|(p, _, _)| p)
+                .ok_or_else(|| ConfigError::Invalid {
+                    field: "scene".into(),
+                    problem: "missing door_blocker node".into(),
+                })?;
+            (scene, door_blocker)
+        };
+        #[cfg(not(feature = "d3"))]
+        let door_blocker =
+            WorldPos3::from_units(Fx::from_int(12), Fx::from_int(6), Fx::from_int(10));
         Ok(Arena3dState {
             pos_q16: [
                 Fx::from_int(12).raw(),
@@ -150,6 +178,9 @@ impl Game for Arena3d {
             hits: 0,
             tick: 0,
             speed_q16: config.move_speed_q16.clamp(2_048, 32_768),
+            door_blocker,
+            #[cfg(feature = "d3")]
+            scene,
         })
     }
 
@@ -180,13 +211,7 @@ impl Game for Arena3d {
         let max_b = Fx::ratio(43, 2).raw();
         state.pos_q16[0] = nx.clamp(min_b, max_b);
         state.pos_q16[2] = nz.clamp(min_b, max_b);
-        let on_dais = (Fx::from_int(10).raw()..=Fx::from_int(14).raw()).contains(&state.pos_q16[0])
-            && (Fx::from_int(10).raw()..=Fx::from_int(14).raw()).contains(&state.pos_q16[2]);
-        state.pos_q16[1] = if on_dais {
-            Fx::from_int(3).raw()
-        } else {
-            Fx::from_int(2).raw()
-        };
+        state.pos_q16[1] = Fx::from_int(2).raw();
 
         let fire_down = (p.buttons & buttons::ACTION) != 0
             || inputs
@@ -199,9 +224,14 @@ impl Game for Arena3d {
         }
         if fire_edge && state.cooldown == 0 && state.bolts.len() < 6 {
             let dir = eye_camera(state).orientation.rotate(Vec3Fx::NEG_Z);
+            let muzzle = Fx::ratio(3, 2);
             let bvel = Fx::ratio(3, 5);
             state.bolts.push(Bolt3d {
-                pos_q16: state.pos_q16,
+                pos_q16: [
+                    state.pos_q16[0] + dir.x.mul_sat(muzzle).raw(),
+                    state.pos_q16[1] + dir.y.mul_sat(muzzle).raw(),
+                    state.pos_q16[2] + dir.z.mul_sat(muzzle).raw(),
+                ],
                 vel_q16: [
                     dir.x.mul_sat(bvel).raw(),
                     dir.y.mul_sat(bvel).raw(),
@@ -266,27 +296,42 @@ impl Game for Arena3d {
         h.write_u32(state.bolts.len() as u32);
         h.write_u32(state.score);
         h.write_u32(state.hits);
+        for c in state.door_blocker.chunk {
+            h.write_i32(c);
+        }
+        for l in state.door_blocker.local {
+            h.write_fx(l);
+        }
+    }
+
+    fn spatial_3d(state: &Self::State, out: &mut linterna::d3::SpatialWorld3d) {
+        #[cfg(feature = "d3")]
+        state.scene.describe_spatial(out);
+        #[cfg(not(feature = "d3"))]
+        let _ = (state, out);
     }
 
     fn draw_3d(state: &Self::State, out: &mut DrawList3d) {
         out.set_camera(eye_camera(state));
         out.set_environment(Environment3d {
             sky: Sky3d::Gradient {
-                zenith: Color::Rgba(Rgba::new(42, 62, 118, 255)),
-                horizon: Color::Rgba(Rgba::new(234, 152, 98, 255)),
-                nadir: Color::Rgba(Rgba::new(84, 76, 88, 255)),
+                zenith: Color::Rgba(Rgba::new(46, 68, 124, 255)),
+                horizon: Color::Rgba(Rgba::new(236, 158, 106, 255)),
+                nadir: Color::Rgba(Rgba::new(108, 100, 114, 255)),
             },
-            ambient_intensity: Fx::ratio(11, 20),
+            ambient_intensity: Fx::ratio(13, 20),
             fog: Some(Fog3d {
                 color: Color::Rgba(Rgba::new(212, 152, 114, 255)),
-                density: Fx::ratio(1, 130),
-                start_dist: Fx::from_int(16),
+                density: Fx::ratio(1, 140),
+                start_dist: Fx::from_int(18),
                 height_falloff: Fx::ratio(1, 20),
             }),
             tonemap: Tonemap3d::Aces,
         });
+        #[cfg(feature = "d3")]
+        state.scene.draw(out);
         out.push(
-            1,
+            1_001,
             DrawItem3d::Light {
                 kind: Light3dKind::Directional {
                     direction: Vec3Fx::new(Fx::ratio(-1, 2), Fx::from_int(-1), Fx::ratio(-1, 2)),
@@ -297,7 +342,7 @@ impl Game for Arena3d {
             },
         );
         out.push(
-            2,
+            1_002,
             DrawItem3d::Light {
                 kind: Light3dKind::Point {
                     pos: WorldPos3::from_units(Fx::from_int(12), Fx::from_int(5), Fx::from_int(12)),
@@ -310,12 +355,12 @@ impl Game for Arena3d {
         );
         let heights = arena_heights();
         let mats = vec![
-            Material3d::pbr(Color::Rgba(Rgba::new(132, 136, 146, 255))),
-            Material3d::pbr(Color::Rgba(Rgba::new(186, 162, 128, 255))),
+            Material3d::pbr(Color::Rgba(Rgba::new(152, 156, 166, 255))),
+            Material3d::pbr(Color::Rgba(Rgba::new(192, 168, 134, 255))),
             Material3d {
                 metallic: 64,
                 roughness: 160,
-                ..Material3d::pbr(Color::Rgba(Rgba::new(112, 122, 140, 255)))
+                ..Material3d::pbr(Color::Rgba(Rgba::new(142, 150, 168, 255)))
             },
         ];
         let cell_materials = heights
@@ -327,7 +372,7 @@ impl Game for Arena3d {
             })
             .collect();
         out.push(
-            3,
+            1_003,
             DrawItem3d::TileExtrusion {
                 spec: TileExtrusionSpec {
                     revision: 1,
@@ -346,7 +391,7 @@ impl Game for Arena3d {
         let spin = QuatFx::from_axis_angle(Vec3Fx::Y, Angle::from_degrees((state.tick * 3) as i32));
         for (i, t) in state.targets.iter().enumerate() {
             out.push(
-                20 + i as u32,
+                1_020 + i as u32,
                 DrawItem3d::Primitive {
                     pose: Pose3d {
                         pos: WorldPos3::from_units(Fx(t.x_q16), Fx(t.y_q16), Fx(t.z_q16)),
@@ -366,7 +411,7 @@ impl Game for Arena3d {
         }
         for (i, b) in state.bolts.iter().enumerate() {
             out.push(
-                50 + i as u32,
+                1_050 + i as u32,
                 DrawItem3d::Primitive {
                     pose: Pose3d {
                         pos: WorldPos3::from_units(

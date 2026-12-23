@@ -141,6 +141,18 @@ const GAMES: &[Registered] = &[
          unit panel, confirm dialogs and bag inventory).",
     )
     .preview(),
+    #[cfg(feature = "fixtures")]
+    game::<samples::tactics_25d::Tactics25d>(
+        include_str!("../../samples/tactics_25d.json"),
+        "2.5D tactics sample: terraced citadel board, directional shadows, and billboard units.",
+    )
+    .preview(),
+    #[cfg(feature = "fixtures")]
+    game::<samples::arena_3d::Arena3d>(
+        include_str!("../../samples/arena_3d.json"),
+        "3D arena sample: two-room courtyard with scene3d doorway blocker, FPS look, and glowing bolts.",
+    )
+    .preview(),
 ];
 
 /// A table of games for the CLI and the MCP server: each with its embedded default config, its agent description,
