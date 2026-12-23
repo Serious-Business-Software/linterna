@@ -13072,6 +13072,19 @@ Results: `cargo test -p assets3d --locked` (`4 passed; 0 failed` across `glb_wir
 
 Gate flags: none.
 
+### [A3-2a] Add float-free forward normalization and node.matrix TRS decomposition
+
+Implemented Track 4 forward-axis normalization and matrix decomposition in `crates/assets3d`:
+- `crates/assets3d/src/schema.rs` & `crates/assets3d/src/wire.rs`: added `JsonDecimal::to_scaled`, `GlbEquipmentExtras`, `GlbLinternaExtras`, and error variants (`ConflictingForward`, `InvalidForward`, `TooManyEquipmentGroups`).
+- `crates/assets3d/src/forward.rs` & `crates/assets3d/src/lib.rs`: added `AuthoredForward` (`PosZ`, `NegZ`, `PosX`, `NegX`), `resolve_forward` (reading `asset.extras` and active scene `extras.renderForward`), bit-exact `turn_f32_words` / `rotate_vec3` / `turn_quat` normalization into `-Z`, float-free `decompose_node_matrix` (`i64` Q2.30 columns + `isqrt_u128` + Shepperd `QuatFx`), and `node_local_trs`.
+- `crates/assets3d/tests/forward_and_matrix.rs`: tests default `+Z`, conflicting `renderForward`, bit-exact IEEE-754 turn words, and float-free column-major `node.matrix` TRS decomposition.
+
+Red check before implementation: `cargo test -p assets3d --test forward_and_matrix` failed on missing `AuthoredForward` and `resolve_forward`.
+
+Results: `cargo test -p assets3d --locked` (`5 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `d92e8385` is 188 changed lines (`forward.rs` +162, `schema.rs` +18, `wire.rs` +6, `lib.rs` +2), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 

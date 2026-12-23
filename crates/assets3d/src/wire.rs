@@ -42,6 +42,12 @@ pub enum Asset3dError {
     NonUnitQuaternion,
     #[error("invalid accessor: {0}")]
     InvalidAccessor(&'static str),
+    #[error("conflicting asset and scene renderForward")]
+    ConflictingForward,
+    #[error("invalid renderForward value: {0}")]
+    InvalidForward(String),
+    #[error("too many equipment groups ({count} exceeds 64)")]
+    TooManyEquipmentGroups { count: usize },
 }
 
 #[derive(Clone, Debug)]

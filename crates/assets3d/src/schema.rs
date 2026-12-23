@@ -48,6 +48,9 @@ impl JsonDecimal {
         let v = decimal_scaled(self.0.get(), 1 << 30).map_err(|e| self.map_err(e))?;
         i32::try_from(v).map_err(|_| Asset3dError::DecimalOutOfRange(self.0.get().to_owned()))
     }
+    pub fn to_scaled(&self, scale: i64) -> Result<i64, Asset3dError> {
+        decimal_scaled(self.0.get(), scale).map_err(|e| self.map_err(e))
+    }
 }
 
 fn default_mode() -> u32 {
@@ -105,6 +108,21 @@ pub struct GlbNode {
 #[serde(default, rename_all = "camelCase")]
 pub struct GlbNodeExtras {
     pub render_landmark: Option<String>,
+    pub render_equipment: Option<GlbEquipmentExtras>,
+    pub linterna: Option<GlbLinternaExtras>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbEquipmentExtras {
+    pub id: String,
+    pub parts: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbLinternaExtras {
+    pub collider: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
