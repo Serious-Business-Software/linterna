@@ -5,7 +5,9 @@ pub use pipelines::*;
 
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
-use game::d3::{DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d, Tonemap3d};
+use game::d3::{
+    AlphaMode3d, BillboardMode, DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d, Tonemap3d,
+};
 use game::render::Quality;
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
 use render_core::game_frame::GameFrame;
@@ -58,7 +60,67 @@ fn model_and_normal(
     (m, [c(b0, inv(s[0])), c(b1, inv(s[1])), c(b2, inv(s[2]))])
 }
 
+fn bb_model(
+    m: BillboardMode,
+    cr: [[f32; 4]; 4],
+    p: [f32; 3],
+    sz: [f32; 2],
+    lf: Option<[f32; 3]>,
+) -> [[f32; 4]; 4] {
+    let [r, u, f] = match (m, lf) {
+        (BillboardMode::Fixed(q), _) => {
+            let qf = q.components_q30().map(|c| c as f32 / 1_073_741_824.0);
+            return model_and_normal(p, qf, [sz[0] * 0.5, sz[1] * 0.5, 1.0]).0;
+        }
+        (BillboardMode::Spherical, None) => [0, 1, 2].map(|i| [cr[i][0], cr[i][1], cr[i][2]]),
+        (BillboardMode::Spherical, Some(d)) => {
+            let f = [-d[0], -d[1], -d[2]];
+            let (a, b) = (f32::from(f[1].abs() > 0.9), f32::from(f[1].abs() <= 0.9));
+            let rv = [b * f[2], -a * f[2], a * f[1] - b * f[0]];
+            let l = rv[0].hypot(rv[1]).hypot(rv[2]).max(1e-6);
+            let r = [rv[0] / l, rv[1] / l, rv[2] / l];
+            let u = [0, 1, 2]
+                .map(|i| f[(i + 1) % 3] * r[(i + 2) % 3] - f[(i + 2) % 3] * r[(i + 1) % 3]);
+            [r, u, f]
+        }
+        (BillboardMode::CylindricalY, _) => {
+            let d = lf.map_or([-p[0], -p[2]], |d| [-d[0], -d[2]]);
+            let b = if d[0].hypot(d[1]) > 1e-6 {
+                d
+            } else {
+                [cr[2][0], cr[2][2]]
+            };
+            let l = b[0].hypot(b[1]);
+            let f = if l > 1e-6 {
+                [b[0] / l, 0.0, b[1] / l]
+            } else {
+                [0.0, 0.0, 1.0]
+            };
+            [[f[2], 0.0, -f[0]], [0.0, 1.0, 0.0], f]
+        }
+    };
+    let sc = |v: [f32; 3], k: f32| [v[0] * k, v[1] * k, v[2] * k, 0.0];
+    [
+        sc(r, sz[0] * 0.5),
+        sc(u, sz[1] * 0.5),
+        sc(f, 1.0),
+        [p[0], p[1], p[2], 1.0],
+    ]
+}
+
 impl Renderer3d {
+    fn draw_bbs(&self, pass: &mut wgpu::RenderPass<'_>, p: usize, list: &[(u32, usize)]) {
+        if list.is_empty() {
+            return;
+        }
+        pass.set_pipeline(&self.bb_pipes[p]);
+        for &(i, key) in list {
+            pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+            pass.set_bind_group(2, &self.atlases[&key].0, &[]);
+            pass.draw(0..6, 0..1);
+        }
+    }
+
     pub fn render_game_frame(
         &mut self,
         gpu: &Gpu,
@@ -113,6 +175,56 @@ impl Renderer3d {
             });
             jobs.push((shape, m.double_sided, inst.cast_shadows));
         }
+        let lights_ubo = pack_lights_env(curr_3d, f3d, &lin, s_res);
+        let shadow_on = lights_ubo.shadow_params[0] > 0.5;
+        let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
+        let (mut bb_mask, mut bb_blend, mut bb_sh) = (Vec::new(), Vec::new(), Vec::new());
+        for bb in &f3d.billboards {
+            use {DrawItem3d::Billboard as Bb, game::AtlasRect as Ar};
+            let Bb {
+                mode,
+                sprite: sp,
+                frame: fr,
+                tint,
+                alpha_mode: am,
+                cast_shadows: cs,
+                ..
+            } = curr_3d.items()[bb.item_index as usize].2
+            else {
+                continue;
+            };
+            let (atlas, p) = (sp.atlas(), bb.cam_rel_pos);
+            let [w, h] = self.ensure_atlas(gpu, atlas).map(|v| v as f32);
+            let r = sp.rect(fr).unwrap_or(Ar::new(0, 0, 0, 1, 1));
+            let ns = atlas.normal_of(sp);
+            let nr = ns.and_then(|s| s.rect(fr)).unwrap_or(r);
+            let u = |q: Ar| [0, 1, 2, 3].map(|i| [q.x, q.y, q.w, q.h][i] as f32 / [w, h, w, h][i]);
+            let cut = if let AlphaMode3d::Mask { cutoff } = am {
+                f32::from(cutoff) / 255.0
+            } else {
+                -1.0
+            };
+            let ([tr, tg, tb], a) = (lin(tint.rgba()), f32::from(tint.rgba().a) / 255.0);
+            let p3 = [r.page as f32, nr.page as f32, f32::from(ns.is_some()), 0.0];
+            let mut du = DrawUniform3d::zeroed();
+            du.model = bb_model(mode, f3d.camera_rot, p, bb.size, None);
+            du.normal_cols = [u(r), u(nr), p3];
+            du.base_color = [tr, tg, tb, a];
+            du.params = [0.85, 0.0, cut, 0.0];
+            let (idx, key) = (draws.len() as u32, atlas as *const game::Atlas as usize);
+            draws.push(du);
+            let dst = if am == AlphaMode3d::Blend {
+                &mut bb_blend
+            } else {
+                &mut bb_mask
+            };
+            dst.push((idx, key));
+            if shadow_on && cs {
+                du.model = bb_model(mode, f3d.camera_rot, p, bb.size, Some(lf));
+                bb_sh.push((draws.len() as u32, key));
+                draws.push(du);
+            }
+        }
         let vp = f3d.viewport_px;
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
         let p00: f32 = (0..4).map(|k| cvp[k][0] * crot[0][k]).sum();
@@ -127,8 +239,6 @@ impl Renderer3d {
             cam_rot: crot,
             params: [inv[0], inv[1], vp[2] as f32, vp[3] as f32],
         };
-        let lights_ubo = pack_lights_env(curr_3d, f3d, &lin, s_res);
-        let shadow_on = lights_ubo.shadow_params[0] > 0.5;
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
@@ -170,6 +280,7 @@ impl Renderer3d {
                     pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
+                self.draw_bbs(&mut pass, 2, &bb_sh);
             }
         }
         {
@@ -206,6 +317,9 @@ impl Renderer3d {
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+            pass.set_bind_group(3, shadow_group, &[]);
+            self.draw_bbs(&mut pass, 0, &bb_mask);
+            self.draw_bbs(&mut pass, 1, &bb_blend);
         }
         {
             let mut pass = crate::light::begin(&mut enc, target, LoadOp::Load, "d3_tonemap");
@@ -281,7 +395,7 @@ fn pack_lights_env(
     }
     if dir_shadows {
         let [dx, dy, dz] = [u.dir_hemi[0][0], u.dir_hemi[0][1], u.dir_hemi[0][2]];
-        (u.shadow_vp, u.shadow_params) = dir_shadow_vp([dx, dy, dz], f3d, s_res);
+        (u.shadow_vp, u.shadow_params) = dir_shadow_vp([dx, dy, dz], curr_3d, f3d, s_res);
     }
     let count = f3d.lights.0.len().min(8);
     for (k, &(idx, pos)) in f3d.lights.0.iter().take(count).enumerate() {
@@ -327,7 +441,12 @@ fn pack_lights_env(
     u
 }
 
-fn dir_shadow_vp(fwd: [f32; 3], f3d: &Frame3d, s_res: u32) -> ([[f32; 4]; 4], [f32; 4]) {
+fn dir_shadow_vp(
+    fwd: [f32; 3],
+    curr_3d: &DrawList3d,
+    f3d: &Frame3d,
+    s_res: u32,
+) -> ([[f32; 4]; 4], [f32; 4]) {
     let cross = |a: [f32; 3], b: [f32; 3]| {
         [
             a[1] * b[2] - a[2] * b[1],
@@ -368,6 +487,20 @@ fn dir_shadow_vp(fwd: [f32; 3], f3d: &Frame3d, s_res: u32) -> ([[f32; 4]; 4], [f
         for i in 0..3 {
             min_b[i] = min_b[i].min(c[i] - r);
             max_b[i] = max_b[i].max(c[i] + r);
+        }
+    }
+    for bb in &f3d.billboards {
+        let DrawItem3d::Billboard {
+            cast_shadows: true, ..
+        } = curr_3d.items()[bb.item_index as usize].2
+        else {
+            continue;
+        };
+        any = true;
+        let (r, p) = (0.5 * bb.size[0].hypot(bb.size[1]) + 2.0, bb.cam_rel_pos);
+        let c = [dot(p, right), dot(p, up), dot(p, fwd)];
+        for i in 0..3 {
+            (min_b[i], max_b[i]) = (min_b[i].min(c[i] - r), max_b[i].max(c[i] + r));
         }
     }
     if !any {

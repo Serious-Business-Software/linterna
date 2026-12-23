@@ -18,6 +18,7 @@ pub(super) const DRAW_STRIDE: u64 = 256;
 pub const SHADERS_3D_WGSL: &str = include_str!("shaders.wgsl");
 pub const SHADOW_3D_WGSL: &str = include_str!("shadow.wgsl");
 pub const TONEMAP_3D_WGSL: &str = include_str!("tonemap.wgsl");
+pub const BILLBOARD_3D_WGSL: &str = include_str!("billboard.wgsl");
 const VERT_ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4];
 
@@ -64,6 +65,7 @@ pub struct Renderer3d {
     pub(super) hdr: Option<([u32; 2], Texture, TextureView, BindGroup)>,
     pub(super) shadow: Option<(u32, Texture, TextureView, BindGroup)>,
     pub(super) primitives: HashMap<Primitive3d, GpuMesh3d>,
+    pub(super) atlases: HashMap<usize, (BindGroup, [u32; 2])>,
     pub camera_buf: Buffer,
     pub lights_buf: Buffer,
     pub draw_buf: Buffer,
@@ -71,6 +73,7 @@ pub struct Renderer3d {
     pub frame_layout: BindGroupLayout,
     pub draw_layout: BindGroupLayout,
     pub shadow_layout: BindGroupLayout,
+    pub atlas_layout: BindGroupLayout,
     pub frame_group: BindGroup,
     pub draw_group: BindGroup,
     pub shadow_sampler: wgpu::Sampler,
@@ -80,6 +83,7 @@ pub struct Renderer3d {
     pub sky_pipe: wgpu::RenderPipeline,
     pub shadow_pipe: wgpu::RenderPipeline,
     pub tonemap_pipe: wgpu::RenderPipeline,
+    pub bb_pipes: [wgpu::RenderPipeline; 3],
 }
 
 pub fn vertex_layout_3d() -> wgpu::VertexBufferLayout<'static> {
@@ -225,15 +229,18 @@ impl Renderer3d {
                 source: wgpu::ShaderSource::Wgsl(s.into()),
             })
         };
-        let (sh, tm_sh, sh_sh) = (
+        let (sh, tm_sh, sh_sh, bb_sh) = (
             mk_sh("d3_shaders", SHADERS_3D_WGSL),
             mk_sh("d3_tm", TONEMAP_3D_WGSL),
             mk_sh("d3_sh_wgsl", SHADOW_3D_WGSL),
+            mk_sh("d3_bb", BILLBOARD_3D_WGSL),
         );
         let mk_pipe = |cull| make_solid_pipeline(dev, &solid_pl, &sh, hdr_format, cull);
         let (solid_cull, solid_nocull) = (mk_pipe(Some(wgpu::Face::Back)), mk_pipe(None));
         let sky_pipe = make_sky_pipe(dev, &pipeline_layout, &sh, hdr_format);
         let shadow_pipe = make_shadow_pipe(dev, &pipeline_layout, &sh_sh);
+        let ls = [&frame_layout, &draw_layout, &shadow_layout];
+        let (atlas_layout, bb_pipes) = make_bb_pipes(dev, ls, &bb_sh, hdr_format);
         let targets = [Some(color_format.into())];
         let tonemap_pipe = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d3_tm"),
@@ -263,6 +270,7 @@ impl Renderer3d {
             hdr: None,
             shadow: None,
             primitives,
+            atlases: HashMap::new(),
             camera_buf,
             lights_buf,
             draw_buf,
@@ -270,6 +278,7 @@ impl Renderer3d {
             frame_layout,
             draw_layout,
             shadow_layout,
+            atlas_layout,
             frame_group,
             draw_group,
             shadow_sampler,
@@ -279,7 +288,37 @@ impl Renderer3d {
             sky_pipe,
             shadow_pipe,
             tonemap_pipe,
+            bb_pipes,
         }
+    }
+
+    pub fn ensure_atlas(&mut self, gpu: &Gpu, atlas: &'static game::Atlas) -> [u32; 2] {
+        use wgpu::BindingResource as Br;
+        let key = atlas as *const game::Atlas as usize;
+        if let Some((_, sz)) = self.atlases.get(&key) {
+            return *sz;
+        }
+        let pages = crate::atlas::decode_pages(atlas).expect("atlas");
+        let sz = pages.first().map_or([1, 1], |p| p.size);
+        let v = crate::atlas::upload_pages(gpu, Some(pages), None);
+        let s = gpu.device.create_sampler(&Default::default());
+        let e = [
+            Bge {
+                binding: 0,
+                resource: Br::TextureView(&v),
+            },
+            Bge {
+                binding: 1,
+                resource: Br::Sampler(&s),
+            },
+        ];
+        let bg = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.atlas_layout,
+            entries: &e,
+        });
+        self.atlases.insert(key, (bg, sz));
+        sz
     }
 
     pub fn ensure_draw_capacity(&mut self, gpu: &Gpu, needed: usize) {
@@ -536,4 +575,84 @@ fn make_solid_pipeline(
         multiview_mask: None,
         cache: None,
     })
+}
+
+fn make_bb_pipes(
+    dev: &wgpu::Device,
+    ls: [&BindGroupLayout; 3],
+    sh: &wgpu::ShaderModule,
+    format: TextureFormat,
+) -> (BindGroupLayout, [wgpu::RenderPipeline; 3]) {
+    let t = wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+        view_dimension: wgpu::TextureViewDimension::D2Array,
+        multisampled: false,
+    };
+    let s = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+    let e = [0, 1].map(|i| wgpu::BindGroupLayoutEntry {
+        binding: i,
+        visibility: Stages::FRAGMENT,
+        count: None,
+        ty: if i == 0 { t } else { s },
+    });
+    let al = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: None,
+        entries: &e,
+    });
+    let pl = |b: &[Option<&BindGroupLayout>]| {
+        dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: b,
+            immediate_size: 0,
+        })
+    };
+    let (sp, mp) = (
+        pl(&[Some(ls[0]), Some(ls[1]), Some(&al)]),
+        pl(&[Some(ls[0]), Some(ls[1]), Some(&al), Some(ls[2])]),
+    );
+    let pipes = [0, 1, 2].map(|i| {
+        let (has_c, lay, vs, fs) = if i < 2 {
+            (true, &mp, "vs_main", "fs_main")
+        } else {
+            (false, &sp, "vs_shadow", "fs_shadow")
+        };
+        let mut bias = wgpu::DepthBiasState::default();
+        if !has_c {
+            (bias.constant, bias.slope_scale) = (2, 2.0);
+        }
+        let ds = wgpu::DepthStencilState {
+            format: TextureFormat::Depth24Plus,
+            depth_write_enabled: Some(i != 1),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias,
+        };
+        let tgt = [Some(wgpu::ColorTargetState {
+            format,
+            blend: (i == 1).then_some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: Some(lay),
+            vertex: wgpu::VertexState {
+                module: sh,
+                entry_point: Some(vs),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: sh,
+                entry_point: Some(fs),
+                compilation_options: Default::default(),
+                targets: if has_c { &tgt } else { &[] },
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(ds),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    });
+    (al, pipes)
 }

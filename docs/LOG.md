@@ -12756,3 +12756,16 @@ First failing test: `crates/render/tests/d3_shadows.rs` (`CARGO_INCREMENTAL=0 LI
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_` passed (`5 passed; 0 failed`), `cargo test -p render --features d3` passed (`459 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 289 lines (`d3/pipelines.rs` +130/-3, `d3/mod.rs` +119/-5, `d3/shaders.wgsl` +22/-2, `d3/shadow.wgsl` +8).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_shadows.rs` (`d3_shadows.rs` uses `#![cfg(feature = "d3")]`).
+
+
+## [R3-8] 2.5D billboard sprites (cutout shadows, sorted blend, normal maps)
+
+Plan: add `crates/render/src/d3/billboard.wgsl` (`BILLBOARD_3D_WGSL`, GLSL ES 3.00 clean under `portable_violations`, 4 bind groups, 6 inter-stage `@location`s) implementing quad vertex expansion (`vs_main`/`vs_shadow`), `AlphaMode3d::Mask` fragment discard in both main and shadow passes (`fs_shadow`), tangent-space `#normal` map decoding from sRGB atlas pages, GGX direct PBR + directional/point/spot/hemisphere lighting, and atmospheric fog; add `atlas_layout`, `atlases` cache (`ensure_atlas` decoding via `atlas::decode_pages` and uploading `Rgba8UnormSrgb` `D2Array` pages), and `[mask, blend, shadow]` pipelines (`bb_pipes`) in `crates/render/src/d3/pipelines.rs`; compute `BillboardMode::{Spherical, CylindricalY, Fixed}` axes (orienting `Spherical`/`CylindricalY` shadow quads toward the directional light), include `cast_shadows` billboards in `dir_shadow_vp`, and record cutout shadows, depth-writing mask billboards, and back-to-front `ALPHA_BLENDING` billboards in `crates/render/src/d3/mod.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_billboard_25d.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_billboard_25d::`), failing on `feat/3d-roadmap` (`139098d4`) with exit code 101 (`error[E0432]: unresolved import render::d3::BILLBOARD_3D_WGSL`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3` passed (`460 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 297 lines (`d3/mod.rs` +138/-5, `d3/pipelines.rs` +120/-1, `d3/billboard.wgsl` +33).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_billboard_25d.rs` (`d3_billboard_25d.rs` uses `#![cfg(feature = "d3")]`).
