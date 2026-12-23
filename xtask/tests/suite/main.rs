@@ -36,6 +36,8 @@ mod bundle_games;
 mod bundle_videos;
 #[path = "../clip_command.rs"]
 mod clip_command;
+#[path = "../d3_is_opt_in.rs"]
+mod d3_is_opt_in;
 #[path = "../docs_blocks.rs"]
 mod docs_blocks;
 #[path = "../docs_cache.rs"]

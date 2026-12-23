@@ -12,6 +12,7 @@ use crate::settings::LocalStorage;
 use crate::text::{FieldListeners, FieldQueue};
 use crate::touch::CanvasTouch;
 use audio::{AudioBackend, AudioPlayer};
+use game::d3::{DrawList3d, PointerMode3d};
 use game::platform::Platform;
 use game::progress::{DrawCtx, Record};
 use game::{DrawList, Game};
@@ -21,7 +22,9 @@ use runtime::clock::TickClock;
 use runtime::config::{Common, SNAPSHOT_EVERY, load_config, session_at};
 use runtime::game_runner::{apply_shell_settings, frame_tick_budget};
 use runtime::gfx::Gfx;
-use runtime::input::{DefaultResolver, InputBackend, LiveInput};
+use runtime::input::{
+    DefaultResolver, DeviceEvent, HostEvent, InputBackend, LiveInput, TouchPhase,
+};
 use runtime::launch::{LaunchDriver, LiveSession, SeedPolicy};
 use runtime::overlay::OverlayMeter;
 use runtime::plans::Plans;
@@ -221,6 +224,9 @@ struct Player<G: Game> {
     last_frame: Instant,
     prev: DrawList,
     curr: DrawList,
+    prev_3d: DrawList3d,
+    curr_3d: DrawList3d,
+    look_touch: Option<(u64, [f32; 2])>,
     plans: Plans,
     /// Debug overlay (F3), profiler view (F4), and developer console (Backquote), plus overlay meter and draw list.
     dev: WebDevTools,
@@ -267,11 +273,40 @@ impl<G: Game> Player<G> {
         if let Some(touch) = self.touch.as_ref() {
             if suppress_controls {
                 touch.cancel();
+                self.look_touch = None;
             }
             let mut events = Vec::new();
             touch.drain(&mut events);
+            let look_mode =
+                G::pointer_3d(self.live.session().state()) == Some(PointerMode3d::LockedLook);
             if !suppress_controls {
                 for event in events {
+                    if look_mode
+                        && let HostEvent::Device(DeviceEvent::Touch { id, phase, px }) = event
+                    {
+                        match phase {
+                            TouchPhase::Start if self.look_touch.is_none() => {
+                                self.look_touch = Some((id, px));
+                            }
+                            TouchPhase::Move => {
+                                if let Some((tid, prev)) = &mut self.look_touch
+                                    && *tid == id
+                                {
+                                    self.host.device(DeviceEvent::RawMouseDelta([
+                                        px[0] - prev[0],
+                                        px[1] - prev[1],
+                                    ]));
+                                    *prev = px;
+                                }
+                            }
+                            TouchPhase::End | TouchPhase::Cancel
+                                if self.look_touch.is_some_and(|(tid, _)| tid == id) =>
+                            {
+                                self.look_touch = None;
+                            }
+                            _ => {}
+                        }
+                    }
                     self.host.push(event);
                 }
             }
@@ -358,6 +393,23 @@ impl<G: Game> Player<G> {
             tick,
             &mut self.curr,
         );
+        self.prev_3d.clear();
+        self.curr_3d.clear();
+        draw_3d::<G>(
+            self.live.session().state(),
+            record,
+            on,
+            tick,
+            &mut self.prev_3d,
+        );
+        draw_3d::<G>(
+            self.live.session().state(),
+            record,
+            on,
+            tick,
+            &mut self.curr_3d,
+        );
+        self.look_touch = None;
         self.plans = Plans::new::<G>(self.live.session().state());
         if let Some(video) = self.video.as_mut() {
             video.restart(self.audio.as_mut(), self.captions.as_mut());
@@ -401,6 +453,10 @@ impl<G: Game> Player<G> {
             out.clear();
             draw::<G>(state, record, on, tick, out);
         }
+        for out in [&mut self.prev_3d, &mut self.curr_3d] {
+            out.clear();
+            draw_3d::<G>(state, record, on, tick, out);
+        }
         self.plans = Plans::new::<G>(state);
         let (tick, hash) = (self.live.session().tick_index(), self.live.session().hash());
         self.ends.at(tick);
@@ -408,6 +464,39 @@ impl<G: Game> Player<G> {
             let mut s = s.borrow_mut();
             (s.tick, s.hash, s.ended) = (tick, hash.to_hex(), self.ends.ended());
         });
+    }
+
+    fn wants_pointer_lock(&self) -> bool {
+        let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
+        !self.moment.is_playback()
+            && self.focused
+            && !self.dev.console.is_open()
+            && !scrubbing
+            && !self.ui.shows()
+            && G::pointer_3d(self.live.session().state()) == Some(PointerMode3d::LockedLook)
+    }
+
+    fn canvas_pointer_locked(&self) -> bool {
+        web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.pointer_lock_element())
+            .is_some_and(|el| {
+                let canvas_el: &web_sys::Element = self.canvas.as_ref();
+                &el == canvas_el
+            })
+    }
+
+    fn sync_pointer_lock(&mut self) {
+        let mode = G::pointer_3d(self.live.session().state());
+        let locked = self.wants_pointer_lock()
+            && (self.canvas_pointer_locked() || self.look_touch.is_some());
+        self.input.set_pointer_mode(mode, locked);
+        if !self.wants_pointer_lock()
+            && self.canvas_pointer_locked()
+            && let Some(doc) = web_sys::window().and_then(|w| w.document())
+        {
+            doc.exit_pointer_lock();
+        }
     }
 
     /// Starts the pending new session, if any, before a tick's inputs are built.
@@ -538,6 +627,7 @@ impl<G: Game> Player<G> {
         let mut ran = 0u32;
         for _ in 0..frame_tick_budget(ticks, scale) {
             self.begin_tick();
+            self.sync_pointer_lock();
             let state = self.live.session().state();
             let (plan, view) = (&self.plans.curr, G::view(state));
             let (camera, listener) = (
@@ -635,6 +725,9 @@ impl<G: Game> Player<G> {
             self.curr.with_profiler(&mut self.dev.recorder, |out| {
                 draw::<G>(state, record, on, tick, out)
             });
+            std::mem::swap(&mut self.prev_3d, &mut self.curr_3d);
+            self.curr_3d.clear();
+            draw_3d::<G>(state, record, on, tick, &mut self.curr_3d);
             self.dev.recorder.exit(draw_tok);
             self.plans.advance::<G>(self.live.session().state());
             let draw_ns = nanos_since(started);
@@ -730,7 +823,24 @@ impl<G: Game> Player<G> {
             } else {
                 &self.curr
             };
-            let mut frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, frac);
+            let mut ghost_3d = None;
+            if let Some(rewind) = self.rewind.as_ref()
+                && rewind
+                    .ghost()
+                    .is_some_and(|g| G::ghost_3d(g.state()).is_some())
+            {
+                let mut l3 = self.curr_3d.clone();
+                rewind.draw_3d_on(&mut l3);
+                ghost_3d = Some(l3);
+            }
+            let curr_3d = ghost_3d.as_ref().unwrap_or(&self.curr_3d);
+            let mut frame = self.plans.frame_3d::<G>(
+                state,
+                [&self.prev, curr],
+                [&self.prev_3d, curr_3d],
+                tick,
+                frac,
+            );
             let videos = self.video.as_mut().map(|video| {
                 video.pump();
                 video.frames()
@@ -914,11 +1024,13 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 self.focused = focused;
                 self.host.focus(focused);
                 if !focused {
+                    self.look_touch = None;
                     self.dev.reset_modifiers();
                     if let Some(touch) = self.touch.as_ref() {
                         touch.cancel();
                     }
                 }
+                self.sync_pointer_lock();
             }
             WindowEvent::CursorLeft { .. } => self.host.pointer_left(),
             WindowEvent::CursorMoved { position, .. } => {
@@ -931,6 +1043,9 @@ impl<G: Game> ApplicationHandler for Player<G> {
                     return;
                 }
                 let down = state == ElementState::Pressed;
+                if down && self.wants_pointer_lock() && !self.canvas_pointer_locked() {
+                    self.canvas.request_pointer_lock();
+                }
                 if down && let Some(audio) = self.audio.as_mut() {
                     audio.unlock();
                 }
@@ -1007,6 +1122,21 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn device_event(
+        &mut self,
+        _el: &ActiveEventLoop,
+        _id: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) {
+        if let winit::event::DeviceEvent::MouseMotion { delta: (dx, dy) } = event
+            && self.wants_pointer_lock()
+            && self.canvas_pointer_locked()
+        {
+            self.host
+                .device(DeviceEvent::RawMouseDelta([dx as f32, dy as f32]));
         }
     }
 }
@@ -1152,21 +1282,13 @@ fn run_with<G: Game + 'static>(
     let session = live.session();
     let progress = web_progress::<G>();
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
+    let (mut prev_3d, mut curr_3d) = (DrawList3d::new(), DrawList3d::new());
     let on = (Platform::default(), None, live.service_text());
-    draw::<G>(
-        session.state(),
-        progress.progress(),
-        on,
-        session.tick_index(),
-        &mut prev,
-    );
-    draw::<G>(
-        session.state(),
-        progress.progress(),
-        on,
-        session.tick_index(),
-        &mut curr,
-    );
+    let tick = session.tick_index();
+    draw::<G>(session.state(), progress.progress(), on, tick, &mut prev);
+    draw::<G>(session.state(), progress.progress(), on, tick, &mut curr);
+    draw_3d::<G>(session.state(), progress.progress(), on, tick, &mut prev_3d);
+    draw_3d::<G>(session.state(), progress.progress(), on, tick, &mut curr_3d);
     let plans = Plans::new::<G>(session.state());
     STATUS.with(|s| {
         *s.borrow_mut() = Status {
@@ -1262,6 +1384,9 @@ fn run_with<G: Game + 'static>(
         last_frame: Instant::now(),
         prev,
         curr,
+        prev_3d,
+        curr_3d,
+        look_touch: None,
         plans,
         dev: WebDevTools::for_game::<G>(),
         meter: OverlayMeter::default(),
@@ -1327,6 +1452,24 @@ fn draw<G: Game>(
         ..DrawCtx::plain()
     };
     G::draw_with(state, &ctx, out);
+}
+
+fn draw_3d<G: Game>(
+    state: &G::State,
+    record: &dyn Record,
+    (platform, screen, services): OnPage,
+    tick: u32,
+    out: &mut DrawList3d,
+) {
+    let ctx = DrawCtx {
+        record,
+        platform,
+        screen,
+        services,
+        tick,
+        ..DrawCtx::plain()
+    };
+    G::draw_3d_with(state, &ctx, out);
 }
 
 /// The page's safe-area insets in drawable pixels (left, top, right, bottom), read from a hidden fixed probe padded

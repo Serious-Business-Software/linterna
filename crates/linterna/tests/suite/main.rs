@@ -56,6 +56,8 @@ mod render_names_do_not_collide;
 mod saves_facade;
 #[path = "../screenshot.rs"]
 mod screenshot;
+#[path = "../screenshot_3d.rs"]
+mod screenshot_3d;
 #[path = "../skel_follow_bone.rs"]
 mod skel_follow_bone;
 #[path = "../skel_follow_bone_animated.rs"]

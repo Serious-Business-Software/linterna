@@ -30,6 +30,8 @@ rewind = ["runtime/rewind"]
 # The pretend store in this (always optimized) build, with a banner over the game that says so. Never for players:
 # `cargo xtask bundle` refuses a module that has it.
 test-store = ["store/test-store"]
+# 3D GPU renderer (off by default to keep 2D wasm bundles free of 3D shaders and pipelines).
+d3 = ["runtime/d3"]
 
 [dependencies]
 runtime = { path = "../runtime", default-features = false, features = ["audio"] }

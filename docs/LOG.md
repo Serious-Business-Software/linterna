@@ -12834,3 +12834,22 @@ First failing test: `crates/runtime/tests/pointer_mode_3d.rs` (`CARGO_INCREMENTA
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime` passed (`417 passed; 0 failed`), `cargo test -p runtime --features d3` passed (`417 passed; 0 failed`), `cargo check -p runtime --no-default-features` passed, `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p runtime --features d3 --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 264 lines (`game_runner.rs` +89/-2, `input_state.rs` +70/-1, `rewind.rs` +31/-2, `input/state.rs` +19/-1, `screenshot.rs` +15/-3, `plans.rs` +14, `input/desktop/window.rs` +7, `input/live.rs` +5, `input/frame.rs` +4, `input/host.rs` +1).
 
 Gate flags: `--allow-protected-edits crates/runtime/Cargo.toml` (`d3 = ["render/d3"]` feature addition).
+
+
+## [R3-11b] Web player 3D opt-in, linterna d3 prelude, and wasm size guard
+
+Plan: declare `d3 = ["runtime?/d3"]` in `crates/linterna/Cargo.toml` (off by default) and `d3 = ["runtime/d3"]` in `crates/web/Cargo.toml` (off by default); expose `pub use game::d3;` and re-export `Camera3d`, `DrawItem3d`, `DrawList3d`, `LookTracker`, `Material3d`, `Mesh3dId`, `ModelPack`, `PointerMode3d`, `Pose3d`, `Primitive3d`, `Projection3d`, `QuatFx`, `Vec3Fx`, and `WorldPos3` in `linterna::prelude` (`crates/linterna/src/lib.rs`); wire double-buffered `prev_3d`/`curr_3d`, `Plans::frame_3d`, `Rewind::draw_3d_on` ghost overlay, `request_pointer_lock`/`exit_pointer_lock` (`ApplicationHandler::device_event` raw delta), and primary touch-drag look deltas into `crates/web/src/player.rs`.
+
+Hypothesis: none (size guard verified against `f244b4a0` baseline).
+
+WASM release cdylib size (`cargo rustc -p web --lib --release --target wasm32-unknown-unknown --crate-type cdylib`, `opt-level=s`, `lto=true`, `codegen-units=1`, `strip=debuginfo`):
+- Pre-`[R3-0]` baseline (`f244b4a0`): `8,972,143` bytes
+- `[R3-11b]` default features (`d3` off): `8,980,742` bytes (`+8,599` bytes, `+0.096%`, within `<= 1%` guard)
+
+First failing tests:
+- `crates/linterna/tests/screenshot_3d.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna --features d3 --test linterna_tests -- screenshot_3d::`), failing on `feat/3d-roadmap` (`c2fe3c19`) with exit code 101 (`the package 'linterna' does not contain this feature: d3`).
+- `xtask/tests/d3_is_opt_in.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests -- d3_is_opt_in::`), using direct in-process `Cargo.toml` feature-graph and dependency parsing across workspace crates, failing on `feat/3d-roadmap` (`c2fe3c19`) with assertion failure (`linterna must declare a d3 feature`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p web -p linterna -p xtask` passed (`linterna` `80 passed; 0 failed`, `web` `149 passed; 0 failed`, `xtask` `629 passed; 0 failed`), `cargo test -p linterna --features d3` passed (`81 passed; 0 failed`), `cargo check -p web --target wasm32-unknown-unknown` and `cargo check -p linterna --no-default-features` passed, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p linterna --features d3 --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 155 lines (`linterna/Cargo.toml` +2, `linterna/src/lib.rs` +6/-1, `web/Cargo.toml` +2, `web/src/player.rs` +142/-2).
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/web/Cargo.toml --allow-protected-edits crates/linterna/tests/screenshot_3d.rs` (`Cargo.toml` opt-in `d3` features and `#![cfg(feature = "d3")]` in `screenshot_3d.rs`).

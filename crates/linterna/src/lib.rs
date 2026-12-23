@@ -16,6 +16,7 @@
 pub use ai;
 pub use fixed;
 pub use game;
+pub use game::d3;
 pub use locale;
 pub use nav;
 pub use physics;
@@ -258,10 +259,14 @@ impl saves::SaveStore for NoFolder {
 /// The names nearly every game uses.
 pub mod prelude {
     pub use fixed::Rng;
-    pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
+    pub use fixed::{Angle, Fx, QuatFx, StateHash, Vec2Fx, Vec3Fx, WorldPos, WorldPos3};
     pub use game::HashState;
     pub use game::Screen;
     pub use game::SpriteId;
+    pub use game::d3::{
+        Camera3d, DrawItem3d, DrawList3d, LookTracker, Material3d, Mesh3dId, ModelPack,
+        PointerMode3d, Pose3d, Primitive3d, Projection3d,
+    };
     pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;
     pub use game::haptics::Rumble;

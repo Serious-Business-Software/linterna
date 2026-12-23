@@ -38,6 +38,8 @@ skel = ["dep:skel", "scene/skel"]
 # Gameplay mods (`linterna::mods`): sandboxed WebAssembly in content packs, run by a pure-Rust interpreter. Off by
 # default; content packs themselves need no feature (`linterna::game::content`).
 mods = ["dep:mods"]
+# 3D rendering (`linterna::d3`): hardware depth buffer, GGX PBR, Toon, sky, fog, shadows, and 2.5D billboards.
+d3 = ["runtime?/d3"]
 
 [dependencies]
 fixed = { path = "../fixed" }
