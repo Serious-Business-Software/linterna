@@ -12612,3 +12612,15 @@ First failing test: `crates/fixed/tests/affine3.rs` (`CARGO_INCREMENTAL=0 cargo 
 Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`95 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 172 lines (`affine3.rs` +170, `lib.rs` +2).
 
 Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
+
+## [D3-6] Add Aabb3, Ray3, Plane3, and Frustum3 spatial primitives
+
+Plan: add `Aabb3`, `Ray3`, `RayHit3`, `Plane3`, and `Frustum3` in `crates/fixed/src/spatial3.rs` and re-export them from `crates/fixed/src/lib.rs`, using exact `i128` slab interval cross-multiplication for `Ray3::intersect_aabb`, `i128` separable bounds for `Aabb3::transformed_bounds`, saturating `signed_clearance`, and six inward camera-relative Q2.30 planes for `Frustum3::from_perspective` and `from_orthographic` with P-vertex culling.
+
+Hypothesis: none.
+
+First failing test: `crates/fixed/tests/spatial3.rs` (`CARGO_INCREMENTAL=0 cargo test -p fixed --test fixed_tests -- spatial3::`), failing to compile on `feat/3d-roadmap` (`f9bd592ecef0`) with `error[E0432]: unresolved imports fixed::Aabb3, fixed::Frustum3, fixed::Plane3, fixed::Ray3`.
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`99 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 297 lines (`spatial3.rs` +295, `lib.rs` +2).
+
+Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).

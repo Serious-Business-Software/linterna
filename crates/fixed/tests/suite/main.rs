@@ -38,6 +38,8 @@ mod quat;
 mod quat_interp;
 #[path = "../rng.rs"]
 mod rng;
+#[path = "../spatial3.rs"]
+mod spatial3;
 #[path = "../vec2.rs"]
 mod vec2;
 #[path = "../vec3.rs"]
