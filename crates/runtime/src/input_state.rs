@@ -391,6 +391,61 @@ fn screen_pointer(
     Some(WorldPos::from_units(x, y))
 }
 
+#[derive(Default)]
+pub struct OnlinePointer {
+    pub focused: bool,
+    pub cursor_locked: bool,
+    pub look_pos: WorldPos,
+    pub cursor_px: Option<[f32; 2]>,
+    pub buttons: u8,
+}
+
+impl OnlinePointer {
+    pub fn feed_delta(&mut self, dx: f64, dy: f64) {
+        if dx.is_finite() && dy.is_finite() {
+            let (ix, iy) = ((dx * 32.0).round() as i32, (-dy * 32.0).round() as i32);
+            self.look_pos = self.look_pos.offset(Vec2Fx::new(Fx(ix), Fx(iy))).rebase();
+        }
+    }
+
+    pub fn set_button(&mut self, button: winit::event::MouseButton, down: bool) {
+        use winit::event::MouseButton as B;
+        let bit = match button {
+            B::Left => mouse_buttons::LEFT,
+            B::Right => mouse_buttons::RIGHT,
+            B::Middle => mouse_buttons::MIDDLE,
+            _ => return,
+        };
+        if down {
+            self.buttons |= bit;
+        } else {
+            self.buttons &= !bit;
+        }
+    }
+
+    pub fn mouse_for(
+        &self,
+        mode: Option<PointerMode3d>,
+        locked: bool,
+        size: [u32; 2],
+    ) -> Option<MouseInput> {
+        let pos = match mode? {
+            PointerMode3d::LockedLook => locked.then_some(self.look_pos)?,
+            PointerMode3d::ViewPlane { viewport } => {
+                view_plane_pos(self.cursor_px?, size, viewport)?
+            }
+        };
+        Some(
+            MouseInput {
+                pos,
+                buttons: self.buttons,
+                wheel: 0,
+            }
+            .clamped(),
+        )
+    }
+}
+
 fn view_plane_pos(px: [f32; 2], target: [u32; 2], vp: Viewport) -> Option<WorldPos> {
     let [vx, vy, vw, vh] = vp.pixels(target)?;
     let cx = (f64::from(px[0]) * 65536.0).round() as i128;

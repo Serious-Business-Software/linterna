@@ -21,7 +21,7 @@ fn all_greybox_primitives_wind_ccw_outward() {
     ];
     for s in shapes {
         let m = generate_primitive_mesh(s);
-        assert!(!m.indices.is_empty() && m.indices.len() % 3 == 0);
+        assert!(!m.indices.is_empty() && m.indices.len().is_multiple_of(3));
         for v in &m.vertices {
             let n_len = (v.normal[0].powi(2) + v.normal[1].powi(2) + v.normal[2].powi(2)).sqrt();
             let t_len = (v.tangent[0].powi(2) + v.tangent[1].powi(2) + v.tangent[2].powi(2)).sqrt();

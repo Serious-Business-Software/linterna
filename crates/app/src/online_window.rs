@@ -2,20 +2,23 @@
 //! code and then the match's figures, and the speculative state is drawn each frame. No game sounds online yet
 //! (presenting events under rollback is `NetSession`'s job).
 
+use game::d3::{DrawList3d, PointerMode3d};
 use game::{DrawList, Game};
 use netplay::online::{OnlineMatch, OnlinePhase};
 use netplay::{NetStatus, SlotInput, local_slots};
+use render::compose::GameFrame;
 use runtime::game_keys::GameKeys;
 use runtime::gfx::Gfx;
+use runtime::input_state::OnlinePointer;
 use runtime::plans::Plans;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
-use winit::window::{Window, WindowId};
+use winit::window::{CursorGrabMode, Window, WindowId};
 
 /// This member's slot inputs from the keyboard: W/S (and A/D, Space, Shift) or the arrows (and Enter), whichever
 /// are held, all drive the one slot this member owns.
@@ -74,14 +77,53 @@ pub fn title_of<G: Game>(m: &OnlineMatch<G>) -> String {
 /// Frames between title updates.
 const TITLE_EVERY: u64 = 15;
 
+#[derive(Default)]
+pub struct OnlineFrameBuf {
+    lists: [DrawList; 2],
+    lists_3d: [DrawList3d; 2],
+    plans: Option<Plans>,
+    drawn: Option<u32>,
+}
+
+impl OnlineFrameBuf {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn frame<'a, G: Game>(&'a mut self, state: &G::State, tick: u32) -> GameFrame<'a> {
+        if self.drawn != Some(tick) {
+            self.drawn = Some(tick);
+            self.lists.swap(0, 1);
+            self.lists[1].clear();
+            G::draw(state, &mut self.lists[1]);
+            self.lists_3d.swap(0, 1);
+            self.lists_3d[1].clear();
+            G::draw_3d(state, &mut self.lists_3d[1]);
+            match self.plans.as_mut() {
+                Some(plans) => plans.advance::<G>(state),
+                None => self.plans = Some(Plans::new::<G>(state)),
+            }
+        }
+        self.plans
+            .as_ref()
+            .expect("plans initialized")
+            .frame_3d::<G>(
+                state,
+                [&self.lists[0], &self.lists[1]],
+                [&self.lists_3d[0], &self.lists_3d[1]],
+                tick,
+                1.0,
+            )
+    }
+}
+
 struct OnlineWindow<G: Game> {
     m: OnlineMatch<G>,
     window: Option<Arc<Window>>,
     gfx: Option<Gfx>,
     keys: GameKeys,
-    lists: [DrawList; 2],
-    plans: Option<Plans>,
-    drawn: Option<u32>,
+    pointer: OnlinePointer,
+    frames_buf: OnlineFrameBuf,
     started: Instant,
     last: Instant,
     frames: u64,
@@ -90,14 +132,43 @@ struct OnlineWindow<G: Game> {
 }
 
 impl<G: Game> OnlineWindow<G> {
+    fn sync_cursor_grab(&mut self) {
+        let locked = self.pointer.focused
+            && self.m.state().and_then(G::pointer_3d) == Some(PointerMode3d::LockedLook);
+        if locked == self.pointer.cursor_locked {
+            return;
+        }
+        self.pointer.cursor_locked = locked;
+        if let Some(w) = self.window.as_ref() {
+            if locked {
+                if w.set_cursor_grab(CursorGrabMode::Locked).is_err() {
+                    let _ = w.set_cursor_grab(CursorGrabMode::Confined);
+                }
+                w.set_cursor_visible(false);
+            } else {
+                let _ = w.set_cursor_grab(CursorGrabMode::None);
+                w.set_cursor_visible(true);
+            }
+        }
+    }
+
     fn frame(&mut self) -> anyhow::Result<()> {
         let now = Instant::now();
         let elapsed = u64::try_from((now - self.last).as_nanos()).unwrap_or(u64::MAX);
         self.last = now;
         let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let (keys, mask) = (self.keys, self.m.owned_mask());
-        self.m.frame(now_ms, elapsed, &mut |_: &G::State| {
-            online_inputs(&keys, mask)
+        self.sync_cursor_grab();
+        let (keys, mask, locked) = (self.keys, self.m.owned_mask(), self.pointer.cursor_locked);
+        let size = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
+        let ptr = &self.pointer;
+        self.m.frame(now_ms, elapsed, &mut |state: &G::State| {
+            let mut out = online_inputs(&keys, mask);
+            if let Some(mouse) = ptr.mouse_for(G::pointer_3d(state), locked, size)
+                && let Some(first) = out.first_mut()
+            {
+                first.pointer = Some(mouse);
+            }
+            out
         });
         self.frames += 1;
         if let Some(w) = self.window.as_ref()
@@ -116,20 +187,8 @@ impl<G: Game> OnlineWindow<G> {
             return Ok(());
         };
         let tick = self.m.ticks().map_or(0, |(t, _)| t);
-        if self.drawn != Some(tick) {
-            self.drawn = Some(tick);
-            self.lists.swap(0, 1);
-            self.lists[1].clear();
-            G::draw(state, &mut self.lists[1]);
-            match self.plans.as_mut() {
-                Some(plans) => plans.advance::<G>(state),
-                None => self.plans = Some(Plans::new::<G>(state)),
-            }
-        }
-        if let Some(plans) = self.plans.as_ref() {
-            let frame = plans.frame::<G>(state, [&self.lists[0], &self.lists[1]], tick, 1.0);
-            gfx.present_game(&frame)?;
-        }
+        let frame = self.frames_buf.frame::<G>(state, tick);
+        gfx.present_game(&frame)?;
         Ok(())
     }
 }
@@ -170,13 +229,37 @@ impl<G: Game> ApplicationHandler for OnlineWindow<G> {
                     g.resize([s.width, s.height]);
                 }
             }
-            WindowEvent::Focused(false) => self.keys.clear(),
+            WindowEvent::Focused(focused) => {
+                self.pointer.focused = focused;
+                if !focused {
+                    self.keys.clear();
+                    self.pointer.buttons = 0;
+                }
+                self.sync_cursor_grab();
+            }
+            WindowEvent::CursorLeft { .. } => self.pointer.cursor_px = None,
+            WindowEvent::CursorMoved { position, .. } => {
+                self.pointer.cursor_px = Some([position.x as f32, position.y as f32]);
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.pointer
+                    .set_button(button, state == ElementState::Pressed);
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     self.keys.press(code, event.state == ElementState::Pressed);
                 }
             }
             _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event
+            && self.pointer.focused
+            && self.pointer.cursor_locked
+        {
+            self.pointer.feed_delta(dx, dy);
         }
     }
 
@@ -196,9 +279,11 @@ pub fn run_window<G: Game>(m: OnlineMatch<G>) -> anyhow::Result<()> {
         window: None,
         gfx: None,
         keys: GameKeys::default(),
-        lists: [DrawList::default(), DrawList::default()],
-        plans: None,
-        drawn: None,
+        pointer: OnlinePointer {
+            focused: true,
+            ..OnlinePointer::default()
+        },
+        frames_buf: OnlineFrameBuf::new(),
         started: now,
         last: now,
         frames: 0,

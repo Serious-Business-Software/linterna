@@ -47,7 +47,7 @@ lantern = { path = "../lantern", features = ["goals"], optional = true }
 physics = { path = "../physics" }
 samples = { path = "../samples", optional = true }
 audio = { path = "../audio" }
-runtime = { path = "../runtime" }
+runtime = { path = "../runtime", features = ["d3"] }
 skel = { path = "../skel" }
 world = { path = "../world" }
 wgpu = "30.0"

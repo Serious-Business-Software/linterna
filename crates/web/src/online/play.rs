@@ -4,11 +4,13 @@
 
 use super::{BrowserLobby, OnlineAction, OnlineStart, online_inputs, set_view, view_of};
 use crate::gfx::init_gfx;
+use game::d3::{DrawList3d, PointerMode3d};
 use game::{DrawList, Game};
 use netplay::online::{OnlineMatch, OnlineOptions};
 use netplay::start::DelayPolicy;
 use runtime::game_keys::GameKeys;
 use runtime::gfx::Gfx;
+use runtime::input_state::OnlinePointer;
 use runtime::plans::Plans;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -16,7 +18,7 @@ use std::sync::Arc;
 use wasm_bindgen::JsCast;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
@@ -95,8 +97,10 @@ fn run<G: Game + 'static>(
         started: false,
         keys: GameKeys::default(),
         lists: [DrawList::default(), DrawList::default()],
+        lists_3d: [DrawList3d::new(), DrawList3d::new()],
         plans: None,
         drawn: None,
+        pointer: OnlinePointer::default(),
         epoch: now,
         last: now,
         desync_logged: false,
@@ -111,22 +115,61 @@ struct OnlinePlayer<G: Game> {
     started: bool,
     keys: GameKeys,
     lists: [DrawList; 2],
+    lists_3d: [DrawList3d; 2],
     plans: Option<Plans>,
     drawn: Option<u32>,
+    pointer: OnlinePointer,
     epoch: Instant,
     last: Instant,
     desync_logged: bool,
 }
 
 impl<G: Game> OnlinePlayer<G> {
+    fn wants_pointer_lock(&self) -> bool {
+        self.pointer.focused
+            && self.m.state().and_then(G::pointer_3d) == Some(PointerMode3d::LockedLook)
+    }
+
+    fn canvas_pointer_locked(&self) -> bool {
+        web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.pointer_lock_element())
+            .is_some_and(|el| {
+                let canvas_el: &web_sys::Element = self.canvas.as_ref();
+                &el == canvas_el
+            })
+    }
+
+    fn sync_pointer_lock(&self) {
+        if !self.wants_pointer_lock()
+            && self.canvas_pointer_locked()
+            && let Some(doc) = web_sys::window().and_then(|w| w.document())
+        {
+            doc.exit_pointer_lock();
+        }
+    }
+
     fn frame(&mut self) {
         let now = Instant::now();
         let elapsed = u64::try_from((now - self.last).as_nanos()).unwrap_or(u64::MAX);
         self.last = now;
         let now_ms = u64::try_from((now - self.epoch).as_millis()).unwrap_or(u64::MAX);
+        self.sync_pointer_lock();
         let (keys, mask) = (self.keys, self.m.owned_mask());
+        let locked = self.wants_pointer_lock() && self.canvas_pointer_locked();
+        let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
+        let pointer = self
+            .m
+            .state()
+            .and_then(|s| self.pointer.mouse_for(G::pointer_3d(s), locked, size));
         self.m.frame(now_ms, elapsed, &mut |_: &G::State| {
-            online_inputs(&keys, mask)
+            let mut out = online_inputs(&keys, mask);
+            if let Some(mouse) = pointer
+                && let Some(first) = out.first_mut()
+            {
+                first.pointer = Some(mouse);
+            }
+            out
         });
         set_view(view_of(&self.m));
         if !self.desync_logged
@@ -147,13 +190,22 @@ impl<G: Game> OnlinePlayer<G> {
                 self.lists.swap(0, 1);
                 self.lists[1].clear();
                 G::draw(state, &mut self.lists[1]);
+                self.lists_3d.swap(0, 1);
+                self.lists_3d[1].clear();
+                G::draw_3d(state, &mut self.lists_3d[1]);
                 match self.plans.as_mut() {
                     Some(plans) => plans.advance::<G>(state),
                     None => self.plans = Some(Plans::new::<G>(state)),
                 }
             }
             if let Some(plans) = self.plans.as_ref() {
-                let frame = plans.frame::<G>(state, [&self.lists[0], &self.lists[1]], tick, 1.0);
+                let frame = plans.frame_3d::<G>(
+                    state,
+                    [&self.lists[0], &self.lists[1]],
+                    [&self.lists_3d[0], &self.lists_3d[1]],
+                    tick,
+                    1.0,
+                );
                 if let Err(e) = gfx.present_game(&frame) {
                     web_sys::console::error_1(&format!("drawing failed: {e:#}").into());
                 }
@@ -199,13 +251,40 @@ impl<G: Game> ApplicationHandler for OnlinePlayer<G> {
                 }
             }
             WindowEvent::RedrawRequested => self.frame(),
-            WindowEvent::Focused(false) => self.keys.clear(),
+            WindowEvent::Focused(focused) => {
+                self.pointer.focused = focused;
+                if !focused {
+                    self.keys.clear();
+                    self.pointer.buttons = 0;
+                }
+                self.sync_pointer_lock();
+            }
+            WindowEvent::CursorLeft { .. } => self.pointer.cursor_px = None,
+            WindowEvent::CursorMoved { position, .. } => {
+                self.pointer.cursor_px = Some([position.x as f32, position.y as f32]);
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                self.pointer.set_button(button, down);
+                if down && self.wants_pointer_lock() && !self.canvas_pointer_locked() {
+                    self.canvas.request_pointer_lock();
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     self.keys.press(code, event.state == ElementState::Pressed);
                 }
             }
             _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event
+            && self.wants_pointer_lock()
+            && self.canvas_pointer_locked()
+        {
+            self.pointer.feed_delta(dx, dy);
         }
     }
 }
