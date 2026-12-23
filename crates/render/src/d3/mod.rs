@@ -190,10 +190,10 @@ impl Renderer3d {
         clear_hdr: bool,
     ) {
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
-        let (mut draws, mut jobs) = (Vec::new(), Vec::new());
-        for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
+        let (mut draws, mut opaque_jobs) = (Vec::new(), Vec::new());
+        let mut pack_prim = |inst: &render_core::frame3d::Instance3d| {
             let DrawKind3d::Primitive(shape) = inst.kind else {
-                continue;
+                return None;
             };
             self.primitive_mesh(gpu, shape);
             let (model, normal_cols) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
@@ -207,6 +207,7 @@ impl Renderer3d {
                 Shading3d::Toon => 1.0,
                 Shading3d::Unlit => 2.0,
             };
+            let idx = draws.len() as u32;
             draws.push(DrawUniform3d {
                 model,
                 normal_cols,
@@ -215,7 +216,21 @@ impl Renderer3d {
                 params: [byte(m.roughness), byte(m.metallic), 0.5, sh],
                 _pad: [[0.0; 4]; 6],
             });
-            jobs.push((shape, m.double_sided, inst.cast_shadows));
+            Some((idx, shape, m.double_sided, inst.cast_shadows))
+        };
+        for inst in &f3d.opaque_draws {
+            if let Some(job) = pack_prim(inst) {
+                opaque_jobs.push(job);
+            }
+        }
+        let (mut blend_draws, mut trans_shadow) = (Vec::new(), Vec::new());
+        for inst in &f3d.transparent_draws {
+            if let Some((idx, shape, dbl, cast)) = pack_prim(inst) {
+                if cast {
+                    trans_shadow.push((idx, shape, dbl, cast));
+                }
+                blend_draws.push((inst.cam_space_z, Some(shape), (idx, 0, dbl)));
+            }
         }
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
@@ -245,7 +260,7 @@ impl Renderer3d {
         let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
         let shadow_on = lights_ubo.shadow_params[0] > 0.5;
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
-        let (mut bb_mask, mut bb_blend, mut bb_sh) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut bb_mask, mut bb_sh) = (Vec::new(), Vec::new());
         for bb in &f3d.billboards {
             use {DrawItem3d::Billboard as Bb, game::AtlasRect as Ar};
             let Bb {
@@ -280,18 +295,18 @@ impl Renderer3d {
             du.params = [0.85, 0.0, cut, 0.0];
             let (idx, key) = (draws.len() as u32, atlas as *const game::Atlas as usize);
             draws.push(du);
-            let dst = if am == AlphaMode3d::Blend {
-                &mut bb_blend
+            if am == AlphaMode3d::Blend {
+                blend_draws.push((bb.cam_space_z, None, (idx, key, false)));
             } else {
-                &mut bb_mask
-            };
-            dst.push((idx, key));
+                bb_mask.push((idx, key));
+            }
             if shadow_on && cs {
                 du.model = bb_model(mode, f3d.camera_rot, p, bb.size, Some(lf));
                 bb_sh.push((draws.len() as u32, key));
                 draws.push(du);
             }
         }
+        blend_draws.sort_by(|a, b| a.0.total_cmp(&b.0));
         let vp = f3d.viewport_px;
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
         let p00: f32 = (0..4).map(|k| cvp[k][0] * crot[0][k]).sum();
@@ -337,12 +352,12 @@ impl Renderer3d {
             if shadow_on {
                 pass.set_pipeline(&self.shadow_pipe);
                 pass.set_bind_group(0, &self.frame_group, &[]);
-                for (i, (shape, _, cast)) in jobs.iter().enumerate() {
-                    if !*cast {
+                for &(i, shape, _, cast) in opaque_jobs.iter().chain(&trans_shadow) {
+                    if !cast {
                         continue;
                     }
-                    let mesh = &self.primitives[shape];
-                    pass.set_bind_group(1, &self.draw_group, &[i as u32 * DRAW_STRIDE as u32]);
+                    let mesh = &self.primitives[&shape];
+                    pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
                     pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                     pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -381,10 +396,10 @@ impl Renderer3d {
             pass.set_pipeline(&self.sky_pipe);
             pass.draw(0..3, 0..1);
             pass.set_bind_group(2, shadow_group, &[]);
-            for (i, (shape, dbl, _)) in jobs.iter().enumerate() {
-                let mesh = &self.primitives[shape];
-                pass.set_pipeline([&self.solid_cull, &self.solid_nocull][usize::from(*dbl)]);
-                pass.set_bind_group(1, &self.draw_group, &[i as u32 * DRAW_STRIDE as u32]);
+            for &(i, shape, dbl, _) in &opaque_jobs {
+                let mesh = &self.primitives[&shape];
+                pass.set_pipeline([&self.solid_cull, &self.solid_nocull][usize::from(dbl)]);
+                pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -396,7 +411,19 @@ impl Renderer3d {
             );
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
-            self.draw_bbs(&mut pass, 1, &bb_blend);
+            for &(_, shape, (i, key, dbl)) in &blend_draws {
+                if let Some(sh) = shape {
+                    let mesh = &self.primitives[&sh];
+                    pass.set_pipeline([&self.blend_cull, &self.blend_nocull][usize::from(dbl)]);
+                    pass.set_bind_group(2, shadow_group, &[]);
+                    pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                } else {
+                    self.draw_bbs(&mut pass, 1, &[(i, key)]);
+                }
+            }
         }
         gpu.queue.submit([enc.finish()]);
     }

@@ -66,6 +66,8 @@ mod color_matrix_passes_the_portable_profile;
 mod composer_draws_through_the_scene_texture;
 #[path = "../custom_post_passes_read_their_parameters_and_textures.rs"]
 mod custom_post_passes_read_their_parameters_and_textures;
+#[path = "../d3_alpha_blend.rs"]
+mod d3_alpha_blend;
 #[path = "../d3_billboard_25d.rs"]
 mod d3_billboard_25d;
 #[path = "../d3_hud_and_aovs.rs"]

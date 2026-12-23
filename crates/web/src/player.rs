@@ -579,6 +579,7 @@ impl<G: Game> Player<G> {
         let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
         let clear_inputs = self.dev.take_clear_keys() || scrubbing;
         self.collect_devices(clear_inputs);
+        self.sync_pointer_lock();
         let mut events = Vec::new();
         self.host.drain(&mut events);
         self.input.ingest(&events);

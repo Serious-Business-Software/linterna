@@ -83,6 +83,8 @@ pub struct Renderer3d {
     pub pipeline_layout: PipelineLayout,
     pub solid_cull: wgpu::RenderPipeline,
     pub solid_nocull: wgpu::RenderPipeline,
+    pub blend_cull: wgpu::RenderPipeline,
+    pub blend_nocull: wgpu::RenderPipeline,
     pub sky_pipe: wgpu::RenderPipeline,
     pub shadow_pipe: wgpu::RenderPipeline,
     pub tonemap_pipe: wgpu::RenderPipeline,
@@ -238,8 +240,12 @@ impl Renderer3d {
             mk_sh("d3_sh_wgsl", SHADOW_3D_WGSL),
             mk_sh("d3_bb", BILLBOARD_3D_WGSL),
         );
-        let mk_pipe = |cull| make_solid_pipeline(dev, &solid_pl, &sh, hdr_format, cull);
-        let (solid_cull, solid_nocull) = (mk_pipe(Some(wgpu::Face::Back)), mk_pipe(None));
+        let mk_pipe =
+            |cull, blend| make_solid_pipeline(dev, &solid_pl, &sh, hdr_format, cull, blend);
+        let (solid_cull, solid_nocull) =
+            (mk_pipe(Some(wgpu::Face::Back), false), mk_pipe(None, false));
+        let (blend_cull, blend_nocull) =
+            (mk_pipe(Some(wgpu::Face::Back), true), mk_pipe(None, true));
         let sky_pipe = make_sky_pipe(dev, &pipeline_layout, &sh, hdr_format);
         let shadow_pipe = make_shadow_pipe(dev, &pipeline_layout, &sh_sh);
         let ls = [&frame_layout, &draw_layout, &shadow_layout];
@@ -291,6 +297,8 @@ impl Renderer3d {
             pipeline_layout,
             solid_cull,
             solid_nocull,
+            blend_cull,
+            blend_nocull,
             sky_pipe,
             shadow_pipe,
             tonemap_pipe,
@@ -304,9 +312,16 @@ impl Renderer3d {
         if let Some((_, sz)) = self.atlases.get(&key) {
             return *sz;
         }
-        let pages = crate::atlas::decode_pages(atlas).expect("atlas");
-        let sz = pages.first().map_or([1, 1], |p| p.size);
-        let v = crate::atlas::upload_pages(gpu, Some(pages), None);
+        let pages = crate::atlas::decode_pages(atlas)
+            .ok()
+            .filter(|p| !p.is_empty());
+        let sz = pages.as_ref().map_or([1, 1], |ps| {
+            [
+                ps.iter().map(|p| p.size[0]).max().unwrap_or(1).max(1),
+                ps.iter().map(|p| p.size[1]).max().unwrap_or(1).max(1),
+            ]
+        });
+        let v = crate::atlas::upload_pages(gpu, pages, None);
         let s = gpu.device.create_sampler(&Default::default());
         let e = [
             Bge {
@@ -547,15 +562,21 @@ fn make_solid_pipeline(
     shader: &wgpu::ShaderModule,
     format: TextureFormat,
     cull_mode: Option<wgpu::Face>,
+    blend: bool,
 ) -> wgpu::RenderPipeline {
     let depth = wgpu::DepthStencilState {
         format: TextureFormat::Depth24Plus,
-        depth_write_enabled: Some(true),
+        depth_write_enabled: Some(!blend),
         depth_compare: Some(wgpu::CompareFunction::Less),
         stencil: Default::default(),
         bias: Default::default(),
     };
-    let (buffers, targets) = ([Some(vertex_layout_3d())], [Some(format.into())]);
+    let target = wgpu::ColorTargetState {
+        format,
+        blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+        write_mask: wgpu::ColorWrites::ALL,
+    };
+    let (buffers, targets) = ([Some(vertex_layout_3d())], [Some(target)]);
     dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("d3_solid"),
         layout: Some(layout),
