@@ -371,6 +371,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "assets3d"
+version = "0.11.0"
+dependencies = [
+ "bytemuck",
+ "fixed",
+ "game",
+ "png",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "async-broadcast"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

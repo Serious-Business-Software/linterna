@@ -1,0 +1,28 @@
+[package]
+name = "assets3d"
+description = "Float-free clean-room GLB parser, validator, simulation extractor, and .l3d binary codec for Linterna."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+fixed = { path = "../fixed" }
+game = { path = "../game" }
+png = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = { version = "0.11", default-features = false }
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"

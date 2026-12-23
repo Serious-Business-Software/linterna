@@ -13034,6 +13034,19 @@ Results: `cargo test -p scene3d -p agent -p app -p samples --all-features` passe
 
 Gate flags: none.
 
+### [A3-1a] Create crates/assets3d with clean-room GLB chunk parser and JSON schema
+
+Added workspace crate `crates/assets3d` (`#![forbid(unsafe_code)]`, float-free, `Cargo.toml` without `autotests` or `[[test]]` and not pulled into default `linterna`/`web` builds):
+- `crates/assets3d/src/wire.rs`: added `Asset3dError`, `RawGlbChunks`, and `parse_glb_chunks` validating the 12-byte glTF v2 GLB header, checked `usize` chunk offsets/lengths, required leading JSON chunk, and optional BIN chunk.
+- `crates/assets3d/src/schema.rs`: added `JsonDecimal` (`Box<RawValue>` preserving raw JSON numbers for exact `Fx::from_decimal` / `decimal_scaled` Q2.30 conversion without floats) and glTF 2.0 + Arcilla schema DTOs (`GlbJsonRoot`, `asset.extras.renderForward`, `scenes[].extras`, `node.{matrix,extras}`, `mesh.extras.targetNames`, `primitive.{indices,extras}`, and `accessor.{bufferView,sparse}`).
+- `crates/assets3d/tests/glb_wire.rs`: tests rejecting bad magic, truncated headers, missing JSON chunk, and chunk overflow, plus parsing Arcilla decimals and extras without floats.
+
+Red check before implementation: `cargo test -p assets3d --test glb_wire` failed on missing `Asset3dError`, `JsonDecimal`, and `parse_glb_chunks`.
+
+Results: `cargo test -p assets3d --locked` (`2 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff across `crates/*/src/**` is 282 lines (`lib.rs` 9, `schema.rs` 187, `wire.rs` 86), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: `--allow-new-member assets3d`.
+
 
 
 

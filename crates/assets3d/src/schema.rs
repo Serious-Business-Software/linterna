@@ -1,0 +1,187 @@
+use crate::wire::Asset3dError;
+use fixed::{Fx, ParseFxError, decimal_scaled};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::value::RawValue;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Serialize)]
+pub struct JsonDecimal(pub Box<RawValue>);
+
+impl Clone for JsonDecimal {
+    fn clone(&self) -> Self {
+        Self(RawValue::from_string(self.0.get().to_owned()).expect("valid json decimal"))
+    }
+}
+impl PartialEq for JsonDecimal {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.get() == other.0.get()
+    }
+}
+impl Eq for JsonDecimal {}
+impl<'de> Deserialize<'de> for JsonDecimal {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Box::<RawValue>::deserialize(deserializer)?;
+        if !raw
+            .get()
+            .starts_with(|c: char| c == '-' || c.is_ascii_digit())
+        {
+            return Err(serde::de::Error::custom("expected JSON number"));
+        }
+        Ok(Self(raw))
+    }
+}
+impl JsonDecimal {
+    pub fn as_str(&self) -> &str {
+        self.0.get()
+    }
+    fn map_err(&self, e: ParseFxError) -> Asset3dError {
+        let s = self.0.get().to_owned();
+        match e {
+            ParseFxError::OutOfRange => Asset3dError::DecimalOutOfRange(s),
+            _ => Asset3dError::InvalidDecimal(s),
+        }
+    }
+    pub fn to_fx(&self) -> Result<Fx, Asset3dError> {
+        Fx::from_decimal(self.0.get()).map_err(|e| self.map_err(e))
+    }
+    pub fn to_q30(&self) -> Result<i32, Asset3dError> {
+        let v = decimal_scaled(self.0.get(), 1 << 30).map_err(|e| self.map_err(e))?;
+        i32::try_from(v).map_err(|_| Asset3dError::DecimalOutOfRange(self.0.get().to_owned()))
+    }
+}
+
+fn default_mode() -> u32 {
+    4
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbJsonRoot {
+    pub asset: GlbAsset,
+    pub scene: Option<u32>,
+    pub scenes: Vec<GlbScene>,
+    pub nodes: Vec<GlbNode>,
+    pub meshes: Vec<GlbMesh>,
+    pub buffer_views: Vec<GlbBufferView>,
+    pub accessors: Vec<GlbAccessor>,
+    pub extensions_used: Vec<String>,
+    pub extensions_required: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbAsset {
+    pub version: String,
+    pub extras: Option<GlbForwardExtras>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbForwardExtras {
+    pub render_forward: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbScene {
+    pub nodes: Vec<u32>,
+    pub extras: Option<GlbForwardExtras>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbNode {
+    pub name: Option<String>,
+    pub children: Vec<u32>,
+    pub mesh: Option<u32>,
+    pub translation: Option<[JsonDecimal; 3]>,
+    pub rotation: Option<[JsonDecimal; 4]>,
+    pub scale: Option<[JsonDecimal; 3]>,
+    pub matrix: Option<[JsonDecimal; 16]>,
+    pub extras: Option<GlbNodeExtras>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbNodeExtras {
+    pub render_landmark: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbMesh {
+    pub name: Option<String>,
+    pub primitives: Vec<GlbPrimitive>,
+    pub extras: Option<GlbMeshExtras>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbMeshExtras {
+    pub target_names: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlbPrimitive {
+    #[serde(default)]
+    pub attributes: BTreeMap<String, u32>,
+    pub indices: Option<u32>,
+    #[serde(default = "default_mode")]
+    pub mode: u32,
+    #[serde(default)]
+    pub targets: Vec<BTreeMap<String, u32>>,
+    pub extras: Option<GlbPrimitiveExtras>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbPrimitiveExtras {
+    pub render_part_name: Option<String>,
+    pub render_part_order: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbBufferView {
+    pub buffer: u32,
+    pub byte_offset: u32,
+    pub byte_length: u32,
+    pub byte_stride: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbAccessor {
+    pub buffer_view: Option<u32>,
+    pub byte_offset: u32,
+    pub component_type: u32,
+    pub normalized: bool,
+    pub count: u32,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub sparse: Option<GlbAccessorSparse>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbAccessorSparse {
+    pub count: u32,
+    pub indices: GlbSparseIndices,
+    pub values: GlbSparseValues,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbSparseIndices {
+    pub buffer_view: u32,
+    pub byte_offset: u32,
+    pub component_type: u32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbSparseValues {
+    pub buffer_view: u32,
+    pub byte_offset: u32,
+}
