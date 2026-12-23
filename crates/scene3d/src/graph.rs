@@ -58,6 +58,8 @@ pub enum Scene3dError {
     Cycle { node: Node3dId, parent: Node3dId },
     #[error("scene3d node id space exhausted")]
     Capacity,
+    #[error("{0}")]
+    Format(String),
 }
 
 /// One node in a [`Scene3d`].

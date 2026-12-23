@@ -12932,3 +12932,11 @@ Created `crates/scene3d` (`#![forbid(unsafe_code)]`, `[lints] workspace = true`,
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`3 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` lines added: 298 (`crates/scene3d/src/graph.rs` 292, `crates/scene3d/src/lib.rs` 6).
 
 Gate flags: `--allow-new-member scene3d`.
+
+### Step `[S3-2a]` - Add `.scene3d.json` schema, exact decimal parser, and RFC 6901 overrides
+
+Added `crates/scene3d/src/format.rs` with `DecimalFx` (exact dyadic terminating decimal serialization and `Fx::from_decimal` string/integer parsing with zero floats), `.scene3d.json` schema types (`PrimitiveKind`, `LightKindDoc`, `NodePayload`, `ColliderKindDoc`, `MaterialDoc`, `SceneNodeDoc`, `NodeMeta`, `Scene3dDoc`), duplicate-key and `'/'`/`'~'` node-name validation inside `deserialize_nodes`, `Scene3dDoc::from_json_str`, and RFC 6901 `Scene3dDoc::apply_overrides`. Added `Scene3dError::Format` in `crates/scene3d/src/graph.rs` and exports in `crates/scene3d/src/lib.rs`. Verified red compile failure on parent `c3c74e80` (`unresolved import scene3d::format`) in `crates/scene3d/tests/format_doc.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`5 passed; 0 failed` across `format_doc` and `graph`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 255 lines (`format.rs` +248, `lib.rs` +5, `graph.rs` +2).
+
+Gate flags: none.
