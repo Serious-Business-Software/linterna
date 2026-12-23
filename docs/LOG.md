@@ -12696,3 +12696,15 @@ First failing test: `crates/render_core/tests/frame3d_interp.rs` (`CARGO_INCREME
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render_core -p port --features d3` passed (`port`: 21 passed across 6 test binaries; `render_core`: 12 passed across 6 test binaries including 3 in `frame3d_interp`), `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render_core -p port` passed, `cargo check --workspace --all-targets` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render_core -p port --features d3 --lib --test frame3d_interp -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 298 lines (`frame3d.rs` +260, `game_frame.rs` +29/-2, `lib.rs` +2, `plans.rs` +5).
 
 Gate flags: `--allow-protected-edits crates/render_core/tests/frame3d_interp.rs` (`frame3d_interp.rs` uses `#![cfg(feature = "d3")]`).
+
+## [R3-5a] Add Renderer3d GPU primitive caches and Depth24Plus attachment state
+
+Plan: declare opt-in feature `d3 = ["render_core/d3"]` in `crates/render/Cargo.toml`, expose `#[cfg(feature = "d3")] pub mod d3;` in `crates/render/src/lib.rs`, and implement `crates/render/src/d3/{mod,pipelines}.rs` (`Renderer3d`, `GpuMesh3d`, `CameraUniform3d`, `LightsEnvUniform3d`, `DrawUniform3d`, `vertex_layout_3d`, and `upload_mesh`), pre-uploading triangle and deduplicated `LineList` wireframe edge caches for all 7 `Primitive3d` variants, creating portable frame/dynamic-draw bind group layouts (`<= 2` bind groups, 4 vertex `@location`s), and lazily allocating `Depth24Plus` on `ensure_depth`.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_pipeline_init.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_pipeline_init::`), failing on `feat/3d-roadmap` (`15c31563`) with exit code 101 (`error: the package 'render' does not contain this feature: d3`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_pipeline_init::` passed (`1 passed; 0 failed`), `cargo test -p render --features d3` passed (`455 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 221 lines (`d3/mod.rs` +4, `d3/pipelines.rs` +215, `lib.rs` +2).
+
+Gate flags: `--allow-protected-edits crates/render/Cargo.toml --allow-protected-edits crates/render/tests/d3_pipeline_init.rs` (`Cargo.toml` adds `[features] d3 = ["render_core/d3"]`; `d3_pipeline_init.rs` uses `#![cfg(feature = "d3")]`).

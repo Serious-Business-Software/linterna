@@ -66,6 +66,8 @@ mod color_matrix_passes_the_portable_profile;
 mod composer_draws_through_the_scene_texture;
 #[path = "../custom_post_passes_read_their_parameters_and_textures.rs"]
 mod custom_post_passes_read_their_parameters_and_textures;
+#[path = "../d3_pipeline_init.rs"]
+mod d3_pipeline_init;
 #[path = "../describe_screen.rs"]
 mod describe_screen;
 #[path = "../describe_text.rs"]

@@ -8,6 +8,8 @@ pub mod chain;
 pub mod clip;
 pub mod compare;
 pub mod compose;
+#[cfg(feature = "d3")]
+pub mod d3;
 pub mod from_sim;
 pub mod gpu;
 mod light;

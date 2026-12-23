@@ -1,0 +1,215 @@
+//! GPU uniform layouts, 7-primitive vertex/index/edge caches, and lazy `Depth24Plus` state.
+
+use crate::gpu::Gpu;
+use fixed::Fx;
+use game::d3::Primitive3d;
+use render_core::mesh3d_gen::{GeneratedMesh3d, Vertex3d, generate_primitive_mesh};
+use std::collections::{BTreeSet, HashMap};
+use std::mem::size_of;
+use std::num::NonZeroU64;
+use wgpu::util::{BufferInitDescriptor, DeviceExt};
+use wgpu::{
+    BindGroup, BindGroupEntry as Bge, BindGroupLayout, Buffer, BufferUsages as Usages,
+    PipelineLayout, ShaderStages as Stages, Texture, TextureFormat, TextureView,
+};
+
+const INITIAL_DRAWS: usize = 64;
+const DRAW_STRIDE: u64 = 256;
+const VERT_ATTRS: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4];
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct CameraUniform3d {
+    pub view_proj: [[f32; 4]; 4],
+    pub cam_rot: [[f32; 4]; 4],
+    pub params: [f32; 4],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct LightsEnvUniform3d {
+    pub dir_hemi: [[f32; 4]; 4],
+    pub point_pos: [[f32; 4]; 8],
+    pub point_color: [[f32; 4]; 8],
+    pub fog_sky: [[f32; 4]; 4],
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct DrawUniform3d {
+    pub model: [[f32; 4]; 4],
+    pub normal_cols: [[f32; 4]; 3],
+    pub base_color: [f32; 4],
+    pub emissive: [f32; 4],
+    pub params: [f32; 4],
+    pub _pad: [[f32; 4]; 6],
+}
+pub struct GpuMesh3d {
+    pub vertex_buffer: Buffer,
+    pub index_buffer: Buffer,
+    pub index_count: u32,
+    pub edge_buffer: Buffer,
+    pub edge_count: u32,
+}
+pub struct Renderer3d {
+    pub color_format: TextureFormat,
+    depth: Option<([u32; 2], Texture, TextureView)>,
+    primitives: HashMap<Primitive3d, GpuMesh3d>,
+    pub camera_buf: Buffer,
+    pub lights_buf: Buffer,
+    pub draw_buf: Buffer,
+    pub draw_capacity: usize,
+    pub frame_layout: BindGroupLayout,
+    pub draw_layout: BindGroupLayout,
+    pub frame_group: BindGroup,
+    pub draw_group: BindGroup,
+    pub pipeline_layout: PipelineLayout,
+}
+
+pub fn vertex_layout_3d() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: size_of::<Vertex3d>() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &VERT_ATTRS,
+    }
+}
+pub fn upload_mesh(dev: &wgpu::Device, label: &str, mesh: &GeneratedMesh3d) -> GpuMesh3d {
+    let mut edges = BTreeSet::new();
+    for t in mesh.indices.chunks_exact(3) {
+        for [a, b] in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] {
+            edges.insert([a.min(b), a.max(b)]);
+        }
+    }
+    let edge_idx: Vec<u16> = edges.into_iter().flat_map(|e| e.into_iter()).collect();
+    let mk = |contents, usage| {
+        dev.create_buffer_init(&BufferInitDescriptor {
+            label: Some(label),
+            contents,
+            usage,
+        })
+    };
+    GpuMesh3d {
+        vertex_buffer: mk(bytemuck::cast_slice(&mesh.vertices), Usages::VERTEX),
+        index_buffer: mk(bytemuck::cast_slice(&mesh.indices), Usages::INDEX),
+        index_count: mesh.indices.len() as u32,
+        edge_buffer: mk(bytemuck::cast_slice(&edge_idx), Usages::INDEX),
+        edge_count: edge_idx.len() as u32,
+    }
+}
+impl Renderer3d {
+    pub fn new(gpu: &Gpu, color_format: TextureFormat) -> Self {
+        use Primitive3d::*;
+        let dev = &gpu.device;
+        let cap = Capsule {
+            half_height: Fx(65_536),
+            radius: Fx(32_768),
+        };
+        let primitives = [Box, Sphere, cap, Cylinder, Cone, Ramp, Plane]
+            .into_iter()
+            .map(|s| (s, upload_mesh(dev, "prim3d", &generate_primitive_mesh(s))))
+            .collect();
+        let ubo = |l, size| {
+            dev.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(l),
+                size,
+                usage: Usages::UNIFORM | Usages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let camera_buf = ubo("d3_camera", size_of::<CameraUniform3d>() as u64);
+        let lights_buf = ubo("d3_lights", size_of::<LightsEnvUniform3d>() as u64);
+        let draw_buf = ubo("d3_draws", INITIAL_DRAWS as u64 * DRAW_STRIDE);
+        let vf = Stages::VERTEX_FRAGMENT;
+        let ent = |binding, visibility, has_dynamic_offset| {
+            let ty = wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset,
+                min_binding_size: None,
+            };
+            wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility,
+                ty,
+                count: None,
+            }
+        };
+        let frame_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d3_frame_layout"),
+            entries: &[ent(0, vf, false), ent(1, Stages::FRAGMENT, false)],
+        });
+        let draw_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d3_draw_layout"),
+            entries: &[ent(0, vf, true)],
+        });
+        let bge = |binding, resource| Bge { binding, resource };
+        let frame_group = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d3_frame_group"),
+            layout: &frame_layout,
+            entries: &[
+                bge(0, camera_buf.as_entire_binding()),
+                bge(1, lights_buf.as_entire_binding()),
+            ],
+        });
+        let draw_res = wgpu::BufferBinding {
+            buffer: &draw_buf,
+            offset: 0,
+            size: NonZeroU64::new(DRAW_STRIDE),
+        };
+        let draw_group = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d3_draw_group"),
+            layout: &draw_layout,
+            entries: &[bge(0, wgpu::BindingResource::Buffer(draw_res))],
+        });
+        let pipeline_layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d3_pipeline_layout"),
+            bind_group_layouts: &[Some(&frame_layout), Some(&draw_layout)],
+            immediate_size: 0,
+        });
+        Self {
+            color_format,
+            depth: None,
+            primitives,
+            camera_buf,
+            lights_buf,
+            draw_buf,
+            draw_capacity: INITIAL_DRAWS,
+            frame_layout,
+            draw_layout,
+            frame_group,
+            draw_group,
+            pipeline_layout,
+        }
+    }
+
+    pub fn has_depth_allocation(&self) -> bool {
+        self.depth.is_some()
+    }
+    pub fn primitive_mesh(&mut self, gpu: &Gpu, shape: Primitive3d) -> &GpuMesh3d {
+        self.primitives
+            .entry(shape)
+            .or_insert_with(|| upload_mesh(&gpu.device, "prim3d", &generate_primitive_mesh(shape)))
+    }
+    pub fn ensure_depth(&mut self, gpu: &Gpu, size: [u32; 2]) -> &TextureView {
+        let sz = [size[0].max(1), size[1].max(1)];
+        if self.depth.as_ref().is_some_and(|d| d.0 == sz) {
+            return &self.depth.as_ref().expect("checked").2;
+        }
+        let size = wgpu::Extent3d {
+            width: sz[0],
+            height: sz[1],
+            depth_or_array_layers: 1,
+        };
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d3_depth"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: TextureFormat::Depth24Plus,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        self.depth = Some((sz, tex, view));
+        &self.depth.as_ref().expect("just set").2
+    }
+}
