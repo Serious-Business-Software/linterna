@@ -113,6 +113,18 @@ A game in its own repository serves these same commands over its own catalog: it
  "description": "14 draw items; id 1: x 496.75..497.25, y 518.00..521.00; id 2: x 526.75..527.25, y 508.24..511.24; ..."}
 ```
 
+### inspect_3d
+
+Queries exact pixel picks (`draw_id`, `world_pos`, `depth`, `normal`) and per-target visibility (`bbox`, `projected_pixels`, `visible_pixels`, `visible_fraction`, and ranked `blockers`) on the current frame (`size` defaults to `[320, 180]`, optional `camera_3d` overrides the camera). When called on a pure-2D session with no 3D content, it returns `has_3d: false` with `hit: null` picks and an empty `visibility` list.
+
+```json
+{"command": "inspect_3d", "session": "s1", "pixels": [[160, 90]], "targets": [1]}
+```
+
+```json
+{"response": "inspected_3d", "tick": 600, "has_3d": false, "size": [320, 180], "picks": [{"pixel": [160, 90], "hit": null}], "visibility": []}
+```
+
 ### fork
 
 Copies a session, history included, into a new independent session at the same tick, so you can try two things from one moment.

@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use crate::files::{CAPTURE_DIR, FileRoot, prepare_capture_dir, write_new, write_replay};
 use crate::overrides::apply_overrides;
 use crate::pointer::lookup;
-use crate::spatial3d::{CaptureCamera3d, CapturePassArg, render_capture_3d};
+use crate::spatial3d::{CaptureCamera3d, CapturePassArg, inspect_session_3d, render_capture_3d};
 use crate::{
     AgentError, BotInfo, Command, DynSession, ErrorCode, GameEntry, GameInfo, MAX_SEEK_TICK,
     MAX_SESSIONS, MAX_STEP_TICKS, Registry, Response, StepInputs, UiRejected,
@@ -290,6 +290,23 @@ impl Engine {
                 camera_3d,
                 pass,
             } => self.capture(&session, dir, size, camera_3d, pass),
+            Command::Inspect3d {
+                session,
+                size,
+                camera_3d,
+                pixels,
+                targets,
+            } => {
+                let i = self.index_of(&session)?;
+                inspect_session_3d(
+                    &mut self.capturer,
+                    self.sessions[i].1.as_ref(),
+                    size,
+                    camera_3d.as_ref(),
+                    &pixels,
+                    &targets,
+                )
+            }
             Command::Goals {
                 action,
                 path,

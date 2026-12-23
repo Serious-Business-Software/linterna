@@ -18,7 +18,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 /// Each command's tool name and the response tag it answers with.
-const TOOLS: [(&str, &str); 18] = [
+const TOOLS: [(&str, &str); 19] = [
     ("games", "games"),
     ("schema", "schema"),
     ("open", "opened"),
@@ -26,6 +26,7 @@ const TOOLS: [(&str, &str); 18] = [
     ("seek", "tick"),
     ("state", "state"),
     ("capture", "captured"),
+    ("inspect_3d", "inspected_3d"),
     ("hash", "tick"),
     ("fork", "opened"),
     ("save", "saved"),
@@ -351,6 +352,17 @@ fn summary(r: &Response) -> String {
             report.display()
         ),
         Response::Queried { summary, .. } => summary.clone(),
+        Response::Inspected3d {
+            tick,
+            has_3d,
+            picks,
+            visibility,
+            ..
+        } => format!(
+            "inspect_3d tick {tick}: has_3d={has_3d}, {} picks, {} targets",
+            picks.len(),
+            visibility.len()
+        ),
     }
 }
 

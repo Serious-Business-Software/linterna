@@ -56,6 +56,8 @@ mod goals_command;
 mod goals_tick_cap;
 #[path = "../inputs_unknown_fields.rs"]
 mod inputs_unknown_fields;
+#[path = "../inspect_3d.rs"]
+mod inspect_3d;
 #[path = "../mouse_inputs_parse.rs"]
 mod mouse_inputs_parse;
 #[path = "../os9_session_cap.rs"]

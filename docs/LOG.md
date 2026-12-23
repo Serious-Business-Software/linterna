@@ -12989,4 +12989,13 @@ Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 ca
 
 Gate flags: none.
 
+### Step `[S3-5]` - Add `inspect_3d` agent command and MCP tool with occlusion reports
+
+Implemented `crates/agent/src/spatial3d/inspect.rs` (`PixelHit3d`, `PixelPick3d`, `Blocker3d`, `TargetVisibility3d`, and `inspect_session_3d`), added `Command::Inspect3d` (`#[serde(rename = "inspect_3d")]`) and `Response::Inspected3d` (`#[serde(rename = "inspected_3d")]`) in `crates/agent/src/command.rs`, registered `"inspect_3d"` in `crates/agent/src/parse.rs` (`19` commands) and `crates/app/src/mcp.rs` (`19` MCP tools), wired dispatch in `crates/agent/src/engine.rs`, documented the command with a 2D-safe `pong` example in `docs/AGENT-INTERFACE.md`, and updated the command/response/tool counts (`18/15 -> 19/16`, `18 -> 19`) in `crates/agent/tests/ui_command_count.rs`, `crates/agent/tests/branch_command.rs`, and `crates/app/tests/mcp_ui_tool.rs`. Verified red compile failure on parent `ef0456dc` (`no variant named Inspect3d / Inspected3d`) in `crates/agent/tests/inspect_3d.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p agent --all-features` passed (`177 passed; 0 failed`), `cargo test -p app --all-features` passed (`268 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 284 changed lines (`279` added, `5` deleted: `spatial3d/inspect.rs` +206, `command.rs` +20, `parse.rs` +20/-3, `engine.rs` +18/-1, `mcp.rs` +13/-1, `spatial3d/mod.rs` +2).
+
+Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/agent/tests/branch_command.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs`.
+
+
 

@@ -58,6 +58,17 @@ pub enum Command {
         dir: Option<PathBuf>,
         size: [u32; 2],
     },
+    /// Inspect 3D pixels (hit draw id, world position, depth, normal) and target visibility/occlusion.
+    #[serde(rename = "inspect_3d")]
+    Inspect3d {
+        session: String,
+        size: Option<[u32; 2]>,
+        camera_3d: Option<crate::spatial3d::CaptureCamera3d>,
+        #[serde(default)]
+        pixels: Vec<[u32; 2]>,
+        #[serde(default)]
+        targets: Vec<u32>,
+    },
     /// A session's tick and state hash.
     Hash { session: String },
     /// Copy a session into a new, independent one.
@@ -332,5 +343,14 @@ pub enum Response {
         to: u32,
         results: Vec<crate::query::QueryResult>,
         summary: String,
+    },
+    /// The answer to `inspect_3d`: pixel picks and target visibility/blocker reports.
+    #[serde(rename = "inspected_3d")]
+    Inspected3d {
+        tick: u32,
+        has_3d: bool,
+        size: [u32; 2],
+        picks: Vec<crate::spatial3d::PixelPick3d>,
+        visibility: Vec<crate::spatial3d::TargetVisibility3d>,
     },
 }
