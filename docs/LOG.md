@@ -13047,6 +13047,19 @@ Results: `cargo test -p assets3d --locked` (`2 passed; 0 failed`), `cargo test -
 
 Gate flags: `--allow-new-member assets3d`.
 
+### [A3-1b1] Add checked GLB accessor decoder and sparse/IEEE-754 bounds check
+
+Implemented float-free accessor validation and dense/omitted/sparse decoding in `crates/assets3d`:
+- `crates/assets3d/src/wire.rs`: added typed validation error variants (`BufferBoundsOverflow`, `NodeCycle`, `NonFiniteVertex`, `IndexOutOfBounds`, `InvalidTriangleCount`, `NonUnitQuaternion`, `InvalidAccessor`).
+- `crates/assets3d/src/accessor.rs` & `crates/assets3d/src/lib.rs`: added `ParsedGlb::from_chunks`, checked `bufferView` and `accessor` stride/offset/length validation (including `accessor.sparse` `5121`/`5123`/`5125` indices and sparse index bounds `< accessor.count`), `read_accessor_bytes`, `read_indices`, `read_f32_words`, and `read_vec3_fx` via `fixed::ieee754_u32_to_fx`.
+- `crates/assets3d/tests/glb_accessors.rs`: tests rejecting `bufferView` `byteOffset + byteLength` overflow and out-of-bounds sparse indices while decoding omitted-`bufferView` zero-initialized + `sparse` `VEC3` `Fx` vectors and `u16` indices.
+
+Red check before implementation: `cargo test -p assets3d --test glb_accessors` failed on missing `ParsedGlb` and error variants.
+
+Results: `cargo test -p assets3d --locked` (`3 passed; 0 failed` across `glb_wire` and `glb_accessors`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `8c7a14e6` is 247 changed lines (`accessor.rs` +231, `wire.rs` +14, `lib.rs` +2), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 

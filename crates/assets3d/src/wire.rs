@@ -28,6 +28,20 @@ pub enum Asset3dError {
     InvalidDecimal(String),
     #[error("decimal out of range: {0}")]
     DecimalOutOfRange(String),
+    #[error("buffer view or accessor bounds overflow")]
+    BufferBoundsOverflow,
+    #[error("node hierarchy contains a cycle")]
+    NodeCycle,
+    #[error("vertex position is NaN or infinite")]
+    NonFiniteVertex,
+    #[error("index out of bounds")]
+    IndexOutOfBounds,
+    #[error("invalid triangle count")]
+    InvalidTriangleCount,
+    #[error("node rotation is not unit length")]
+    NonUnitQuaternion,
+    #[error("invalid accessor: {0}")]
+    InvalidAccessor(&'static str),
 }
 
 #[derive(Clone, Debug)]
