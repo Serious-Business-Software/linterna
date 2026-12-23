@@ -48,6 +48,14 @@ pub enum Asset3dError {
     InvalidForward(String),
     #[error("too many equipment groups ({count} exceeds 64)")]
     TooManyEquipmentGroups { count: usize },
+    #[error("unsupported required extension: {0}")]
+    UnsupportedRequiredExtension(String),
+    #[error("unsupported optional extension in strict mode: {0}")]
+    UnsupportedUsedExtension(String),
+    #[error("invalid PNG texture: {0}")]
+    InvalidTexture(String),
+    #[error("too many morph targets ({count} exceeds 256)")]
+    TooManyMorphTargets { count: usize },
 }
 
 #[derive(Clone, Debug)]

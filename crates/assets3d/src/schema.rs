@@ -65,10 +65,14 @@ pub struct GlbJsonRoot {
     pub scenes: Vec<GlbScene>,
     pub nodes: Vec<GlbNode>,
     pub meshes: Vec<GlbMesh>,
+    pub materials: Vec<GlbMaterial>,
+    pub textures: Vec<GlbTexture>,
+    pub images: Vec<GlbImage>,
     pub buffer_views: Vec<GlbBufferView>,
     pub accessors: Vec<GlbAccessor>,
     pub extensions_used: Vec<String>,
     pub extensions_required: Vec<String>,
+    pub extensions: Option<GlbRootExtensions>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -145,6 +149,7 @@ pub struct GlbPrimitive {
     #[serde(default)]
     pub attributes: BTreeMap<String, u32>,
     pub indices: Option<u32>,
+    pub material: Option<u32>,
     #[serde(default = "default_mode")]
     pub mode: u32,
     #[serde(default)]
@@ -202,4 +207,109 @@ pub struct GlbSparseIndices {
 pub struct GlbSparseValues {
     pub buffer_view: u32,
     pub byte_offset: u32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbMaterial {
+    pub name: Option<String>,
+    pub pbr_metallic_roughness: Option<GlbPbrMetallicRoughness>,
+    pub normal_texture: Option<GlbTextureInfo>,
+    pub occlusion_texture: Option<GlbTextureInfo>,
+    pub emissive_texture: Option<GlbTextureInfo>,
+    pub emissive_factor: Option<[JsonDecimal; 3]>,
+    pub alpha_mode: Option<String>,
+    pub alpha_cutoff: Option<JsonDecimal>,
+    pub double_sided: bool,
+    pub extensions: Option<GlbMaterialExtensions>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbPbrMetallicRoughness {
+    pub base_color_factor: Option<[JsonDecimal; 4]>,
+    pub base_color_texture: Option<GlbTextureInfo>,
+    pub metallic_factor: Option<JsonDecimal>,
+    pub roughness_factor: Option<JsonDecimal>,
+    pub metallic_roughness_texture: Option<GlbTextureInfo>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbTextureInfo {
+    pub index: u32,
+    pub tex_coord: u32,
+    pub scale: Option<JsonDecimal>,
+    pub strength: Option<JsonDecimal>,
+    pub extensions: Option<GlbTextureExtensions>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbTexture {
+    pub sampler: Option<u32>,
+    pub source: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbImage {
+    pub buffer_view: Option<u32>,
+    pub mime_type: Option<String>,
+    pub uri: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbMaterialExtensions {
+    #[serde(rename = "KHR_materials_emissive_strength")]
+    pub emissive_strength: Option<GlbEmissiveStrengthExt>,
+    #[serde(rename = "KHR_materials_unlit")]
+    pub unlit: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbEmissiveStrengthExt {
+    pub emissive_strength: Option<JsonDecimal>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbTextureExtensions {
+    #[serde(rename = "KHR_texture_transform")]
+    pub texture_transform: Option<GlbTextureTransformExt>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbTextureTransformExt {
+    pub offset: Option<[JsonDecimal; 2]>,
+    pub rotation: Option<JsonDecimal>,
+    pub scale: Option<[JsonDecimal; 2]>,
+    pub tex_coord: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbRootExtensions {
+    #[serde(rename = "KHR_lights_punctual")]
+    pub lights_punctual: Option<GlbLightsPunctualRootExt>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbLightsPunctualRootExt {
+    pub lights: Vec<GlbPunctualLightExt>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbPunctualLightExt {
+    pub name: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub color: Option<[JsonDecimal; 3]>,
+    pub intensity: Option<JsonDecimal>,
+    pub range: Option<JsonDecimal>,
 }

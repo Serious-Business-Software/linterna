@@ -13097,6 +13097,19 @@ Results: `cargo test -p assets3d --locked` (`7 passed; 0 failed` across 5 integr
 
 Gate flags: none.
 
+### [A3-3a] Decode glTF PNG textures and enforce extension policy
+
+Added glTF material/texture/extension schema DTOs, PNG texture decoding, and extension/punctual-light handling in `crates/assets3d`:
+- `crates/assets3d/src/schema.rs` & `crates/assets3d/src/wire.rs`: added `GlbMaterial`, `GlbPbrMetallicRoughness`, `GlbTextureInfo`, `GlbTexture`, `GlbImage`, `KHR_materials_emissive_strength`, `KHR_materials_unlit`, `KHR_texture_transform`, `KHR_lights_punctual` schema DTOs, and typed error variants (`UnsupportedRequiredExtension`, `UnsupportedUsedExtension`, `InvalidTexture`, `TooManyMorphTargets`).
+- `crates/assets3d/src/material.rs` & `crates/assets3d/src/lib.rs`: added `DecodedTexture3d` (`png::Decoder` validating dimensions `1..=4096` and expanding to 8-bit RGBA), `PunctualLightAsset3d`, `ImportDiagnostics`, and `extract_textures_and_diagnostics` (rejecting unsupported `extensionsRequired` by name, degrading optional `extensionsUsed` unless `strict_extensions` is set).
+- `crates/assets3d/tests/textures_and_extensions.rs`: tests PNG texture decoding, corrupt PNG rejection, `KHR_lights_punctual`, optional extension degradation vs strict mode, and `EXT_meshopt_compression` rejection.
+
+Red check before implementation: `cargo test -p assets3d --test textures_and_extensions` failed on missing `extract_textures_and_diagnostics` and error variants.
+
+Results: `cargo test -p assets3d --locked` (`8 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `bfe4322b` is 260 changed lines (`material.rs` +138, `schema.rs` +110, `wire.rs` +8, `lib.rs` +4), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 
