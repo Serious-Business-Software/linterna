@@ -12732,3 +12732,15 @@ First failing test: `crates/render/tests/d3_pbr_and_toon.rs` (`CARGO_INCREMENTAL
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_` passed (`3 passed; 0 failed`), `cargo test -p render --features d3` passed (`457 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 170 lines (`d3/mod.rs` +90/-6, `d3/pipelines.rs` +2, `d3/shaders.wgsl` +66/-6).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_pbr_and_toon.rs` (`d3_pbr_and_toon.rs` uses `#![cfg(feature = "d3")]`).
+
+## [R3-6b] Add 3D sky pass, atmospheric fog, and portable AgX/ACES tonemapping
+
+Plan: add `crates/render/src/d3/tonemap.wgsl` (`TONEMAP_3D_WGSL`, GLSL ES 3.00 portable fullscreen HDR-to-sRGB resolve supporting `Tonemap3d::{Agx, Aces, None}`), add `vs_sky`/`fs_sky` fullscreen gradient sky pass and `apply_fog` exponential distance/height fog in `crates/render/src/d3/shaders.wgsl`, extend `Renderer3d` in `crates/render/src/d3/pipelines.rs` with lazy HDR `effect_format` render target allocation (`ensure_hdr`), `sky_pipe` (`DepthCompare::Always`, read-only depth), and `tonemap_pipe`, and update `crates/render/src/d3/mod.rs` to compute inverse projection ray scales, upload `fog_sky[0..5]` from `Environment3d`, draw sky + 3D meshes into HDR, and resolve into the composer target.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_sky_fog_tonemap.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_sky_fog_tonemap::`), failing on `feat/3d-roadmap` (`198fa5f5`) with exit code 101 (`error[E0432]: unresolved import render::d3::TONEMAP_3D_WGSL`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_` passed (`4 passed; 0 failed`), `cargo test -p render --features d3` passed (`458 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 270 lines (`d3/pipelines.rs` +121/-7, `d3/mod.rs` +65/-12, `d3/shaders.wgsl` +33/-4, `d3/tonemap.wgsl` +28).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_sky_fog_tonemap.rs` (`d3_sky_fog_tonemap.rs` uses `#![cfg(feature = "d3")]`).

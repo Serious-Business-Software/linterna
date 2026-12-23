@@ -5,7 +5,7 @@ struct LightsEnvUniform {
     point_color: array<vec4<f32>, 8>,
     spot_dir: array<vec4<f32>, 8>,
     spot_extra: array<vec4<f32>, 8>,
-    fog_sky: array<vec4<f32>, 4>,
+    fog_sky: array<vec4<f32>, 5>,
 }
 struct DrawUniform {
     model: mat4x4<f32>,
@@ -55,15 +55,43 @@ fn eval_light(
     let kd = (vec3<f32>(1.0) - fres) * (1.0 - metal);
     return (kd * albedo / 3.14159265 + spec) * rad * ndl;
 }
+struct SkyOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) ray_dir: vec3<f32>,
+}
+@vertex
+fn vs_sky(@builtin(vertex_index) vi: u32) -> SkyOut {
+    let ndc = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u)) * 2.0 - 1.0;
+    let ray = (cam.cam_rot * vec4<f32>(ndc.x * cam.params.x, ndc.y * cam.params.y, -1.0, 0.0)).xyz;
+    return SkyOut(vec4<f32>(ndc, 1.0, 1.0), ray);
+}
+@fragment
+fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
+    if (env.fog_sky[1].w < 0.5) { return vec4<f32>(env.fog_sky[2].rgb, 1.0); }
+    let dy = normalize(in.ray_dir).y;
+    let sky = select(
+        mix(env.fog_sky[3].rgb, env.fog_sky[4].rgb, smoothstep(0.0, 0.45, -dy)),
+        mix(env.fog_sky[3].rgb, env.fog_sky[2].rgb, smoothstep(0.0, 0.45, dy)),
+        dy >= 0.0,
+    );
+    return vec4<f32>(sky, 1.0);
+}
+fn apply_fog(rgb: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
+    let dens = env.fog_sky[0].w;
+    if (dens <= 0.0) { return rgb; }
+    let fd = max(length(wp) - env.fog_sky[1].x, 0.0);
+    let hf = exp(-max(wp.y, 0.0) * max(env.fog_sky[1].y, 0.0));
+    return mix(rgb, env.fog_sky[0].rgb, clamp(1.0 - exp(-dens * fd * hf), 0.0, 1.0));
+}
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let albedo = draw.base_color.rgb;
-    if (draw.params.w > 1.5) { return vec4<f32>(albedo + draw.emissive.rgb, draw.base_color.a); }
+    if (draw.params.w > 1.5) { return vec4<f32>(apply_fog(albedo + draw.emissive.rgb, in.world_pos), draw.base_color.a); }
     let n = normalize(in.world_n);
     if (env.dir_hemi[0].w < 0.5 && env.dir_hemi[3].w < 0.5) {
         let amb = env.dir_hemi[2].rgb * env.dir_hemi[2].w;
         let ndl = max(dot(n, normalize(vec3<f32>(0.35, 0.75, 0.55))), 0.0);
-        return vec4<f32>(albedo * (amb + vec3<f32>(0.25 * ndl)) + draw.emissive.rgb, draw.base_color.a);
+        return vec4<f32>(apply_fog(albedo * (amb + vec3<f32>(0.25 * ndl)) + draw.emissive.rgb, in.world_pos), draw.base_color.a);
     }
     let toon = draw.params.w > 0.5;
     let rough = clamp(draw.params.x, 0.045, 1.0);
@@ -95,5 +123,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let hemi = mix(env.dir_hemi[3].rgb, env.dir_hemi[2].rgb, h_t);
     let rim = select(0.0, select(0.0, 0.12, 1.0 - max(dot(n, v), 0.0) > 0.72), toon);
     let amb = hemi * env.dir_hemi[2].w * albedo * select(1.0 - metal * 0.5, 1.0, toon);
-    return vec4<f32>(lit + amb + vec3<f32>(rim) * albedo + draw.emissive.rgb, draw.base_color.a);
+    let col = apply_fog(lit + amb + vec3<f32>(rim) * albedo + draw.emissive.rgb, in.world_pos);
+    return vec4<f32>(col, draw.base_color.a);
 }

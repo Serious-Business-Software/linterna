@@ -72,6 +72,8 @@ mod d3_pbr_and_toon;
 mod d3_pipeline_init;
 #[path = "../d3_primitives_capture.rs"]
 mod d3_primitives_capture;
+#[path = "../d3_sky_fog_tonemap.rs"]
+mod d3_sky_fog_tonemap;
 #[path = "../describe_screen.rs"]
 mod describe_screen;
 #[path = "../describe_text.rs"]

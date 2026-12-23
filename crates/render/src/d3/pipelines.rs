@@ -16,6 +16,7 @@ use wgpu::{
 const INITIAL_DRAWS: usize = 64;
 pub(super) const DRAW_STRIDE: u64 = 256;
 pub const SHADERS_3D_WGSL: &str = include_str!("shaders.wgsl");
+pub const TONEMAP_3D_WGSL: &str = include_str!("tonemap.wgsl");
 const VERT_ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4];
 
@@ -34,7 +35,7 @@ pub struct LightsEnvUniform3d {
     pub point_color: [[f32; 4]; 8],
     pub spot_dir: [[f32; 4]; 8],
     pub spot_extra: [[f32; 4]; 8],
-    pub fog_sky: [[f32; 4]; 4],
+    pub fog_sky: [[f32; 4]; 5],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -55,7 +56,9 @@ pub struct GpuMesh3d {
 }
 pub struct Renderer3d {
     pub color_format: TextureFormat,
+    pub hdr_format: TextureFormat,
     pub(super) depth: Option<([u32; 2], Texture, TextureView)>,
+    pub(super) hdr: Option<([u32; 2], Texture, TextureView, BindGroup)>,
     pub(super) primitives: HashMap<Primitive3d, GpuMesh3d>,
     pub camera_buf: Buffer,
     pub lights_buf: Buffer,
@@ -68,6 +71,8 @@ pub struct Renderer3d {
     pub pipeline_layout: PipelineLayout,
     pub solid_cull: wgpu::RenderPipeline,
     pub solid_nocull: wgpu::RenderPipeline,
+    pub sky_pipe: wgpu::RenderPipeline,
+    pub tonemap_pipe: wgpu::RenderPipeline,
 }
 
 pub fn vertex_layout_3d() -> wgpu::VertexBufferLayout<'static> {
@@ -169,16 +174,47 @@ impl Renderer3d {
             bind_group_layouts: &[Some(&frame_layout), Some(&draw_layout)],
             immediate_size: 0,
         });
-        let shader = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("d3_shaders"),
-            source: wgpu::ShaderSource::Wgsl(SHADERS_3D_WGSL.into()),
-        });
-        let mk_pipe =
-            |cull| make_solid_pipeline(dev, &pipeline_layout, &shader, color_format, cull);
+        let hdr_format = crate::compose::effect_format(&crate::compose::device_caps(gpu));
+        let mk_sh = |l, s: &str| {
+            dev.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(l),
+                source: wgpu::ShaderSource::Wgsl(s.into()),
+            })
+        };
+        let (sh, tm_sh) = (
+            mk_sh("d3_shaders", SHADERS_3D_WGSL),
+            mk_sh("d3_tm", TONEMAP_3D_WGSL),
+        );
+        let mk_pipe = |cull| make_solid_pipeline(dev, &pipeline_layout, &sh, hdr_format, cull);
         let (solid_cull, solid_nocull) = (mk_pipe(Some(wgpu::Face::Back)), mk_pipe(None));
+        let sky_pipe = make_sky_pipe(dev, &pipeline_layout, &sh, hdr_format);
+        let targets = [Some(color_format.into())];
+        let tonemap_pipe = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("d3_tm"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &tm_sh,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &tm_sh,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         Self {
             color_format,
+            hdr_format,
             depth: None,
+            hdr: None,
             primitives,
             camera_buf,
             lights_buf,
@@ -191,6 +227,8 @@ impl Renderer3d {
             pipeline_layout,
             solid_cull,
             solid_nocull,
+            sky_pipe,
+            tonemap_pipe,
         }
     }
 
@@ -253,6 +291,82 @@ impl Renderer3d {
         self.depth = Some((sz, tex, view));
         &self.depth.as_ref().expect("just set").2
     }
+    pub fn ensure_hdr(&mut self, gpu: &Gpu, size: [u32; 2]) {
+        let sz = [size[0].max(1), size[1].max(1)];
+        if self.hdr.as_ref().is_some_and(|h| h.0 == sz) {
+            return;
+        }
+        let size = wgpu::Extent3d {
+            width: sz[0],
+            height: sz[1],
+            depth_or_array_layers: 1,
+        };
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d3_hdr"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.hdr_format,
+            usage,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&Default::default());
+        let entries = [
+            Bge {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            Bge {
+                binding: 1,
+                resource: self.lights_buf.as_entire_binding(),
+            },
+        ];
+        let bg = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d3_tm_bg"),
+            layout: &self.tonemap_pipe.get_bind_group_layout(0),
+            entries: &entries,
+        });
+        self.hdr = Some((sz, tex, view, bg));
+    }
+}
+
+fn make_sky_pipe(
+    dev: &wgpu::Device,
+    layout: &PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: TextureFormat,
+) -> wgpu::RenderPipeline {
+    let ds = wgpu::DepthStencilState {
+        format: TextureFormat::Depth24Plus,
+        depth_write_enabled: Some(false),
+        depth_compare: Some(wgpu::CompareFunction::Always),
+        stencil: Default::default(),
+        bias: Default::default(),
+    };
+    let targets = [Some(format.into())];
+    dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("d3_sky"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_sky"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_sky"),
+            compilation_options: Default::default(),
+            targets: &targets,
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(ds),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 fn make_solid_pipeline(

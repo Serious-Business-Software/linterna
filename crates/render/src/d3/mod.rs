@@ -5,13 +5,27 @@ pub use pipelines::*;
 
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
-use game::d3::{DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d};
+use game::d3::{DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d, Tonemap3d};
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
 use render_core::game_frame::GameFrame;
 use render_core::palette::srgb_to_linear;
 use wgpu::{
     LoadOp, Operations, RenderPassColorAttachment, RenderPassDepthStencilAttachment, StoreOp,
 };
+
+fn set_vp(pass: &mut wgpu::RenderPass<'_>, vp: [u32; 4]) {
+    if vp[2] > 0 && vp[3] > 0 {
+        pass.set_viewport(
+            vp[0] as f32,
+            vp[1] as f32,
+            vp[2] as f32,
+            vp[3] as f32,
+            0.0,
+            1.0,
+        );
+        pass.set_scissor_rect(vp[0], vp[1], vp[2], vp[3]);
+    }
+}
 
 fn ops<V>(load: LoadOp<V>) -> Operations<V> {
     Operations {
@@ -93,10 +107,18 @@ impl Renderer3d {
             jobs.push((shape, m.double_sided));
         }
         let vp = f3d.viewport_px;
+        let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
+        let p00: f32 = (0..4).map(|k| cvp[k][0] * crot[0][k]).sum();
+        let p11: f32 = (0..4).map(|k| cvp[k][1] * crot[1][k]).sum();
+        let inv = if cvp[3][3] > 0.5 || p00.abs() < 1e-6 || p11.abs() < 1e-6 {
+            [0.0, 0.0]
+        } else {
+            [1.0 / p00, 1.0 / p11]
+        };
         let cam_ubo = CameraUniform3d {
-            view_proj: f3d.camera_view_proj,
-            cam_rot: f3d.camera_rot,
-            params: [vp[2] as f32, vp[3] as f32, 0.0, 0.0],
+            view_proj: cvp,
+            cam_rot: crot,
+            params: [inv[0], inv[1], vp[2] as f32, vp[3] as f32],
         };
         let lights_ubo = pack_lights_env(curr_3d, f3d, &lin);
         self.ensure_draw_capacity(gpu, draws.len().max(1));
@@ -107,14 +129,16 @@ impl Renderer3d {
             wr(&self.draw_buf, bytemuck::cast_slice(&draws));
         }
         self.ensure_depth(gpu, size);
+        self.ensure_hdr(gpu, size);
         let depth_view = &self.depth.as_ref().expect("just ensured").2;
+        let (_, _, hdr_view, tm_group) = self.hdr.as_ref().expect("just ensured");
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
             let ca = RenderPassColorAttachment {
-                view: target,
+                view: hdr_view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: ops(LoadOp::Load),
+                ops: ops(LoadOp::Clear(wgpu::Color::BLACK)),
             };
             let da = RenderPassDepthStencilAttachment {
                 view: depth_view,
@@ -129,12 +153,11 @@ impl Renderer3d {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if vp[2] > 0 && vp[3] > 0 {
-                let f = |v: u32| v as f32;
-                pass.set_viewport(f(vp[0]), f(vp[1]), f(vp[2]), f(vp[3]), 0.0, 1.0);
-                pass.set_scissor_rect(vp[0], vp[1], vp[2], vp[3]);
-            }
+            set_vp(&mut pass, vp);
             pass.set_bind_group(0, &self.frame_group, &[]);
+            pass.set_bind_group(1, &self.draw_group, &[0]);
+            pass.set_pipeline(&self.sky_pipe);
+            pass.draw(0..3, 0..1);
             for (i, (shape, dbl)) in jobs.iter().enumerate() {
                 let mesh = &self.primitives[shape];
                 pass.set_pipeline([&self.solid_cull, &self.solid_nocull][usize::from(*dbl)]);
@@ -143,6 +166,13 @@ impl Renderer3d {
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+        }
+        {
+            let mut pass = crate::light::begin(&mut enc, target, LoadOp::Load, "d3_tonemap");
+            set_vp(&mut pass, vp);
+            pass.set_pipeline(&self.tonemap_pipe);
+            pass.set_bind_group(0, tm_group, &[]);
+            pass.draw(0..3, 0..1);
         }
         gpu.queue.submit([enc.finish()]);
     }
@@ -164,9 +194,32 @@ fn pack_lights_env(
     let (sky, ground) = match f3d.env.0.sky {
         Sky3d::Solid(c) => {
             let l = lin(c.rgba());
+            u.fog_sky[2] = [l[0], l[1], l[2], 1.0];
             (l, [l[0] * 0.35, l[1] * 0.35, l[2] * 0.35])
         }
-        Sky3d::Gradient { zenith, nadir, .. } => (lin(zenith.rgba()), lin(nadir.rgba())),
+        Sky3d::Gradient {
+            zenith,
+            horizon,
+            nadir,
+        } => {
+            let (z, h, n) = (lin(zenith.rgba()), lin(horizon.rgba()), lin(nadir.rgba()));
+            u.fog_sky[2] = [z[0], z[1], z[2], 1.0];
+            u.fog_sky[3] = [h[0], h[1], h[2], 1.0];
+            u.fog_sky[4] = [n[0], n[1], n[2], 1.0];
+            u.fog_sky[1][3] = 1.0;
+            (z, n)
+        }
+    };
+    if let Some(fog) = f3d.env.0.fog {
+        let [fr, fg, fb] = lin(fog.color.rgba());
+        u.fog_sky[0] = [fr, fg, fb, fx(fog.density)];
+        u.fog_sky[1][0] = fx(fog.start_dist);
+        u.fog_sky[1][1] = fx(fog.height_falloff);
+    }
+    u.fog_sky[1][2] = match f3d.env.0.tonemap {
+        Tonemap3d::Agx => 0.0,
+        Tonemap3d::Aces => 1.0,
+        Tonemap3d::None => 2.0,
     };
     for (_, _, item) in curr_3d.items() {
         if let DrawItem3d::Light {
