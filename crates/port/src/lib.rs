@@ -32,6 +32,10 @@ pub struct Features {
     pub targets: bool,
     /// `Add`, `Multiply` and `Screen` beside plain see-through drawing.
     pub blend_modes: bool,
+    /// Depth-buffered 3D scene rendering (`DrawList3d`).
+    pub d3: bool,
+    /// Directional shadow maps for 3D scenes.
+    pub shadow_maps_3d: bool,
 }
 
 /// The screen a renderer draws to.

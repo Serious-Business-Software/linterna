@@ -10,6 +10,8 @@ pub mod game_frame;
 pub mod image;
 pub mod instance;
 pub mod mesh;
+#[cfg(feature = "d3")]
+pub mod mesh3d_gen;
 pub mod mesh_textured;
 mod normal_table;
 pub mod palette;

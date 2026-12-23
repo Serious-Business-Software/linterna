@@ -14,6 +14,9 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+d3 = []
+
 [dependencies]
 fixed = { path = "../fixed" }
 game = { path = "../game" }

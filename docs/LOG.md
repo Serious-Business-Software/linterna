@@ -12672,3 +12672,15 @@ First failing test: `crates/game/tests/camera_and_pointer_3d.rs` (`CARGO_INCREME
 Results: `CARGO_INCREMENTAL=0 cargo test -p game` passed (`579 passed; 0 failed` in `game_tests`, `5 passed; 0 failed` in `game` doctests); `cargo check --workspace` passed; `cargo clippy -p game --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 274 lines (`pointer.rs` +69, `spatial.rs` +119, `camera.rs` +45/-1, `mod.rs` +6, `lib.rs` +4, `shell.rs` +30).
 
 Gate flags: none (the harness pair line in `crates/game/tests/suite/main.rs` needs none).
+
+## [R3-3] Add port 3D feature flags and CCW greybox primitive mesh generator
+
+Plan: add `d3` and `shadow_maps_3d` flags to `port::Features` in `crates/port/src/lib.rs` (defaulting `false` in `CanvasRenderer::features`), declare opt-in `d3 = []` in `crates/render_core/Cargo.toml`, and add `#[cfg(feature = "d3")] pub mod mesh3d_gen;` in `crates/render_core/src/lib.rs` + `crates/render_core/src/mesh3d_gen.rs` (`Vertex3d`, `GeneratedMesh3d`, `generate_primitive_mesh` for all 7 CCW `Primitive3d` shapes with outward unit normals, orthonormal tangents, and non-overlapping UVs). Note: `render_core` does not depend on `port`, so `CanvasRenderer` 3D feature assertions live in `crates/port/tests/features_3d.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/render_core/tests/mesh3d_gen.rs` (`CARGO_INCREMENTAL=0 cargo test -p render_core --features d3 --test mesh3d_gen` failed with `error: the package 'render_core' does not contain this feature: d3`, and without `--features d3` ran `0 passed` under `#![cfg(feature = "d3")]` with `warning: unexpected cfg condition value: d3`).
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p render_core -p port --features d3` passed (`port`: 21 passed across 6 test binaries; `render_core`: 11 passed across 5 test binaries including `mesh3d_gen`), `CARGO_INCREMENTAL=0 cargo test -p render_core -p port` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed with 0 warnings, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 276 lines (`mesh3d_gen.rs` +270, `port/src/lib.rs` +4, `render_core/src/lib.rs` +2).
+
+Gate flags: `--allow-protected-edits crates/render_core/Cargo.toml --allow-protected-edits crates/render_core/tests/mesh3d_gen.rs` (`Cargo.toml` adds `[features] d3 = []`; `mesh3d_gen.rs` uses `#![cfg(feature = "d3")]`).
