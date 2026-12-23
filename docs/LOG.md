@@ -12782,3 +12782,16 @@ First failing test: `crates/render/tests/d3_tile_extrusion.rs` (`CARGO_INCREMENT
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3` passed (`461 passed; 0 failed`, including `d3_tile_extrusion::tile_extrusion_culls_internal_faces_and_renders_cached_terrain`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 294 lines (`game/src/d3/draw.rs` +30/-2, `render_core/src/frame3d.rs` +19/-2, `render/src/compose.rs` +5, `render/src/d3/pipelines.rs` +2, `render/src/d3/mod.rs` +55/-2, `render/src/d3/terrain.rs` +177).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_tile_extrusion.rs` (`d3_tile_extrusion.rs` uses `#![cfg(feature = "d3")]`).
+
+
+## [R3-10a] 2D HUD composition over 3D and AOV shader/types
+
+Plan: guard `Pass::Camera` empty-world skips before `clear` in `crates/render/src/compose.rs` so 2D `Space::Screen` HUD overlays preserve tonemapped 3D buffers with `LoadOp::Load` and zero 2D-ambient darkening; add `crates/render/src/d3/aov.rs` (`AOV_3D_WGSL`, `CapturePass3d`, `DepthReadback`, `IdReadback`, `draw_id_to_rgb`, `cam_near_far`, `decode_depth`, `decode_ids`, `AovPipelines`, and `Renderer3d::ensure_aov`), wired via `pub mod aov` in `crates/render/src/d3/mod.rs` and `aov: Option<AovPipelines>` in `crates/render/src/d3/pipelines.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_hud_overlay.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_hud_overlay::`), failing on `feat/3d-roadmap` (`bf47f787`) with exit code 101 (`E0432`: unresolved `render::d3::AOV_3D_WGSL` and `render::d3::aov`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3` passed (`464 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 235 lines (`compose.rs` +4/-4, `d3/mod.rs` +2, `d3/pipelines.rs` +2, `d3/aov.rs` +223).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_hud_overlay.rs` (`d3_hud_overlay.rs` uses `#![cfg(feature = "d3")]`).

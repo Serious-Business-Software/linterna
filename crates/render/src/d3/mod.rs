@@ -1,7 +1,9 @@
 //! 3D wgpu rendering state, pipelines, and frame draw recording.
 
+pub mod aov;
 pub mod pipelines;
 pub mod terrain;
+pub use aov::*;
 pub use pipelines::*;
 
 use crate::gpu::Gpu;

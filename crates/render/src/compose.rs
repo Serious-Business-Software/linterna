@@ -450,6 +450,10 @@ impl Composer {
                     let Some(camera) = pass.projection_in(&frame.view, self.safe) else {
                         continue;
                     };
+                    let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
+                    if frame.has_3d() && idx.is_empty() {
+                        continue;
+                    }
                     if let Some(c) = clear {
                         // A clear replaces the rectangle: a pool texture of its size cleared, then copied in.
                         let fill_tex = self.pool.take(gpu, [rect[2], rect[3]]);
@@ -467,10 +471,6 @@ impl Composer {
                             [rect[0], rect[1]],
                         );
                         gpu.queue.submit([enc.finish()]);
-                    }
-                    let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
-                    if frame.has_3d() && idx.is_empty() {
-                        continue;
                     }
                     idx.extend(lights_in(pass, frame.curr, &frame.view, self.safe));
                     idx.extend(occluders(frame.curr));

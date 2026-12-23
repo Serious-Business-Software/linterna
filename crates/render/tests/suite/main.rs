@@ -68,6 +68,8 @@ mod composer_draws_through_the_scene_texture;
 mod custom_post_passes_read_their_parameters_and_textures;
 #[path = "../d3_billboard_25d.rs"]
 mod d3_billboard_25d;
+#[path = "../d3_hud_overlay.rs"]
+mod d3_hud_overlay;
 #[path = "../d3_pbr_and_toon.rs"]
 mod d3_pbr_and_toon;
 #[path = "../d3_pipeline_init.rs"]
