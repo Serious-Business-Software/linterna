@@ -13518,3 +13518,16 @@ Checks: red check confirmed `cargo test -p physics3d --test world_storage_broadp
 Results: `cargo test -p physics3d --locked` (3 integration tests passed: `conformance_contract`, `trait_seam`, `world_storage_broadphase`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `8fad0a63` is 241 changed lines (`world.rs`: 239, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
 
 Gate flags: none.
+
+### [P3-7b] Add FixedPhysics3d narrowphase manifold collection and box-face clipping
+Plan: add `crates/physics3d/src/narrowphase.rs` (`FixedPhysics3d::{collect_manifolds, insert_two_overlapping_boxes_and_collect_manifolds}`, convex/trimesh/heightfield narrowphase dispatch, 4-point Sutherland-Hodgman box-face manifold clipping, and warm-start contact matching), expose `pub mod narrowphase;` in `crates/physics3d/src/lib.rs`, and add `crates/physics3d/tests/world_broadphase.rs`.
+
+Files:
+- `crates/physics3d/src/{narrowphase.rs,lib.rs}`
+- `crates/physics3d/tests/world_broadphase.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test world_broadphase --locked` failed (`E0599`) on `2f6ce806` before adding `narrowphase.rs`.
+Results: `cargo test -p physics3d --locked` (4 integration tests passed: `conformance_contract`, `trait_seam`, `world_broadphase`, `world_storage_broadphase`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `2f6ce806` is 273 changed lines (`narrowphase.rs`: 272, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
+
+Gate flags: none.

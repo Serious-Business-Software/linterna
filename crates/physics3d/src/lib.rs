@@ -2,6 +2,7 @@
 
 pub mod backend;
 pub mod conformance;
+pub mod narrowphase;
 pub mod types;
 pub mod world;
 
