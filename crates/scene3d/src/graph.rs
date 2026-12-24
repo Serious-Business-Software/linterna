@@ -343,6 +343,51 @@ impl Scene3d {
             .map(|(a, r, s)| (self.origin.offset(a.translation), r, s))
     }
 
+    #[cfg(feature = "skel3d")]
+    pub fn attach_to_socket(
+        &mut self,
+        child: Node3dId,
+        model_node: Node3dId,
+        skel: &skel3d::Skeleton3d,
+        rig: &skel3d::SkeletonData3d,
+        socket_name: &str,
+    ) -> Result<bool, Scene3dError> {
+        if !self.nodes.contains_key(&child) {
+            return Err(Scene3dError::UnknownNode(child));
+        }
+        let (parent_aff, parent_rot, _) = self
+            .world_trs(model_node)
+            .ok_or(Scene3dError::UnknownNode(model_node))?;
+        let root = game::d3::Pose3d {
+            pos: self.origin.offset(parent_aff.translation),
+            rot: parent_rot,
+        };
+        let Some(wp) = skel.socket_world_pose(rig, root, socket_name) else {
+            return Ok(false);
+        };
+        self.reparent(child, Some(model_node))?;
+        let raw = self.origin.delta_raw(wp.pos);
+        let world_pt = Vec3Fx::new(
+            fixed::Fx(raw[0].clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32),
+            fixed::Fx(raw[1].clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32),
+            fixed::Fx(raw[2].clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32),
+        );
+        let local_pos = parent_aff.inverse().map_or_else(
+            || world_pt.sub_sat(parent_aff.translation),
+            |inv| inv.apply(world_pt),
+        );
+        let scale = self.nodes[&child].transform.scale;
+        self.set_transform(
+            child,
+            Transform3d {
+                pos: local_pos,
+                rot: parent_rot.conjugate().mul(wp.rot),
+                scale,
+            },
+        )?;
+        Ok(true)
+    }
+
     /// Canonical deterministic hash across node names, parent relationships, and transforms.
     pub fn hash_into(&self, h: &mut StateHasher) {
         let ws = |h: &mut StateHasher, s: &str| {

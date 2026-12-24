@@ -13838,6 +13838,19 @@ Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets 
 
 Gate flags: none.
 
+### [K3-5b] Add Scene3d::attach_to_socket opt-in skel3d following and SkinnedMesh spatial bounds
+Plan: add optional `skel3d` feature (`default = []`) in `crates/scene3d/Cargo.toml` and `Cargo.lock`; implement `Scene3d::attach_to_socket` in `crates/scene3d/src/graph.rs` to reparent and track animated `Skeleton3d` socket world poses; recognize `DrawItem3d::SkinnedMesh` in `crates/agent/src/spatial3d/{check.rs,mod.rs}`; and add `crates/scene3d/tests/socket_following.rs` (`#![cfg(feature = "skel3d")]`).
+
+Files:
+- `crates/scene3d/{Cargo.toml,src/graph.rs,tests/socket_following.rs}`
+- `crates/agent/src/spatial3d/{check.rs,mod.rs}`
+- `Cargo.lock`, `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p scene3d --features skel3d --test socket_following --locked` failed (`RED_EXIT=101`) on `bd1d2cb6`.
+Results: `cargo test -p scene3d -p skel3d -p game --locked`, `cargo test -p scene3d --all-features --locked`, `cargo check -p scene3d --no-default-features --locked`, `cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, `cargo clippy -p scene3d --all-features --all-targets -- -D warnings`, `cargo check -p scene3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `bd1d2cb6` is 55 changed lines (`graph.rs`: +45/-0, `check.rs`: +3/-3, `mod.rs`: +3/-1).
+
+Gate flags: `--allow-protected-edits crates/scene3d/Cargo.toml --allow-protected-edits crates/scene3d/tests/socket_following.rs --allow-protected-edits Cargo.lock`.
+
 
 
 

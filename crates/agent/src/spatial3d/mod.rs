@@ -93,7 +93,9 @@ pub fn scene_bounds(
             continue;
         }
         match item {
-            DrawItem3d::Primitive { pose, scale, .. } | DrawItem3d::Mesh { pose, scale, .. } => {
+            DrawItem3d::Primitive { pose, scale, .. }
+            | DrawItem3d::Mesh { pose, scale, .. }
+            | DrawItem3d::SkinnedMesh { pose, scale, .. } => {
                 let r = [scale.x, scale.y, scale.z]
                     .map(|x| (x.raw().abs() as f32 / 65536.0) * 0.5)
                     .into_iter()

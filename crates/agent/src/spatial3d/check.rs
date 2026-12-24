@@ -83,9 +83,9 @@ fn item_bounds(d3: &DrawList3d, sp: &SpatialWorld3d) -> BTreeMap<u32, Aabb3> {
             continue;
         }
         let pair = match *item {
-            DrawItem3d::Primitive { pose, scale, .. } | DrawItem3d::Mesh { pose, scale, .. } => {
-                Some((pose.pos, scale * half))
-            }
+            DrawItem3d::Primitive { pose, scale, .. }
+            | DrawItem3d::Mesh { pose, scale, .. }
+            | DrawItem3d::SkinnedMesh { pose, scale, .. } => Some((pose.pos, scale * half)),
             DrawItem3d::Billboard { pos, size, .. } => Some((
                 pos,
                 Vec3Fx::new(size.x * half, size.y * half, Fx::ratio(1, 4)),

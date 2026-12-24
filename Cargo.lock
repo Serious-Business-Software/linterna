@@ -3535,6 +3535,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "skel3d",
  "thiserror 2.0.21",
 ]
 
