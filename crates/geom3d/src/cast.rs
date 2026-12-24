@@ -78,20 +78,34 @@ fn simplex_closest(s: &mut Vec<([i128; 3], Vec3Fx)>, x: [i128; 3]) -> [i128; 3] 
     }
     let (a, b, c, d) = (s[3].0, s[2].0, s[1].0, s[0].0);
     let (ab, ac, ad) = (sub(b, a), sub(c, a), sub(d, a));
+    let vol = dot(cross(ab, ac), ad);
     let out = |e1: [i128; 3], e2: [i128; 3], opp: [i128; 3]| {
         let n = cross(e1, e2);
         if dot(n, opp) > 0 { n.map(|v| -v) } else { n }
     };
     let faces = [
-        (0, out(ab, ac, ad)),
-        (2, out(ac, ad, ab)),
-        (1, out(ad, ab, ac)),
+        (0, a, out(ab, ac, ad)),
+        (2, a, out(ac, ad, ab)),
+        (1, a, out(ad, ab, ac)),
+        (3, b, out(sub(c, b), sub(d, b), sub(a, b))),
     ];
-    for (drop_i, nrm) in faces {
-        if dot(nrm, sub(x, a)) > 0 {
-            s.remove(drop_i);
-            return simplex_closest(s, x);
+    let mut best_d2 = i128::MAX;
+    let mut best = None;
+    for (drop_i, orig, nrm) in faces {
+        if vol == 0 || dot(nrm, sub(x, orig)) > 0 {
+            let mut sub_s = s.clone();
+            sub_s.remove(drop_i);
+            let q = simplex_closest(&mut sub_s, x);
+            let d2 = dot(sub(x, q), sub(x, q));
+            if best.is_none() || d2 < best_d2 {
+                best_d2 = d2;
+                best = Some((sub_s, q));
+            }
         }
+    }
+    if let Some((sub_s, q)) = best {
+        *s = sub_s;
+        return q;
     }
     x
 }
@@ -159,12 +173,22 @@ pub fn cast_convex3(
             normal: n,
         }
     };
-    for _ in 0..CAST3_STEP_BUDGET {
+    let mut advances = 0u32;
+    for _ in 0..(CAST3_STEP_BUDGET * 4) {
         let (p, pb) = sup_cso(v);
         let vw = dot(v, sub(x, p));
+        let prev_vv = if simplex.is_empty() {
+            i128::MAX
+        } else {
+            dot(v, v)
+        };
         if vw > 0 {
             let vr = dot(v, r);
             if vr >= 0 {
+                return None;
+            }
+            advances += 1;
+            if advances > CAST3_STEP_BUDGET {
                 return None;
             }
             let step = ((vw << 16) / (-vr)).max(1);
@@ -175,16 +199,18 @@ pub fn cast_convex3(
             x = [0, 1, 2].map(|i| (r[i] * lambda) >> 16);
             normal = norm_q30(v).map_or(Vec3Fx::Y, vec3_q30);
             hit_pt = pb;
-            simplex.clear();
         }
-        let added = simplex.iter().all(|&(sp, _)| sp != p);
-        if added {
+        if simplex.iter().all(|&(sp, _)| sp != p) {
+            if simplex.len() == 4 {
+                simplex.remove(0);
+            }
             simplex.push((p, pb));
         } else if vw <= 0 {
             return Some(finish(lambda, normal, hit_pt));
         }
         v = sub(x, simplex_closest(&mut simplex, x));
-        if dot(v, v) <= 64 {
+        let vv = dot(v, v);
+        if vv <= 64 || (advances > 0 && vw <= 0 && vv >= prev_vv && vv <= 65_536) {
             return Some(finish(lambda, normal, hit_pt));
         }
     }

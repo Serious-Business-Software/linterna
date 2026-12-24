@@ -13584,3 +13584,16 @@ Checks: red check confirmed `cargo test -p physics3d --test solver_stacks --test
 Results: `cargo test -p physics3d --locked` (9 integration test targets, 11 tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `09c03747` is 230 changed lines (`queries.rs`: 229, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
 
 Gate flags: none.
+
+### [P3-8a] Fix GJK raycast simplex face reduction and quantization stall on wide boxes
+Plan: fix `simplex_closest` 4-point tetrahedron face handling (all 4 faces plus coplanar sub-triangle closest-distance selection) and `cast_convex3` simplex preservation, advance-budget separation, and fixed-point quantization stall detection in `crates/geom3d/src/cast.rs`, and add regression test `crates/geom3d/tests/cast3_capsule_box.rs`.
+
+Files:
+- `crates/geom3d/src/cast.rs`
+- `crates/geom3d/tests/cast3_capsule_box.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d --test cast3_capsule_box --locked` failed (`RED_EXIT=101`) on `bc4304d7` before editing `cast.rs`.
+Results: `cargo test -p geom3d -p physics3d --locked` (8 `geom3d` tests passed + 11 `physics3d` tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p geom3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `bc4304d7` is 50 changed lines (`cast.rs`: +38/-12), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
+
+Gate flags: none.
