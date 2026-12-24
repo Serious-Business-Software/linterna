@@ -13825,6 +13825,19 @@ Results: `cargo test -p skel3d -p game --locked`, `cargo clippy -p skel3d -p gam
 
 Gate flags: none.
 
+### [K3-5a2] Add Skeleton3d instance, top-8 morph selector, and SkinnedMesh draw emission
+Plan: implement `Skeleton3d` (`anim`, `equipment_mask`, `morph_overrides`, `pose_override`, `step`, `evaluate`, `socket_world_pose`, `draw`, `hash_into`, serde) and `select_top_8_morphs` in `crates/skel3d/src/instance.rs`; export them in `crates/skel3d/src/lib.rs`; and add `crates/skel3d/tests/instance_and_sockets.rs`.
+
+Files:
+- `crates/skel3d/src/{instance.rs,lib.rs}`
+- `crates/skel3d/tests/instance_and_sockets.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p skel3d --test instance_and_sockets --locked` failed (`RED_EXIT=101`: unresolved imports `skel3d::Skeleton3d, skel3d::select_top_8_morphs`) on `d4ddf20b`.
+Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets -- -D warnings`, `cargo check -p skel3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `d4ddf20b` is 213 changed lines (`instance.rs`: +211/-0, `lib.rs`: +2/-0), with zero `f32`/`f64`/`macro_rules!`/`#[cfg(test)]` in `crates/skel3d/src` and zero `#[cfg(..)]` in `crates/skel3d/tests/`.
+
+Gate flags: none.
+
 
 
 
