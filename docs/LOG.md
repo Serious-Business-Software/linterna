@@ -13571,3 +13571,16 @@ Checks: red check confirmed `cargo test -p physics3d --test sleep_sensors_hash -
 Results: `cargo test -p physics3d --locked` (7 integration tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `6031cc9b` is 219 changed lines (`sleep.rs`: 202, `world.rs`: +12, `solver.rs`: +3/-1, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
 
 Gate flags: none.
+
+### [P3-7e2] Implement world ray/shape casts and Physics3dBackend for FixedPhysics3d
+Plan: add `crates/physics3d/src/queries.rs` (world `raycast` and `shape_cast` across `Convex3`, `TriMesh3`, and `HeightField3` honoring `CollisionFilter`, plus full `impl Physics3dBackend for FixedPhysics3d`), expose `pub mod queries;` in `crates/physics3d/src/lib.rs`, and add conformance and query tests `crates/physics3d/tests/{solver_stacks.rs,solver_and_checkpoints.rs}`.
+
+Files:
+- `crates/physics3d/src/{lib.rs,queries.rs}`
+- `crates/physics3d/tests/{solver_stacks.rs,solver_and_checkpoints.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test solver_stacks --test solver_and_checkpoints --locked` failed (`E0277` / `E0599`) on `09c03747` before adding `queries.rs`.
+Results: `cargo test -p physics3d --locked` (9 integration test targets, 11 tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `09c03747` is 230 changed lines (`queries.rs`: 229, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
+
+Gate flags: none.

@@ -3,6 +3,7 @@
 pub mod backend;
 pub mod conformance;
 pub mod narrowphase;
+pub mod queries;
 mod serde_state;
 pub mod sleep;
 pub mod solver;
