@@ -4,9 +4,11 @@
 #![forbid(unsafe_code)]
 
 mod decimal;
+mod file;
 mod number;
 mod steps;
 
 pub use decimal::Dec;
+pub use file::{Block, MAX_BYTES, Tool, ToolError};
 pub use number::{Form, MAX_SCALE, NumberError, Units};
 pub use steps::{MAX_STEPS, Steps};

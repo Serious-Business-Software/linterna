@@ -17,5 +17,6 @@ workspace = true
 [dependencies]
 fixed = { path = "../fixed" }
 serde = { version = "1", features = ["derive"] }
+schemars = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"

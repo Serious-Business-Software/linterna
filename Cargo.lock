@@ -4084,6 +4084,7 @@ name = "tools"
 version = "0.11.0"
 dependencies = [
  "fixed",
+ "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -3,6 +3,8 @@
 use crate::NumberError;
 use core::cmp::Ordering;
 use core::fmt;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 /// `m * 10^e`.
 #[derive(Clone, Copy, Debug)]
@@ -116,8 +118,18 @@ impl fmt::Display for Num {
 
 /// An exact decimal as a tool file writes it, such as `"0.01"`: `-?[0-9]+(\.[0-9]+)?` with at most 18 decimals and 36
 /// digits. It keeps its own text, so a file is written back as it was read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Dec(String);
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "String")]
+#[schemars(!try_from, transparent)]
+pub struct Dec(#[schemars(regex(pattern = r"^-?[0-9]+(\.[0-9]{1,18})?$"))] String);
+
+impl TryFrom<String> for Dec {
+    type Error = NumberError;
+
+    fn try_from(text: String) -> Result<Dec, NumberError> {
+        Dec::new(&text)
+    }
+}
 
 impl Dec {
     pub fn new(text: &str) -> Result<Dec, NumberError> {

@@ -4,6 +4,7 @@ use crate::MAX_STEPS;
 use crate::decimal::{Dec, Num, div_half_away, pow10};
 use core::fmt;
 use fixed::Fx;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -15,7 +16,7 @@ pub(crate) const SHOWN_PLACES: i32 = 6;
 const MAX_FLOAT: i128 = (1 << 53) - 1;
 
 /// How the config stores a number. The tool's author states it, because the config does not say.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Form {
     /// A JSON integer.

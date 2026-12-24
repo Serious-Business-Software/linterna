@@ -14030,3 +14030,14 @@ Readings where the contract is silent: a `step` that does not divide the range e
 Results: `cargo test -p tools --locked` (16 passed; the seeded test covers every step of 1,000 sliders in each of the four forms), `cargo clippy -p tools --all-targets -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 276 lines.
 
 Gate flags: none.
+
+### [OT-1c] The tool file: types, JSON and schema
+Plan: `Tool` and `Block` (slider, number, toggle, choice) as the contract's seam gives them, read from JSON, written back one block to a line, and described by a JSON schema (`Tool::schema`). Reading takes fields by name rather than through a derived `Deserialize`, because an untagged enum's error names neither the kind nor the field. `ToolError` holds the block index, counted from 0, the field and the reason. Unknown fields, missing fields, wrong types and files over 16 KiB are refused.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/tool_file.rs` (`the_contract_example_parses`), which failed with E0432 on [OT-1b].
+
+Results: `cargo test -p tools --locked` (24 passed), `cargo clippy -p tools --all-targets -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 261 lines.
+
+Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/tools/Cargo.toml` (the `schemars` dependency).
