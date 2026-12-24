@@ -13160,6 +13160,19 @@ Results: `cargo test -p assets3d --locked` (`14 passed; 0 failed` across 10 inte
 
 Gate flags: none.
 
+### [A3-4a] Add 72-byte L3dVertexWords and float-free 7-attribute vertex builder
+
+Implemented the float-free 7-attribute `.l3d` vertex layout and primitive vertex packer in `crates/assets3d`:
+- `crates/assets3d/src/wire.rs`: added `Asset3dError::InvalidL3d`.
+- `crates/assets3d/src/verts.rs` & `crates/assets3d/src/lib.rs`: added `L3D_MAGIC` (`L3D1`), 72-byte `bytemuck::Pod` `L3dVertexWords` (`pos`, `normal`, `uv0`, `tangent`, `color_rgba8`, `uv1`, `joints_u8x4`, `weights_unorm16x4`), `SubmeshAsset3d`, and `build_submesh_vertices` packing `POSITION`/`NORMAL`/`TANGENT` (rotated into `-Z` forward keeping `tangent.w`), `TEXCOORD_0`/`TEXCOORD_1`, `COLOR_0`, `JOINTS_0`, and `WEIGHTS_0` with zero `f32` tokens.
+- `crates/assets3d/tests/vertex_words.rs`: asserts `L3D_MAGIC == b"L3D1"`, `size_of::<L3dVertexWords>() == 72`, and bit-exact packing + `-Z` turn across all 7 attributes.
+
+Red check before implementation on `0db4fa53`: `cargo test -p assets3d --test vertex_words` failed on missing `L3D_MAGIC`, `L3dVertexWords`, and `build_submesh_vertices`.
+
+Results: `cargo test -p assets3d --locked` (`15 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `0db4fa53` is 247 changed lines (`verts.rs` +243, `wire.rs` +2, `lib.rs` +2), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 

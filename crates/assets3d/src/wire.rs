@@ -64,6 +64,8 @@ pub enum Asset3dError {
     AnimOutputCountMismatch,
     #[error("invalid skin or animation: {0}")]
     InvalidSkin(&'static str),
+    #[error("invalid L3D binary: {0}")]
+    InvalidL3d(&'static str),
 }
 
 #[derive(Clone, Debug)]

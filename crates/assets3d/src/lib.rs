@@ -9,6 +9,7 @@ pub mod material;
 pub mod morph;
 pub mod schema;
 pub mod validate;
+pub mod verts;
 pub mod wire;
 
 pub use accessor::ParsedGlb;
@@ -28,6 +29,7 @@ pub use material::{
 pub use morph::{MAX_MORPH_TARGETS, MeshMorphTargets3d, MorphTargetAsset3d, extract_morph_targets};
 pub use schema::*;
 pub use validate::parse_and_validate_glb;
+pub use verts::{L3D_MAGIC, L3dVertexWords, SubmeshAsset3d, build_submesh_vertices};
 pub use wire::{
     Asset3dError, CHUNK_BIN, CHUNK_JSON, GLB_MAGIC, GLB_VERSION, RawGlbChunks, parse_glb_chunks,
 };
