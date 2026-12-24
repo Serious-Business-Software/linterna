@@ -70,10 +70,12 @@ impl HeightField3 {
 
     fn pt(&self, ix: usize, iz: usize) -> Vec3Fx {
         let cs = i128::from(self.cell_size.0);
+        let lo = i128::from(i32::MIN);
+        let hi = i128::from(i32::MAX);
         Vec3Fx::new(
-            Fx((ix as i128 * cs) as i32),
+            Fx((ix as i128 * cs).clamp(lo, hi) as i32),
             self.heights[iz * self.cols + ix],
-            Fx((-(iz as i128 * cs)) as i32),
+            Fx((-(iz as i128 * cs)).clamp(lo, hi) as i32),
         )
     }
 

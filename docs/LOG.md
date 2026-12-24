@@ -13639,3 +13639,16 @@ Checks: red check confirmed `cargo test -p samples --features d3 --test samples_
 Results: `cargo test -p geom3d -p physics3d --locked` (8 `geom3d` + 14 `physics3d` tests passed), `cargo test -p samples --features d3 --test samples_tests --locked` (`60 passed; 0 failed`), `cargo test -p samples --test samples_tests --locked` (`58 passed; 0 failed`), `cargo check -p samples --no-default-features --lib --bins --locked`, `cargo check -p app --all-features --tests --locked`, `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p samples --features d3 --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `7d36387f` is 477 changed lines total (11 engine lines in `crates/geom3d/src/cast.rs`: +9/-2; 466 game lines in `crates/samples/src/arena_3d.rs`: +439/-27), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`, zero `macro_rules!` in `crates/samples/src`, and zero `#[cfg(..)]` in `arena_3d_physics_netplay.rs`.
 
 Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/samples/Cargo.toml`.
+
+### [P3-F1a] Fix geom3d GJK overflow, EPA face retention, sphere_vs_obb radius, and HeightField3::pt saturation
+Plan: rescale intermediate simplex direction vectors (`shrink`, `xdir`) in `crates/geom3d/src/gjk.rs` so `cross`/`dot` never overflow `i128` on large boxes or far coordinates; preserve `faces[best_i]` on `EPA_MAX_FACES` / empty-horizon exit, rescale edge vectors before `bary_points`, and use saturating subtraction in the fallback normal in `crates/geom3d/src/gjk_epa.rs`; reject `r_a <= Fx::ZERO` in `sphere_vs_obb` (`crates/geom3d/src/shapes.rs`); clamp `HeightField3::pt` (`crates/geom3d/src/heightfield.rs`) to `[i32::MIN, i32::MAX]` consistently with `bounds()`; and add regression test `crates/geom3d/tests/gate2_gjk_epa_fixes.rs`.
+
+Files:
+- `crates/geom3d/src/{gjk.rs,gjk_epa.rs,heightfield.rs,shapes.rs}`
+- `crates/geom3d/tests/gate2_gjk_epa_fixes.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d --test gate2_gjk_epa_fixes --locked` failed (`RED_EXIT=101`: `gjk.rs:24` `attempt to multiply with overflow` and `sphere_vs_obb` zero-radius panic) on `40e3f5ce`.
+Results: `cargo test -p geom3d -p physics3d --locked` (9 `geom3d` targets / 11 tests + 11 `physics3d` targets / 14 tests passed), `cargo check -p geom3d --target wasm32-unknown-unknown --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `40e3f5ce` is 97 changed lines (`gjk.rs`: +32/-18, `gjk_epa.rs`: +22/-14, `heightfield.rs`: +4/-2, `shapes.rs`: +4/-1), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src` and zero `#[cfg(..)]` in `gate2_gjk_epa_fixes.rs`.
+
+Gate flags: none.

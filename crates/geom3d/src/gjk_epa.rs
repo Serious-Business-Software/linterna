@@ -1,11 +1,13 @@
 use crate::gjk::{
-    Sup, analytic_fast, cross, dot, gjk_simplex, norm_q30, raw, sub, support_pair, vec3_q30,
+    Sup, analytic_fast, cross, dot, gjk_simplex, norm_q30, raw, shrink, sub, support_pair,
+    vec3_q30, xdir,
 };
 use crate::shapes::{Contact3, Convex3};
 use fixed::{Fx, QuatFx, Vec3Fx};
 
 pub const EPA_MAX_FACES: usize = 64;
 
+#[derive(Clone, Copy)]
 struct Face {
     idx: [usize; 3],
     norm: [i32; 3],
@@ -18,8 +20,8 @@ fn make_face(verts: &[Sup], mut idx: [usize; 3], interior: [i128; 3]) -> Option<
         raw(verts[idx[1]].v),
         raw(verts[idx[2]].v),
     );
-    let mut n = cross(sub(v1, v0), sub(v2, v0));
-    if dot(n, sub(interior, v0)) > 0 {
+    let mut n = xdir(sub(v1, v0), sub(v2, v0));
+    if dot(n, shrink(sub(interior, v0))) > 0 {
         idx.swap(1, 2);
         n = n.map(|x| -x);
     }
@@ -31,8 +33,21 @@ fn make_face(verts: &[Sup], mut idx: [usize; 3], interior: [i128; 3]) -> Option<
 fn bary_points(verts: &[Sup], f: &Face) -> (Vec3Fx, Vec3Fx) {
     let (v0, v1, v2) = (verts[f.idx[0]], verts[f.idx[1]], verts[f.idx[2]]);
     let (p0, p1, p2) = (raw(v0.v), raw(v1.v), raw(v2.v));
-    let (e1, e2, n) = (sub(p1, p0), sub(p2, p0), f.norm.map(i128::from));
-    let ap = sub(n.map(|c| (c * f.dist) >> 30), p0);
+    let (mut e1, mut e2, n) = (sub(p1, p0), sub(p2, p0), f.norm.map(i128::from));
+    let mut ap = sub(n.map(|c| (c * f.dist) >> 30), p0);
+    let peak = [e1, e2, ap]
+        .into_iter()
+        .flat_map(|v| v.map(|c| c.unsigned_abs()))
+        .max()
+        .unwrap_or(0);
+    if peak > (1u128 << 16) {
+        let sh = 127 - peak.leading_zeros() - 16;
+        (e1, e2, ap) = (
+            e1.map(|c| c >> sh),
+            e2.map(|c| c >> sh),
+            ap.map(|c| c >> sh),
+        );
+    }
     let area = cross(e1, e2);
     let den = dot(area, area);
     if den == 0 {
@@ -84,7 +99,7 @@ fn epa(verts: &mut Vec<Sup>, sup: &impl Fn([i128; 3]) -> Sup) -> Option<Contact3
         let p_idx = verts.len();
         verts.push(p);
         let (mut horizon, mut kept) = (Vec::<[usize; 2]>::new(), Vec::with_capacity(faces.len()));
-        for f in faces {
+        for &f in &faces {
             let fnrm = f.norm.map(i128::from);
             if dot(sub(raw(p.v), raw(verts[f.idx[0]].v)), fnrm) > 0 {
                 for e in [
@@ -103,7 +118,6 @@ fn epa(verts: &mut Vec<Sup>, sup: &impl Fn([i128; 3]) -> Sup) -> Option<Contact3
             }
         }
         if horizon.is_empty() || kept.len() + horizon.len() > EPA_MAX_FACES {
-            faces = kept;
             break;
         }
         for [e0, e1] in horizon {
@@ -159,13 +173,7 @@ pub fn contact_convex3(
     {
         return Some(c);
     }
-    let delta = sub(raw(pos_a), raw(pos_b));
-    let n = Vec3Fx::new(
-        Fx(delta[0] as i32),
-        Fx(delta[1] as i32),
-        Fx(delta[2] as i32),
-    )
-    .normalize_or_zero();
+    let n = pos_a.sub_sat(pos_b).normalize_or_zero();
     let normal = if n == Vec3Fx::ZERO { Vec3Fx::Y } else { n };
     let w = sup(raw(normal));
     Some(Contact3 {

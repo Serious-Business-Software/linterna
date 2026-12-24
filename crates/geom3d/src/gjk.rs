@@ -32,6 +32,20 @@ pub(crate) fn cross(a: [i128; 3], b: [i128; 3]) -> [i128; 3] {
     ]
 }
 
+pub(crate) fn shrink(v: [i128; 3]) -> [i128; 3] {
+    let peak = v.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
+    if peak <= (1u128 << 30) {
+        v
+    } else {
+        let sh = 127 - peak.leading_zeros() - 30;
+        v.map(|c| c >> sh)
+    }
+}
+
+pub(crate) fn xdir(a: [i128; 3], b: [i128; 3]) -> [i128; 3] {
+    shrink(cross(shrink(a), shrink(b)))
+}
+
 pub(crate) fn norm_q30(mut d: [i128; 3]) -> Option<[i32; 3]> {
     let peak = d.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
     if peak == 0 {
@@ -62,24 +76,24 @@ pub(crate) fn vec3_q30(q: [i32; 3]) -> Vec3Fx {
 }
 
 fn perp_dir(v: [i128; 3]) -> [i128; 3] {
-    let c = cross(v, [1 << 16, 0, 0]);
+    let c = xdir(v, [1 << 16, 0, 0]);
     if dot(c, c) > 0 {
         c
     } else {
-        cross(v, [0, 0, 1 << 16])
+        xdir(v, [0, 0, 1 << 16])
     }
 }
 
 fn handle_simplex(s: &mut Vec<Sup>, d: &mut [i128; 3]) -> bool {
     let n = s.len();
     let a = raw(s[n - 1].v);
-    let ao = a.map(|c| -c);
+    let ao = shrink(a.map(|c| -c));
     if n == 2 {
-        let ab = sub(raw(s[0].v), a);
+        let ab = shrink(sub(raw(s[0].v), a));
         if dot(ab, ao) > 0 {
-            let c = cross(ab, ao);
+            let c = xdir(ab, ao);
             *d = if dot(c, c) > 0 {
-                cross(c, ab)
+                xdir(c, ab)
             } else {
                 perp_dir(ab)
             };
@@ -90,14 +104,14 @@ fn handle_simplex(s: &mut Vec<Sup>, d: &mut [i128; 3]) -> bool {
         return false;
     }
     if n == 3 {
-        let (ab, ac) = (sub(raw(s[1].v), a), sub(raw(s[0].v), a));
-        let abc = cross(ab, ac);
-        if dot(cross(abc, ac), ao) > 0 {
+        let (ab, ac) = (shrink(sub(raw(s[1].v), a)), shrink(sub(raw(s[0].v), a)));
+        let abc = xdir(ab, ac);
+        if dot(xdir(abc, ac), ao) > 0 {
             if dot(ac, ao) > 0 {
                 s.swap_remove(1);
-                let cr = cross(ac, ao);
+                let cr = xdir(ac, ao);
                 *d = if dot(cr, cr) > 0 {
-                    cross(cr, ac)
+                    xdir(cr, ac)
                 } else {
                     perp_dir(ac)
                 };
@@ -105,7 +119,7 @@ fn handle_simplex(s: &mut Vec<Sup>, d: &mut [i128; 3]) -> bool {
                 s.remove(0);
                 return handle_simplex(s, d);
             }
-        } else if dot(cross(ab, abc), ao) > 0 {
+        } else if dot(xdir(ab, abc), ao) > 0 {
             s.remove(0);
             return handle_simplex(s, d);
         } else {
@@ -122,12 +136,12 @@ fn handle_simplex(s: &mut Vec<Sup>, d: &mut [i128; 3]) -> bool {
         return false;
     }
     let (ab, ac, ad) = (
-        sub(raw(s[2].v), a),
-        sub(raw(s[1].v), a),
-        sub(raw(s[0].v), a),
+        shrink(sub(raw(s[2].v), a)),
+        shrink(sub(raw(s[1].v), a)),
+        shrink(sub(raw(s[0].v), a)),
     );
     let orient = |e1: [i128; 3], e2: [i128; 3], opp: [i128; 3]| {
-        let nrm = cross(e1, e2);
+        let nrm = xdir(e1, e2);
         if dot(nrm, opp) > 0 {
             nrm.map(|x| -x)
         } else {
@@ -181,7 +195,7 @@ pub(crate) fn gjk_simplex(
     pos_b: Vec3Fx,
     rot_b: QuatFx,
 ) -> Option<Vec<Sup>> {
-    let delta = sub(raw(pos_a), raw(pos_b));
+    let delta = shrink(sub(raw(pos_a), raw(pos_b)));
     let mut d = if dot(delta, delta) > 0 {
         delta
     } else {
@@ -189,7 +203,7 @@ pub(crate) fn gjk_simplex(
     };
     let mut s = Vec::with_capacity(4);
     s.push(support_pair(a, pos_a, rot_a, b, pos_b, rot_b, d));
-    d = raw(s[0].v).map(|c| -c);
+    d = shrink(raw(s[0].v).map(|c| -c));
     if dot(d, d) == 0 {
         d = [0, 1 << 16, 0];
     }

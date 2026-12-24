@@ -127,7 +127,10 @@ pub fn sphere_vs_obb(
     rot_b: QuatFx,
     half_b: Vec3Fx,
 ) -> Option<Contact3> {
-    let r = r_a.max(Fx::ZERO);
+    if r_a <= Fx::ZERO {
+        return None;
+    }
+    let r = r_a;
     let local = rot_b.conjugate().rotate(pos_a.sub_sat(pos_b));
     let h = [half_b.x.abs(), half_b.y.abs(), half_b.z.abs()];
     let clamped = Vec3Fx::new(
