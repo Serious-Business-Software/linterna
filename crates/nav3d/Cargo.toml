@@ -1,0 +1,21 @@
+[package]
+name = "nav3d"
+description = "Opt-in, deterministic, float-free multi-level 3D navigation mesh, pathfinding, and crowd steering."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fixed = { path = "../fixed" }
+game = { path = "../game" }
+geom3d = { path = "../geom3d" }
+thiserror = "2"

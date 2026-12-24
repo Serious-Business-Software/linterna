@@ -14054,3 +14054,18 @@ Readings where the contract is silent: the count and distinctness of a choice's 
 Results: `cargo test -p tools --locked` (33 passed), `cargo clippy -p tools --all-targets -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 202 lines.
 
 Gate flags: none.
+
+### [N3-1a] Create `crates/nav3d` multi-layer walkable `NavMesh3d` core builder
+Plan: create float-free `#![forbid(unsafe_code)]` crate `crates/nav3d` (`Cargo.toml`, `src/lib.rs`, `src/builder.rs`) implementing `NavAgent3d`, `OffMeshLink3d`, `Nav3dError`, `NavEdge3d`, `NavPoly3d`, and `NavMesh3d` (`from_trimesh` with slope filtering and upward raycast ceiling clearance check, `closest_poly` with vertical/horizontal separation across stacked floors, and `describe_spatial`); freeze `crates/nav3d/tests/support/mod.rs` with both bridge/duct and staircase fixtures and add `crates/nav3d/tests/build_multistory.rs`.
+
+Files:
+- `Cargo.lock`
+- `crates/nav3d/Cargo.toml`
+- `crates/nav3d/src/{builder.rs,lib.rs}`
+- `crates/nav3d/tests/{build_multistory.rs,support/mod.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p nav3d --offline` failed (`RED_RC=101`) on `c0fbe36f` before `src/` existed.
+Results: `cargo test -p nav3d --locked` (1 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `c0fbe36f`: 198 lines (`builder.rs`: +193, `lib.rs`: +5).
+
+Gate flags: `--allow-new-member nav3d`.
