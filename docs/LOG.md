@@ -13492,3 +13492,16 @@ Checks: red check confirmed `cargo test -p physics3d --test trait_seam` failed w
 Results: `cargo test -p physics3d --locked` (`1 passed; 0 failed` in `trait_seam`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `0ed35dc1` is 264 changed lines (`types.rs`: 223, `backend.rs`: 34, `lib.rs`: 7), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
 
 Gate flags: `--allow-new-member physics3d`.
+
+### [P3-6b] Add base Physics3dBackend conformance suite
+Plan: add `crates/physics3d/src/conformance.rs` (`spawn_three_box_stack`, `run_three_box_stack_ticks`, `verify_three_box_stack_checkpoint`, `verify_sleeping_pile_settles`), export `pub mod conformance;` in `crates/physics3d/src/lib.rs`, and add `crates/physics3d/tests/conformance_contract.rs`.
+
+Files:
+- `crates/physics3d/src/{conformance.rs,lib.rs}`
+- `crates/physics3d/tests/conformance_contract.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test conformance_contract --locked` failed (`E0432`) on `6c894d5d` before adding `conformance.rs`.
+Results: `cargo test -p physics3d --locked` (2 integration tests passed: `conformance_contract`, `trait_seam`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `6c894d5d` is 107 changed lines (`conformance.rs`: 106, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
+
+Gate flags: none.
