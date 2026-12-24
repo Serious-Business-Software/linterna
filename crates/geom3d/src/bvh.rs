@@ -75,6 +75,33 @@ impl TriMesh3 {
         self.nodes[0].bounds
     }
 
+    pub(crate) fn tri(&self, ti: u32) -> ([Vec3Fx; 3], Vec3Fx, [bool; 3]) {
+        (
+            self.triangles[ti as usize].map(|v| self.vertices[v as usize]),
+            self.normals[ti as usize],
+            self.shared[ti as usize],
+        )
+    }
+
+    pub(crate) fn query_aabb(&self, q: Aabb3, out: &mut Vec<u32>) {
+        let mut stack = vec![0u32];
+        while let Some(ni) = stack.pop() {
+            let n = &self.nodes[ni as usize];
+            if !q.overlaps(n.bounds) {
+                continue;
+            }
+            if n.count > 0 {
+                for &ti in &self.order[n.left as usize..(n.left + n.count) as usize] {
+                    if q.overlaps(self.tri_aabbs[ti as usize]) {
+                        out.push(ti);
+                    }
+                }
+            } else {
+                stack.extend([n.right, n.left]);
+            }
+        }
+    }
+
     fn build_node(
         aabbs: &[Aabb3],
         order: &mut [u32],

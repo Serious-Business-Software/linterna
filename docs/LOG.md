@@ -13465,3 +13465,15 @@ Gate flags: none.
 
 
 
+### [P3-5] Add bounded conservative-advancement 3D convex shape casts
+Plan: add `crates/geom3d/src/cast.rs` (`CAST3_STEP_BUDGET = 32`, `CastHit3`, `cast_convex3`, and `cast_against_trimesh3`), expose `TriMesh3::{tri, query_aabb}` in `crates/geom3d/src/bvh.rs`, export the cast API from `crates/geom3d/src/lib.rs`, and add `crates/geom3d/tests/cast3.rs`.
+
+Files:
+- `crates/geom3d/src/{bvh.rs,cast.rs,lib.rs}`
+- `crates/geom3d/tests/cast3.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d --test cast3 --locked` failed on `bd686003` before implementing `cast.rs`.
+Results: `cargo test -p geom3d --locked` (7 integration tests passed: `analytic_contacts`, `cast3`, `gjk_epa`, `gjk_overlap`, `heightfield3`, `tri_queries`, `trimesh_bvh`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `bd686003` is 262 changed lines (`cast.rs`: 233, `bvh.rs`: +27, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
+
+Gate flags: none.

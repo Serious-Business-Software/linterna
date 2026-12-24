@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bvh;
+pub mod cast;
 pub mod gjk;
 pub mod gjk_epa;
 pub mod heightfield;
@@ -8,6 +9,7 @@ pub mod shapes;
 pub mod tri;
 
 pub use bvh::TriMesh3;
+pub use cast::{CAST3_STEP_BUDGET, CastHit3, cast_against_trimesh3, cast_convex3};
 pub use gjk::{GJK_MAX_ITERS, intersects_convex3};
 pub use gjk_epa::{EPA_MAX_FACES, contact_convex3};
 pub use heightfield::HeightField3;
