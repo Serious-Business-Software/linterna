@@ -152,6 +152,8 @@ mod shape_raycasts;
 mod shape_types;
 #[path = "../sliding_golden.rs"]
 mod sliding_golden;
+#[path = "../streamed_tiles_draw_like_generated.rs"]
+mod streamed_tiles_draw_like_generated;
 #[path = "../sweep.rs"]
 mod sweep;
 #[path = "../sweep_sliding.rs"]

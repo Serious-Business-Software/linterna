@@ -13851,11 +13851,15 @@ Results: `cargo test -p scene3d -p skel3d -p game --locked`, `cargo test -p scen
 
 Gate flags: `--allow-protected-edits crates/scene3d/Cargo.toml --allow-protected-edits crates/scene3d/tests/socket_following.rs --allow-protected-edits Cargo.lock`.
 
+### [G2D-STREAM-01] Test that streamed tile chunks draw like live generation
+Plan: add `crates/world/tests/streamed_tiles_draw_like_generated.rs`, which walks one focus across chunk edges on both sides of the origin, one million tiles out each way and back, feeds `Residency` plans into a `TileBase`, and compares the drawn items with live generation at each stop. It replaces the engine-facing part of the Tidal Transect preview. The 2D showcase games stay out of the engine and live in their own repository.
 
+Files:
+- `crates/world/tests/streamed_tiles_draw_like_generated.rs`
+- `crates/world/tests/suite/main.rs`
+- `docs/LOG.md`
 
+Checks: existing behavior, so the test passes on the parent. A temporary change that made `TileMap` ignore its base for negative chunks failed it.
+Results: `cargo test -p world --locked`, `cargo clippy -p world --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` passed. No engine source changed.
 
-
-
-
-
-
+Gate flags: `--coverage-only "streamed chunks draw like live generation"`.
