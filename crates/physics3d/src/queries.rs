@@ -181,7 +181,7 @@ impl Physics3dBackend for FixedPhysics3d {
     }
 }
 
-fn cast_hf(
+pub(crate) fn cast_hf(
     shape: &Convex3,
     lp: Vec3Fx,
     lr: QuatFx,

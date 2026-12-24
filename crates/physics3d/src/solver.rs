@@ -4,9 +4,9 @@ use fixed::{Angle, Fx, QuatFx, Vec3Fx};
 use geom3d::Convex3;
 use std::collections::BTreeMap;
 
-struct BodyProps {
-    inv_m: Fx,
-    inv_i: Vec3Fx,
+pub(crate) struct BodyProps {
+    pub(crate) inv_m: Fx,
+    pub(crate) inv_i: Vec3Fx,
 }
 
 struct Row {
@@ -92,6 +92,16 @@ impl FixedPhysics3d {
                 });
             }
         }
+        if self.has_awake_ccd() {
+            self.integrate_ccd(&props, dt, &mut events);
+        } else {
+            self.advance_awake(&props, dt);
+        }
+        self.refresh_aabbs();
+        events
+    }
+
+    pub(crate) fn advance_awake(&mut self, props: &BTreeMap<Body3dId, BodyProps>, dt: Fx) {
         for (&id, b) in &mut self.bodies {
             if props[&id].inv_m > Fx::ZERO && !b.sleeping {
                 let dp = b.velocity.linear.scale_sat(dt);
@@ -108,8 +118,6 @@ impl FixedPhysics3d {
                 }
             }
         }
-        self.refresh_aabbs();
-        events
     }
 
     pub(crate) fn refresh_aabbs(&mut self) {
@@ -235,11 +243,11 @@ fn build_rows(
     rows
 }
 
-fn pv(b: &BodyRecord, r: Vec3Fx) -> Vec3Fx {
+pub(crate) fn pv(b: &BodyRecord, r: Vec3Fx) -> Vec3Fx {
     b.velocity.linear.add_sat(b.velocity.angular.cross(r))
 }
 
-fn inv_i_mul(p: &BodyProps, rot: QuatFx, v: Vec3Fx) -> Vec3Fx {
+pub(crate) fn inv_i_mul(p: &BodyProps, rot: QuatFx, v: Vec3Fx) -> Vec3Fx {
     if p.inv_m <= Fx::ZERO {
         return Vec3Fx::ZERO;
     }

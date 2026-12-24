@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
+pub mod ccd;
 pub mod character;
 pub mod conformance;
 pub mod narrowphase;

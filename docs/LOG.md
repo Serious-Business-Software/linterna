@@ -13679,3 +13679,17 @@ Results: `cargo test -p geom3d -p physics3d --locked`, `cargo test -p samples --
 
 Gate flags: none.
 
+### [P3-F3a] Add relative-motion 3D continuous collision detection core
+Plan: create `crates/physics3d/src/ccd.rs` with sub-stepped earliest-TOI relative-motion swept collision detection (`cast_convex3`, `cast_against_trimesh3`, and `cast_hf`) for awake `BodyKind3d::Dynamic { ccd: true, .. }` bodies, waking contacted sleeping bodies and resolving normal impulses + `Physics3dEvent::Contact` events at TOI; wire `pub mod ccd;` (`lib.rs`), `pub(crate) fn cast_hf` (`queries.rs`), and `has_awake_ccd` / `integrate_ccd` / `advance_awake` (`solver.rs`); and add `crates/physics3d/tests/ccd3d_core.rs`.
+
+Files:
+- `crates/physics3d/src/{ccd.rs,lib.rs,queries.rs,solver.rs}`
+- `crates/physics3d/tests/ccd3d_core.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test ccd3d_core --locked` failed (`RED_EXIT=101`: `head-on CCD boxes tunneled`) on `a11a6c9c`.
+Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -p physics3d --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `a11a6c9c` is 261 changed lines (`ccd.rs`: +236/-0, `lib.rs`: +1/-0, `queries.rs`: +1/-1, `solver.rs`: +15/-7), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `ccd3d_core.rs`.
+
+Gate flags: none.
+
+

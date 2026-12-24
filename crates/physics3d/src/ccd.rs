@@ -1,0 +1,239 @@
+use crate::queries::cast_hf;
+use crate::solver::{BodyProps, inv_i_mul, pv};
+use crate::types::*;
+use crate::world::{BodyRecord, ColliderRecord, FixedPhysics3d};
+use fixed::{Aabb3, Fx, QuatFx, Vec3Fx};
+use geom3d::{CastHit3, cast_against_trimesh3, cast_convex3};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Excluded, Unbounded};
+
+struct CcdHit {
+    frac: Fx,
+    ca: Collider3dId,
+    cb: Collider3dId,
+    body_a: Body3dId,
+    body_b: Body3dId,
+    normal: Vec3Fx,
+    point: Vec3Fx,
+}
+
+impl FixedPhysics3d {
+    pub(crate) fn has_awake_ccd(&self) -> bool {
+        self.bodies
+            .values()
+            .any(|b| matches!(b.kind, BodyKind3d::Dynamic { ccd: true, .. }) && !b.sleeping)
+    }
+
+    pub(crate) fn integrate_ccd(
+        &mut self,
+        props: &BTreeMap<Body3dId, BodyProps>,
+        dt: Fx,
+        events: &mut Vec<Physics3dEvent>,
+    ) {
+        let mut rem_dt = dt;
+        let mut skip_zero: BTreeSet<(Collider3dId, Collider3dId)> = BTreeSet::new();
+        for _ in 0..4 {
+            if rem_dt <= Fx::ZERO {
+                break;
+            }
+            let Some(hit) = self.earliest_ccd_hit(rem_dt, &skip_zero) else {
+                self.advance_awake(props, rem_dt);
+                break;
+            };
+            let adv_dt = rem_dt.mul_sat(hit.frac.sub_sat(Fx(16)).max(Fx::ZERO));
+            if adv_dt > Fx::ZERO {
+                self.advance_awake(props, adv_dt);
+                self.refresh_aabbs();
+                skip_zero.clear();
+            } else {
+                skip_zero.insert((hit.ca, hit.cb));
+            }
+            for bid in [hit.body_a, hit.body_b] {
+                if let Some(b) = self.bodies.get_mut(&bid)
+                    && matches!(b.kind, BodyKind3d::Dynamic { .. })
+                    && b.sleeping
+                {
+                    b.sleeping = false;
+                    self.sleep_ticks.insert(bid, 0);
+                }
+            }
+            let pt = hit
+                .point
+                .add_sat(body_dp(&self.bodies[&hit.body_b], adv_dt));
+            if let Some(jn) = self.resolve_ccd_impulse(props, &hit, pt) {
+                events.push(Physics3dEvent::Contact {
+                    a: hit.ca,
+                    b: hit.cb,
+                    normal: hit.normal,
+                    impulse: jn,
+                });
+            }
+            rem_dt = rem_dt.sub_sat(adv_dt);
+        }
+    }
+
+    fn earliest_ccd_hit(
+        &self,
+        dt: Fx,
+        skip_zero: &BTreeSet<(Collider3dId, Collider3dId)>,
+    ) -> Option<CcdHit> {
+        let mut best: Option<CcdHit> = None;
+        for (&ca_id, ca) in &self.colliders {
+            if ca.def.is_sensor {
+                continue;
+            }
+            let ba = &self.bodies[&ca.def.body];
+            for (&cb_id, cb) in self.colliders.range((Excluded(ca_id), Unbounded)) {
+                let bb = &self.bodies[&cb.def.body];
+                if ca.def.body == cb.def.body
+                    || cb.def.is_sensor
+                    || !ca.def.filter.allows(cb.def.filter)
+                    || (!is_ccd(ba) && !is_ccd(bb))
+                {
+                    continue;
+                }
+                let (dp_a, dp_b) = (body_dp(ba, dt), body_dp(bb, dt));
+                if dp_a == dp_b
+                    || !swept_box(ca.world_aabb, dp_a).overlaps(swept_box(cb.world_aabb, dp_b))
+                {
+                    continue;
+                }
+                let (pa, ra) = self.collider_pose(&ba.pose, &ca.def);
+                let (pb, rb) = self.collider_pose(&bb.pose, &cb.def);
+                let Some((frac, normal, point)) =
+                    sweep_pair(ca, (pa, ra), dp_a, cb, (pb, rb), dp_b)
+                else {
+                    continue;
+                };
+                if frac == Fx::ZERO
+                    && (skip_zero.contains(&(ca_id, cb_id))
+                        || dp_a.sub_sat(dp_b).dot(normal) >= Fx::ZERO)
+                {
+                    continue;
+                }
+                if best.as_ref().is_none_or(|b| frac < b.frac) {
+                    best = Some(CcdHit {
+                        frac,
+                        ca: ca_id,
+                        cb: cb_id,
+                        body_a: ca.def.body,
+                        body_b: cb.def.body,
+                        normal,
+                        point,
+                    });
+                }
+            }
+        }
+        best
+    }
+
+    fn resolve_ccd_impulse(
+        &mut self,
+        props: &BTreeMap<Body3dId, BodyProps>,
+        hit: &CcdHit,
+        pt: Vec3Fx,
+    ) -> Option<Fx> {
+        let (ba, bb) = (&self.bodies[&hit.body_a], &self.bodies[&hit.body_b]);
+        let (pa_p, pb_p) = (&props[&hit.body_a], &props[&hit.body_b]);
+        let ra = pt.sub_sat(self.cfg.origin.delta_to(ba.pose.position));
+        let rb = pt.sub_sat(self.cfg.origin.delta_to(bb.pose.position));
+        let vn = pv(ba, ra).sub_sat(pv(bb, rb)).dot(hit.normal);
+        if vn >= Fx::ZERO {
+            return None;
+        }
+        let ka = inv_i_mul(pa_p, ba.pose.rotation, ra.cross(hit.normal)).dot(ra.cross(hit.normal));
+        let kb = inv_i_mul(pb_p, bb.pose.rotation, rb.cross(hit.normal)).dot(rb.cross(hit.normal));
+        let denom = pa_p.inv_m.add_sat(pb_p.inv_m).add_sat(ka).add_sat(kb);
+        if denom <= Fx::ZERO {
+            return None;
+        }
+        let e = if vn < Fx::from_int(-1) {
+            self.colliders[&hit.ca]
+                .def
+                .restitution
+                .max(self.colliders[&hit.cb].def.restitution)
+        } else {
+            Fx::ZERO
+        };
+        let jn = Fx::ONE.add_sat(e).mul_sat(vn.neg()).div_sat(denom);
+        let j = hit.normal.scale_sat(jn);
+        for (bid, p, r, sign) in [
+            (hit.body_a, pa_p, ra, Fx::ONE),
+            (hit.body_b, pb_p, rb, Fx::ONE.neg()),
+        ] {
+            if p.inv_m > Fx::ZERO
+                && let Some(b) = self.bodies.get_mut(&bid)
+            {
+                let js = j.scale_sat(sign);
+                let dw = inv_i_mul(p, b.pose.rotation, r.cross(js));
+                b.velocity.linear = b.velocity.linear.add_sat(js.scale_sat(p.inv_m));
+                b.velocity.angular = b.velocity.angular.add_sat(dw);
+            }
+        }
+        Some(jn)
+    }
+}
+
+fn is_ccd(b: &BodyRecord) -> bool {
+    matches!(b.kind, BodyKind3d::Dynamic { ccd: true, .. }) && !b.sleeping
+}
+
+fn body_dp(b: &BodyRecord, dt: Fx) -> Vec3Fx {
+    if matches!(b.kind, BodyKind3d::Dynamic { .. }) && !b.sleeping {
+        b.velocity.linear.scale_sat(dt)
+    } else {
+        Vec3Fx::ZERO
+    }
+}
+
+fn swept_box(b: Aabb3, dp: Vec3Fx) -> Aabb3 {
+    b.union(Aabb3 {
+        min: b.min.add_sat(dp),
+        max: b.max.add_sat(dp),
+    })
+}
+
+fn sweep_pair(
+    ca: &ColliderRecord,
+    (pa, ra): (Vec3Fx, QuatFx),
+    dp_a: Vec3Fx,
+    cb: &ColliderRecord,
+    (pb, rb): (Vec3Fx, QuatFx),
+    dp_b: Vec3Fx,
+) -> Option<(Fx, Vec3Fx, Vec3Fx)> {
+    use ColliderShape3d as S;
+    let flip = matches!(
+        (&ca.def.shape, &cb.def.shape),
+        (S::TriMesh(_) | S::HeightField(_), S::Convex(_))
+    );
+    let ((sa, pos_a, rot_a, da), (sb, pos_b, rot_b, db)) = if flip {
+        ((&cb.def.shape, pb, rb, dp_b), (&ca.def.shape, pa, ra, dp_a))
+    } else {
+        ((&ca.def.shape, pa, ra, dp_a), (&cb.def.shape, pb, rb, dp_b))
+    };
+    let S::Convex(moving) = sa else {
+        return None;
+    };
+    let inv = rot_b.conjugate();
+    let (lp, lr, ld) = (
+        inv.rotate(pos_a.sub_sat(pos_b)),
+        inv.mul(rot_a),
+        inv.rotate(da.sub_sat(db)),
+    );
+    let h: CastHit3 = match sb {
+        S::Convex(t) => cast_convex3(moving, lp, lr, ld, t, Vec3Fx::ZERO, QuatFx::IDENTITY)?,
+        S::TriMesh(m) => cast_against_trimesh3(moving, lp, lr, ld, m)?,
+        S::HeightField(hf) => cast_hf(moving, lp, lr, ld, hf)?,
+    };
+    let wn = rot_b.rotate(h.normal);
+    let wp = pos_b.add_sat(rot_b.rotate(h.point));
+    if flip {
+        Some((
+            h.fraction,
+            wn.neg(),
+            wp.add_sat(da.sub_sat(db).scale_sat(h.fraction)),
+        ))
+    } else {
+        Some((h.fraction, wn, wp))
+    }
+}
