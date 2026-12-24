@@ -114,6 +114,18 @@ fn bb_model(
 }
 
 impl Renderer3d {
+    pub fn cached_model_count(&self) -> usize {
+        self.model_cache.len()
+    }
+
+    pub fn ensure_model(&mut self, gpu: &Gpu, id: game::d3::Mesh3dId) -> Option<&CachedModel3d> {
+        if self.model_pipes.is_none() {
+            self.model_pipes = Some(ModelPipelines::new(self, gpu));
+        }
+        let pipes = self.model_pipes.as_ref().expect("just initialized");
+        self.model_cache.ensure(gpu, pipes, id)
+    }
+
     fn draw_bbs(&self, pass: &mut wgpu::RenderPass<'_>, p: usize, list: &[(u32, usize)]) {
         if list.is_empty() {
             return;

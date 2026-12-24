@@ -13279,6 +13279,22 @@ Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -
 
 Gate flags: `--allow-protected-edits crates/render/Cargo.toml --allow-protected-edits crates/render/tests/d3_model_cache_wgsl.rs`.
 
+### [A3-7b] Add lazy ModelPack GPU decoder and PBR texture cache
+Plan: add `ModelPipelines`, `CachedModel3d`, `CachedSubmesh3d`, `CachedMaterial3d`, and `ModelCache3d` in `crates/render/src/d3/models.rs` (decoding `.l3d` blobs lazily per `(pack.blobs.as_ptr(), index)` and uploading sRGB base-color/emissive and linear normal/metallic-roughness/AO textures with 1x1 defaults), and expose `Renderer3d::{cached_model_count, ensure_model}` in `crates/render/src/d3/{mod,pipelines}.rs`.
+
+Files:
+- `crates/render/src/d3/mod.rs`
+- `crates/render/src/d3/models.rs`
+- `crates/render/src/d3/pipelines.rs`
+- `crates/render/tests/d3_model_cache_upload.rs`
+- `crates/render/tests/suite/main.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render --features d3 --test render_tests -- d3_model_cache_upload::` failed on `aabdf88e` with `E0599: no method named cached_model_count / ensure_model found for struct Renderer3d`.
+Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -p render --features d3 --locked` (`484 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p render --no-default-features`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `aabdf88e` is 241 changed lines (`models.rs` +224/-1, `mod.rs` +12, `pipelines.rs` +4), with zero `macro_rules!`.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_model_cache_upload.rs`.
+
 
 
 
