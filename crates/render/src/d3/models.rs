@@ -1,8 +1,12 @@
+use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
+use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::material::MaterialAsset3d;
 use assets3d::model::ModelAsset3d;
 use assets3d::verts::L3dVertexWords;
-use game::d3::Mesh3dId;
+use game::d3::{AlphaMode3d, DrawItem3d, DrawList3d, Material3d, Mesh3dId, Shading3d};
+use render_core::frame3d::{DrawKind3d, Frame3d};
+use render_core::palette::srgb_to_linear;
 use std::collections::{BTreeSet, HashMap};
 use std::mem::size_of;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
@@ -209,6 +213,11 @@ impl ModelCache3d {
         self.len() == 0
     }
 
+    pub fn get(&self, id: Mesh3dId) -> Option<&CachedModel3d> {
+        let key = (id.pack.blobs.as_ptr() as usize, id.index);
+        self.entries.get(&key).and_then(Option::as_ref)
+    }
+
     pub fn ensure(
         &mut self,
         gpu: &Gpu,
@@ -304,4 +313,175 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
         submeshes,
         materials,
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct MeshJob {
+    pub draw_idx: u32,
+    pub mesh: Mesh3dId,
+    pub submesh: usize,
+    pub mat_idx: Option<usize>,
+    pub dbl: bool,
+    pub cast: bool,
+}
+
+fn lin4(c: game::Rgba, s: f32) -> [f32; 4] {
+    let [r, g, b] = [c.r, c.g, c.b].map(srgb_to_linear);
+    [r * s, g * s, b * s, f32::from(c.a) / 255.0]
+}
+
+pub(super) fn mesh_uniform(
+    model_m: [[f32; 4]; 4],
+    normal_cols: [[f32; 4]; 3],
+    cmat: Option<&CachedMaterial3d>,
+    ov: Option<Material3d>,
+) -> (DrawUniform3d, bool, bool) {
+    let (byte, fx) = (
+        |v: u8| f32::from(v) / 255.0,
+        |v: fixed::Fx| v.0 as f32 / 65536.0,
+    );
+    let (base, em, r, m, sh, alpha, dbl, unlit) = if let Some(o) = ov {
+        let sh = match o.shading {
+            Shading3d::Pbr => 0.0,
+            Shading3d::Toon => 1.0,
+            Shading3d::Unlit => 2.0,
+        };
+        (
+            lin4(o.base_color.rgba(), 1.0),
+            lin4(o.emissive, fx(o.emissive_strength)),
+            byte(o.roughness),
+            byte(o.metallic),
+            sh,
+            o.alpha_mode,
+            o.double_sided,
+            o.shading == Shading3d::Unlit,
+        )
+    } else if let Some(cm) = cmat.map(|c| &c.mat) {
+        (
+            lin4(cm.base_color, 1.0),
+            lin4(cm.emissive, fx(cm.emissive_strength)),
+            byte(cm.roughness),
+            byte(cm.metallic),
+            0.0,
+            cm.alpha_mode,
+            cm.double_sided,
+            cm.unlit,
+        )
+    } else {
+        (
+            [1.0; 4],
+            [0.0; 4],
+            0.8,
+            0.0,
+            0.0,
+            AlphaMode3d::Opaque,
+            false,
+            false,
+        )
+    };
+    let uv = cmat.map(|c| c.mat.uv_transform).unwrap_or_default();
+    let (sx, sy, (sin_r, cos_r)) = (fx(uv.scale.x), fx(uv.scale.y), fx(uv.rotation).sin_cos());
+    let cut = match alpha {
+        AlphaMode3d::Mask { cutoff } => byte(cutoff),
+        _ => -1.0,
+    };
+    let du = DrawUniform3d {
+        model: model_m,
+        normal_cols,
+        base_color: base,
+        emissive: [em[0], em[1], em[2], 0.0],
+        params: [r, m, 0.5, sh],
+        uv_mat: [sx * cos_r, -sx * sin_r, sy * sin_r, sy * cos_r],
+        uv_off: [fx(uv.offset.x), fx(uv.offset.y), uv.tex_coord as f32, cut],
+        tex_flags: [
+            f32::from(cmat.is_some_and(|c| c.mat.normal_tex.is_some())),
+            f32::from(unlit),
+            0.0,
+            0.0,
+        ],
+        _pad: [[0.0; 4]; 3],
+    };
+    (du, dbl, alpha == AlphaMode3d::Blend)
+}
+
+impl super::Renderer3d {
+    pub(super) fn pack_meshes(
+        &mut self,
+        gpu: &Gpu,
+        curr_3d: &DrawList3d,
+        f3d: &Frame3d,
+        draws: &mut Vec<DrawUniform3d>,
+        blend_draws: &mut Vec<(f32, BlendDraw)>,
+    ) -> Vec<MeshJob> {
+        let mut jobs = Vec::new();
+        for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
+            if let DrawKind3d::Mesh { mesh, .. } = inst.kind {
+                self.ensure_model(gpu, mesh);
+            }
+        }
+        for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
+            let DrawKind3d::Mesh { mesh, submesh } = inst.kind else {
+                continue;
+            };
+            let Some(cm) = self.model_cache.get(mesh) else {
+                continue;
+            };
+            let ov = match curr_3d.items()[inst.item_index as usize].2 {
+                DrawItem3d::Mesh {
+                    material_override, ..
+                } => material_override,
+                _ => None,
+            };
+            let (mm, nc) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
+            let rng = submesh.map_or(0..cm.submeshes.len(), |s| {
+                let i = usize::from(s).min(cm.submeshes.len());
+                i..(i + usize::from(i < cm.submeshes.len()))
+            });
+            for si in rng {
+                let mi = cm.submeshes[si].material.map(usize::from);
+                let (du, dbl, is_blend) =
+                    mesh_uniform(mm, nc, mi.and_then(|i| cm.materials.get(i)), ov);
+                let job = MeshJob {
+                    draw_idx: draws.len() as u32,
+                    mesh,
+                    submesh: si,
+                    mat_idx: mi,
+                    dbl,
+                    cast: inst.cast_shadows && !is_blend,
+                };
+                draws.push(du);
+                if is_blend {
+                    blend_draws.push((inst.cam_space_z, BlendDraw::Mesh(job)));
+                } else {
+                    jobs.push(job);
+                }
+            }
+        }
+        jobs
+    }
+}
+
+pub(super) fn draw_mesh_pass(
+    r: &super::Renderer3d,
+    pass: &mut wgpu::RenderPass<'_>,
+    job: MeshJob,
+    pipes: [&wgpu::RenderPipeline; 2],
+    with_mat: bool,
+) {
+    let (Some(cm), Some(mp)) = (r.model_cache.get(job.mesh), r.model_pipes.as_ref()) else {
+        return;
+    };
+    let sm = &cm.submeshes[job.submesh];
+    let bg = job
+        .mat_idx
+        .and_then(|i| cm.materials.get(i))
+        .map_or(&mp.default_mat_group, |c| &c.bind_group);
+    pass.set_pipeline(pipes[usize::from(job.dbl)]);
+    pass.set_bind_group(1, &r.draw_group, &[job.draw_idx * DRAW_STRIDE as u32]);
+    if with_mat {
+        pass.set_bind_group(3, bg, &[]);
+    }
+    pass.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
+    pass.set_index_buffer(sm.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+    pass.draw_indexed(0..sm.index_count, 0, 0..1);
 }

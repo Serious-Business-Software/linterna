@@ -21,6 +21,13 @@ use wgpu::{
     LoadOp, Operations, RenderPassColorAttachment, RenderPassDepthStencilAttachment, StoreOp,
 };
 
+#[derive(Clone, Copy)]
+pub(in crate::d3) enum BlendDraw {
+    Prim(u32, game::d3::Primitive3d, bool),
+    Bb(u32, usize),
+    Mesh(MeshJob),
+}
+
 pub(super) fn set_vp(pass: &mut wgpu::RenderPass<'_>, vp: [u32; 4]) {
     if vp[2] > 0 && vp[3] > 0 {
         pass.set_viewport(
@@ -243,9 +250,10 @@ impl Renderer3d {
                 if cast {
                     trans_shadow.push((idx, shape, dbl, cast));
                 }
-                blend_draws.push((inst.cam_space_z, Some(shape), (idx, 0, dbl)));
+                blend_draws.push((inst.cam_space_z, BlendDraw::Prim(idx, shape, dbl)));
             }
         }
+        let mesh_jobs = self.pack_meshes(gpu, curr_3d, f3d, &mut draws, &mut blend_draws);
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
             if let Some(key) = self
@@ -310,7 +318,7 @@ impl Renderer3d {
             let (idx, key) = (draws.len() as u32, atlas as *const game::Atlas as usize);
             draws.push(du);
             if am == AlphaMode3d::Blend {
-                blend_draws.push((bb.cam_space_z, None, (idx, key, false)));
+                blend_draws.push((bb.cam_space_z, BlendDraw::Bb(idx, key)));
             } else {
                 bb_mask.push((idx, key));
             }
@@ -377,6 +385,19 @@ impl Renderer3d {
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
                 self.draw_ter(&mut pass, &t_jobs, None);
+                if let Some(mp) = &self.model_pipes {
+                    for &job in &mesh_jobs {
+                        if job.cast {
+                            draw_mesh_pass(
+                                self,
+                                &mut pass,
+                                job,
+                                [&mp.shadow_pipe, &mp.shadow_pipe],
+                                false,
+                            );
+                        }
+                    }
+                }
                 self.draw_bbs(&mut pass, 2, &bb_sh);
             }
         }
@@ -423,19 +444,44 @@ impl Renderer3d {
                 &t_jobs,
                 Some([&self.solid_cull, &self.solid_nocull]),
             );
+            if let Some(mp) = &self.model_pipes {
+                let ps = [&mp.solid_cull, &mp.solid_nocull];
+                for &job in &mesh_jobs {
+                    draw_mesh_pass(self, &mut pass, job, ps, true);
+                }
+            }
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
-            for &(_, shape, (i, key, dbl)) in &blend_draws {
-                if let Some(sh) = shape {
-                    let mesh = &self.primitives[&sh];
-                    pass.set_pipeline([&self.blend_cull, &self.blend_nocull][usize::from(dbl)]);
-                    pass.set_bind_group(2, shadow_group, &[]);
-                    pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
-                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                    pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-                } else {
-                    self.draw_bbs(&mut pass, 1, &[(i, key)]);
+            for &(_, kind) in &blend_draws {
+                match kind {
+                    BlendDraw::Prim(i, sh, dbl) => {
+                        let mesh = &self.primitives[&sh];
+                        pass.set_pipeline([&self.blend_cull, &self.blend_nocull][usize::from(dbl)]);
+                        pass.set_bind_group(2, shadow_group, &[]);
+                        pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+                        pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                        pass.set_index_buffer(
+                            mesh.index_buffer.slice(..),
+                            wgpu::IndexFormat::Uint16,
+                        );
+                        pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                    }
+                    BlendDraw::Bb(i, key) => {
+                        pass.set_bind_group(3, shadow_group, &[]);
+                        self.draw_bbs(&mut pass, 1, &[(i, key)]);
+                    }
+                    BlendDraw::Mesh(job) => {
+                        if let Some(mp) = &self.model_pipes {
+                            pass.set_bind_group(2, shadow_group, &[]);
+                            draw_mesh_pass(
+                                self,
+                                &mut pass,
+                                job,
+                                [&mp.blend_cull, &mp.blend_nocull],
+                                true,
+                            );
+                        }
+                    }
                 }
             }
         }

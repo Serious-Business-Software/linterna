@@ -13295,6 +13295,21 @@ Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_model_cache_upload.rs`.
 
+### [A3-7c] Render imported .glb/.l3d meshes with portable textured PBR and shadows
+Plan: wire `DrawKind3d::Mesh` into `Renderer3d::render_one` via `pack_meshes`, `mesh_uniform`, and `draw_mesh_pass` in `crates/render/src/d3/{mod,models}.rs` (supporting `KHR_texture_transform`, `KHR_materials_unlit`, `KHR_materials_emissive_strength`, glTF +Y normal maps, metallic-roughness, AO, `material_override`, alpha mask/blend sorting, and directional shadow casting), leaving AOV pipeline support for `[A3-7d]`. Add `crates/render/tests/d3_glb_pbr_capture.rs`.
+
+Files:
+- `crates/render/src/d3/mod.rs`
+- `crates/render/src/d3/models.rs`
+- `crates/render/tests/d3_glb_pbr_capture.rs`
+- `crates/render/tests/suite/main.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render --features d3 --test render_tests -- d3_glb_pbr_capture::` failed on `49b3f5c9` with 2 failed assertions because `DrawKind3d::Mesh` draws were skipped.
+Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -p render --features d3 --locked` (`486 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p render --no-default-features`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `49b3f5c9` is 254 changed lines (`models.rs` +181/-1, `mod.rs` +59/-13), with zero `macro_rules!`.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_glb_pbr_capture.rs`.
+
 
 
 
