@@ -13759,6 +13759,20 @@ Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets 
 
 Gate flags: `--allow-new-member skel3d`.
 
+### [K3-2a] Add microsecond 3D TRS and morph timeline sampling core
+Plan: create `crates/skel3d/src/timeline.rs` with `Interp3d`, `Event3dId`, `EventKey3d`, `BoneTrs3d`, `TrackValues3d`, `Track3d`, and `ClipData3d` (`from_raw` validation + chronological event sorting, microsecond binary-search segment lookup, `Step`/`Linear` TRS & morph sampling using `QuatFx::slerp`, serde, and `hash_into`); add `Skel3dError::InvalidTrack` in `crates/skel3d/src/data.rs`; re-export in `crates/skel3d/src/lib.rs`; and add `crates/skel3d/tests/timelines_core.rs`.
+
+Files:
+- `crates/skel3d/src/{data.rs,lib.rs,timeline.rs}`
+- `crates/skel3d/tests/timelines_core.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p skel3d --test timelines_core --locked` failed (`RED_EXIT=101`: `BoneTrs3d`/`ClipData3d`/`Event3dId` missing) on `56f1421b`.
+Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets -- -D warnings`, `cargo check -p skel3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `56f1421b` is 254 changed lines (`data.rs`: +2/-0, `lib.rs`: +4/-0, `timeline.rs`: +248/-0), with zero `f32`/`f64`/`macro_rules!`/`#[cfg(test)]` in `crates/skel3d/src` and zero `#[cfg(..)]` in `crates/skel3d/tests/`.
+
+Gate flags: none.
+
+
 
 
 

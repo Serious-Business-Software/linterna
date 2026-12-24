@@ -29,6 +29,8 @@ pub enum Skel3dError {
     InvalidMorphCount { count: usize },
     #[error("model contains no skin")]
     NoSkin,
+    #[error("animation track or tangent data is invalid")]
+    InvalidTrack,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

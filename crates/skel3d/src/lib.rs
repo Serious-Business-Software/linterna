@@ -1,5 +1,9 @@
 #![forbid(unsafe_code)]
 
 pub mod data;
+pub mod timeline;
 
 pub use data::{Bone3dId, BoneData3d, Clip3dId, MAX_BONES_3D, Skel3dError, SkeletonData3d};
+pub use timeline::{
+    BoneTrs3d, ClipData3d, Event3dId, EventKey3d, Interp3d, Track3d, TrackValues3d,
+};
