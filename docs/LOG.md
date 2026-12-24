@@ -13652,3 +13652,16 @@ Checks: red check confirmed `cargo test -p geom3d --test gate2_gjk_epa_fixes --l
 Results: `cargo test -p geom3d -p physics3d --locked` (9 `geom3d` targets / 11 tests + 11 `physics3d` targets / 14 tests passed), `cargo check -p geom3d --target wasm32-unknown-unknown --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `40e3f5ce` is 97 changed lines (`gjk.rs`: +32/-18, `gjk_epa.rs`: +22/-14, `heightfield.rs`: +4/-2, `shapes.rs`: +4/-1), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src` and zero `#[cfg(..)]` in `gate2_gjk_epa_fixes.rs`.
 
 Gate flags: none.
+
+### [P3-F1b] Fix geom3d triangle piercing/clamping and cast simplex overflow/near-miss handling
+Plan: add interior segment piercing (`ray_triangle` projected via `closest_on_triangle`), finite-edge `t` clamping in `seg_edge_closest`, `shift_down` overflow guards in `seg_edge_closest` and `closest_on_triangle`, and witness-based shared-edge normal clamping (`(on_shared || interior) && dot > 0`) in `crates/geom3d/src/tri.rs`; require `normals[ti].dot_wide(normals[o]) > 0` for shared seams in `crates/geom3d/src/bvh.rs`; guard `simplex_closest` against `i128` overflow (`common_shift`), replace linear extent `stall_vv` with 3-simplex face-normal retry plus `vv <= 4_096` (`<= 64` raw units = `0.001m`, avoiding `1cm` near-miss false hits), and use witness-based shared-edge normal clamping in `cast_against_trimesh3` (`crates/geom3d/src/cast.rs`); and add regression test `crates/geom3d/tests/gate2_tri_cast_fixes.rs`.
+
+Files:
+- `crates/geom3d/src/{bvh.rs,cast.rs,tri.rs}`
+- `crates/geom3d/tests/gate2_tri_cast_fixes.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d --test gate2_tri_cast_fixes --locked` failed (`RED_EXIT=101`) on `0a9d55cf` across all 3 regression tests (`capsule_vs_triangle` overflow, outer edge normal `+Y` instead of `-X`, and `20m` floor cast miss).
+Results: `cargo test -p geom3d -p physics3d --locked` (10 `geom3d` targets / 14 tests + 11 `physics3d` targets / 14 tests passed), `cargo test -p samples --features d3 --test samples_tests --locked -- arena_3d` (`5 passed; 0 failed`), `cargo clippy -p geom3d -p physics3d --all-targets -- -D warnings`, `cargo check -p geom3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `0a9d55cf` is 218 changed lines (`bvh.rs`: +1/-1, `cast.rs`: +88/-41, `tri.rs`: +72/-15), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src` and zero `#[cfg(..)]` in `gate2_tri_cast_fixes.rs`.
+
+Gate flags: none.

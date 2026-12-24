@@ -53,7 +53,7 @@ impl TriMesh3 {
                 [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])].map(|(u, v)| {
                     edges[&(u.min(v), u.max(v))]
                         .iter()
-                        .any(|&o| o != ti && normals[ti].dot_wide(normals[o]) >= 0)
+                        .any(|&o| o != ti && normals[ti].dot_wide(normals[o]) > 0)
                 })
             })
             .collect();

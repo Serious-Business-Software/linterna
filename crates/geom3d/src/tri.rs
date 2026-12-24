@@ -25,26 +25,72 @@ impl fmt::Display for Geom3dError {
 
 impl std::error::Error for Geom3dError {}
 
+fn shift_down(vs: &[[i128; 3]]) -> u32 {
+    let peak = vs
+        .iter()
+        .flat_map(|v| v.map(|c| c.unsigned_abs()))
+        .max()
+        .unwrap_or(0);
+    if peak <= (1u128 << 16) {
+        0
+    } else {
+        127 - peak.leading_zeros() - 16
+    }
+}
+
 fn seg_edge_closest(p0: [i128; 3], p1: [i128; 3], a: [i128; 3], b: [i128; 3]) -> Vec3Fx {
-    let (d1, d2, r) = (sub(p1, p0), sub(b, a), sub(p0, a));
+    let (d1_raw, d2_raw, r_raw) = (sub(p1, p0), sub(b, a), sub(p0, a));
+    let sh = shift_down(&[d1_raw, d2_raw, r_raw]);
+    let (d1, d2, r) = (
+        d1_raw.map(|c| c >> sh),
+        d2_raw.map(|c| c >> sh),
+        r_raw.map(|c| c >> sh),
+    );
     let (aa, ee, ff) = (dot(d1, d1), dot(d2, d2), dot(d2, r));
     let (c, bb) = (dot(d1, r), dot(d1, d2));
-    let denom = aa * ee - bb * bb;
-    if denom == 0 {
-        return Vec3Fx::new(Fx(p0[0] as i32), Fx(p0[1] as i32), Fx(p0[2] as i32));
+    let (mut s_num, mut s_den) = if aa == 0 {
+        (0, 1)
+    } else if ee == 0 {
+        ((-c).clamp(0, aa), aa)
+    } else {
+        let denom = aa * ee - bb * bb;
+        let sn = if denom != 0 {
+            (bb * ff - c * ee).clamp(0, denom)
+        } else {
+            0
+        };
+        let sd = denom.max(1);
+        let t_num = bb * sn + ff * sd;
+        let t_den = ee * sd;
+        if t_num < 0 {
+            ((-c).clamp(0, aa), aa)
+        } else if t_num > t_den {
+            ((bb - c).clamp(0, aa), aa)
+        } else {
+            (sn, sd)
+        }
+    };
+    if s_den == 0 {
+        (s_num, s_den) = (0, 1);
     }
-    let s = (bb * ff - c * ee).clamp(0, denom);
     Vec3Fx::new(
-        Fx((p0[0] + d1[0] * s / denom) as i32),
-        Fx((p0[1] + d1[1] * s / denom) as i32),
-        Fx((p0[2] + d1[2] * s / denom) as i32),
+        Fx((p0[0] + d1_raw[0] * s_num / s_den) as i32),
+        Fx((p0[1] + d1_raw[1] * s_num / s_den) as i32),
+        Fx((p0[2] + d1_raw[2] * s_num / s_den) as i32),
     )
 }
 
 pub fn closest_on_triangle(p: Vec3Fx, tri: [Vec3Fx; 3], sh: [bool; 3]) -> (Vec3Fx, bool) {
     let (p, a, b, c) = (raw(p), raw(tri[0]), raw(tri[1]), raw(tri[2]));
-    let (ab, ac) = (sub(b, a), sub(c, a));
-    let (ap, bp, cp) = (sub(p, a), sub(p, b), sub(p, c));
+    let (ab_raw, ac_raw) = (sub(b, a), sub(c, a));
+    let (ap_raw, bp_raw, cp_raw) = (sub(p, a), sub(p, b), sub(p, c));
+    let bit_sh = shift_down(&[ab_raw, ac_raw, ap_raw, bp_raw, cp_raw]);
+    let (ab, ac) = (ab_raw.map(|v| v >> bit_sh), ac_raw.map(|v| v >> bit_sh));
+    let (ap, bp, cp) = (
+        ap_raw.map(|v| v >> bit_sh),
+        bp_raw.map(|v| v >> bit_sh),
+        cp_raw.map(|v| v >> bit_sh),
+    );
     let (d1, d2) = (dot(ab, ap), dot(ac, ap));
     if d1 <= 0 && d2 <= 0 {
         return (tri[0], sh[0] || sh[2]);
@@ -62,7 +108,7 @@ pub fn closest_on_triangle(p: Vec3Fx, tri: [Vec3Fx; 3], sh: [bool; 3]) -> (Vec3F
         )
     };
     if vc <= 0 && d1 >= 0 && d3 <= 0 {
-        return (pt(a, ab, d1, [0; 3], 0, d1 - d3), sh[0]);
+        return (pt(a, ab_raw, d1, [0; 3], 0, d1 - d3), sh[0]);
     }
     let (d5, d6) = (dot(ab, cp), dot(ac, cp));
     if d6 >= 0 && d5 <= d6 {
@@ -70,14 +116,14 @@ pub fn closest_on_triangle(p: Vec3Fx, tri: [Vec3Fx; 3], sh: [bool; 3]) -> (Vec3F
     }
     let vb = d5 * d2 - d1 * d6;
     if vb <= 0 && d2 >= 0 && d6 <= 0 {
-        return (pt(a, ac, d2, [0; 3], 0, d2 - d6), sh[2]);
+        return (pt(a, ac_raw, d2, [0; 3], 0, d2 - d6), sh[2]);
     }
     let va = d3 * d6 - d5 * d4;
     if va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0 {
         let w = d4 - d3;
         return (pt(b, sub(c, b), w, [0; 3], 0, w + (d5 - d6)), sh[1]);
     }
-    (pt(a, ab, vb, ac, vc, va + vb + vc), false)
+    (pt(a, ab_raw, vb, ac_raw, vc, va + vb + vc), false)
 }
 
 pub fn sphere_vs_triangle(
@@ -100,7 +146,7 @@ pub fn sphere_vs_triangle(
     } else {
         diff.normalize_or_zero()
     };
-    if normal == Vec3Fx::ZERO || (on_edge && normal.dot_wide(nrm) >= 0) {
+    if d2 <= 64 || (on_edge && normal.dot_wide(nrm) > 0) {
         normal = nrm;
     }
     Some(Contact3 {
@@ -122,10 +168,19 @@ pub fn capsule_vs_triangle(
 ) -> Option<Contact3> {
     let up = rot.rotate(Vec3Fx::Y).scale_sat(hh.max(Fx::ZERO));
     let (p0, p1) = (pos.sub_sat(up), pos.add_sat(up));
+    let seg = p1.sub_sat(p0);
+    let len = seg.length();
+    let pierce = (len > Fx::ZERO)
+        .then(|| Ray3::new(p0, seg.normalize_or_zero(), len))
+        .flatten()
+        .and_then(|ray| ray_triangle(ray, tri, nrm))
+        .map(|h| closest_on_triangle(h.point, tri, sh).0)
+        .unwrap_or(p0);
     let (r0, r1) = (raw(p0), raw(p1));
     let cands = [
         p0,
         p1,
+        pierce,
         seg_edge_closest(r0, r1, raw(tri[0]), raw(tri[1])),
         seg_edge_closest(r0, r1, raw(tri[1]), raw(tri[2])),
         seg_edge_closest(r0, r1, raw(tri[2]), raw(tri[0])),
@@ -165,7 +220,9 @@ pub fn convex_vs_triangle(
             QuatFx::IDENTITY,
         )
         .map(|mut c| {
-            if sh.iter().any(|&s| s) && c.normal.dot_wide(nrm) >= 0 {
+            let (cl, on_shared) = closest_on_triangle(c.point_b, tri, sh);
+            let interior = c.point_b == cl && !on_shared;
+            if (on_shared || interior) && c.normal.dot_wide(nrm) > 0 {
                 c.normal = nrm;
             }
             c
