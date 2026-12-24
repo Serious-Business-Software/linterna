@@ -13197,6 +13197,20 @@ Results: `cargo test -p assets3d --locked` (`17 passed; 0 failed` across 13 inte
 
 Gate flags: none.
 
+### [A3-4d1] Add SHA-256 verified .l3d header and ModelSimData decoder
+Plan: implement checked little-endian binary reader primitives (`Dec`), header magic/version/SHA-256 trailer verification (`verify_l3d_body`), `ModelSimData` decoding (`dec_sim`), and `ModelAsset3d::decode_l3d_sim` in `crates/assets3d/src/l3d_dec.rs`, leaving full submesh/material/clip payload decoding for `[A3-4d2]`.
+
+Files:
+- `crates/assets3d/src/l3d_dec.rs`
+- `crates/assets3d/src/lib.rs`
+- `crates/assets3d/tests/l3d_sim_decode.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p assets3d --test l3d_sim_decode` failed on `93d2920d` with `E0599: no function or associated item named decode_l3d_sim found for struct ModelAsset3d`.
+Results: `cargo test -p assets3d --locked` (`18 passed; 0 failed` across 14 integration test binaries), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `93d2920d` is 169 changed lines (`l3d_dec.rs` +168, `lib.rs` +1), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 
