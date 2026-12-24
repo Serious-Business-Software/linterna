@@ -13718,6 +13718,20 @@ Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -
 
 Gate flags: none.
 
+### [P3-F4b] Add 3D joint velocity and position constraint solvers
+Plan: create `crates/physics3d/src/joints.rs` implementing PGS velocity constraints (`solve_joints_vel`) and direct position projection (`project_joints_pos`) for `Ball`, `Fixed`, `Hinge` (with angular limits), and `Slider` (with linear limits); expose `pub mod joints;` (`lib.rs`) and call both from `FixedPhysics3d::step_simulation` (`solver.rs`); and add `crates/physics3d/tests/joints3d_core.rs`.
+
+Files:
+- `crates/physics3d/src/{joints.rs,lib.rs,solver.rs}`
+- `crates/physics3d/tests/joints3d_core.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test joints3d_core --locked` failed (`RED_EXIT=101`: `ball gap=Fx(650618)`) on `375a39e9`.
+Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -p physics3d --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `375a39e9` is 263 changed lines (`joints.rs`: +260/-0, `lib.rs`: +1/-0, `solver.rs`: +2/-0), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `joints3d_core.rs`.
+
+Gate flags: none.
+
+
 
 
 

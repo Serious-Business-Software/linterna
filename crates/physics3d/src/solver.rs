@@ -74,6 +74,7 @@ impl FixedPhysics3d {
                     );
                 }
             }
+            self.solve_joints_vel(&props, dt);
         }
         let mut events = Vec::new();
         for row in &rows {
@@ -97,6 +98,7 @@ impl FixedPhysics3d {
         } else {
             self.advance_awake(&props, dt);
         }
+        self.project_joints_pos(&props);
         self.refresh_aabbs();
         events
     }

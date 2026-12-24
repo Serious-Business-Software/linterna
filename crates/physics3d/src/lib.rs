@@ -4,6 +4,7 @@ pub mod backend;
 pub mod ccd;
 pub mod character;
 pub mod conformance;
+pub mod joints;
 pub mod narrowphase;
 pub mod queries;
 mod serde_state;
