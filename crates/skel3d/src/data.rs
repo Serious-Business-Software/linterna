@@ -1,4 +1,5 @@
-use assets3d::{MAX_MORPH_TARGETS, ModelAsset3d};
+use crate::timeline::{BoneTrs3d, ClipData3d, Event3dId};
+use assets3d::{MAX_MORPH_TARGETS, ModelAsset3d, RawClipAsset3d};
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
 use game::StateHasher;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -57,6 +58,8 @@ pub struct SkeletonData3d {
     morph_count: u16,
     #[serde(with = "fx_vec_serde")]
     default_morph_weights: Vec<Fx>,
+    clips: Vec<ClipData3d>,
+    events: Vec<String>,
 }
 
 impl SkeletonData3d {
@@ -117,6 +120,8 @@ impl SkeletonData3d {
             root_transform: Affine3::IDENTITY,
             morph_count: 0,
             default_morph_weights: Vec::new(),
+            clips: Vec::new(),
+            events: Vec::new(),
         })
     }
 
@@ -167,7 +172,31 @@ impl SkeletonData3d {
         defaults.resize(morph_count, Fx::ZERO);
         skel.morph_count = morph_count as u16;
         skel.default_morph_weights = defaults;
-        Ok(skel)
+        skel.with_clips(model.clips.clone())
+    }
+
+    pub fn with_clips(mut self, raw: Vec<RawClipAsset3d>) -> Result<Self, Skel3dError> {
+        let mut events = self.events.clone();
+        let mut intern = |name: &str| -> Event3dId {
+            if let Some(i) = events.iter().position(|e| e == name) {
+                Event3dId(i as u16)
+            } else {
+                let id = Event3dId(events.len() as u16);
+                events.push(name.to_owned());
+                id
+            }
+        };
+        let mut clips = std::mem::take(&mut self.clips);
+        for c in &raw {
+            clips.push(ClipData3d::from_raw(
+                c,
+                &|j| self.mapped_bone(j),
+                &mut intern,
+            )?);
+        }
+        self.clips = clips;
+        self.events = events;
+        Ok(self)
     }
 
     pub fn name(&self) -> &str {
@@ -188,11 +217,42 @@ impl SkeletonData3d {
     pub fn root_transform(&self) -> Affine3 {
         self.root_transform
     }
-    pub fn morph_count(&self) -> u16 {
-        self.morph_count
+    pub fn morph_count(&self) -> usize {
+        usize::from(self.morph_count)
     }
     pub fn default_morph_weights(&self) -> &[Fx] {
         &self.default_morph_weights
+    }
+    pub fn rest_local_trs(&self) -> Vec<BoneTrs3d> {
+        self.bones
+            .iter()
+            .map(|b| BoneTrs3d {
+                pos: b.rest_pos,
+                rot: b.rest_rot,
+                scale: b.rest_scale,
+            })
+            .collect()
+    }
+    pub fn clips(&self) -> &[ClipData3d] {
+        &self.clips
+    }
+    pub fn clip(&self, id: Clip3dId) -> Option<&ClipData3d> {
+        self.clips.get(usize::from(id.0))
+    }
+    pub fn clip_id(&self, name: &str) -> Option<Clip3dId> {
+        self.clips
+            .iter()
+            .position(|c| c.name == name)
+            .map(|i| Clip3dId(i as u16))
+    }
+    pub fn event_id(&self, name: &str) -> Option<Event3dId> {
+        self.events
+            .iter()
+            .position(|e| e == name)
+            .map(|i| Event3dId(i as u16))
+    }
+    pub fn event_name(&self, id: Event3dId) -> Option<&str> {
+        self.events.get(usize::from(id.0)).map(String::as_str)
     }
 
     pub fn setup_world_transforms(&self) -> Vec<Affine3> {
@@ -240,6 +300,9 @@ impl SkeletonData3d {
         self.default_morph_weights
             .iter()
             .for_each(|&w| h.write_fx(w));
+        h.write_u32(self.events.len() as u32);
+        h.write_u32(self.clips.len() as u32);
+        self.clips.iter().for_each(|c| c.hash_into(h));
     }
 }
 

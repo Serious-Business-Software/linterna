@@ -13772,6 +13772,20 @@ Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets 
 
 Gate flags: none.
 
+### [K3-2b] Add CubicSpline Hermite tangents and SkeletonData3d clip integration
+Plan: add `Tangents3d` and Hermite `CubicSpline` interpolation for `Vec3Fx`, Q2.30 `QuatFx`, and `Fx` morph weights in `crates/skel3d/src/timeline.rs`; export `Tangents3d` in `crates/skel3d/src/lib.rs`; add `with_clips`, `clips`, `clip`, `clip_id`, `event_id`, `event_name`, `rest_local_trs`, `morph_count() -> usize`, `from_model` clip loading, and `hash_into` clip/event hashing in `crates/skel3d/src/data.rs`; and add `crates/skel3d/tests/timelines.rs`.
+
+Files:
+- `crates/skel3d/src/{data.rs,lib.rs,timeline.rs}`
+- `crates/skel3d/tests/timelines.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p skel3d --test timelines --locked` failed (`RED_EXIT=101`: `with_clips`/`rest_local_trs`/`event_id`/`event_name` missing) on `19c7b1f8`.
+Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets -- -D warnings`, `cargo check -p skel3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `19c7b1f8` is 270 changed lines (`data.rs`: +67/-4, `lib.rs`: +1/-1, `timeline.rs`: +178/-19), with zero `f32`/`f64`/`macro_rules!`/`#[cfg(test)]` in `crates/skel3d/src` and zero `#[cfg(..)]` in `crates/skel3d/tests/`.
+
+Gate flags: none.
+
+
 
 
 
