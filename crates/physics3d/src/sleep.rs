@@ -53,6 +53,7 @@ impl FixedPhysics3d {
         };
         wu64(h, self.next_body);
         wu64(h, self.next_collider);
+        wu64(h, self.next_joint);
         for (&id, b) in &self.bodies {
             wu64(h, id.0);
             match b.kind {
@@ -98,11 +99,29 @@ impl FixedPhysics3d {
             wu64(h, s.0);
             wu64(h, o.0);
         }
+        for (&jid, j) in &self.joints {
+            wu64(h, jid.0);
+            wu64(h, j.def.body_a.0);
+            wu64(h, j.def.body_b.0);
+            wv3(h, j.def.anchor_a);
+            wv3(h, j.def.anchor_b);
+            wq(h, j.rest_rot);
+        }
     }
 
     fn wake_touching_islands(&mut self) {
         let mut adj: BTreeMap<Body3dId, Vec<Body3dId>> = BTreeMap::new();
         let mut queue = Vec::new();
+        let active = |id: Body3dId| {
+            let r = &self.bodies[&id];
+            match r.kind {
+                BodyKind3d::Dynamic { .. } => !r.sleeping,
+                BodyKind3d::Kinematic => {
+                    r.prev_pose != r.pose || r.velocity != Velocity3::default()
+                }
+                BodyKind3d::Static => false,
+            }
+        };
         for (a, b) in self.broadphase_pairs() {
             let (ca, cb) = (&self.colliders[&a], &self.colliders[&b]);
             if ca.def.is_sensor || cb.def.is_sensor {
@@ -111,16 +130,17 @@ impl FixedPhysics3d {
             let (ba, bb) = (ca.def.body, cb.def.body);
             adj.entry(ba).or_default().push(bb);
             adj.entry(bb).or_default().push(ba);
-            let active = |id: Body3dId| {
-                let r = &self.bodies[&id];
-                match r.kind {
-                    BodyKind3d::Dynamic { .. } => !r.sleeping,
-                    BodyKind3d::Kinematic => {
-                        r.prev_pose != r.pose || r.velocity != Velocity3::default()
-                    }
-                    BodyKind3d::Static => false,
-                }
-            };
+            if active(ba) && self.bodies[&bb].sleeping {
+                queue.push(bb);
+            }
+            if active(bb) && self.bodies[&ba].sleeping {
+                queue.push(ba);
+            }
+        }
+        for j in self.joints.values() {
+            let (ba, bb) = (j.def.body_a, j.def.body_b);
+            adj.entry(ba).or_default().push(bb);
+            adj.entry(bb).or_default().push(ba);
             if active(ba) && self.bodies[&bb].sleeping {
                 queue.push(bb);
             }
@@ -152,6 +172,10 @@ impl FixedPhysics3d {
         for m in self.manifolds.values().filter(|m| !m.is_sensor) {
             adj.entry(m.body_a).or_default().push(m.body_b);
             adj.entry(m.body_b).or_default().push(m.body_a);
+        }
+        for j in self.joints.values() {
+            adj.entry(j.def.body_a).or_default().push(j.def.body_b);
+            adj.entry(j.def.body_b).or_default().push(j.def.body_a);
         }
         for (&id, b) in &self.bodies {
             let BodyKind3d::Dynamic {

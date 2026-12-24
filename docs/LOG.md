@@ -13705,5 +13705,19 @@ Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -
 
 Gate flags: none.
 
+### [P3-F4a] Add Joint3dDef types, backend hooks, storage, island waking, and serde/hashing
+Plan: add `JointKind3d` (`Ball`, `Hinge`, `Slider`, `Fixed`) and `Joint3dDef` in `crates/physics3d/src/types.rs`; add `opt_angle2_serde`, `opt_fx2_serde`, and `joints_serde` in `crates/physics3d/src/serde_state.rs`; add defaulted `add_joint`/`remove_joint` to `Physics3dBackend` (`backend.rs`) and `FixedPhysics3d` impl (`queries.rs`); implement `JointRecord` storage, `add_joint`/`remove_joint`, and `remove_body` cleanup/partner waking in `world.rs`; couple joints into `hash_world`, `wake_touching_islands`, and `update_sleeping` (`sleep.rs`); and add `crates/physics3d/tests/joints3d_storage.rs`.
+
+Files:
+- `crates/physics3d/src/{backend.rs,queries.rs,serde_state.rs,sleep.rs,types.rs,world.rs}`
+- `crates/physics3d/tests/joints3d_storage.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test joints3d_storage --locked` failed (`RED_EXIT=101`: `Joint3dDef`/`JointKind3d` and `add_joint`/`remove_joint` missing) on `d96ecf74`.
+Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -p physics3d --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `d96ecf74` is 224 changed lines (`backend.rs`: +6/-0, `queries.rs`: +8/-0, `serde_state.rs`: +49/-3, `sleep.rs`: +34/-10, `types.rs`: +30/-1, `world.rs`: +83/-0), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `joints3d_storage.rs`.
+
+Gate flags: none.
+
+
 
 

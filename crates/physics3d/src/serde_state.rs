@@ -1,6 +1,6 @@
-use crate::types::{Collider3dId, ColliderShape3d};
-use crate::world::Manifold3;
-use fixed::{Aabb3, Fx, Vec3Fx};
+use crate::types::{Collider3dId, ColliderShape3d, Joint3dId};
+use crate::world::{JointRecord, Manifold3};
+use fixed::{Aabb3, Angle, Fx, Vec3Fx};
 use geom3d::{Convex3, HeightField3, TriMesh3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use std::collections::BTreeMap;
@@ -146,6 +146,52 @@ pub(crate) mod manifolds_serde {
         Ok(Vec::<Manifold3>::deserialize(d)?
             .into_iter()
             .map(|m| ((m.a, m.b), m))
+            .collect())
+    }
+}
+
+pub(crate) mod opt_angle2_serde {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(v: &Option<[Angle; 2]>, s: S) -> Result<S::Ok, S::Error> {
+        v.map(|[a, b]| [a.bits(), b.bits()]).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[Angle; 2]>, D::Error> {
+        Ok(Option::<[u32; 2]>::deserialize(d)?.map(|[a, b]| [Angle(a), Angle(b)]))
+    }
+}
+
+pub(crate) mod opt_fx2_serde {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(v: &Option<[Fx; 2]>, s: S) -> Result<S::Ok, S::Error> {
+        v.map(|[a, b]| [a.0, b.0]).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[Fx; 2]>, D::Error> {
+        Ok(Option::<[i32; 2]>::deserialize(d)?.map(|[a, b]| [Fx(a), Fx(b)]))
+    }
+}
+
+pub(crate) mod joints_serde {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(
+        m: &BTreeMap<Joint3dId, JointRecord>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        m.iter()
+            .map(|(&k, v)| (k, *v))
+            .collect::<Vec<_>>()
+            .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<BTreeMap<Joint3dId, JointRecord>, D::Error> {
+        Ok(Vec::<(Joint3dId, JointRecord)>::deserialize(d)?
+            .into_iter()
             .collect())
     }
 }

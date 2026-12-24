@@ -48,15 +48,33 @@ pub struct Manifold3 {
     pub points: Vec<ContactPoint3>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct JointRecord {
+    pub(crate) def: Joint3dDef,
+    #[serde(with = "game::serde_quat")]
+    pub(crate) rest_rot: QuatFx,
+    #[serde(with = "game::serde_vec3")]
+    pub(crate) axis_a: Vec3Fx,
+    #[serde(with = "game::serde_vec3")]
+    pub(crate) axis_b: Vec3Fx,
+    #[serde(with = "game::serde_vec3")]
+    pub(crate) perp_a: Vec3Fx,
+    #[serde(with = "game::serde_vec3")]
+    pub(crate) perp_b: Vec3Fx,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixedPhysics3d {
     pub(crate) cfg: Physics3dConfig,
     pub(crate) next_body: u64,
     pub(crate) next_collider: u64,
+    pub(crate) next_joint: u64,
     pub(crate) bodies: BTreeMap<Body3dId, BodyRecord>,
     pub(crate) colliders: BTreeMap<Collider3dId, ColliderRecord>,
     #[serde(with = "crate::serde_state::manifolds_serde")]
     pub(crate) manifolds: BTreeMap<(Collider3dId, Collider3dId), Manifold3>,
+    #[serde(with = "crate::serde_state::joints_serde")]
+    pub(crate) joints: BTreeMap<Joint3dId, JointRecord>,
     pub(crate) sleep_ticks: BTreeMap<Body3dId, u32>,
     pub(crate) active_sensors: BTreeSet<(Collider3dId, Collider3dId)>,
 }
@@ -68,9 +86,11 @@ impl FixedPhysics3d {
             cfg,
             next_body: 1,
             next_collider: 1,
+            next_joint: 1,
             bodies: BTreeMap::new(),
             colliders: BTreeMap::new(),
             manifolds: BTreeMap::new(),
+            joints: BTreeMap::new(),
             sleep_ticks: BTreeMap::new(),
             active_sensors: BTreeSet::new(),
         }
@@ -130,11 +150,74 @@ impl FixedPhysics3d {
             self.manifolds.retain(|&(a, b), _| a != cid && b != cid);
             self.active_sensors.retain(|&(a, b)| a != cid && b != cid);
         }
+        self.joints.retain(|_, j| {
+            let rm = j.def.body_a == id || j.def.body_b == id;
+            if rm {
+                wake.push(j.def.body_a);
+                wake.push(j.def.body_b);
+            }
+            !rm
+        });
         for wid in wake {
             if let Some(wb) = self.bodies.get_mut(&wid) {
                 wb.sleeping = false;
             }
             self.sleep_ticks.insert(wid, 0);
+        }
+        true
+    }
+
+    pub fn add_joint(&mut self, def: Joint3dDef) -> Option<Joint3dId> {
+        if def.body_a == def.body_b {
+            return None;
+        }
+        let (ba, bb) = (self.bodies.get(&def.body_a)?, self.bodies.get(&def.body_b)?);
+        let raw_axis = match def.kind {
+            JointKind3d::Hinge { axis, .. } | JointKind3d::Slider { axis, .. } => {
+                let u = axis.normalize_or_zero();
+                if u == Vec3Fx::ZERO {
+                    return None;
+                }
+                u
+            }
+            JointKind3d::Ball | JointKind3d::Fixed => Vec3Fx::Y,
+        };
+        let rest_rot = ba.pose.rotation.conjugate().mul(bb.pose.rotation);
+        let ref_v = if raw_axis.y.abs() < Fx::ratio(9, 10) {
+            Vec3Fx::Y
+        } else {
+            Vec3Fx::X
+        };
+        let perp_a = raw_axis.cross(ref_v).normalize_or_zero();
+        let rec = JointRecord {
+            def,
+            rest_rot,
+            axis_a: raw_axis,
+            axis_b: rest_rot.conjugate().rotate(raw_axis),
+            perp_a,
+            perp_b: rest_rot.conjugate().rotate(perp_a),
+        };
+        let id = Joint3dId(self.next_joint);
+        self.next_joint += 1;
+        self.joints.insert(id, rec);
+        for bid in [def.body_a, def.body_b] {
+            if let Some(b) = self.bodies.get_mut(&bid) {
+                b.sleeping = false;
+            }
+            self.sleep_ticks.insert(bid, 0);
+        }
+        Some(id)
+    }
+
+    pub fn remove_joint(&mut self, id: Joint3dId) -> bool {
+        let Some(j) = self.joints.remove(&id) else {
+            return false;
+        };
+        for bid in [j.def.body_a, j.def.body_b] {
+            if let Some(b) = self.bodies.get_mut(&bid) {
+                b.sleeping = false;
+            }
+            self.sleep_ticks.insert(bid, 0);
         }
         true
     }

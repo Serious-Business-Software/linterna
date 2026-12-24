@@ -12,6 +12,12 @@ pub trait Physics3dBackend: Clone + Serialize + DeserializeOwned {
     fn add_body(&mut self, def: Body3dDef) -> Body3dId;
     fn remove_body(&mut self, id: Body3dId) -> bool;
     fn add_collider(&mut self, def: Collider3dDef) -> Option<Collider3dId>;
+    fn add_joint(&mut self, _def: Joint3dDef) -> Option<Joint3dId> {
+        None
+    }
+    fn remove_joint(&mut self, _id: Joint3dId) -> bool {
+        false
+    }
     fn body_state(&self, id: Body3dId) -> Option<Body3dState>;
     fn set_body_velocity(&mut self, id: Body3dId, vel: Velocity3) -> bool;
     fn set_kinematic_target(&mut self, id: Body3dId, target: Pose3) -> bool;

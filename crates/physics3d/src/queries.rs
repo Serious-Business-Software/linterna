@@ -36,6 +36,14 @@ impl Physics3dBackend for FixedPhysics3d {
         Some(cid)
     }
 
+    fn add_joint(&mut self, def: Joint3dDef) -> Option<Joint3dId> {
+        self.add_joint(def)
+    }
+
+    fn remove_joint(&mut self, id: Joint3dId) -> bool {
+        self.remove_joint(id)
+    }
+
     fn body_state(&self, id: Body3dId) -> Option<Body3dState> {
         self.body_state(id)
     }

@@ -1,4 +1,4 @@
-use fixed::{Fx, QuatFx, Vec3Fx, WorldPos3};
+use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use geom3d::{Convex3, HeightField3, TriMesh3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
@@ -225,4 +225,33 @@ pub struct WorldCastHit3 {
     pub fraction: Fx,
     pub point: WorldPos3,
     pub normal: Vec3Fx,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum JointKind3d {
+    Ball,
+    Hinge {
+        #[serde(with = "game::serde_vec3")]
+        axis: Vec3Fx,
+        #[serde(with = "crate::serde_state::opt_angle2_serde")]
+        limits: Option<[Angle; 2]>,
+    },
+    Slider {
+        #[serde(with = "game::serde_vec3")]
+        axis: Vec3Fx,
+        #[serde(with = "crate::serde_state::opt_fx2_serde")]
+        limits: Option<[Fx; 2]>,
+    },
+    Fixed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Joint3dDef {
+    pub body_a: Body3dId,
+    pub body_b: Body3dId,
+    #[serde(with = "game::serde_vec3")]
+    pub anchor_a: Vec3Fx,
+    #[serde(with = "game::serde_vec3")]
+    pub anchor_b: Vec3Fx,
+    pub kind: JointKind3d,
 }
