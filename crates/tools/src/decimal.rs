@@ -1,6 +1,7 @@
 //! Exact decimals: a whole number times a power of ten, never an `f64`.
 
 use crate::NumberError;
+use core::cmp::Ordering;
 use core::fmt;
 
 /// `m * 10^e`.
@@ -37,6 +38,21 @@ impl Num {
             e: exp.checked_sub(i32::try_from(frac.len()).ok()?)?,
         })
     }
+
+    /// The whole number of `10^e` this is, for an `e` no larger than its own.
+    pub fn at(self, e: i32) -> Option<i128> {
+        self.m.checked_mul(pow10(self.e - e)?)
+    }
+
+    /// Rounded once to `places` decimals, half away from zero.
+    pub fn round(self, places: i32) -> Num {
+        let drop = -places - self.e;
+        if drop <= 0 {
+            return self;
+        }
+        let m = pow10(drop).map_or(0, |den| div_half_away(self.m, den));
+        Num { m, e: -places }
+    }
 }
 
 /// `num / den` rounded to the nearest whole number, half away from zero, for a positive `den`.
@@ -45,6 +61,40 @@ pub(crate) fn div_half_away(num: i128, den: i128) -> i128 {
     let up = rest != 0 && rest >= den - rest;
     num / den + if up { num.signum() } else { 0 }
 }
+
+impl Ord for Num {
+    fn cmp(&self, other: &Num) -> Ordering {
+        let sign = self.m.signum();
+        if sign != other.m.signum() || sign == 0 {
+            return sign.cmp(&other.m.signum());
+        }
+        // The place of the first digit decides; when it is the same, the exponents are near enough to line up.
+        let (a, b) = (self.m.unsigned_abs(), other.m.unsigned_abs());
+        let digits = |m: u128| m.ilog10() as i32;
+        let shift = digits(a) - digits(b);
+        let size = (digits(a) + self.e)
+            .cmp(&(digits(b) + other.e))
+            .then_with(|| match shift {
+                0.. => a.cmp(&(b * 10u128.pow(shift as u32))),
+                _ => (a * 10u128.pow(-shift as u32)).cmp(&b),
+            });
+        if sign < 0 { size.reverse() } else { size }
+    }
+}
+
+impl PartialOrd for Num {
+    fn partial_cmp(&self, other: &Num) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Num {
+    fn eq(&self, other: &Num) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Num {}
 
 /// The shortest plain decimal: no exponent, no trailing zeros after the point and no `-0`.
 impl fmt::Display for Num {

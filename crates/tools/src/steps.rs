@@ -1,0 +1,115 @@
+//! A slider's steps (contract rules 3 and 5).
+
+use crate::decimal::{Dec, Num};
+use crate::number::{NumberError, SHOWN_PLACES, Units};
+use serde_json::Value;
+
+/// The most steps a slider may have.
+pub const MAX_STEPS: u32 = 10_000;
+
+/// A slider's steps, numbered from 0 at `min`. The step number, not the value, is the slider's position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Steps {
+    units: Units,
+    /// `min` and `step` in units of `10^e`.
+    min: i128,
+    step: i128,
+    e: i32,
+    last: u32,
+}
+
+impl Steps {
+    /// Checks a slider and numbers its steps, trying each, so keep the result rather than making it every frame. An
+    /// error names the field at fault: `min`, `max` or `step`. When `step` does not divide the range, the last step is
+    /// the last one that is not past `max`.
+    pub fn new(
+        units: Units,
+        min: &Dec,
+        max: &Dec,
+        step: &Dec,
+    ) -> Result<Steps, (&'static str, NumberError)> {
+        units.check(Some(min), Some(max), Some(step))?;
+        let (min, max, step) = (min.num(), max.num(), step.num());
+        let e = min.e.min(max.e).min(step.e);
+        let at = |field, n: Num| n.at(e).ok_or((field, NumberError::TooManyDigits));
+        let (min, max, step) = (at("min", min)?, at("max", max)?, at("step", step)?);
+        let last = match (max - min) / step {
+            0 => return Err(("step", NumberError::StepTooLarge)),
+            n if n > MAX_STEPS.into() => return Err(("step", NumberError::TooManySteps)),
+            n => n as u32,
+        };
+        let steps = Steps {
+            units,
+            min,
+            step,
+            e,
+            last,
+        };
+        let mut below = steps.key(0);
+        for k in 1..=last {
+            let above = steps.key(k);
+            if above == below {
+                let (below, above) = (steps.text(k - 1), steps.text(k));
+                return Err(("step", NumberError::SameValue { below, above }));
+            }
+            below = above;
+        }
+        Ok(steps)
+    }
+
+    /// The number of the last step, 1 to [`MAX_STEPS`].
+    pub fn last(&self) -> u32 {
+        self.last
+    }
+
+    /// Step `k`'s own decimal text. A `k` past the last step is the last one.
+    pub fn text(&self, k: u32) -> String {
+        self.num(k).to_string()
+    }
+
+    /// The value step `k` stores. A `k` past the last step is the last one.
+    pub fn value(&self, k: u32) -> Value {
+        self.units.write(self.stored(k))
+    }
+
+    /// The step that stores exactly this value, or `None` for a value between steps or outside them.
+    pub fn step_of(&self, stored: &Value) -> Result<Option<u32>, NumberError> {
+        let key = self.units.read(stored)?.key;
+        // Stored values rise with the step number.
+        let (mut low, mut high) = (0, self.last);
+        while low < high {
+            let middle = (low + high) / 2;
+            match self.key(middle) < key {
+                true => low = middle + 1,
+                false => high = middle,
+            }
+        }
+        Ok((self.key(low) == key).then_some(low))
+    }
+
+    /// The text for a stored value: its step's own text, or six decimals when it is on no step.
+    pub fn show(&self, stored: &Value) -> Result<String, NumberError> {
+        match self.step_of(stored)? {
+            Some(k) => Ok(self.text(k)),
+            None => {
+                let shown = self.units.shown(&self.units.read(stored)?);
+                Ok(shown.round(SHOWN_PLACES).to_string())
+            }
+        }
+    }
+
+    fn num(&self, k: u32) -> Num {
+        let k = i128::from(k.min(self.last));
+        let (m, e) = (self.min + self.step * k, self.e);
+        Num { m, e }
+    }
+
+    fn stored(&self, k: u32) -> i128 {
+        let units = self.units.units(self.num(k));
+        units.expect("between min and max, which are in range")
+    }
+
+    fn key(&self, k: u32) -> Num {
+        self.units.key(self.stored(k))
+    }
+}

@@ -14017,3 +14017,16 @@ Ranges the contract leaves open: `int` is `i64::MIN` to `u64::MAX` (what `serde_
 Results: `cargo test -p tools --locked` (5 passed), `cargo clippy -p tools --all-targets -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 242 lines.
 
 Gate flags: `--allow-new-member tools --allow-protected-edits Cargo.lock`.
+
+### [OT-1b] Stored to shown numbers and slider steps
+Plan: `Units::show` reads a stored value and gives its text, and `Steps` numbers a slider's steps: each step's own text, the value it stores, and the step a stored value is on (contract rules 3 to 5). `Steps::new` refuses `min` not below `max`, a step of 0 or less, one larger than the range, more than 10,000 steps, bounds the form cannot store, and neighbouring steps that store the same value.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/steps.rs` (`every_step_of_seeded_sliders_round_trips`), which failed with E0432 on [OT-1a].
+
+Readings where the contract is silent: a `step` that does not divide the range ends at the last step not past `max`; a `step` larger than the range is refused, since such a slider has one position; a number block, which has no steps, shows the shortest decimal of at most six places that stores the same value, so a typed 0.48 stays 0.48; an off-step `fx_text` value is shown from its own text. For `float`, neighbouring steps are compared as the `f64` values the JSON holds.
+
+Results: `cargo test -p tools --locked` (16 passed; the seeded test covers every step of 1,000 sliders in each of the four forms), `cargo clippy -p tools --all-targets -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 276 lines.
+
+Gate flags: none.

@@ -5,6 +5,8 @@
 
 mod decimal;
 mod number;
+mod steps;
 
 pub use decimal::Dec;
 pub use number::{Form, MAX_SCALE, NumberError, Units};
+pub use steps::{MAX_STEPS, Steps};

@@ -1,12 +1,16 @@
 //! How a config stores a number and how a tool shows it (contract rules 3 and 4).
 
+use crate::MAX_STEPS;
 use crate::decimal::{Dec, Num, div_half_away, pow10};
 use core::fmt;
+use fixed::Fx;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The largest `scale`.
 pub const MAX_SCALE: u32 = 1_000_000;
+/// The decimals an off-step value is shown with.
+pub(crate) const SHOWN_PLACES: i32 = 6;
 /// The largest whole number up to which an `f64` holds every whole number.
 const MAX_FLOAT: i128 = (1 << 53) - 1;
 
@@ -46,6 +50,24 @@ pub enum NumberError {
     OutOfRange(Form),
     #[error("must be 1 to {MAX_SCALE}")]
     Scale,
+    #[error("must be more than min")]
+    MinNotBelowMax,
+    #[error("must be more than 0")]
+    StepNotPositive,
+    #[error("is more than max minus min")]
+    StepTooLarge,
+    #[error("makes more than {MAX_STEPS} steps")]
+    TooManySteps,
+    #[error("is too fine: {below} and {above} store the same value")]
+    SameValue { below: String, above: String },
+    #[error("the value is not one `{0}` can read")]
+    Unreadable(Form),
+}
+
+/// A stored value as read: `key` is equal for equal stored values, `exact` is the number it stands for.
+pub(crate) struct Stored {
+    pub key: Num,
+    exact: Num,
 }
 
 /// A form and a scale: turns shown numbers into stored values and back. Shown is stored times the scale.
@@ -68,11 +90,43 @@ impl Units {
         Ok(self.write(self.units(shown.num())?))
     }
 
+    /// The text for a stored value with no slider steps: the shortest decimal of at most six places that stores the same
+    /// value, else the value to six places.
+    pub fn show(&self, stored: &Value) -> Result<String, NumberError> {
+        let stored = self.read(stored)?;
+        let shown = self.shown(&stored);
+        let same = |n: &Num| self.units(*n).is_ok_and(|u| self.key(u) == stored.key);
+        let short = (0..SHOWN_PLACES).map(|places| shown.round(places));
+        let text = short.into_iter().find(same);
+        Ok(text.unwrap_or(shown.round(SHOWN_PLACES)).to_string())
+    }
+
+    /// Checks a block's `min`, `max` and `step`, naming the field at fault.
+    pub(crate) fn check(
+        &self,
+        min: Option<&Dec>,
+        max: Option<&Dec>,
+        step: Option<&Dec>,
+    ) -> Result<(), (&'static str, NumberError)> {
+        for (field, bound) in [("min", min), ("max", max)] {
+            if let Some(bound) = bound {
+                self.units(bound.num()).map_err(|e| (field, e))?;
+            }
+        }
+        if min.zip(max).is_some_and(|(a, b)| a.num() >= b.num()) {
+            return Err(("max", NumberError::MinNotBelowMax));
+        }
+        match step {
+            Some(step) if step.num().m <= 0 => Err(("step", NumberError::StepNotPositive)),
+            _ => Ok(()),
+        }
+    }
+
     /// The stored number in the form's own resolution: 1, 1/65536 or a billionth.
     ///
     /// `fx_text` rounds toward zero, as `Fx::parse` does. Rounded half away from zero like the others, 0.3 would be
     /// stored as "0.30001", and a config that says "0.3" would be on no step.
-    fn units(&self, shown: Num) -> Result<i128, NumberError> {
+    pub(crate) fn units(&self, shown: Num) -> Result<i128, NumberError> {
         let (per_one, places) = match self.form {
             Form::Int => (1, 0),
             Form::FxRaw | Form::FxText => (65536, 0),
@@ -99,7 +153,7 @@ impl Units {
     }
 
     /// The JSON value for a stored number in range.
-    fn write(&self, units: i128) -> Value {
+    pub(crate) fn write(&self, units: i128) -> Value {
         match self.form {
             Form::Int => i64::try_from(units).map_or_else(|_| (units as u64).into(), Value::from),
             Form::FxRaw => (units as i64).into(),
@@ -114,6 +168,58 @@ impl Units {
             }
         }
     }
+
+    pub(crate) fn key(&self, units: i128) -> Num {
+        match self.form {
+            // Two of these may be the same `f64`, so the written number decides.
+            Form::Float => json_num(&self.write(units)).expect("a number"),
+            _ => Num { m: units, e: 0 },
+        }
+    }
+
+    pub(crate) fn read(&self, stored: &Value) -> Result<Stored, NumberError> {
+        let whole = |m: i128| Num { m, e: 0 };
+        let read = match self.form {
+            Form::Int if stored.is_i64() || stored.is_u64() => {
+                json_num(stored).map(|n| Stored { key: n, exact: n })
+            }
+            Form::Int => None,
+            Form::FxRaw => stored
+                .as_i64()
+                .and_then(|raw| i32::try_from(raw).ok())
+                .map(|raw| Stored {
+                    key: whole(raw.into()),
+                    // 1/65536 is 5^16 / 10^16.
+                    exact: Num {
+                        m: i128::from(raw) * 5i128.pow(16),
+                        e: -16,
+                    },
+                }),
+            Form::FxText => stored.as_str().and_then(|text| {
+                let raw = Fx::parse(text).ok()?.raw();
+                // `Fx::parse` counts nine decimals, so the text may go on past them.
+                let end = text.find('.').map_or(text.len(), |dot| dot + 10);
+                Some(Stored {
+                    key: whole(raw.into()),
+                    exact: Num::parse(&text[..end.min(text.len())])?,
+                })
+            }),
+            Form::Float => json_num(stored).map(|n| Stored { key: n, exact: n }),
+        };
+        read.ok_or(NumberError::Unreadable(self.form))
+    }
+
+    pub(crate) fn shown(&self, stored: &Stored) -> Num {
+        Num {
+            m: stored.exact.m * i128::from(self.scale),
+            e: stored.exact.e,
+        }
+    }
+}
+
+/// A JSON number exactly as its shortest text gives it.
+fn json_num(value: &Value) -> Option<Num> {
+    Num::parse(&value.as_number()?.to_string())
 }
 
 /// The shortest decimal `Fx::parse` reads as `raw`. It cuts toward zero, so that is the first multiple of a power of ten
