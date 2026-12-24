@@ -13531,3 +13531,16 @@ Checks: red check confirmed `cargo test -p physics3d --test world_broadphase --l
 Results: `cargo test -p physics3d --locked` (4 integration tests passed: `conformance_contract`, `trait_seam`, `world_broadphase`, `world_storage_broadphase`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `2f6ce806` is 273 changed lines (`narrowphase.rs`: 272, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
 
 Gate flags: none.
+
+### [P3-7c] Add FixedPhysics3d sequential-impulse normal and Coulomb friction solver
+Plan: add `crates/physics3d/src/solver.rs` (`FixedPhysics3d::{step_simulation, refresh_aabbs}`, 3D inertia tensor calculation, warm-started PGS normal + 2-axis tangent Coulomb friction solver, Baumgarte/restitution bias, and semi-implicit Euler position/quaternion integration), expose `pub mod solver;` in `crates/physics3d/src/lib.rs`, and add `crates/physics3d/tests/solver_stacks_step.rs`.
+
+Files:
+- `crates/physics3d/src/{solver.rs,lib.rs}`
+- `crates/physics3d/tests/solver_stacks_step.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test solver_stacks_step --locked` failed (`E0599`) on `e6ce3e23` before adding `solver.rs`.
+Results: `cargo test -p physics3d --locked` (5 integration tests passed: `conformance_contract`, `solver_stacks_step`, `trait_seam`, `world_broadphase`, `world_storage_broadphase`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `e6ce3e23` is 273 changed lines (`solver.rs`: 272, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
+
+Gate flags: none.
