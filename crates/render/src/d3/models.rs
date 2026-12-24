@@ -36,6 +36,10 @@ pub struct CachedSubmesh3d {
     pub index_count: u32,
     pub edge_count: u32,
     pub material: Option<u16>,
+    pub group: u8,
+    pub bone_palette: Vec<u16>,
+    pub base_vertices: Vec<L3dVertexWords>,
+    pub morph_targets: Vec<assets3d::morph::MorphTargetAsset3d>,
 }
 
 pub struct CachedMaterial3d {
@@ -306,6 +310,10 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                 index_count: sm.indices.len() as u32,
                 edge_count: edge_idx.len() as u32,
                 material: sm.material,
+                group: sm.group,
+                bone_palette: sm.bone_palette.clone(),
+                base_vertices: sm.vertices.clone(),
+                morph_targets: sm.morph_targets.clone(),
             }
         })
         .collect();

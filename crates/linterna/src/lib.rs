@@ -46,6 +46,8 @@ pub use runtime::android_native;
 pub use scene3d;
 #[cfg(feature = "skel")]
 pub use skel;
+#[cfg(feature = "skel3d")]
+pub use skel3d;
 
 /// Which keys, mouse buttons and gamepad buttons drive each player's actions, for [`Play::bindings`] and
 /// [`Play::bind`].

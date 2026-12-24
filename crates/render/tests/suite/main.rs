@@ -72,6 +72,8 @@ mod d3_alpha_blend;
 mod d3_billboard_25d;
 #[path = "../d3_glb_pbr_capture.rs"]
 mod d3_glb_pbr_capture;
+#[path = "../d3_gpu_skinning.rs"]
+mod d3_gpu_skinning;
 #[path = "../d3_hud_and_aovs.rs"]
 mod d3_hud_and_aovs;
 #[path = "../d3_hud_overlay.rs"]

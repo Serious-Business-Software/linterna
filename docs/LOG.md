@@ -13881,6 +13881,20 @@ Results: `cargo test -p scene3d --all-features --locked`, `cargo test -p scene3d
 
 Gate flags: `--allow-protected-edits crates/scene3d/tests/socket_scale.rs`.
 
+### [K3-6b1] Add portable 64-bone WGSL skinning shader, CPU morph blender, and linterna::skel3d
+Plan: add `crates/render/src/d3/skin.wgsl` (WebGL2-portable 64-bone `array<vec4<f32>, 192>` `vs_main`/`vs_shadow`/`fs_main`), `SKIN_WGSL`/`SkinUniform3d`/`skin_vertex_layout_3d`/`build_skin_uniform`/`blend_morph_vertices` in `crates/render/src/d3/skin.rs`, store submesh `group`/`bone_palette`/`base_vertices`/`morph_targets` in `crates/render/src/d3/models.rs`, export `skin` in `crates/render/src/d3/mod.rs`, add opt-in `skel3d` feature in `crates/linterna/{Cargo.toml,src/lib.rs}` + `Cargo.lock`, and add `crates/render/tests/d3_gpu_skinning.rs`.
+
+Files:
+- `crates/render/src/d3/{mod.rs,models.rs,skin.rs,skin.wgsl}`
+- `crates/linterna/{Cargo.toml,src/lib.rs}`
+- `crates/render/tests/{d3_gpu_skinning.rs,suite/main.rs}`
+- `Cargo.lock`, `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render --features d3 --test render_tests --locked -- d3_gpu_skinning::` failed (`RED_EXIT=101`: `could not find skin in d3`) on `7cf4c38d`.
+Results: `cargo test -p render_core --all-features --locked`, `cargo test -p render --features d3 --test render_tests --locked -- d3_gpu_skinning::`, `cargo check -p linterna --no-default-features --locked`, `cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, `cargo clippy -p render_core -p render -p linterna --all-features --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` + `.wgsl` diff (`added + deleted`) vs `7cf4c38d` is 263 changed lines (`linterna/lib.rs`: +2/-0, `d3/mod.rs`: +2/-0, `models.rs`: +8/-0, `skin.rs`: +108/-0, `skin.wgsl`: +143/-0).
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/render/tests/d3_gpu_skinning.rs --allow-protected-edits crates/render/tests/suite/main.rs --allow-protected-edits Cargo.lock`.
+
 
 Files:
 - `crates/world/tests/streamed_tiles_draw_like_generated.rs`

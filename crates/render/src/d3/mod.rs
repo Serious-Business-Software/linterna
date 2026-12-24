@@ -3,10 +3,12 @@
 pub mod aov;
 pub mod models;
 pub mod pipelines;
+pub mod skin;
 pub mod terrain;
 pub use aov::*;
 pub use models::*;
 pub use pipelines::*;
+pub use skin::*;
 
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
