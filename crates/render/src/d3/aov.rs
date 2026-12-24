@@ -2,6 +2,7 @@
 
 use super::Renderer3d;
 use super::pipelines::{CameraUniform3d, DRAW_STRIDE, DrawUniform3d, vertex_layout_3d};
+use super::skin::{draw_skinned_pass, draw_skinned_wire};
 use super::{model_and_normal, ops, set_vp};
 use crate::gpu::Gpu;
 use crate::readback::RgbaImage;
@@ -275,14 +276,24 @@ impl Renderer3d {
         for f3d in build_frames_3d(list_3d, list_3d, 1.0, size) {
             for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
                 match inst.kind {
-                    DrawKind3d::Mesh { mesh, .. } | DrawKind3d::SkinnedMesh { mesh, .. } => {
+                    DrawKind3d::Mesh { mesh, .. } => {
                         self.ensure_model(gpu, mesh);
+                    }
+                    DrawKind3d::SkinnedMesh { mesh, .. } => {
+                        self.ensure_model(gpu, mesh);
+                        self.ensure_skin_pipelines(gpu);
                     }
                     DrawKind3d::Primitive(_) => {}
                 }
             }
-            let (mut draws, mut jobs, mut m_jobs, mut t_jobs) =
-                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs, mut skins) = (
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            );
             for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
                 let (model, normal_cols) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
                 let [r, g, b] = id_col(inst.item_index);
@@ -320,25 +331,20 @@ impl Renderer3d {
                             }
                         }
                     }
-                    DrawKind3d::SkinnedMesh {
-                        mesh, group_mask, ..
-                    } => {
-                        if let Some(cm) = self.model_cache.get(mesh) {
-                            for (si, sm) in cm.submeshes.iter().enumerate() {
-                                if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
-                                    continue;
-                                }
-                                let mut du = DrawUniform3d::zeroed();
-                                (du.model, du.normal_cols, du.emissive) =
-                                    (model, normal_cols, [r, g, b, 1.0]);
-                                let dbl = sm
-                                    .material
-                                    .and_then(|mi| cm.materials.get(usize::from(mi)))
-                                    .is_some_and(|m| m.mat.double_sided);
-                                m_jobs.push((draws.len() as u32, mesh, si, dbl));
-                                draws.push(du);
-                            }
-                        }
+                    DrawKind3d::SkinnedMesh { .. } => {
+                        let mut du = DrawUniform3d::zeroed();
+                        (du.model, du.normal_cols, du.emissive) =
+                            (model, normal_cols, [r, g, b, 1.0]);
+                        self.pack_skinned_aov(
+                            gpu,
+                            list_3d,
+                            &f3d,
+                            inst,
+                            du,
+                            &mut draws,
+                            &mut skins,
+                            &mut s_jobs,
+                        );
                     }
                 }
             }
@@ -359,6 +365,7 @@ impl Renderer3d {
                 }
             }
             self.ensure_draw_capacity(gpu, draws.len().max(1));
+            self.sync_skin_buffers(gpu, &skins);
             let cu = CameraUniform3d {
                 view_proj: f3d.camera_view_proj,
                 cam_rot: f3d.camera_rot,
@@ -416,6 +423,11 @@ impl Renderer3d {
                         p.draw_indexed(0..sm.index_count, 0, 0..1);
                     }
                 }
+                if let Some(sp) = &self.skin_pipes {
+                    for &job in &s_jobs {
+                        draw_skinned_pass(self, &mut p, job, [&sp.aov_cull, &sp.aov_nocull], false);
+                    }
+                }
                 if pass_kind == P::Wireframe {
                     p.set_pipeline(&ap.wire);
                     for &(di, shape, _) in &jobs {
@@ -435,10 +447,16 @@ impl Renderer3d {
                             p.draw_indexed(0..sm.edge_count, 0, 0..1);
                         }
                     }
+                    if let Some(sp) = &self.skin_pipes {
+                        for &job in &s_jobs {
+                            draw_skinned_wire(self, &mut p, job, &sp.aov_wire);
+                        }
+                    }
                 }
             }
             gpu.queue.submit([enc.finish()]);
         }
         self.terrain.finish_frame();
+        self.finish_skin_frame();
     }
 }

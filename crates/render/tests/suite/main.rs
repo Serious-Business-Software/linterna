@@ -100,6 +100,8 @@ mod d3_primitives_capture;
 mod d3_shadows;
 #[path = "../d3_skin_pipeline_init.rs"]
 mod d3_skin_pipeline_init;
+#[path = "../d3_skinned_aov.rs"]
+mod d3_skinned_aov;
 #[path = "../d3_sky_fog_tonemap.rs"]
 mod d3_sky_fog_tonemap;
 #[path = "../d3_split_screen.rs"]

@@ -13979,3 +13979,16 @@ Checks: red check confirmed `cargo test -p render --features d3 --test render_te
 Results: `cargo test -p render --features d3 --test render_tests --locked -- d3_` (26 passed), `cargo test -p samples --features d3 --test samples_tests --locked -- arena_3d` (8 passed), `cargo clippy -p render -p render_core --all-features --all-targets -- -D warnings`, `cargo check -p render --no-default-features --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `a4054034`: 116 lines (`skin.rs`: +80/-35, `mod.rs`: +1/-0).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_morph_cache_isolation.rs --allow-protected-edits crates/render/tests/suite/main.rs`.
+
+### [K3-F2b] Skin, morph, and honor `double_sided` overrides for `SkinnedMesh` in `render_aov`
+Plan: add `vs_aov`, `vs_aov_wire`, and `fs_aov` entry points in `crates/render/src/d3/skin.wgsl`; add `aov_cull`, `aov_nocull`, `aov_wire` pipelines, `Renderer3d::pack_skinned_aov`, and `draw_skinned_wire` in `crates/render/src/d3/skin.rs`; route `DrawKind3d::SkinnedMesh` in `Renderer3d::render_aov` (`crates/render/src/d3/aov.rs`) through skinned+morphed passes (`Depth`, `WorldNormal`, `ObjectId`, `Wireframe`) with `material_override` `double_sided` support and end-of-frame `finish_skin_frame()`; add `crates/render/tests/d3_skinned_aov.rs`.
+
+Files:
+- `crates/render/src/d3/{aov.rs,skin.rs,skin.wgsl}`
+- `crates/render/tests/{d3_skinned_aov.rs,suite/main.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render --features d3 --test render_tests --locked -- d3_skinned_aov::` failed (`RED_RC=101`) on `09f80c6f`.
+Results: `cargo test -p render --features d3 --test render_tests --locked -- d3_` (27 passed), `cargo test -p samples --features d3 --test samples_tests --locked -- arena_3d` (8 passed), `cargo clippy -p render -p render_core --all-features --all-targets -- -D warnings`, `cargo check -p render --no-default-features --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` + `.wgsl` diff (`added + deleted`) vs `09f80c6f`: 238 lines (`aov.rs`: +40/-22, `skin.rs`: +139/-4, `skin.wgsl`: +33/-0).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_skinned_aov.rs --allow-protected-edits crates/render/tests/suite/main.rs`.

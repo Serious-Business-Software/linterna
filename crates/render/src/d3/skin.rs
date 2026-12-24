@@ -140,6 +140,9 @@ pub struct SkinnedPipelines {
     pub blend_cull: wgpu::RenderPipeline,
     pub blend_nocull: wgpu::RenderPipeline,
     pub shadow_pipe: wgpu::RenderPipeline,
+    pub aov_cull: wgpu::RenderPipeline,
+    pub aov_nocull: wgpu::RenderPipeline,
+    pub aov_wire: wgpu::RenderPipeline,
     pub morph_vbufs: MorphVbufCache,
     pub morph_epoch: u64,
 }
@@ -251,17 +254,57 @@ impl SkinnedPipelines {
             multiview_mask: None,
             cache: None,
         });
+        let mk_aov = |vs, topo, cull, cmp, dw| {
+            let aov_ds = wgpu::DepthStencilState {
+                format: TextureFormat::Depth24Plus,
+                depth_write_enabled: Some(dw),
+                depth_compare: Some(cmp),
+                stencil: Default::default(),
+                bias: Default::default(),
+            };
+            let tgts = [Some(TextureFormat::Rgba8Unorm.into())];
+            dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("d3_skin_aov"),
+                layout: Some(&sh_pl),
+                vertex: wgpu::VertexState {
+                    module: &sh,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers: &bufs,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &sh,
+                    entry_point: Some("fs_aov"),
+                    compilation_options: Default::default(),
+                    targets: &tgts,
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: topo,
+                    cull_mode: cull,
+                    front_face: wgpu::FrontFace::Ccw,
+                    ..Default::default()
+                },
+                depth_stencil: Some(aov_ds),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        use {wgpu::CompareFunction as Cf, wgpu::Face, wgpu::PrimitiveTopology as Pt};
         Self {
             skin_draw_layout,
             skin_buf,
             skin_cap,
             bound_draw_cap: r.draw_capacity,
             skin_draw_group,
-            solid_cull: mk(Some(wgpu::Face::Back), false),
+            solid_cull: mk(Some(Face::Back), false),
             solid_nocull: mk(None, false),
-            blend_cull: mk(Some(wgpu::Face::Back), true),
+            blend_cull: mk(Some(Face::Back), true),
             blend_nocull: mk(None, true),
             shadow_pipe,
+            aov_cull: mk_aov("vs_aov", Pt::TriangleList, Some(Face::Back), Cf::Less, true),
+            aov_nocull: mk_aov("vs_aov", Pt::TriangleList, None, Cf::Less, true),
+            aov_wire: mk_aov("vs_aov_wire", Pt::LineList, None, Cf::LessEqual, false),
             morph_vbufs: HashMap::new(),
             morph_epoch: 1,
         }
@@ -400,6 +443,73 @@ impl super::Renderer3d {
             sp.morph_epoch = epoch.wrapping_add(1);
         }
     }
+
+    #[expect(clippy::too_many_arguments)]
+    pub(super) fn pack_skinned_aov(
+        &mut self,
+        gpu: &Gpu,
+        curr_3d: &DrawList3d,
+        f3d: &Frame3d,
+        inst: &render_core::frame3d::Instance3d,
+        du_base: DrawUniform3d,
+        draws: &mut Vec<DrawUniform3d>,
+        skins: &mut Vec<SkinUniform3d>,
+        s_jobs: &mut Vec<SkinnedJob>,
+    ) {
+        let DrawKind3d::SkinnedMesh {
+            mesh,
+            group_mask,
+            palette_index,
+            morph_index,
+        } = inst.kind
+        else {
+            return;
+        };
+        let (Some(cm), Some(sp)) = (self.model_cache.get(mesh), self.skin_pipes.as_mut()) else {
+            return;
+        };
+        let ov = match curr_3d.items()[inst.item_index as usize].2 {
+            DrawItem3d::SkinnedMesh {
+                material_override, ..
+            } => material_override,
+            _ => None,
+        };
+        let pal = f3d
+            .skin_palettes
+            .get(palette_index as usize)
+            .map_or(&[][..], Vec::as_slice);
+        let active_m = f3d
+            .morph_batches
+            .get(morph_index as usize)
+            .map_or(&[][..], Vec::as_slice);
+        for (si, sm) in cm.submeshes.iter().enumerate() {
+            if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
+                continue;
+            }
+            let skin_idx = skins.len() as u32;
+            skins.push(build_skin_uniform(pal, &sm.bone_palette));
+            let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
+            let dbl = ov.map_or_else(
+                || {
+                    sm.material
+                        .and_then(|mi| cm.materials.get(usize::from(mi)))
+                        .is_some_and(|m| m.mat.double_sided)
+                },
+                |m| m.double_sided,
+            );
+            s_jobs.push(SkinnedJob {
+                draw_idx: draws.len() as u32,
+                skin_idx,
+                morph_key,
+                mesh,
+                submesh: si,
+                mat_idx: sm.material.map(usize::from),
+                dbl,
+                cast: false,
+            });
+            draws.push(du_base);
+        }
+    }
 }
 
 pub(super) fn ensure_morph_vb(
@@ -479,6 +589,26 @@ pub(super) fn draw_skinned_pass(
     pipes: [&wgpu::RenderPipeline; 2],
     with_mat: bool,
 ) {
+    draw_skinned_geom(r, pass, job, pipes, with_mat, false);
+}
+
+pub(super) fn draw_skinned_wire(
+    r: &super::Renderer3d,
+    pass: &mut wgpu::RenderPass<'_>,
+    job: SkinnedJob,
+    pipe: &wgpu::RenderPipeline,
+) {
+    draw_skinned_geom(r, pass, job, [pipe, pipe], false, true);
+}
+
+fn draw_skinned_geom(
+    r: &super::Renderer3d,
+    pass: &mut wgpu::RenderPass<'_>,
+    job: SkinnedJob,
+    pipes: [&wgpu::RenderPipeline; 2],
+    with_mat: bool,
+    wire: bool,
+) {
     let (Some(cm), Some(mp), Some(sp)) = (
         r.model_cache.get(job.mesh),
         r.model_pipes.as_ref(),
@@ -508,6 +638,11 @@ pub(super) fn draw_skinned_pass(
         pass.set_bind_group(3, bg, &[]);
     }
     pass.set_vertex_buffer(0, vb.slice(..));
-    pass.set_index_buffer(sm.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..sm.index_count, 0, 0..1);
+    let (ib, cnt) = if wire {
+        (&sm.edge_buffer, sm.edge_count)
+    } else {
+        (&sm.index_buffer, sm.index_count)
+    };
+    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+    pass.draw_indexed(0..cnt, 0, 0..1);
 }

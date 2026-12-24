@@ -55,6 +55,39 @@ fn vs_shadow(v: ShadowIn) -> @builtin(position) vec4<f32> {
     let s = skin_vec(v.pos, vec3<f32>(0.0), vec3<f32>(0.0), v.joints, v.weights);
     return env.shadow_vp * (draw.model * vec4<f32>(s.p, 1.0));
 }
+struct AovOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_n: vec3<f32>,
+    @location(2) edge: f32,
+}
+@vertex
+fn vs_aov(v: VsIn) -> AovOut {
+    let s = skin_vec(v.pos, v.normal, v.tangent.xyz, v.joints, v.weights);
+    let wp = draw.model * vec4<f32>(s.p, 1.0);
+    let n = draw.normal_cols[0].xyz * s.n.x + draw.normal_cols[1].xyz * s.n.y + draw.normal_cols[2].xyz * s.n.z;
+    return AovOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0);
+}
+@vertex
+fn vs_aov_wire(v: ShadowIn) -> AovOut {
+    let s = skin_vec(v.pos, vec3<f32>(0.0), vec3<f32>(0.0), v.joints, v.weights);
+    let wp = draw.model * vec4<f32>(s.p, 1.0);
+    let nudged = wp.xyz + cam.cam_rot[2].xyz * min(0.002 * max(length(wp.xyz), 1.0), 0.02);
+    return AovOut(cam.view_proj * vec4<f32>(nudged, 1.0), wp.xyz, vec3<f32>(0.0, 0.0, 1.0), 1.0);
+}
+@fragment
+fn fs_aov(in: AovOut) -> @location(0) vec4<f32> {
+    let mode = cam.params.x;
+    if (mode < 0.5) {
+        let d = -dot(cam.cam_rot[2].xyz, in.world_pos);
+        let t = clamp((d - cam.params.y) / max(cam.params.z - cam.params.y, 1e-5), 0.0, 1.0);
+        let v = u32(floor(t * 16777215.0 + 0.5));
+        return vec4<f32>(f32((v >> 16u) & 255u) / 255.0, f32((v >> 8u) & 255u) / 255.0, f32(v & 255u) / 255.0, 1.0);
+    }
+    if (mode < 1.5) { return vec4<f32>(normalize(in.world_n) * 0.5 + 0.5, 1.0); }
+    if (mode < 2.5) { return draw.emissive; }
+    return select(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(1.0), in.edge > 0.5);
+}
 @vertex
 fn vs_main(v: VsIn) -> VsOut {
     let s = skin_vec(v.pos, v.normal, v.tangent.xyz, v.joints, v.weights);
