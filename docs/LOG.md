@@ -13731,6 +13731,20 @@ Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -
 
 Gate flags: none.
 
+### [P3-F4c] Add verify_hinge_door_limits conformance helper and joints3d suite
+Plan: add `conformance::verify_hinge_door_limits` in `crates/physics3d/src/conformance.rs` verifying hinge angular `[0, 90 deg]` limits + anchor stability and slider linear `[-1, +1]` limits + off-axis constraint; and add `crates/physics3d/tests/joints3d.rs` exercising `verify_hinge_door_limits` plus `Ball` and `Fixed` joint constraints.
+
+Files:
+- `crates/physics3d/src/conformance.rs`
+- `crates/physics3d/tests/joints3d.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test joints3d --locked` failed (`RED_EXIT=101`: `verify_hinge_door_limits` missing) on `21312562`.
+Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -p physics3d --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `21312562` is 124 changed lines (`conformance.rs`: +124/-0), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `joints3d.rs`.
+
+Gate flags: none.
+
+
 
 
 

@@ -359,3 +359,127 @@ pub fn verify_ccd_prevents_tunneling<B: Physics3dBackend>() {
     }
     assert!(hit, "50 m/s sphere should emit a CCD Contact event");
 }
+
+fn add_conf_box<B: Physics3dBackend>(
+    w: &mut B,
+    origin: WorldPos3,
+    kind: BodyKind3d,
+    d: Vec3Fx,
+    half: Vec3Fx,
+) -> Body3dId {
+    let b = w.add_body(Body3dDef {
+        kind,
+        pose: Pose3 {
+            position: origin.offset(d),
+            rotation: QuatFx::IDENTITY,
+        },
+        velocity: Velocity3::default(),
+    });
+    w.add_collider(box_collider(b, half));
+    b
+}
+
+pub fn verify_hinge_door_limits<B: Physics3dBackend>(origin: WorldPos3) {
+    let mut cfg = Physics3dConfig::standard(60, origin);
+    cfg.gravity = Vec3Fx::ZERO;
+    let mut w = B::new_world(cfg);
+    let post = add_conf_box(
+        &mut w,
+        origin,
+        BodyKind3d::Static,
+        Vec3Fx::ZERO,
+        Vec3Fx::splat(Fx::ratio(1, 4)),
+    );
+    let dyn_k = BodyKind3d::Dynamic {
+        mass: Fx::ONE,
+        ccd: false,
+        can_sleep: false,
+    };
+    let door = add_conf_box(
+        &mut w,
+        origin,
+        dyn_k,
+        Vec3Fx::X,
+        Vec3Fx::new(Fx::ONE, Fx::ONE, Fx::ratio(1, 10)),
+    );
+    w.add_joint(crate::Joint3dDef {
+        body_a: post,
+        body_b: door,
+        anchor_a: Vec3Fx::ZERO,
+        anchor_b: Vec3Fx::X.neg(),
+        kind: crate::JointKind3d::Hinge {
+            axis: Vec3Fx::Y,
+            limits: Some([fixed::Angle::ZERO, fixed::Angle::QUARTER_TURN]),
+        },
+    })
+    .expect("hinge");
+    w.set_body_velocity(
+        door,
+        Velocity3 {
+            linear: Vec3Fx::ZERO,
+            angular: Vec3Fx::new(Fx::ZERO, Fx::from_int(10), Fx::ZERO),
+        },
+    );
+    for _ in 0..60 {
+        w.step();
+    }
+    let st = w.body_state(door).expect("door");
+    let rx = st.pose.rotation.rotate(Vec3Fx::X);
+    let deg = fixed::Angle::ZERO.shortest_delta(fixed::Angle::atan2(rx.z.neg(), rx.x));
+    let deg_fx = fixed::Angle(deg as u32).to_degrees_fx();
+    assert!(
+        deg_fx >= Fx::from_int(-5) && deg_fx <= Fx::from_int(95),
+        "hinge exceeded [0, 90] deg: {deg_fx:?}"
+    );
+    let anchor = origin
+        .delta_to(st.pose.position)
+        .add_sat(st.pose.rotation.rotate(Vec3Fx::X.neg()))
+        .length();
+    assert!(
+        anchor < Fx::ratio(1, 10),
+        "hinge anchor drifted: {anchor:?}"
+    );
+
+    let rail = add_conf_box(
+        &mut w,
+        origin,
+        BodyKind3d::Static,
+        Vec3Fx::new(Fx::ZERO, Fx::from_int(5), Fx::ZERO),
+        Vec3Fx::splat(Fx::ratio(1, 4)),
+    );
+    let slider = add_conf_box(
+        &mut w,
+        origin,
+        dyn_k,
+        Vec3Fx::new(Fx::ZERO, Fx::from_int(5), Fx::ZERO),
+        Vec3Fx::splat(Fx::ratio(1, 4)),
+    );
+    w.add_joint(crate::Joint3dDef {
+        body_a: rail,
+        body_b: slider,
+        anchor_a: Vec3Fx::ZERO,
+        anchor_b: Vec3Fx::ZERO,
+        kind: crate::JointKind3d::Slider {
+            axis: Vec3Fx::X,
+            limits: Some([Fx::ONE.neg(), Fx::ONE]),
+        },
+    })
+    .expect("slider");
+    w.set_body_velocity(
+        slider,
+        Velocity3 {
+            linear: Vec3Fx::new(Fx::from_int(12), Fx::from_int(5), Fx::ZERO),
+            angular: Vec3Fx::ZERO,
+        },
+    );
+    for _ in 0..60 {
+        w.step();
+    }
+    let sp = origin.delta_to(w.body_state(slider).expect("slider").pose.position);
+    assert!(
+        sp.x >= Fx::ratio(-11, 10)
+            && sp.x <= Fx::ratio(11, 10)
+            && (sp.y - Fx::from_int(5)).abs() < Fx::ratio(1, 10),
+        "slider broke limits or rail: {sp:?}"
+    );
+}
