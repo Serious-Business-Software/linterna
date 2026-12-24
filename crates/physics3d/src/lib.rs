@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
+pub mod character;
 pub mod conformance;
 pub mod narrowphase;
 pub mod queries;
@@ -11,5 +12,6 @@ pub mod types;
 pub mod world;
 
 pub use backend::Physics3dBackend;
+pub use character::{Character3dConfig, Character3dState, move_character_3d};
 pub use types::*;
 pub use world::{ContactPoint3, FixedPhysics3d, Manifold3};

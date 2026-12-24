@@ -13597,3 +13597,16 @@ Checks: red check confirmed `cargo test -p geom3d --test cast3_capsule_box --loc
 Results: `cargo test -p geom3d -p physics3d --locked` (8 `geom3d` tests passed + 11 `physics3d` tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p geom3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `bc4304d7` is 50 changed lines (`cast.rs`: +38/-12), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
 
 Gate flags: none.
+
+### [P3-8b] Add 3D kinematic character controller core with platform carry
+Plan: add `crates/physics3d/src/character.rs` (`Character3dConfig`, `Character3dState`, `move_character_3d` supporting moving-platform carry via `body_frame_displacement`, wall move-and-slide, slope limit, up-over-down stair stepping, ceiling detection, and ground snapping), export it in `crates/physics3d/src/lib.rs`, and add `crates/physics3d/tests/character3d_core.rs`.
+
+Files:
+- `crates/physics3d/src/{character.rs,lib.rs}`
+- `crates/physics3d/tests/character3d_core.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test character3d_core --locked` failed (`RED_EXIT=101`, `E0432`) on `d7f6917d` before adding `character.rs`.
+Results: `cargo test -p physics3d --locked` (10 integration test targets, 12 tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `d7f6917d` is 268 changed lines (`character.rs`: 266, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `character3d_core.rs`.
+
+Gate flags: none.
