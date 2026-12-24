@@ -52,6 +52,22 @@ impl HeightField3 {
         }
     }
 
+    pub fn cols(&self) -> usize {
+        self.cols
+    }
+
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub fn cell_size(&self) -> Fx {
+        self.cell_size
+    }
+
+    pub fn heights(&self) -> &[Fx] {
+        &self.heights
+    }
+
     fn pt(&self, ix: usize, iz: usize) -> Vec3Fx {
         let cs = i128::from(self.cell_size.0);
         Vec3Fx::new(

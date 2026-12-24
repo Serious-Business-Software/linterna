@@ -13544,3 +13544,17 @@ Checks: red check confirmed `cargo test -p physics3d --test solver_stacks_step -
 Results: `cargo test -p physics3d --locked` (5 integration tests passed: `conformance_contract`, `solver_stacks_step`, `trait_seam`, `world_broadphase`, `world_storage_broadphase`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `e6ce3e23` is 273 changed lines (`solver.rs`: 272, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
 
 Gate flags: none.
+
+### [P3-7d] Add FixedPhysics3d JSON checkpoint serialization and sleep/sensor state
+Plan: expose read-only `TriMesh3::{vertices, triangles}` and `HeightField3::{cols, rows, cell_size, heights}` accessors in `crates/geom3d`, add `sleep_ticks` and `active_sensors` tracking plus `Serialize`/`Deserialize` derives on `FixedPhysics3d` and its types via `crates/physics3d/src/serde_state.rs`, and add `crates/physics3d/tests/checkpoint_serde.rs`.
+
+Files:
+- `crates/geom3d/src/{bvh.rs,heightfield.rs}`
+- `crates/physics3d/src/{lib.rs,serde_state.rs,types.rs,world.rs}`
+- `crates/physics3d/tests/checkpoint_serde.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test checkpoint_serde --locked` failed (`E0277`) on `ddee5393` before adding `serde_state.rs`.
+Results: `cargo test -p geom3d -p physics3d --locked` (7 `geom3d` + 6 `physics3d` integration tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `ddee5393` is 209 changed lines (`serde_state.rs`: 151, `world.rs`: +21/-5, `heightfield.rs`: +16, `bvh.rs`: +8, `types.rs`: +6/-1, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src` and `crates/physics3d/src`.
+
+Gate flags: none.

@@ -172,14 +172,19 @@ pub enum ColliderShape3d {
     HeightField(HeightField3),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Collider3dDef {
     pub body: Body3dId,
+    #[serde(with = "game::serde_vec3")]
     pub local_pos: Vec3Fx,
+    #[serde(with = "game::serde_quat")]
     pub local_rot: QuatFx,
+    #[serde(with = "crate::serde_state::shape_serde")]
     pub shape: ColliderShape3d,
     pub filter: CollisionFilter,
+    #[serde(with = "serde_fx")]
     pub friction: Fx,
+    #[serde(with = "serde_fx")]
     pub restitution: Fx,
     pub is_sensor: bool,
 }

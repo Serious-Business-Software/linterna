@@ -75,6 +75,14 @@ impl TriMesh3 {
         self.nodes[0].bounds
     }
 
+    pub fn vertices(&self) -> &[Vec3Fx] {
+        &self.vertices
+    }
+
+    pub fn triangles(&self) -> &[[u32; 3]] {
+        &self.triangles
+    }
+
     pub(crate) fn tri(&self, ti: u32) -> ([Vec3Fx; 3], Vec3Fx, [bool; 3]) {
         (
             self.triangles[ti as usize].map(|v| self.vertices[v as usize]),

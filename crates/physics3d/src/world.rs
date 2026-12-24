@@ -1,8 +1,9 @@
 use crate::types::*;
 use fixed::{Aabb3, Affine3, Fx, QuatFx, Vec3Fx};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct BodyRecord {
     pub(crate) kind: BodyKind3d,
     pub(crate) pose: Pose3,
@@ -12,41 +13,52 @@ pub(crate) struct BodyRecord {
     pub(crate) colliders: Vec<Collider3dId>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct ColliderRecord {
     pub(crate) def: Collider3dDef,
+    #[serde(with = "crate::serde_state::aabb_serde")]
     pub(crate) world_aabb: Aabb3,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContactPoint3 {
+    #[serde(with = "game::serde_vec3")]
     pub point: Vec3Fx,
+    #[serde(with = "crate::types::serde_fx")]
     pub depth: Fx,
+    #[serde(with = "crate::types::serde_fx")]
     pub normal_impulse: Fx,
+    #[serde(with = "crate::serde_state::fx2_serde")]
     pub tangent_impulse: [Fx; 2],
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifold3 {
     pub a: Collider3dId,
     pub b: Collider3dId,
     pub body_a: Body3dId,
     pub body_b: Body3dId,
+    #[serde(with = "game::serde_vec3")]
     pub normal: Vec3Fx,
+    #[serde(with = "crate::types::serde_fx")]
     pub friction: Fx,
+    #[serde(with = "crate::types::serde_fx")]
     pub restitution: Fx,
     pub is_sensor: bool,
     pub points: Vec<ContactPoint3>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixedPhysics3d {
     pub(crate) cfg: Physics3dConfig,
     pub(crate) next_body: u64,
     pub(crate) next_collider: u64,
     pub(crate) bodies: BTreeMap<Body3dId, BodyRecord>,
     pub(crate) colliders: BTreeMap<Collider3dId, ColliderRecord>,
+    #[serde(with = "crate::serde_state::manifolds_serde")]
     pub(crate) manifolds: BTreeMap<(Collider3dId, Collider3dId), Manifold3>,
+    pub(crate) sleep_ticks: BTreeMap<Body3dId, u32>,
+    pub(crate) active_sensors: BTreeSet<(Collider3dId, Collider3dId)>,
 }
 
 impl FixedPhysics3d {
@@ -59,6 +71,8 @@ impl FixedPhysics3d {
             bodies: BTreeMap::new(),
             colliders: BTreeMap::new(),
             manifolds: BTreeMap::new(),
+            sleep_ticks: BTreeMap::new(),
+            active_sensors: BTreeSet::new(),
         }
     }
 
@@ -92,9 +106,11 @@ impl FixedPhysics3d {
         let Some(rec) = self.bodies.remove(&id) else {
             return false;
         };
+        self.sleep_ticks.remove(&id);
         for cid in rec.colliders {
             self.colliders.remove(&cid);
             self.manifolds.retain(|&(a, b), _| a != cid && b != cid);
+            self.active_sensors.retain(|&(a, b)| a != cid && b != cid);
         }
         true
     }
