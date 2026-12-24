@@ -40,6 +40,8 @@ skel = ["dep:skel", "scene/skel"]
 mods = ["dep:mods"]
 # 3D rendering (`linterna::d3`): hardware depth buffer, GGX PBR, Toon, sky, fog, shadows, and 2.5D billboards.
 d3 = ["runtime?/d3", "dep:scene3d", "dep:assets3d"]
+# Opt-in headless deterministic 3D rigid-body physics (`linterna::physics3d`, `linterna::geom3d`).
+physics3d = ["dep:physics3d", "dep:geom3d"]
 
 [dependencies]
 fixed = { path = "../fixed" }
@@ -65,6 +67,8 @@ apple_services = { path = "../apple_services", optional = true }
 mods = { path = "../mods", optional = true }
 scene3d = { path = "../scene3d", optional = true }
 assets3d = { path = "../assets3d", optional = true }
+geom3d = { path = "../geom3d", optional = true }
+physics3d = { path = "../physics3d", optional = true }
 anyhow = "1"
 serde_json = { version = "1", optional = true }
 

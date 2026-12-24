@@ -1,10 +1,11 @@
 use crate::{
-    Body3dDef, Body3dId, BodyKind3d, Collider3dDef, ColliderShape3d, CollisionFilter,
-    Physics3dBackend, Physics3dConfig, Pose3, Velocity3,
+    Body3dDef, Body3dId, BodyKind3d, Character3dConfig, Character3dState, Collider3dDef,
+    ColliderShape3d, CollisionFilter, Physics3dBackend, Physics3dConfig, Pose3, Velocity3,
+    move_character_3d,
 };
 use fixed::{Fx, QuatFx, StateHash, Vec3Fx, WorldPos3};
 use game::StateHasher;
-use geom3d::Convex3;
+use geom3d::{Convex3, TriMesh3};
 
 fn box_collider(body: Body3dId, half_extents: Vec3Fx) -> Collider3dDef {
     Collider3dDef {
@@ -103,4 +104,154 @@ pub fn verify_sleeping_pile_settles<B: Physics3dBackend>(hasher: &mut StateHashe
         assert!(st.sleeping, "body {id:?} should settle into sleep");
     }
     world.hash_into(hasher);
+}
+
+pub fn verify_character_stairs_platforms_walls_and_slopes<B: Physics3dBackend>(
+    cfg: &Character3dConfig,
+) {
+    let mut w = B::new_world(Physics3dConfig::standard(60, WorldPos3::ORIGIN));
+    fn add_box<B: Physics3dBackend>(
+        w: &mut B,
+        kind: BodyKind3d,
+        pos: Vec3Fx,
+        half: Vec3Fx,
+    ) -> Body3dId {
+        let b = w.add_body(Body3dDef {
+            kind,
+            pose: Pose3 {
+                position: WorldPos3::from_units(pos.x, pos.y, pos.z),
+                rotation: QuatFx::IDENTITY,
+            },
+            velocity: Velocity3::default(),
+        });
+        w.add_collider(Collider3dDef {
+            body: b,
+            local_pos: Vec3Fx::ZERO,
+            local_rot: QuatFx::IDENTITY,
+            shape: ColliderShape3d::Convex(Convex3::Box3 { half_extents: half }),
+            filter: CollisionFilter::ALL,
+            friction: Fx::ratio(1, 2),
+            restitution: Fx::ZERO,
+            is_sensor: false,
+        });
+        b
+    }
+    add_box(
+        &mut w,
+        BodyKind3d::Static,
+        Vec3Fx::new(Fx::ZERO, Fx::ratio(-1, 2), Fx::ZERO),
+        Vec3Fx::new(Fx::from_int(20), Fx::ratio(1, 2), Fx::from_int(20)),
+    );
+    add_box(
+        &mut w,
+        BodyKind3d::Static,
+        Vec3Fx::new(Fx::from_int(3), Fx::ratio(1, 8), Fx::ZERO),
+        Vec3Fx::new(Fx::ratio(3, 2), Fx::ratio(1, 8), Fx::from_int(3)),
+    );
+    add_box(
+        &mut w,
+        BodyKind3d::Static,
+        Vec3Fx::new(Fx::from_int(5), Fx::from_int(2), Fx::ZERO),
+        Vec3Fx::new(Fx::ratio(1, 2), Fx::from_int(2), Fx::from_int(5)),
+    );
+
+    let mut st = Character3dState::new(WorldPos3::from_units(Fx::ZERO, Fx::from_int(1), Fx::ZERO));
+    for _ in 0..25 {
+        move_character_3d(
+            &w,
+            cfg,
+            &mut st,
+            Vec3Fx::new(Fx::ratio(3, 20), Fx::ratio(-1, 10), Fx::ZERO),
+            CollisionFilter::ALL,
+        );
+    }
+    assert!(st.grounded && WorldPos3::ORIGIN.delta_to(st.position).y >= Fx::ratio(11, 10));
+    move_character_3d(
+        &w,
+        cfg,
+        &mut st,
+        Vec3Fx::new(Fx::from_int(1), Fx::ZERO, Fx::ratio(1, 2)),
+        CollisionFilter::ALL,
+    );
+    assert!(st.hit_wall && WorldPos3::ORIGIN.delta_to(st.position).z > Fx::ZERO);
+
+    let plat = add_box(
+        &mut w,
+        BodyKind3d::Kinematic,
+        Vec3Fx::new(Fx::ZERO, Fx::ratio(-1, 2), Fx::from_int(25)),
+        Vec3Fx::new(Fx::from_int(2), Fx::ratio(1, 2), Fx::from_int(2)),
+    );
+    let mut ps = Character3dState::new(WorldPos3::from_units(
+        Fx::ZERO,
+        Fx::from_int(1),
+        Fx::from_int(25),
+    ));
+    move_character_3d(
+        &w,
+        cfg,
+        &mut ps,
+        Vec3Fx::new(Fx::ZERO, Fx::ratio(-1, 2), Fx::ZERO),
+        CollisionFilter::ALL,
+    );
+    assert_eq!(ps.ground_body, Some(plat));
+    assert!(w.set_kinematic_target(
+        plat,
+        Pose3 {
+            position: WorldPos3::from_units(Fx::ratio(1, 5), Fx::ratio(-1, 2), Fx::from_int(25)),
+            rotation: QuatFx::IDENTITY,
+        }
+    ));
+    move_character_3d(
+        &w,
+        cfg,
+        &mut ps,
+        Vec3Fx::new(Fx::ZERO, Fx::ratio(-1, 20), Fx::ZERO),
+        CollisionFilter::ALL,
+    );
+    assert!(WorldPos3::ORIGIN.delta_to(ps.position).x >= Fx::ratio(3, 20));
+
+    let ramp_b = w.add_body(Body3dDef {
+        kind: BodyKind3d::Static,
+        pose: Pose3 {
+            position: WorldPos3::from_units(Fx::ZERO, Fx::ZERO, Fx::from_int(-15)),
+            rotation: QuatFx::IDENTITY,
+        },
+        velocity: Velocity3::default(),
+    });
+    let ramp = TriMesh3::build(
+        vec![
+            Vec3Fx::new(Fx::from_int(1), Fx::ZERO, Fx::from_int(-2)),
+            Vec3Fx::new(Fx::from_int(3), Fx::from_int(4), Fx::from_int(-2)),
+            Vec3Fx::new(Fx::from_int(3), Fx::from_int(4), Fx::from_int(2)),
+            Vec3Fx::new(Fx::from_int(1), Fx::ZERO, Fx::from_int(2)),
+        ],
+        vec![[0, 2, 1], [0, 3, 2]],
+    )
+    .expect("valid ramp");
+    w.add_collider(Collider3dDef {
+        body: ramp_b,
+        local_pos: Vec3Fx::ZERO,
+        local_rot: QuatFx::IDENTITY,
+        shape: ColliderShape3d::TriMesh(ramp),
+        filter: CollisionFilter::ALL,
+        friction: Fx::ZERO,
+        restitution: Fx::ZERO,
+        is_sensor: false,
+    });
+    let mut rs = Character3dState::new(WorldPos3::from_units(
+        Fx::ZERO,
+        Fx::from_int(1),
+        Fx::from_int(-15),
+    ));
+    for _ in 0..10 {
+        move_character_3d(
+            &w,
+            cfg,
+            &mut rs,
+            Vec3Fx::new(Fx::ratio(3, 20), Fx::ratio(-1, 10), Fx::ZERO),
+            CollisionFilter::ALL,
+        );
+    }
+    let rp = WorldPos3::ORIGIN.delta_to(rs.position);
+    assert!(rp.x < Fx::from_int(2) && rp.y < Fx::ratio(3, 2));
 }

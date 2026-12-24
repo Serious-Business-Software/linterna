@@ -13610,3 +13610,18 @@ Checks: red check confirmed `cargo test -p physics3d --test character3d_core --l
 Results: `cargo test -p physics3d --locked` (10 integration test targets, 12 tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `d7f6917d` is 268 changed lines (`character.rs`: 266, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `character3d_core.rs`.
 
 Gate flags: none.
+
+### [P3-8c] Add character conformance suite, FixedPhysics3d::describe_spatial, and linterna physics3d feature
+Plan: add `crates/physics3d/src/spatial.rs` (`FixedPhysics3d::describe_spatial`) and export `pub mod spatial;` in `crates/physics3d/src/lib.rs`, implement `conformance::verify_character_stairs_platforms_walls_and_slopes` in `crates/physics3d/src/conformance.rs`, wire opt-in `physics3d = ["dep:physics3d", "dep:geom3d"]` (re-exporting `physics3d` and `geom3d`) in `crates/linterna/{Cargo.toml,src/lib.rs}` (updating `Cargo.lock`), and add `crates/physics3d/tests/character3d.rs`.
+
+Files:
+- `crates/physics3d/src/{conformance.rs,lib.rs,spatial.rs}`
+- `crates/physics3d/tests/character3d.rs`
+- `crates/linterna/{Cargo.toml,src/lib.rs}`
+- `Cargo.lock`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test character3d --locked` failed (`RED_EXIT=101`, `E0425`) on `cf49dbca` before implementing conformance helper.
+Results: `cargo test -p physics3d --locked` (11 integration test targets, 14 tests passed including `character3d`: 2 passed), `cargo check -p linterna --no-default-features --locked`, `cargo test -p linterna --features physics3d --lib --locked`, `cargo test -p linterna --features d3 --no-run --locked`, `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `cf49dbca` is 214 changed lines (`conformance.rs`: +154/-3, `spatial.rs`: 52, `physics3d/lib.rs`: +1, `linterna/lib.rs`: +4), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `character3d.rs`.
+
+Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/linterna/Cargo.toml`.

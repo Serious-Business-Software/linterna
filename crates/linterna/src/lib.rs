@@ -30,10 +30,14 @@ pub use world;
 pub use assets3d;
 #[cfg(feature = "audio")]
 pub use audio;
+#[cfg(feature = "physics3d")]
+pub use geom3d;
 #[cfg(feature = "goals")]
 pub use goals;
 #[cfg(feature = "mods")]
 pub use mods;
+#[cfg(feature = "physics3d")]
+pub use physics3d;
 #[cfg(feature = "window")]
 pub use runtime;
 #[cfg(all(feature = "window", target_os = "android"))]

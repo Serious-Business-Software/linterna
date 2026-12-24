@@ -8,6 +8,7 @@ pub mod queries;
 mod serde_state;
 pub mod sleep;
 pub mod solver;
+pub mod spatial;
 pub mod types;
 pub mod world;
 
