@@ -13241,6 +13241,25 @@ Results: `cargo test -p devtools --locked` (`96 passed; 0 failed`), `cargo test 
 
 Gate flags: `--allow-protected-edits crates/devtools/Cargo.toml`.
 
+### [A3-6] Pack .glb models into .l3d and generated models.rs in cargo xtask assets
+Plan: add `crates/devtools/src/models3d_pack.rs` (`ModelSpec`, `check_models`, `pack_models`, `models_table`, `write_models`, `check_models_stale`), wire optional `models` and `#[serde(default)] images` into `crates/devtools/src/assets.rs` (leaving 2D-only manifests byte-identical), and add optional `assets3d` + `pub use assets3d;` under `linterna`'s `d3` feature in `crates/linterna/{Cargo.toml,src/lib.rs}`.
+
+Files:
+- `Cargo.lock`
+- `crates/devtools/src/assets.rs`
+- `crates/devtools/src/lib.rs`
+- `crates/devtools/src/models3d_pack.rs`
+- `crates/devtools/tests/models3d_assets_pack.rs`
+- `crates/devtools/tests/suite/main.rs`
+- `crates/linterna/Cargo.toml`
+- `crates/linterna/src/lib.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p devtools --test devtools_tests -- models3d_assets_pack::` failed on `0997a88a` with `E0609: no field models on type Packed`.
+Results: `cargo test -p devtools --locked` (`99 passed; 0 failed`), `cargo test -p linterna --features d3 --test linterna_tests --locked` (`85 passed; 0 failed`), `cargo test -p linterna --no-default-features --lib`, `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p render --no-default-features`, `cargo check -p render_core --no-default-features`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `0997a88a` is 259 changed lines (`models3d_pack.rs` +238, `assets.rs` +17/-1, `devtools/lib.rs` +1, `linterna/lib.rs` +2), with zero `macro_rules!`.
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`.
+
 
 
 

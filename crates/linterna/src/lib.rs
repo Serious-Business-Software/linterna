@@ -26,6 +26,8 @@ pub use serde;
 pub use ui;
 pub use world;
 
+#[cfg(feature = "d3")]
+pub use assets3d;
 #[cfg(feature = "audio")]
 pub use audio;
 #[cfg(feature = "goals")]

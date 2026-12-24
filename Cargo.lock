@@ -2050,6 +2050,7 @@ dependencies = [
  "ai",
  "anyhow",
  "apple_services",
+ "assets3d",
  "audio",
  "cloud_http",
  "cloud_saves",

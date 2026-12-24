@@ -26,6 +26,8 @@ mod ios_store_expired;
 mod ios_store_project;
 #[path = "../ios_store_upgraded.rs"]
 mod ios_store_upgraded;
+#[path = "../models3d_assets_pack.rs"]
+mod models3d_assets_pack;
 #[path = "../models3d_partition.rs"]
 mod models3d_partition;
 #[path = "../os9_android_backup_off.rs"]

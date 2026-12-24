@@ -15,6 +15,7 @@ pub mod engine_source;
 pub mod ios;
 pub mod ios_xcode;
 pub mod models3d;
+pub mod models3d_pack;
 pub mod scan_private;
 pub mod skel_assets;
 pub mod skel_import;
