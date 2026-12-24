@@ -134,9 +134,16 @@ pub fn cast_convex3(
             .transformed_bounds(Affine3::from_trs(p, q, Vec3Fx::ONE))
     };
     let swept = box_at(moving, start_pos, rot).union(box_at(moving, start_pos.add_sat(delta), rot));
-    if !swept.overlaps(box_at(target, target_pos, target_rot)) {
+    let tgt_box = box_at(target, target_pos, target_rot);
+    if !swept.overlaps(tgt_box) {
         return None;
     }
+    let ext = |b: fixed::Aabb3| {
+        i128::from(b.max.x.0 - b.min.x.0).abs()
+            + i128::from(b.max.y.0 - b.min.y.0).abs()
+            + i128::from(b.max.z.0 - b.min.z.0).abs()
+    };
+    let stall_vv = (ext(box_at(moving, Vec3Fx::ZERO, rot)) + ext(tgt_box)).max(65_536);
     let sup_cso = |dir: [i128; 3]| -> ([i128; 3], Vec3Fx) {
         let wq = norm_q30(dir).unwrap_or([0, QuatFx::ONE_Q30, 0]);
         let lq = |q: QuatFx, w: [i32; 3]| {
@@ -210,7 +217,7 @@ pub fn cast_convex3(
         }
         v = sub(x, simplex_closest(&mut simplex, x));
         let vv = dot(v, v);
-        if vv <= 64 || (advances > 0 && vw <= 0 && vv >= prev_vv && vv <= 65_536) {
+        if vv <= 64 || (advances > 0 && vw <= 0 && vv >= prev_vv && vv <= stall_vv) {
             return Some(finish(lambda, normal, hit_pt));
         }
     }

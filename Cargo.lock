@@ -3501,6 +3501,7 @@ dependencies = [
  "agent",
  "anyhow",
  "linterna",
+ "netplay",
  "png",
  "render",
  "schemars",

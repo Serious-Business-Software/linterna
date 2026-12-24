@@ -1,13 +1,15 @@
-//! Golden-hour 3D proving ground: FPS `LockedLook`, `TileExtrusion` cover courtyard, and glowing bolts.
+//! Golden-hour 3D proving ground: FPS `LockedLook`, `TileExtrusion` courtyard, `FixedPhysics3d`, and 2P netplay.
 
 use linterna::d3::{
     Environment3d, Fog3d, Light3dKind, Shading3d, Sky3d, TileExtrusionSpec, Tonemap3d,
 };
-use linterna::game::mouse_buttons;
+use linterna::game::{Netplay, mouse_buttons};
 use linterna::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const ARENA: usize = 12;
+const DOOR_OPEN_Y: i32 = 6;
+const DOOR_CLOSED_Y: i32 = 5;
 
 fn arena_heights() -> Vec<u16> {
     let mut h = vec![1u16; ARENA * ARENA];
@@ -56,12 +58,14 @@ pub struct Bolt3d {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Arena3dState {
     pub pos_q16: [i32; 3],
+    pub p2_pos_q16: [i32; 3],
     pub yaw_bits: u32,
     pub pitch_bits: i32,
     pub look: LookTracker,
     pub targets: [Target3d; 3],
     pub bolts: Vec<Bolt3d>,
     pub prev_fire: bool,
+    pub prev_door: bool,
     pub cooldown: u8,
     pub score: u32,
     pub hits: u32,
@@ -69,6 +73,16 @@ pub struct Arena3dState {
     pub speed_q16: i32,
     #[serde(with = "linterna::game::serde_pos3")]
     pub door_blocker: WorldPos3,
+    #[cfg(feature = "d3")]
+    pub char_states: [linterna::physics3d::Character3dState; 2],
+    #[cfg(feature = "d3")]
+    pub vel_y_q16: [i32; 2],
+    #[cfg(feature = "d3")]
+    pub physics: linterna::physics3d::FixedPhysics3d,
+    #[cfg(feature = "d3")]
+    pub door_body: linterna::physics3d::Body3dId,
+    #[cfg(feature = "d3")]
+    pub crate_bodies: [linterna::physics3d::Body3dId; 2],
     #[cfg(feature = "d3")]
     #[serde(skip)]
     pub scene: linterna::scene3d::Scene3d,
@@ -112,15 +126,163 @@ fn spawn_target(ctx: &TickCtx, idx: u32) -> Target3d {
     }
 }
 
+#[cfg(feature = "d3")]
+fn char_cfg() -> linterna::physics3d::Character3dConfig {
+    linterna::physics3d::Character3dConfig {
+        half_height: Fx::ratio(1, 2),
+        radius: Fx::ratio(2, 5),
+        max_slope: Angle::from_degrees(45),
+        max_step_height: Fx::ratio(35, 100),
+        snap_down: Fx::ratio(2, 5),
+        skin_width: Fx::ratio(1, 50),
+    }
+}
+
+#[cfg(feature = "d3")]
+fn build_physics(
+    scene: &linterna::scene3d::Scene3d,
+) -> (
+    linterna::physics3d::FixedPhysics3d,
+    linterna::physics3d::Body3dId,
+    [linterna::physics3d::Body3dId; 2],
+) {
+    use linterna::geom3d::Convex3;
+    use linterna::physics3d::{
+        Body3dDef, BodyKind3d, Collider3dDef, ColliderShape3d, CollisionFilter, FixedPhysics3d,
+        Physics3dBackend, Physics3dConfig, Pose3, Velocity3,
+    };
+
+    let mut w = FixedPhysics3d::new_world(Physics3dConfig::standard(60, WorldPos3::ORIGIN));
+    let mut add_box = |kind, pos: WorldPos3, rot, half| {
+        let b = w.add_body(Body3dDef {
+            kind,
+            pose: Pose3 {
+                position: pos,
+                rotation: rot,
+            },
+            velocity: Velocity3::default(),
+        });
+        w.add_collider(Collider3dDef {
+            body: b,
+            local_pos: Vec3Fx::ZERO,
+            local_rot: QuatFx::IDENTITY,
+            shape: ColliderShape3d::Convex(Convex3::Box3 { half_extents: half }),
+            filter: CollisionFilter::ALL,
+            friction: Fx::ratio(1, 2),
+            restitution: Fx::ZERO,
+            is_sensor: false,
+        });
+        b
+    };
+
+    for name in [
+        "floor_south",
+        "floor_north",
+        "divider_left",
+        "divider_right",
+        "divider_lintel",
+    ] {
+        if let Some(id) = scene.node_by_name(name)
+            && let Some((pos, rot, s)) = scene.world_pose(id)
+        {
+            let half = Vec3Fx::new(
+                s.x.div_sat(Fx::from_int(2)),
+                s.y.div_sat(Fx::from_int(2)),
+                s.z.div_sat(Fx::from_int(2)),
+            );
+            add_box(BodyKind3d::Static, pos, rot, half);
+        }
+    }
+
+    let (dp, dr, ds) = scene
+        .node_by_name("door_blocker")
+        .and_then(|id| scene.world_pose(id))
+        .expect("door_blocker node");
+    let dhalf = Vec3Fx::new(
+        ds.x.div_sat(Fx::from_int(2)),
+        ds.y.div_sat(Fx::from_int(2)),
+        ds.z.div_sat(Fx::from_int(2)),
+    );
+    let door_body = add_box(BodyKind3d::Kinematic, dp, dr, dhalf);
+
+    let heights = arena_heights();
+    for r in 0..ARENA {
+        for c in 0..ARENA {
+            let h = heights[r * ARENA + c];
+            if h > 0 {
+                let hy = Fx::ratio(i32::from(h), 2);
+                add_box(
+                    BodyKind3d::Static,
+                    WorldPos3::from_units(
+                        Fx::from_int((c * 2 + 1) as i32),
+                        hy,
+                        Fx::from_int((r * 2 + 1) as i32),
+                    ),
+                    QuatFx::IDENTITY,
+                    Vec3Fx::new(Fx::ONE, hy, Fx::ONE),
+                );
+            }
+        }
+    }
+
+    add_box(
+        BodyKind3d::Static,
+        WorldPos3::from_units(Fx::ratio(11, 2), Fx::ratio(9, 8), Fx::ratio(31, 2)),
+        QuatFx::IDENTITY,
+        Vec3Fx::new(Fx::ratio(6, 5), Fx::ratio(1, 8), Fx::ratio(3, 4)),
+    );
+    add_box(
+        BodyKind3d::Static,
+        WorldPos3::from_units(Fx::ratio(11, 2), Fx::ratio(5, 4), Fx::from_int(14)),
+        QuatFx::IDENTITY,
+        Vec3Fx::new(Fx::ratio(6, 5), Fx::ratio(1, 4), Fx::ratio(3, 4)),
+    );
+
+    let crate_half = Vec3Fx::splat(Fx::ratio(3, 5));
+    let dyn_kind = BodyKind3d::Dynamic {
+        mass: Fx::from_int(2),
+        ccd: false,
+        can_sleep: true,
+    };
+    let c0 = add_box(
+        dyn_kind,
+        WorldPos3::from_units(Fx::from_int(6), Fx::ratio(8, 5), Fx::from_int(12)),
+        QuatFx::IDENTITY,
+        crate_half,
+    );
+    let c1 = add_box(
+        dyn_kind,
+        WorldPos3::from_units(Fx::ratio(35, 2), Fx::ratio(8, 5), Fx::from_int(13)),
+        QuatFx::IDENTITY,
+        crate_half,
+    );
+    (w, door_body, [c0, c1])
+}
+
+#[cfg(feature = "d3")]
+fn hash_physics(state: &Arena3dState, h: &mut StateHasher) {
+    use linterna::physics3d::Physics3dBackend;
+    state.char_states[0].hash_into(h);
+    state.char_states[1].hash_into(h);
+    for vy in state.vel_y_q16 {
+        h.write_i32(vy);
+    }
+    state.physics.hash_into(h);
+}
+
+#[cfg(not(feature = "d3"))]
+fn hash_physics(_state: &Arena3dState, _h: &mut StateHasher) {}
+
 impl Game for Arena3d {
     type Config = Arena3dConfig;
     type State = Arena3dState;
     const NAME: &'static str = "arena_3d";
     const TICK_RATE: u32 = 60;
+    const NETPLAY: Netplay = Netplay::players(2, 2);
 
     fn init(config: &Self::Config, _seed: u32) -> Result<Self::State, ConfigError> {
         #[cfg(feature = "d3")]
-        let (scene, door_blocker) = {
+        let (scene, door_blocker, physics, door_body, crate_bodies) = {
             let mut scene = linterna::scene3d::Scene3d::from_doc(
                 &config.scene,
                 linterna::game::ContentSet::empty_ref(),
@@ -150,17 +312,60 @@ impl Game for Arena3d {
                     field: "scene".into(),
                     problem: "missing door_blocker node".into(),
                 })?;
-            (scene, door_blocker)
+            let (physics, door_body, crate_bodies) = build_physics(&scene);
+            (scene, door_blocker, physics, door_body, crate_bodies)
         };
         #[cfg(not(feature = "d3"))]
-        let door_blocker =
-            WorldPos3::from_units(Fx::from_int(12), Fx::from_int(6), Fx::from_int(10));
-        Ok(Arena3dState {
-            pos_q16: [
+        let door_blocker = WorldPos3::from_units(
+            Fx::from_int(12),
+            Fx::from_int(DOOR_OPEN_Y),
+            Fx::from_int(10),
+        );
+        #[cfg(feature = "d3")]
+        let (char_states, pos_q16, p2_pos_q16) = {
+            let p1_start =
+                WorldPos3::from_units(Fx::from_int(12), Fx::ratio(48, 25), Fx::from_int(18));
+            let p2_start =
+                WorldPos3::from_units(Fx::from_int(15), Fx::ratio(48, 25), Fx::from_int(18));
+            let mut cs = [
+                linterna::physics3d::Character3dState::new(p1_start),
+                linterna::physics3d::Character3dState::new(p2_start),
+            ];
+            let cc = char_cfg();
+            let down = Vec3Fx::new(Fx::ZERO, Fx::ratio(-1, 20), Fx::ZERO);
+            for s in &mut cs {
+                linterna::physics3d::move_character_3d(
+                    &physics,
+                    &cc,
+                    s,
+                    down,
+                    linterna::physics3d::CollisionFilter::ALL,
+                );
+            }
+            let p1 = WorldPos3::ORIGIN.delta_to(cs[0].position);
+            let p2 = WorldPos3::ORIGIN.delta_to(cs[1].position);
+            (
+                cs,
+                [p1.x.raw(), p1.y.add_sat(Fx::ratio(7, 25)).raw(), p1.z.raw()],
+                [p2.x.raw(), p2.y.raw(), p2.z.raw()],
+            )
+        };
+        #[cfg(not(feature = "d3"))]
+        let (pos_q16, p2_pos_q16) = (
+            [
                 Fx::from_int(12).raw(),
-                Fx::from_int(2).raw(),
+                Fx::ratio(11, 5).raw(),
                 Fx::from_int(18).raw(),
             ],
+            [
+                Fx::from_int(15).raw(),
+                Fx::ratio(48, 25).raw(),
+                Fx::from_int(18).raw(),
+            ],
+        );
+        Ok(Arena3dState {
+            pos_q16,
+            p2_pos_q16,
             yaw_bits: 0,
             pitch_bits: 0,
             look: LookTracker::default(),
@@ -186,12 +391,23 @@ impl Game for Arena3d {
             ],
             bolts: Vec::new(),
             prev_fire: false,
+            prev_door: false,
             cooldown: 0,
             score: 0,
             hits: 0,
             tick: 0,
             speed_q16: config.move_speed_q16.clamp(2_048, 32_768),
             door_blocker,
+            #[cfg(feature = "d3")]
+            char_states,
+            #[cfg(feature = "d3")]
+            vel_y_q16: [0, 0],
+            #[cfg(feature = "d3")]
+            physics,
+            #[cfg(feature = "d3")]
+            door_body,
+            #[cfg(feature = "d3")]
+            crate_bodies,
             #[cfg(feature = "d3")]
             scene,
         })
@@ -211,22 +427,100 @@ impl Game for Arena3d {
         state.pitch_bits =
             (i64::from(state.pitch_bits) + dpitch).clamp(-max_pitch, max_pitch) as i32;
 
-        let p = inputs.players[0];
+        let door_down =
+            ((inputs.players[0].buttons | inputs.players[1].buttons) & buttons::SECONDARY) != 0;
+        if door_down && !state.prev_door {
+            let y = WorldPos3::ORIGIN.delta_to(state.door_blocker).y;
+            let next_y = if y > Fx::from_int(4) {
+                Fx::ratio(DOOR_CLOSED_Y, 2)
+            } else {
+                Fx::from_int(DOOR_OPEN_Y)
+            };
+            state.door_blocker = WorldPos3::from_units(Fx::from_int(12), next_y, Fx::from_int(10));
+        }
+        state.prev_door = door_down;
+
         let yaw_rot = QuatFx::from_axis_angle(Vec3Fx::Y, Angle::from_bits(state.yaw_bits));
         let fwd = yaw_rot.rotate(Vec3Fx::NEG_Z);
         let right = yaw_rot.rotate(Vec3Fx::X);
         let speed = Fx(state.speed_q16);
-        let move_x = Fx::from_int(i32::from(p.axis[0].signum())).mul_sat(speed);
-        let move_z = Fx::from_int(i32::from(p.axis[1].signum())).mul_sat(speed);
-        let nx = state.pos_q16[0] + right.x.mul_sat(move_x).raw() + fwd.x.mul_sat(move_z).raw();
-        let nz = state.pos_q16[2] + right.z.mul_sat(move_x).raw() + fwd.z.mul_sat(move_z).raw();
-        let min_b = Fx::ratio(5, 2).raw();
-        let max_b = Fx::ratio(43, 2).raw();
-        state.pos_q16[0] = nx.clamp(min_b, max_b);
-        state.pos_q16[2] = nz.clamp(min_b, max_b);
-        state.pos_q16[1] = Fx::from_int(2).raw();
 
-        let fire_down = (p.buttons & buttons::ACTION) != 0
+        #[cfg(feature = "d3")]
+        {
+            use linterna::physics3d::{
+                CollisionFilter, Physics3dBackend, Pose3, move_character_3d,
+            };
+            let door_pose = Pose3 {
+                position: state.door_blocker,
+                rotation: QuatFx::IDENTITY,
+            };
+            state
+                .physics
+                .set_kinematic_target(state.door_body, door_pose);
+            if let Some(did) = state.scene.node_by_name("door_blocker")
+                && let Some(mut tr) = state.scene.node(did).map(|n| n.transform)
+            {
+                tr.pos = WorldPos3::ORIGIN.delta_to(state.door_blocker);
+                let _ = state.scene.set_transform(did, tr);
+            }
+            state.physics.step();
+            let cfg = char_cfg();
+            for i in 0..2 {
+                let pi = inputs.players[i];
+                let mx = Fx::from_int(i32::from(pi.axis[0].signum())).mul_sat(speed);
+                let mz = Fx::from_int(i32::from(pi.axis[1].signum())).mul_sat(speed);
+                let (ax, az) = if i == 0 {
+                    (
+                        right.x.mul_sat(mx).add_sat(fwd.x.mul_sat(mz)),
+                        right.z.mul_sat(mx).add_sat(fwd.z.mul_sat(mz)),
+                    )
+                } else {
+                    (mx, mz.neg())
+                };
+                if (pi.buttons & buttons::INTERACT) != 0 && state.char_states[i].grounded {
+                    state.vel_y_q16[i] = Fx::ratio(9, 50).raw();
+                } else if state.char_states[i].grounded && state.vel_y_q16[i] < 0 {
+                    state.vel_y_q16[i] = Fx::ratio(-1, 20).raw();
+                } else {
+                    state.vel_y_q16[i] = (state.vel_y_q16[i] - 800).max(Fx::ratio(-1, 2).raw());
+                }
+                let delta = Vec3Fx::new(ax, Fx(state.vel_y_q16[i]), az);
+                move_character_3d(
+                    &state.physics,
+                    &cfg,
+                    &mut state.char_states[i],
+                    delta,
+                    CollisionFilter::ALL,
+                );
+            }
+            let p1 = WorldPos3::ORIGIN.delta_to(state.char_states[0].position);
+            state.pos_q16 = [p1.x.raw(), p1.y.add_sat(Fx::ratio(7, 25)).raw(), p1.z.raw()];
+            let p2 = WorldPos3::ORIGIN.delta_to(state.char_states[1].position);
+            state.p2_pos_q16 = [p2.x.raw(), p2.y.raw(), p2.z.raw()];
+        }
+        #[cfg(not(feature = "d3"))]
+        {
+            let p = inputs.players[0];
+            let mx = Fx::from_int(i32::from(p.axis[0].signum())).mul_sat(speed);
+            let mz = Fx::from_int(i32::from(p.axis[1].signum())).mul_sat(speed);
+            let min_b = Fx::ratio(5, 2).raw();
+            let max_b = Fx::ratio(43, 2).raw();
+            state.pos_q16[0] =
+                (state.pos_q16[0] + right.x.mul_sat(mx).raw() + fwd.x.mul_sat(mz).raw())
+                    .clamp(min_b, max_b);
+            state.pos_q16[2] =
+                (state.pos_q16[2] + right.z.mul_sat(mx).raw() + fwd.z.mul_sat(mz).raw())
+                    .clamp(min_b, max_b);
+            state.p2_pos_q16[0] = (state.p2_pos_q16[0]
+                + i32::from(inputs.players[1].axis[0].signum()) * speed.raw())
+            .clamp(min_b, max_b);
+            state.p2_pos_q16[2] = (state.p2_pos_q16[2]
+                - i32::from(inputs.players[1].axis[1].signum()) * speed.raw())
+            .clamp(min_b, max_b);
+        }
+
+        let p0 = inputs.players[0];
+        let fire_down = (p0.buttons & buttons::ACTION) != 0
             || inputs
                 .mouse
                 .is_some_and(|m| (m.buttons & mouse_buttons::LEFT) != 0);
@@ -237,7 +531,7 @@ impl Game for Arena3d {
         }
         if fire_edge && state.cooldown == 0 && state.bolts.len() < 6 {
             let dir = eye_camera(state).orientation.rotate(Vec3Fx::NEG_Z);
-            let muzzle = Fx::ratio(3, 2);
+            let muzzle = Fx::ratio(1, 2);
             let bvel = Fx::ratio(3, 5);
             state.bolts.push(Bolt3d {
                 pos_q16: [
@@ -269,6 +563,32 @@ impl Game for Arena3d {
                 continue;
             }
             b.life -= 1;
+            #[cfg(feature = "d3")]
+            {
+                use linterna::physics3d::{CollisionFilter, Physics3dBackend};
+                let step = Vec3Fx::new(Fx(b.vel_q16[0]), Fx(b.vel_q16[1]), Fx(b.vel_q16[2]));
+                let len = step.length();
+                if len > Fx::ZERO {
+                    let origin =
+                        WorldPos3::from_units(Fx(b.pos_q16[0]), Fx(b.pos_q16[1]), Fx(b.pos_q16[2]));
+                    let dir = step.normalize_or_zero();
+                    if let Some(rh) = state
+                        .physics
+                        .raycast(origin, dir, len, CollisionFilter::ALL)
+                    {
+                        if state.crate_bodies.contains(&rh.body)
+                            && let Some(bs) = state.physics.body_state(rh.body)
+                        {
+                            let vel = linterna::physics3d::Velocity3 {
+                                linear: bs.velocity.linear.add_sat(dir.scale_sat(Fx::from_int(3))),
+                                angular: bs.velocity.angular,
+                            };
+                            let _ = state.physics.set_body_velocity(rh.body, vel);
+                        }
+                        continue;
+                    }
+                }
+            }
             for i in 0..3 {
                 b.pos_q16[i] += b.vel_q16[i];
             }
@@ -294,7 +614,7 @@ impl Game for Arena3d {
     }
 
     fn hash(state: &Self::State, h: &mut StateHasher) {
-        for v in state.pos_q16 {
+        for v in state.pos_q16.into_iter().chain(state.p2_pos_q16) {
             h.write_i32(v);
         }
         h.write_u32(state.yaw_bits);
@@ -307,19 +627,38 @@ impl Game for Arena3d {
             h.write_i32(i32::from(t.dir));
         }
         h.write_u32(state.bolts.len() as u32);
+        for b in &state.bolts {
+            b.pos_q16
+                .into_iter()
+                .chain(b.vel_q16)
+                .for_each(|v| h.write_i32(v));
+            h.write_u32(u32::from(b.life));
+        }
+        h.write_u32(u32::from(state.prev_fire) | (u32::from(state.prev_door) << 1));
+        h.write_u32(u32::from(state.cooldown));
         h.write_u32(state.score);
         h.write_u32(state.hits);
+        h.write_u32(state.tick);
         for c in state.door_blocker.chunk {
             h.write_i32(c);
         }
         for l in state.door_blocker.local {
             h.write_fx(l);
         }
+        hash_physics(state, h);
     }
 
     fn spatial_3d(state: &Self::State, out: &mut linterna::d3::SpatialWorld3d) {
         #[cfg(feature = "d3")]
-        state.scene.describe_spatial(out);
+        {
+            state.scene.describe_spatial(out);
+            let mut phys = linterna::d3::SpatialWorld3d::new();
+            state.physics.describe_spatial(&mut phys);
+            for mut b in phys.bodies {
+                b.draw_id += 2_000;
+                out.push_body(b);
+            }
+        }
         #[cfg(not(feature = "d3"))]
         let _ = (state, out);
     }
@@ -342,9 +681,82 @@ impl Game for Arena3d {
             tonemap: Tonemap3d::Aces,
         });
         #[cfg(feature = "d3")]
-        state.scene.draw_models(out, |id| {
-            (id == "beacon_prop").then_some(crate::models::BEACON_PROP)
-        });
+        {
+            state.scene.draw_models(out, |id| {
+                (id == "beacon_prop").then_some(crate::models::BEACON_PROP)
+            });
+            for (ci, bid) in state.crate_bodies.into_iter().enumerate() {
+                if let Some(bs) = state.physics.body_state(bid) {
+                    out.push(
+                        1_070 + ci as u32,
+                        DrawItem3d::Primitive {
+                            pose: Pose3d {
+                                pos: bs.pose.position,
+                                rot: bs.pose.rotation,
+                            },
+                            scale: Vec3Fx::splat(Fx::ratio(6, 5)),
+                            shape: Primitive3d::Box,
+                            material: Material3d {
+                                metallic: 32,
+                                roughness: 168,
+                                ..Material3d::pbr(Color::Rgba(Rgba::new(196, 142, 84, 255)))
+                            },
+                            cast_shadows: true,
+                        },
+                    );
+                }
+            }
+        }
+        out.push(
+            1_080,
+            DrawItem3d::Primitive {
+                pose: Pose3d {
+                    pos: WorldPos3::from_units(
+                        Fx(state.p2_pos_q16[0]),
+                        Fx(state.p2_pos_q16[1]),
+                        Fx(state.p2_pos_q16[2]),
+                    ),
+                    rot: QuatFx::IDENTITY,
+                },
+                scale: Vec3Fx::ONE,
+                shape: Primitive3d::Capsule {
+                    half_height: Fx::ratio(1, 2),
+                    radius: Fx::ratio(2, 5),
+                },
+                material: Material3d {
+                    roughness: 140,
+                    ..Material3d::pbr(Color::Rgba(Rgba::new(92, 188, 224, 255)))
+                },
+                cast_shadows: true,
+            },
+        );
+        for (si, (pos, sy)) in [
+            (
+                WorldPos3::from_units(Fx::ratio(11, 2), Fx::ratio(9, 8), Fx::ratio(31, 2)),
+                Fx::ratio(1, 4),
+            ),
+            (
+                WorldPos3::from_units(Fx::ratio(11, 2), Fx::ratio(5, 4), Fx::from_int(14)),
+                Fx::ratio(1, 2),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            out.push(
+                1_085 + si as u32,
+                DrawItem3d::Primitive {
+                    pose: Pose3d {
+                        pos,
+                        rot: QuatFx::IDENTITY,
+                    },
+                    scale: Vec3Fx::new(Fx::ratio(12, 5), sy, Fx::ratio(3, 2)),
+                    shape: Primitive3d::Box,
+                    material: Material3d::pbr(Color::Rgba(Rgba::new(172, 162, 152, 255))),
+                    cast_shadows: true,
+                },
+            );
+        }
         out.push(
             1_001,
             DrawItem3d::Light {

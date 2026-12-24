@@ -13625,3 +13625,17 @@ Checks: red check confirmed `cargo test -p physics3d --test character3d --locked
 Results: `cargo test -p physics3d --locked` (11 integration test targets, 14 tests passed including `character3d`: 2 passed), `cargo check -p linterna --no-default-features --locked`, `cargo test -p linterna --features physics3d --lib --locked`, `cargo test -p linterna --features d3 --no-run --locked`, `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `cf49dbca` is 214 changed lines (`conformance.rs`: +154/-3, `spatial.rs`: 52, `physics3d/lib.rs`: +1, `linterna/lib.rs`: +4), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `character3d.rs`.
 
 Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/linterna/Cargo.toml`.
+
+### [P3-9] Upgrade Arena3d with FixedPhysics3d character movement and rollback netplay
+Plan: wire `d3 = ["linterna/d3", "linterna/physics3d"]` and dev-dep `netplay` in `crates/samples/Cargo.toml` (updating `Cargo.lock`), scale `cast_convex3` stall tolerance by shape extent in `crates/geom3d/src/cast.rs` so wide `20m` floor slabs never drop a step, upgrade `Arena3d` in `crates/samples/src/arena_3d.rs` with `FixedPhysics3d` courtyard colliders + stairs + 2 knockable dynamic crates + kinematic `door_blocker` (toggled by `buttons::SECONDARY`, physically stopping players and raycasted bolts), 2-player `move_character_3d` + `Netplay::players(2, 2)`, and `spatial_3d` collider reporting, and add `crates/samples/tests/arena_3d_physics_netplay.rs` (`mod arena_3d_physics_netplay` in `crates/samples/tests/suite/main.rs`).
+
+Files:
+- `crates/samples/{Cargo.toml,src/arena_3d.rs,tests/arena_3d_physics_netplay.rs,tests/suite/main.rs}`
+- `crates/geom3d/src/cast.rs`
+- `Cargo.lock`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p samples --features d3 --test samples_tests -- arena_3d_physics_netplay::` failed (`RED_EXIT=101`) on `7d36387f` before upgrading `Arena3d`.
+Results: `cargo test -p geom3d -p physics3d --locked` (8 `geom3d` + 14 `physics3d` tests passed), `cargo test -p samples --features d3 --test samples_tests --locked` (`60 passed; 0 failed`), `cargo test -p samples --test samples_tests --locked` (`58 passed; 0 failed`), `cargo check -p samples --no-default-features --lib --bins --locked`, `cargo check -p app --all-features --tests --locked`, `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p samples --features d3 --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `7d36387f` is 477 changed lines total (11 engine lines in `crates/geom3d/src/cast.rs`: +9/-2; 466 game lines in `crates/samples/src/arena_3d.rs`: +439/-27), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`, zero `macro_rules!` in `crates/samples/src`, and zero `#[cfg(..)]` in `arena_3d_physics_netplay.rs`.
+
+Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/samples/Cargo.toml`.
