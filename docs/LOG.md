@@ -13692,4 +13692,18 @@ Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -
 
 Gate flags: none.
 
+### [P3-F3b] Add CCD conformance helpers and ccd3d test suite
+Plan: add `conformance::run_head_on_ccd_pair` and `conformance::verify_ccd_prevents_tunneling` to `crates/physics3d/src/conformance.rs` and add `crates/physics3d/tests/ccd3d.rs` covering opposing `+40/-40 m/s` `0.2m` dynamic boxes and a `50 m/s` `0.2m` sphere against a `0.1m` thin static wall.
+
+Files:
+- `crates/physics3d/src/conformance.rs`
+- `crates/physics3d/tests/ccd3d.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test ccd3d --locked` failed (`RED_EXIT=101`: `run_head_on_ccd_pair` and `verify_ccd_prevents_tunneling` missing) on `5deb030d`.
+Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -p physics3d --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `5deb030d` is 104 changed lines (`conformance.rs`: +104/-0), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `ccd3d.rs`.
+
+Gate flags: none.
+
+
 

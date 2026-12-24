@@ -255,3 +255,107 @@ pub fn verify_character_stairs_platforms_walls_and_slopes<B: Physics3dBackend>(
     let rp = WorldPos3::ORIGIN.delta_to(rs.position);
     assert!(rp.x < Fx::from_int(2) && rp.y < Fx::ratio(3, 2));
 }
+
+pub fn run_head_on_ccd_pair<B: Physics3dBackend>(
+    vel_a: Vec3Fx,
+    vel_b: Vec3Fx,
+    half_extent: Fx,
+) -> bool {
+    let mut cfg = Physics3dConfig::standard(60, WorldPos3::ORIGIN);
+    cfg.gravity = Vec3Fx::ZERO;
+    let mut w = B::new_world(cfg);
+    let dyn_b = |w: &mut B, x: Fx, linear: Vec3Fx| {
+        w.add_body(Body3dDef {
+            kind: BodyKind3d::Dynamic {
+                mass: Fx::ONE,
+                ccd: true,
+                can_sleep: false,
+            },
+            pose: Pose3 {
+                position: WorldPos3::from_units(x, Fx::ZERO, Fx::ZERO),
+                rotation: QuatFx::IDENTITY,
+            },
+            velocity: Velocity3 {
+                linear,
+                angular: Vec3Fx::ZERO,
+            },
+        })
+    };
+    let (a, b) = (
+        dyn_b(&mut w, Fx::ONE.neg(), vel_a),
+        dyn_b(&mut w, Fx::ONE, vel_b),
+    );
+    w.add_collider(box_collider(a, Vec3Fx::splat(half_extent)));
+    w.add_collider(box_collider(b, Vec3Fx::splat(half_extent)));
+    let mut hit = false;
+    for _ in 0..10 {
+        hit |= w
+            .step()
+            .iter()
+            .any(|e| matches!(e, crate::Physics3dEvent::Contact { .. }));
+        let x = |id| {
+            WorldPos3::ORIGIN
+                .delta_to(w.body_state(id).expect("body").pose.position)
+                .x
+        };
+        if x(a) > x(b) {
+            return false;
+        }
+    }
+    hit
+}
+
+pub fn verify_ccd_prevents_tunneling<B: Physics3dBackend>() {
+    let v40 = Vec3Fx::new(Fx::from_int(40), Fx::ZERO, Fx::ZERO);
+    assert!(run_head_on_ccd_pair::<B>(v40, v40.neg(), Fx::ratio(1, 5)));
+    let mut cfg = Physics3dConfig::standard(60, WorldPos3::ORIGIN);
+    cfg.gravity = Vec3Fx::ZERO;
+    let mut w = B::new_world(cfg);
+    let wall = w.add_body(Body3dDef {
+        kind: BodyKind3d::Static,
+        pose: Pose3 {
+            position: WorldPos3::ORIGIN,
+            rotation: QuatFx::IDENTITY,
+        },
+        velocity: Velocity3::default(),
+    });
+    w.add_collider(box_collider(
+        wall,
+        Vec3Fx::new(Fx::ratio(1, 20), Fx::from_int(5), Fx::from_int(5)),
+    ));
+    let ball = w.add_body(Body3dDef {
+        kind: BodyKind3d::Dynamic {
+            mass: Fx::ONE,
+            ccd: true,
+            can_sleep: false,
+        },
+        pose: Pose3 {
+            position: WorldPos3::from_units(Fx::ratio(-1, 2), Fx::ZERO, Fx::ZERO),
+            rotation: QuatFx::IDENTITY,
+        },
+        velocity: Velocity3 {
+            linear: Vec3Fx::new(Fx::from_int(50), Fx::ZERO, Fx::ZERO),
+            angular: Vec3Fx::ZERO,
+        },
+    });
+    let mut col = box_collider(ball, Vec3Fx::ZERO);
+    col.shape = ColliderShape3d::Convex(Convex3::Sphere {
+        radius: Fx::ratio(1, 5),
+    });
+    w.add_collider(col);
+    let mut hit = false;
+    for _ in 0..10 {
+        hit |= w
+            .step()
+            .iter()
+            .any(|e| matches!(e, crate::Physics3dEvent::Contact { .. }));
+        let x = WorldPos3::ORIGIN
+            .delta_to(w.body_state(ball).expect("ball").pose.position)
+            .x;
+        assert!(
+            x < Fx::ZERO,
+            "50 m/s sphere tunneled past thin wall: x={x:?}"
+        );
+    }
+    assert!(hit, "50 m/s sphere should emit a CCD Contact event");
+}
