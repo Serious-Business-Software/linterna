@@ -13386,6 +13386,20 @@ Results: `cargo test -p geom3d --locked` (`1 passed; 0 failed`), `cargo test -p 
 
 Gate flags: `--allow-new-member geom3d --allow-protected-edits Cargo.lock`.
 
+### [P3-2a] Add bounded fixed-point GJK overlap kernel
+Plan: add `crates/geom3d/src/gjk.rs` (`GJK_MAX_ITERS = 32`, `i128` Minkowski support/simplex kernel, analytic fast paths for primitive pairs, and `intersects_convex3`) exported via `crates/geom3d/src/lib.rs`, plus `crates/geom3d/tests/gjk_overlap.rs`.
+
+Files:
+- `crates/geom3d/src/{gjk.rs,lib.rs}`
+- `crates/geom3d/tests/gjk_overlap.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d --test gjk_overlap` failed on `43ed05b3` before implementing `gjk.rs`.
+Results: `cargo test -p geom3d --locked` (2 tests passed: `analytic_contacts`, `gjk_overlap`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `43ed05b3` is 245 changed lines (`gjk.rs`: 243, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
+
+Gate flags: none.
+
+
 
 
 
