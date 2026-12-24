@@ -55,8 +55,23 @@ impl FixedPhysics3d {
         wu64(h, self.next_collider);
         for (&id, b) in &self.bodies {
             wu64(h, id.0);
+            match b.kind {
+                BodyKind3d::Dynamic {
+                    mass,
+                    ccd,
+                    can_sleep,
+                } => {
+                    h.write_u32(0);
+                    h.write_fx(mass);
+                    h.write_u32(u32::from(ccd) | (u32::from(can_sleep) << 1));
+                }
+                BodyKind3d::Kinematic => h.write_u32(1),
+                BodyKind3d::Static => h.write_u32(2),
+            }
             wp3(h, b.pose.position);
             wq(h, b.pose.rotation);
+            wp3(h, b.prev_pose.position);
+            wq(h, b.prev_pose.rotation);
             wv3(h, b.velocity.linear);
             wv3(h, b.velocity.angular);
             h.write_u32(u32::from(b.sleeping));
@@ -75,6 +90,8 @@ impl FixedPhysics3d {
                 wv3(h, p.point);
                 h.write_fx(p.depth);
                 h.write_fx(p.normal_impulse);
+                h.write_fx(p.tangent_impulse[0]);
+                h.write_fx(p.tangent_impulse[1]);
             }
         }
         for &(s, o) in &self.active_sensors {

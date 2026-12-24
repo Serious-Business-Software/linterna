@@ -16,6 +16,9 @@ pub trait Physics3dBackend: Clone + Serialize + DeserializeOwned {
     fn set_body_velocity(&mut self, id: Body3dId, vel: Velocity3) -> bool;
     fn set_kinematic_target(&mut self, id: Body3dId, target: Pose3) -> bool;
     fn body_frame_displacement(&self, id: Body3dId) -> Vec3Fx;
+    fn body_frame_poses(&self, _id: Body3dId) -> Option<(Pose3, Pose3)> {
+        None
+    }
     fn raycast(
         &self,
         origin: WorldPos3,

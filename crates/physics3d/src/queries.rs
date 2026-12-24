@@ -41,8 +41,12 @@ impl Physics3dBackend for FixedPhysics3d {
     }
 
     fn set_body_velocity(&mut self, id: Body3dId, vel: Velocity3) -> bool {
-        self.sleep_ticks.insert(id, 0);
-        self.set_body_velocity(id, vel)
+        if self.set_body_velocity(id, vel) {
+            self.sleep_ticks.insert(id, 0);
+            true
+        } else {
+            false
+        }
     }
 
     fn set_kinematic_target(&mut self, id: Body3dId, target: Pose3) -> bool {
@@ -51,6 +55,10 @@ impl Physics3dBackend for FixedPhysics3d {
 
     fn body_frame_displacement(&self, id: Body3dId) -> Vec3Fx {
         self.body_frame_displacement(id)
+    }
+
+    fn body_frame_poses(&self, id: Body3dId) -> Option<(Pose3, Pose3)> {
+        self.body_frame_poses(id)
     }
 
     fn raycast(
@@ -212,18 +220,44 @@ fn cast_hf(
                 pt(cx, cz + 1),
                 pt(cx + 1, cz + 1),
             );
-            for tris in [[p00, p10, p11], [p00, p11, p01]] {
+            let tri_specs = [
+                ([p00, p10, p11], [cz > 0, cx + 2 < hf.cols(), true]),
+                ([p00, p11, p01], [true, cz + 2 < hf.rows(), cx > 0]),
+            ];
+            for (pts, sh) in tri_specs {
                 let hull = Convex3::Hull {
-                    points: tris.to_vec(),
+                    points: pts.to_vec(),
                 };
-                if let Some(hit) =
+                if let Some(mut hit) =
                     cast_convex3(shape, lp, lr, ld, &hull, Vec3Fx::ZERO, QuatFx::IDENTITY)
-                    && best.is_none_or(|b| hit.fraction < b.fraction)
                 {
-                    best = Some(hit);
+                    let nrm = tri_normal(pts);
+                    let (cl, on_shared) = geom3d::closest_on_triangle(hit.point, pts, sh);
+                    let interior = hit.point == cl && !on_shared;
+                    if (on_shared || interior) && hit.normal.dot_wide(nrm) > 0 {
+                        hit.normal = nrm;
+                    }
+                    if best.is_none_or(|b| hit.fraction < b.fraction) {
+                        best = Some(hit);
+                    }
                 }
             }
         }
     }
     best
+}
+
+fn tri_normal(pts: [Vec3Fx; 3]) -> Vec3Fx {
+    let (e1, e2) = (pts[1].sub_sat(pts[0]), pts[2].sub_sat(pts[0]));
+    let (ax, ay, az) = (i128::from(e1.x.0), i128::from(e1.y.0), i128::from(e1.z.0));
+    let (bx, by, bz) = (i128::from(e2.x.0), i128::from(e2.y.0), i128::from(e2.z.0));
+    let cr = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    let peak = cr.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
+    let k = (128 - peak.leading_zeros()).saturating_sub(30);
+    Vec3Fx::new(
+        Fx((cr[0] >> k) as i32),
+        Fx((cr[1] >> k) as i32),
+        Fx((cr[2] >> k) as i32),
+    )
+    .normalize_or_zero()
 }

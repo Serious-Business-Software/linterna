@@ -76,7 +76,19 @@ pub fn move_character_3d<B: Physics3dBackend>(
     };
     let was_g = state.grounded;
     if was_g && let Some(gb) = state.ground_body {
-        let carry = world.body_frame_displacement(gb);
+        let carry = if let Some((prev, curr)) = world.body_frame_poses(gb) {
+            if prev != curr {
+                let rel = prev.position.delta_to(state.position);
+                let dq = curr.rotation.mul(prev.rotation.conjugate());
+                state
+                    .position
+                    .delta_to(curr.position.offset(dq.rotate(rel)))
+            } else {
+                Vec3Fx::ZERO
+            }
+        } else {
+            world.body_frame_displacement(gb)
+        };
         if carry != Vec3Fx::ZERO {
             state.position = cx.sweep(state.position, carry, false, None).0;
         }
@@ -162,6 +174,15 @@ struct Cx<'a, B> {
 
 impl<B: Physics3dBackend> Cx<'_, B> {
     fn cast(&self, pos: WorldPos3, delta: Vec3Fx) -> (WorldPos3, Option<(Fx, Vec3Fx)>) {
+        self.cast_guarded(pos, delta, &[])
+    }
+
+    fn cast_guarded(
+        &self,
+        pos: WorldPos3,
+        delta: Vec3Fx,
+        planes: &[Vec3Fx],
+    ) -> (WorldPos3, Option<(Fx, Vec3Fx)>) {
         let dist = delta.length();
         if dist <= Fx::ZERO {
             return (pos, None);
@@ -174,9 +195,16 @@ impl<B: Physics3dBackend> Cx<'_, B> {
             return (pos.offset(delta).rebase(), None);
         };
         let skin = self.cfg.skin_width;
-        let safe_t = hit.fraction.sub_sat(skin.div_sat(dist)).max(Fx::ZERO);
+        let into_n = delta
+            .dot(hit.normal)
+            .neg()
+            .max(dist.div_sat(Fx::from_int(4)));
+        let safe_t = hit.fraction.sub_sat(skin.div_sat(into_n)).max(Fx::ZERO);
         let mut next = pos.offset(delta.scale_sat(safe_t)).rebase();
-        if hit.fraction == Fx::ZERO && delta.dot(hit.normal) < Fx::ZERO {
+        if hit.fraction == Fx::ZERO
+            && delta.dot(hit.normal) < Fx::ZERO
+            && !planes.iter().any(|pn| hit.normal.dot(*pn) < Fx::ZERO)
+        {
             next = next.offset(hit.normal.scale_sat(skin)).rebase();
         }
         (next, Some((safe_t, hit.normal)))
@@ -190,16 +218,18 @@ impl<B: Physics3dBackend> Cx<'_, B> {
         mut step_out: Option<&mut Option<(Body3dId, Vec3Fx)>>,
     ) -> (WorldPos3, bool) {
         let (mut hit_wall, mut tried_step) = (false, false);
+        let mut planes: Vec<Vec3Fx> = Vec::new();
         for _ in 0..4 {
             if rem.length_sq_raw() <= 16 {
                 break;
             }
             let start = pos;
-            let (next, hit) = self.cast(pos, rem);
+            let (next, hit) = self.cast_guarded(pos, rem, &planes);
             pos = next;
             let Some((t, n)) = hit else { break };
             let left = rem.scale_sat(Fx::ONE.sub_sat(t));
-            if wall_mode && n.y < self.min_dot {
+            let is_wall = wall_mode && n.y < self.min_dot;
+            if is_wall {
                 if !tried_step && let Some(out) = step_out.as_deref_mut() {
                     tried_step = true;
                     if let Some((stepped, g)) = self.step_up(start, rem) {
@@ -215,9 +245,35 @@ impl<B: Physics3dBackend> Cx<'_, B> {
                         }
                     }
                 }
-                (hit_wall, rem) = (true, proj_wall(left, n));
+                hit_wall = true;
+                rem = proj_wall(left, n);
             } else {
                 rem = proj(left, n);
+            }
+            let cn = if is_wall {
+                Vec3Fx::new(n.x, Fx::ZERO, n.z).normalize_or_zero()
+            } else {
+                n
+            };
+            if let Some(&pn) = planes.iter().find(|&&pn| rem.dot(pn) < Fx::ZERO) {
+                if pn.dot(cn) > Fx::ratio(95, 100) {
+                    rem = if is_wall {
+                        proj_wall(rem, pn)
+                    } else {
+                        proj(rem, pn)
+                    };
+                } else if is_wall {
+                    break;
+                } else {
+                    let crease = pn.cross(cn).normalize_or_zero();
+                    rem = crease.scale_sat(left.dot(crease));
+                    if planes.iter().any(|&p2| rem.dot(p2) < Fx::ZERO) {
+                        break;
+                    }
+                }
+            }
+            if cn != Vec3Fx::ZERO {
+                planes.push(cn);
             }
         }
         (pos, hit_wall)

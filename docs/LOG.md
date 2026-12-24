@@ -13665,3 +13665,17 @@ Checks: red check confirmed `cargo test -p geom3d --test gate2_tri_cast_fixes --
 Results: `cargo test -p geom3d -p physics3d --locked` (10 `geom3d` targets / 14 tests + 11 `physics3d` targets / 14 tests passed), `cargo test -p samples --features d3 --test samples_tests --locked -- arena_3d` (`5 passed; 0 failed`), `cargo clippy -p geom3d -p physics3d --all-targets -- -D warnings`, `cargo check -p geom3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `0a9d55cf` is 218 changed lines (`bvh.rs`: +1/-1, `cast.rs`: +88/-41, `tri.rs`: +72/-15), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src` and zero `#[cfg(..)]` in `gate2_tri_cast_fixes.rs`.
 
 Gate flags: none.
+
+### [P3-F2] Fix physics3d sleeping manifolds/remove_body, kinematic idle displacement, character V-wedge & rotation carry, unknown-id velocity, and heightfield seam normal
+Plan: wake AABB-overlapping sleeping dynamic bodies on `remove_body` and expose `body_frame_poses` in `crates/physics3d/src/world.rs`; retain sleeping pair manifolds cleanly in `crates/physics3d/src/narrowphase.rs`; sync kinematic `prev_pose = pose` in `step_simulation`, skip sleeping-only manifolds in `build_rows`, and guard `imp` with `!b.sleeping` in `crates/physics3d/src/solver.rs`; include `b.kind`, `b.prev_pose`, and `p.tangent_impulse` in `hash_world` (`crates/physics3d/src/sleep.rs`); add defaulted `body_frame_poses` to `Physics3dBackend` (`crates/physics3d/src/backend.rs`); guard `sleep_ticks.insert` in `set_body_velocity` and clamp internal-seam normals in `cast_hf` (`crates/physics3d/src/queries.rs`); rotate platform carry by `delta_rot` and add multi-plane crease clipping plus `planes`-guarded overlap depenetration in `crates/physics3d/src/character.rs`; and add regression test `crates/physics3d/tests/gate2_physics_fixes.rs`.
+
+Files:
+- `crates/physics3d/src/{backend.rs,character.rs,narrowphase.rs,queries.rs,sleep.rs,solver.rs,world.rs}`
+- `crates/physics3d/tests/gate2_physics_fixes.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test gate2_physics_fixes --locked` failed (`RED_EXIT=101`: 5 failed, 1 passed) on `402c084e` (`remove_body_wakes_sleeping_stack`, `idle_kinematic_clears_displacement_and_allows_sleeping`, `character_platform_carry_applies_rotation`, `set_body_velocity_unknown_id_does_not_mutate_hash`, and `cast_hf_clamps_internal_seam_normal`).
+Results: `cargo test -p geom3d -p physics3d --locked`, `cargo test -p samples --features d3 --test samples_tests --locked -- arena_3d`, `cargo clippy -p geom3d -p physics3d --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `402c084e` is 188 changed lines (`backend.rs`: +3/-0, `character.rs`: +62/-6, `narrowphase.rs`: +3/-0, `queries.rs`: +41/-7, `sleep.rs`: +17/-0, `solver.rs`: +7/-4, `world.rs`: +27/-11), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src` and zero `#[cfg(..)]` in `gate2_physics_fixes.rs`.
+
+Gate flags: none.
+

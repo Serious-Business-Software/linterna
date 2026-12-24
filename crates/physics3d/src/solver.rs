@@ -27,9 +27,7 @@ impl FixedPhysics3d {
         let damp = Fx::ratio(255, 256);
         let mut props: BTreeMap<Body3dId, BodyProps> = BTreeMap::new();
         for (&id, b) in &mut self.bodies {
-            if !matches!(b.kind, BodyKind3d::Kinematic) {
-                b.prev_pose = b.pose;
-            }
+            b.prev_pose = b.pose;
             let inv_m = match b.kind {
                 BodyKind3d::Dynamic { mass, .. } if mass > Fx::ZERO => Fx::ONE.div_sat(mass),
                 _ => Fx::ZERO,
@@ -179,7 +177,11 @@ fn build_rows(
 ) -> Vec<Row> {
     let beta = Fx::ratio(1, 5);
     let mut rows = Vec::new();
-    for m in manifolds.iter().filter(|m| !m.is_sensor) {
+    let awake = |b: &BodyRecord| matches!(b.kind, BodyKind3d::Dynamic { .. }) && !b.sleeping;
+    for m in manifolds
+        .iter()
+        .filter(|m| !m.is_sensor && (awake(&w.bodies[&m.body_a]) || awake(&w.bodies[&m.body_b])))
+    {
         let (ba, bb) = (&w.bodies[&m.body_a], &w.bodies[&m.body_b]);
         let (pa_p, pb_p) = (&props[&m.body_a], &props[&m.body_b]);
         let (pa, pb) = (
@@ -264,6 +266,7 @@ fn imp(
         let p = &props[&r.bodies[idx]];
         if p.inv_m > Fx::ZERO
             && let Some(b) = bodies.get_mut(&r.bodies[idx])
+            && !b.sleeping
         {
             let js = j.scale_sat(sign);
             let dw = inv_i_mul(p, b.pose.rotation, r.r[idx].cross(js));

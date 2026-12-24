@@ -15,6 +15,9 @@ impl FixedPhysics3d {
             let (ca, cb) = (&self.colliders[&a], &self.colliders[&b]);
             let (ba, bb) = (&self.bodies[&ca.def.body], &self.bodies[&cb.def.body]);
             if ba.sleeping && bb.sleeping && !ca.def.is_sensor && !cb.def.is_sensor {
+                if let Some(m) = self.manifolds.get(&(a, b)) {
+                    next.insert((a, b), m.clone());
+                }
                 continue;
             }
             let (pa, ra) = self.collider_pose(&ba.pose, &ca.def);

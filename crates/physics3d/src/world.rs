@@ -107,22 +107,34 @@ impl FixedPhysics3d {
             return false;
         };
         self.sleep_ticks.remove(&id);
+        let pad = Vec3Fx::splat(self.cfg.contact_slop.max(Fx::ratio(1, 64)));
+        let mut wake = Vec::new();
         for cid in rec.colliders {
-            self.colliders.remove(&cid);
-            let wake: Vec<_> = self
-                .manifolds
-                .values()
-                .filter(|m| m.a == cid || m.b == cid)
-                .flat_map(|m| [m.body_a, m.body_b])
-                .collect();
-            for wid in wake {
-                if let Some(wb) = self.bodies.get_mut(&wid) {
-                    wb.sleeping = false;
+            if let Some(removed) = self.colliders.remove(&cid) {
+                let expanded = Aabb3 {
+                    min: removed.world_aabb.min.sub_sat(pad),
+                    max: removed.world_aabb.max.add_sat(pad),
+                };
+                for c in self.colliders.values() {
+                    if c.world_aabb.overlaps(expanded) {
+                        wake.push(c.def.body);
+                    }
                 }
-                self.sleep_ticks.insert(wid, 0);
             }
+            wake.extend(
+                self.manifolds
+                    .values()
+                    .filter(|m| m.a == cid || m.b == cid)
+                    .flat_map(|m| [m.body_a, m.body_b]),
+            );
             self.manifolds.retain(|&(a, b), _| a != cid && b != cid);
             self.active_sensors.retain(|&(a, b)| a != cid && b != cid);
+        }
+        for wid in wake {
+            if let Some(wb) = self.bodies.get_mut(&wid) {
+                wb.sleeping = false;
+            }
+            self.sleep_ticks.insert(wid, 0);
         }
         true
     }
@@ -184,6 +196,10 @@ impl FixedPhysics3d {
         self.bodies.get(&id).map_or(Vec3Fx::ZERO, |b| {
             b.prev_pose.position.delta_to(b.pose.position)
         })
+    }
+
+    pub fn body_frame_poses(&self, id: Body3dId) -> Option<(Pose3, Pose3)> {
+        self.bodies.get(&id).map(|b| (b.prev_pose, b.pose))
     }
 
     pub fn broadphase_pairs(&self) -> Vec<(Collider3dId, Collider3dId)> {
