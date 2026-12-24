@@ -13185,6 +13185,18 @@ Results: `cargo test -p assets3d --locked` (`16 passed; 0 failed` across 12 inte
 
 Gate flags: none.
 
+### [A3-4c] Add deterministic L3D1 binary encoder with SHA-256 trailer
+
+Implemented deterministic little-endian `.l3d` encoding for `ModelAsset3d` in `crates/assets3d`:
+- `crates/assets3d/src/l3d.rs` & `crates/assets3d/src/lib.rs`: added `ModelAsset3d::encode_l3d` writing `L3D_MAGIC` (`L3D1`), version `1`, 32-byte `fingerprint`, `ModelSimData`, `SubmeshAsset3d` (`bytemuck::cast_slice` `L3dVertexWords` + morph targets), `MaterialAsset3d`, `DecodedTexture3d`, `SkinBindAsset3d`, `RawClipAsset3d` (including `RawEvent3d`), and trailing 32-byte SHA-256 checksum.
+- `crates/assets3d/tests/l3d_encode.rs`: verifies byte-for-byte deterministic output, `L3D1` magic header, and SHA-256 trailer with clip events.
+
+Red check before implementation on `79aa64a3`: `cargo test -p assets3d --test l3d_encode` failed on missing `encode_l3d`.
+
+Results: `cargo test -p assets3d --locked` (`17 passed; 0 failed` across 13 integration test binaries), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `79aa64a3` is 274 changed lines (`l3d.rs` +273, `lib.rs` +1), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 

@@ -5,6 +5,7 @@ pub mod animation;
 pub mod clip;
 pub mod extract;
 pub mod forward;
+pub mod l3d;
 pub mod material;
 pub mod model;
 pub mod morph;
