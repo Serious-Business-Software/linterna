@@ -13744,6 +13744,22 @@ Results: `cargo test -p geom3d -p physics3d --locked`, `cargo clippy -p geom3d -
 
 Gate flags: none.
 
+### [K3-1] Create crates/skel3d with validated 3D bone trees and setup poses
+Plan: add `crates/skel3d` (`Cargo.toml`, `#![forbid(unsafe_code)]`, `[lints] workspace = true`) and update `Cargo.lock`; implement `Bone3dId`, `Clip3dId`, `MAX_BONES_3D`, `Skel3dError`, `BoneData3d`, and `SkeletonData3d` in `crates/skel3d/src/data.rs` (Kahn topological sorting enforcing `parent < index`, cycle/out-of-bounds/over-limit rejection, `from_model`, setup world transforms, skinning matrices, morph defaults validation `<= 256`, serde, and `hash_into`); re-export from `crates/skel3d/src/lib.rs`; and add `crates/skel3d/tests/support/mod.rs` and `crates/skel3d/tests/setup_pose.rs`.
+
+Files:
+- `Cargo.lock`
+- `crates/skel3d/Cargo.toml`
+- `crates/skel3d/src/{lib.rs,data.rs}`
+- `crates/skel3d/tests/{setup_pose.rs,support/mod.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p skel3d` failed (`RED_EXIT=101`: missing `skel3d` crate root) prior to implementing `src/{lib,data}.rs`.
+Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets -- -D warnings`, `cargo check -p skel3d --target wasm32-unknown-unknown --locked`, `cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `59fadeb5` is 273 changed lines (`lib.rs`: +5/-0, `data.rs`: +268/-0), with zero `f32`/`f64`/`macro_rules!`/`#[cfg(test)]` in `crates/skel3d/src` and zero `#[cfg(..)]` in `crates/skel3d/tests/`.
+
+Gate flags: `--allow-new-member skel3d`.
+
+
 
 
 

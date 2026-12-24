@@ -1,0 +1,25 @@
+[package]
+name = "skel3d"
+description = "Deterministic, float-free 3D skeletal and morph animation for Linterna."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+assets3d = { path = "../assets3d" }
+fixed = { path = "../fixed" }
+game = { path = "../game" }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"

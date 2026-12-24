@@ -1,0 +1,268 @@
+use assets3d::{MAX_MORPH_TARGETS, ModelAsset3d};
+use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
+use game::StateHasher;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::BTreeSet;
+use thiserror::Error;
+
+pub const MAX_BONES_3D: usize = 64;
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+pub struct Bone3dId(pub u16);
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+pub struct Clip3dId(pub u16);
+
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum Skel3dError {
+    #[error("skeleton must contain at least one bone")]
+    EmptySkeleton,
+    #[error("skeleton has {count} bones, exceeding max {limit}")]
+    TooManyBones { count: usize, limit: usize },
+    #[error("bone hierarchy is invalid or cyclic")]
+    InvalidBoneTree,
+    #[error("morph target count {count} exceeds max {MAX_MORPH_TARGETS}")]
+    InvalidMorphCount { count: usize },
+    #[error("model contains no skin")]
+    NoSkin,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoneData3d {
+    pub name: String,
+    pub parent: Option<Bone3dId>,
+    #[serde(with = "game::serde_vec3")]
+    pub rest_pos: Vec3Fx,
+    #[serde(with = "game::serde_quat")]
+    pub rest_rot: QuatFx,
+    #[serde(with = "game::serde_vec3")]
+    pub rest_scale: Vec3Fx,
+    #[serde(with = "affine3_serde")]
+    pub inverse_bind: Affine3,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkeletonData3d {
+    name: String,
+    bones: Vec<BoneData3d>,
+    joint_remap: Vec<Bone3dId>,
+    #[serde(with = "affine3_serde")]
+    root_transform: Affine3,
+    morph_count: u16,
+    #[serde(with = "fx_vec_serde")]
+    default_morph_weights: Vec<Fx>,
+}
+
+impl SkeletonData3d {
+    pub fn new(bones: Vec<BoneData3d>) -> Result<Self, Skel3dError> {
+        let count = bones.len();
+        if count == 0 {
+            return Err(Skel3dError::EmptySkeleton);
+        }
+        if count > MAX_BONES_3D {
+            return Err(Skel3dError::TooManyBones {
+                count,
+                limit: MAX_BONES_3D,
+            });
+        }
+        let (mut children, mut in_deg, mut ready) =
+            (vec![Vec::new(); count], vec![0u8; count], BTreeSet::new());
+        for (i, b) in bones.iter().enumerate() {
+            match b.parent {
+                Some(Bone3dId(p)) => {
+                    let pi = usize::from(p);
+                    if pi >= count || pi == i {
+                        return Err(Skel3dError::InvalidBoneTree);
+                    }
+                    children[pi].push(i);
+                    in_deg[i] = 1;
+                }
+                None => {
+                    ready.insert(i);
+                }
+            }
+        }
+        let (mut order, mut remap) = (Vec::with_capacity(count), vec![Bone3dId(0); count]);
+        while let Some(u) = ready.pop_first() {
+            remap[u] = Bone3dId(order.len() as u16);
+            order.push(u);
+            for &c in &children[u] {
+                in_deg[c] -= 1;
+                if in_deg[c] == 0 {
+                    ready.insert(c);
+                }
+            }
+        }
+        if order.len() != count {
+            return Err(Skel3dError::InvalidBoneTree);
+        }
+        let sorted = order
+            .into_iter()
+            .map(|orig| {
+                let mut b = bones[orig].clone();
+                b.parent = b.parent.map(|Bone3dId(p)| remap[usize::from(p)]);
+                b
+            })
+            .collect();
+        Ok(Self {
+            name: String::new(),
+            bones: sorted,
+            joint_remap: remap,
+            root_transform: Affine3::IDENTITY,
+            morph_count: 0,
+            default_morph_weights: Vec::new(),
+        })
+    }
+
+    pub fn with_root_transform(mut self, root_transform: Affine3) -> Self {
+        self.root_transform = root_transform;
+        self
+    }
+
+    pub fn with_morph_defaults(mut self, weights: Vec<Fx>) -> Result<Self, Skel3dError> {
+        if weights.len() > MAX_MORPH_TARGETS {
+            return Err(Skel3dError::InvalidMorphCount {
+                count: weights.len(),
+            });
+        }
+        self.morph_count = weights.len() as u16;
+        self.default_morph_weights = weights;
+        Ok(self)
+    }
+
+    pub fn from_model(model: &ModelAsset3d) -> Result<Self, Skel3dError> {
+        let skin = model.skins.first().ok_or(Skel3dError::NoSkin)?;
+        let bones = skin
+            .joints
+            .iter()
+            .map(|j| BoneData3d {
+                name: j.name.clone(),
+                parent: j.parent.map(Bone3dId),
+                rest_pos: j.rest_pos,
+                rest_rot: j.rest_rot,
+                rest_scale: j.rest_scale,
+                inverse_bind: j.inverse_bind,
+            })
+            .collect();
+        let mut skel = Self::new(bones)?.with_root_transform(skin.root_transform);
+        skel.name = skin.name.clone();
+        let (mut morph_count, mut defaults) = (0usize, Vec::new());
+        for sm in &model.submeshes {
+            if sm.morph_targets.len() > MAX_MORPH_TARGETS {
+                return Err(Skel3dError::InvalidMorphCount {
+                    count: sm.morph_targets.len(),
+                });
+            }
+            if sm.morph_targets.len() > morph_count {
+                morph_count = sm.morph_targets.len();
+                defaults = sm.default_morph_weights.clone();
+            }
+        }
+        defaults.resize(morph_count, Fx::ZERO);
+        skel.morph_count = morph_count as u16;
+        skel.default_morph_weights = defaults;
+        Ok(skel)
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn bones(&self) -> &[BoneData3d] {
+        &self.bones
+    }
+    pub fn bone_id(&self, name: &str) -> Option<Bone3dId> {
+        self.bones
+            .iter()
+            .position(|b| b.name == name)
+            .map(|i| Bone3dId(i as u16))
+    }
+    pub fn mapped_bone(&self, source_joint: u16) -> Option<Bone3dId> {
+        self.joint_remap.get(usize::from(source_joint)).copied()
+    }
+    pub fn root_transform(&self) -> Affine3 {
+        self.root_transform
+    }
+    pub fn morph_count(&self) -> u16 {
+        self.morph_count
+    }
+    pub fn default_morph_weights(&self) -> &[Fx] {
+        &self.default_morph_weights
+    }
+
+    pub fn setup_world_transforms(&self) -> Vec<Affine3> {
+        let mut world: Vec<Affine3> = Vec::with_capacity(self.bones.len());
+        for b in &self.bones {
+            let local = Affine3::from_trs(b.rest_pos, b.rest_rot, b.rest_scale);
+            let w = match b.parent {
+                Some(Bone3dId(p)) => world[usize::from(p)].then(local),
+                None => self.root_transform.then(local),
+            };
+            world.push(w);
+        }
+        world
+    }
+
+    pub fn skinning_matrices(&self, world_bones: &[Affine3]) -> Vec<Affine3> {
+        world_bones
+            .iter()
+            .zip(&self.bones)
+            .map(|(w, b)| w.then(b.inverse_bind))
+            .collect()
+    }
+
+    pub fn hash_into(&self, h: &mut StateHasher) {
+        let wv = |h: &mut StateHasher, v: Vec3Fx| {
+            [v.x, v.y, v.z].into_iter().for_each(|x| h.write_fx(x));
+        };
+        let wa = |h: &mut StateHasher, a: Affine3| {
+            a.cols.into_iter().for_each(|c| wv(h, c));
+            wv(h, a.translation);
+        };
+        h.write_u32(self.bones.len() as u32);
+        wa(h, self.root_transform);
+        for b in &self.bones {
+            h.write_i32(b.parent.map_or(-1, |p| i32::from(p.0)));
+            wv(h, b.rest_pos);
+            b.rest_rot
+                .components_q30()
+                .into_iter()
+                .for_each(|q| h.write_i32(q));
+            wv(h, b.rest_scale);
+            wa(h, b.inverse_bind);
+        }
+        h.write_u32(u32::from(self.morph_count));
+        self.default_morph_weights
+            .iter()
+            .for_each(|&w| h.write_fx(w));
+    }
+}
+
+pub(crate) mod affine3_serde {
+    use super::*;
+    pub fn serialize<S: Serializer>(a: &Affine3, s: S) -> Result<S::Ok, S::Error> {
+        let v = |c: Vec3Fx| [c.x.0, c.y.0, c.z.0];
+        [v(a.cols[0]), v(a.cols[1]), v(a.cols[2]), v(a.translation)].serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Affine3, D::Error> {
+        let [c0, c1, c2, t] = <[[i32; 3]; 4]>::deserialize(d)?;
+        let v = |a: [i32; 3]| Vec3Fx::new(Fx(a[0]), Fx(a[1]), Fx(a[2]));
+        Ok(Affine3 {
+            cols: [v(c0), v(c1), v(c2)],
+            translation: v(t),
+        })
+    }
+}
+
+pub(crate) mod fx_vec_serde {
+    use super::*;
+    pub fn serialize<S: Serializer>(v: &[Fx], s: S) -> Result<S::Ok, S::Error> {
+        v.iter().map(|x| x.0).collect::<Vec<_>>().serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Fx>, D::Error> {
+        Ok(Vec::<i32>::deserialize(d)?.into_iter().map(Fx).collect())
+    }
+}

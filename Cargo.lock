@@ -3755,6 +3755,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "skel3d"
+version = "0.11.0"
+dependencies = [
+ "assets3d",
+ "fixed",
+ "game",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
