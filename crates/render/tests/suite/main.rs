@@ -88,6 +88,8 @@ mod d3_mesh_aov_gate2_fix;
 mod d3_model_cache_upload;
 #[path = "../d3_model_cache_wgsl.rs"]
 mod d3_model_cache_wgsl;
+#[path = "../d3_morph_cache_isolation.rs"]
+mod d3_morph_cache_isolation;
 #[path = "../d3_pbr_and_toon.rs"]
 mod d3_pbr_and_toon;
 #[path = "../d3_pipeline_init.rs"]

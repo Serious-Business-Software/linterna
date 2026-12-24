@@ -119,7 +119,15 @@ fn add_delta(dst: &mut [u32], d: [u32; 3], w: f32) {
     }
 }
 
-pub(super) type MorphVbufCache = HashMap<(u32, u16, usize), (Vec<(u16, u32)>, Buffer)>;
+pub type MorphKey = (u32, usize, u16, usize);
+
+pub struct MorphVbufEntry {
+    pub weights: Vec<(u16, u32)>,
+    pub buf: Buffer,
+    pub last_used: u64,
+}
+
+pub type MorphVbufCache = HashMap<MorphKey, MorphVbufEntry>;
 
 pub struct SkinnedPipelines {
     pub skin_draw_layout: BindGroupLayout,
@@ -133,6 +141,7 @@ pub struct SkinnedPipelines {
     pub blend_nocull: wgpu::RenderPipeline,
     pub shadow_pipe: wgpu::RenderPipeline,
     pub morph_vbufs: MorphVbufCache,
+    pub morph_epoch: u64,
 }
 
 fn make_skin_draw_group(
@@ -254,6 +263,7 @@ impl SkinnedPipelines {
             blend_nocull: mk(None, true),
             shadow_pipe,
             morph_vbufs: HashMap::new(),
+            morph_epoch: 1,
         }
     }
 }
@@ -358,38 +368,7 @@ impl super::Renderer3d {
                 }
                 let skin_idx = skins.len() as u32;
                 skins.push(build_skin_uniform(pal, &sm.bone_palette));
-                let has_morph = !sm.morph_targets.is_empty()
-                    && active_m
-                        .iter()
-                        .any(|&(ti, w)| w.abs() > 1e-6 && usize::from(ti) < sm.morph_targets.len());
-                let morph_key = if has_morph {
-                    let key = (inst.draw_id, mesh.index, si);
-                    let wbits: Vec<(u16, u32)> =
-                        active_m.iter().map(|&(i, w)| (i, w.to_bits())).collect();
-                    if sp
-                        .morph_vbufs
-                        .get(&key)
-                        .is_none_or(|(prev, _)| prev != &wbits)
-                    {
-                        let blended =
-                            blend_morph_vertices(&sm.base_vertices, &sm.morph_targets, active_m);
-                        let bytes: &[u8] = bytemuck::cast_slice(&blended);
-                        if let Some((prev, buf)) = sp.morph_vbufs.get_mut(&key) {
-                            *prev = wbits;
-                            gpu.queue.write_buffer(buf, 0, bytes);
-                        } else {
-                            let buf = gpu.device.create_buffer_init(&BufferInitDescriptor {
-                                label: Some("d3_morph_vb"),
-                                contents: bytes,
-                                usage: Usages::VERTEX | Usages::COPY_DST,
-                            });
-                            sp.morph_vbufs.insert(key, (wbits, buf));
-                        }
-                    }
-                    Some(key)
-                } else {
-                    None
-                };
+                let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
                 let mi = sm.material.map(usize::from);
                 let cmat: Option<&CachedMaterial3d> = mi.and_then(|i| cm.materials.get(i));
                 let (du, dbl, is_blend) = mesh_uniform(mm, nc, cmat, ov);
@@ -413,13 +392,79 @@ impl super::Renderer3d {
         }
         (jobs, skins)
     }
+
+    pub(super) fn finish_skin_frame(&mut self) {
+        if let Some(sp) = self.skin_pipes.as_mut() {
+            let epoch = sp.morph_epoch;
+            sp.morph_vbufs.retain(|_, e| e.last_used == epoch);
+            sp.morph_epoch = epoch.wrapping_add(1);
+        }
+    }
+}
+
+pub(super) fn ensure_morph_vb(
+    gpu: &Gpu,
+    sp: &mut SkinnedPipelines,
+    item_index: u32,
+    mesh: Mesh3dId,
+    si: usize,
+    sm: &super::models::CachedSubmesh3d,
+    active_m: &[(u16, f32)],
+) -> Option<MorphKey> {
+    let has_morph = !sm.morph_targets.is_empty()
+        && active_m
+            .iter()
+            .any(|&(ti, w)| w.abs() > 1e-6 && usize::from(ti) < sm.morph_targets.len());
+    if !has_morph {
+        return None;
+    }
+    let key: MorphKey = (
+        item_index,
+        mesh.pack.blobs.as_ptr() as usize,
+        mesh.index,
+        si,
+    );
+    let wbits: Vec<(u16, u32)> = active_m.iter().map(|&(i, w)| (i, w.to_bits())).collect();
+    let need = (sm.base_vertices.len() * size_of::<L3dVertexWords>()) as u64;
+    let epoch = sp.morph_epoch;
+    if let Some(e) = sp.morph_vbufs.get_mut(&key)
+        && e.weights == wbits
+        && e.buf.size() >= need
+    {
+        e.last_used = epoch;
+        return Some(key);
+    }
+    let blended = blend_morph_vertices(&sm.base_vertices, &sm.morph_targets, active_m);
+    let bytes: &[u8] = bytemuck::cast_slice(&blended);
+    if let Some(e) = sp.morph_vbufs.get_mut(&key)
+        && e.buf.size() >= bytes.len() as u64
+    {
+        e.weights = wbits;
+        e.last_used = epoch;
+        gpu.queue.write_buffer(&e.buf, 0, bytes);
+    } else {
+        let buf = gpu.device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("d3_morph_vb"),
+            contents: bytes,
+            usage: Usages::VERTEX | Usages::COPY_DST,
+        });
+        sp.morph_vbufs.insert(
+            key,
+            MorphVbufEntry {
+                weights: wbits,
+                buf,
+                last_used: epoch,
+            },
+        );
+    }
+    Some(key)
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct SkinnedJob {
     pub draw_idx: u32,
     pub skin_idx: u32,
-    pub morph_key: Option<(u32, u16, usize)>,
+    pub morph_key: Option<MorphKey>,
     pub mesh: Mesh3dId,
     pub submesh: usize,
     pub mat_idx: Option<usize>,
@@ -449,7 +494,7 @@ pub(super) fn draw_skinned_pass(
     let vb = job
         .morph_key
         .and_then(|k| sp.morph_vbufs.get(&k))
-        .map_or(&sm.vertex_buffer, |(_, b)| b);
+        .map_or(&sm.vertex_buffer, |e| &e.buf);
     pass.set_pipeline(pipes[usize::from(job.dbl)]);
     pass.set_bind_group(
         1,

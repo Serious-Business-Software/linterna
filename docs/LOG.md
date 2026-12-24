@@ -13966,3 +13966,16 @@ Checks: red checks confirmed `frame3d_skin_mismatch`, `skel3d::gate2_fixes`, and
 Results: `LINTERNA_NO_DEVICES=1 cargo test -p skel3d -p render_core --all-features --locked` (render_core 17 + skel3d 12 tests passed), `cargo test -p samples --features d3 --test samples_tests --locked` (63 passed), `cargo clippy -p skel3d -p render_core -p samples --all-features --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `eab85d92`: 99 lines (97 engine + 2 game: `frame3d.rs` +39/-31, `anim.rs` +13/-4, `instance.rs` +8/-2, `arena_3d.rs` +1/-1).
 
 Gate flags: `--allow-protected-edits crates/render_core/tests/frame3d_skin_mismatch.rs --allow-protected-edits crates/skel3d/tests/gate2_fixes.rs --allow-protected-edits crates/samples/tests/arena_3d_run_crossfade.rs --allow-protected-edits crates/samples/tests/suite/main.rs`.
+
+### [K3-F2a] Fix MorphVbufCache key collisions, buffer size guard, and per-frame eviction
+Plan: key `MorphVbufCache` on `(item_index, mesh.pack.blobs.as_ptr() as usize, mesh.index, submesh_index)` in `crates/render/src/d3/skin.rs`; extract `ensure_morph_vb` to recreate buffers when smaller than morphed vertex bytes; add `morph_epoch` tracking and `Renderer3d::finish_skin_frame` invoked from `crates/render/src/d3/mod.rs` to evict unused morph buffers after frame submission; add `crates/render/tests/d3_morph_cache_isolation.rs`.
+
+Files:
+- `crates/render/src/d3/{mod.rs,skin.rs}`
+- `crates/render/tests/{d3_morph_cache_isolation.rs,suite/main.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render --features d3 --test render_tests --locked -- d3_morph_cache_isolation::` failed (`RED_RC=101`) on `a4054034`.
+Results: `cargo test -p render --features d3 --test render_tests --locked -- d3_` (26 passed), `cargo test -p samples --features d3 --test samples_tests --locked -- arena_3d` (8 passed), `cargo clippy -p render -p render_core --all-features --all-targets -- -D warnings`, `cargo check -p render --no-default-features --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `a4054034`: 116 lines (`skin.rs`: +80/-35, `mod.rs`: +1/-0).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_morph_cache_isolation.rs --allow-protected-edits crates/render/tests/suite/main.rs`.

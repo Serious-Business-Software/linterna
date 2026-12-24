@@ -202,6 +202,7 @@ impl Renderer3d {
         gpu.queue.submit([enc.finish()]);
         self.last_tonemap_passes += 1;
         self.terrain.finish_frame();
+        self.finish_skin_frame();
     }
 
     fn render_one(
