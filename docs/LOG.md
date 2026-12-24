@@ -13477,3 +13477,18 @@ Checks: red check confirmed `cargo test -p geom3d --test cast3 --locked` failed 
 Results: `cargo test -p geom3d --locked` (7 integration tests passed: `analytic_contacts`, `cast3`, `gjk_epa`, `gjk_overlap`, `heightfield3`, `tri_queries`, `trimesh_bvh`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `bd686003` is 262 changed lines (`cast.rs`: 233, `bvh.rs`: +27, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
 
 Gate flags: none.
+
+### [P3-6a] Create crates/physics3d types and Physics3dBackend trait seam
+Plan: add new opt-in workspace crate `crates/physics3d` (`Cargo.toml` without `autotests` or `[[test]]`), define float-free 3D ID, pose, velocity, config, body, collider, filter, event, and hit types in `crates/physics3d/src/types.rs`, define `Physics3dBackend` in `crates/physics3d/src/backend.rs`, export from `crates/physics3d/src/lib.rs`, and add `crates/physics3d/tests/trait_seam.rs`. (Split `[P3-6b]` holds the generic `conformance.rs` suite to stay under the 300-line step limit.)
+
+Files:
+- `Cargo.lock`
+- `crates/physics3d/Cargo.toml`
+- `crates/physics3d/src/{lib.rs,backend.rs,types.rs}`
+- `crates/physics3d/tests/trait_seam.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test trait_seam` failed with `E0432` before adding `types.rs` and `backend.rs`.
+Results: `cargo test -p physics3d --locked` (`1 passed; 0 failed` in `trait_seam`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `0ed35dc1` is 264 changed lines (`types.rs`: 223, `backend.rs`: 34, `lib.rs`: 7), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
+
+Gate flags: `--allow-new-member physics3d`.
