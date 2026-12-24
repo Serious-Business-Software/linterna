@@ -117,14 +117,20 @@ impl Skeleton3d {
             Some(b) if usize::from(b) < pose.local.len() => pose.world_trs(Bone3dId(b)),
             _ => (Affine3::IDENTITY, QuatFx::IDENTITY),
         };
-        let skel_aff = rig.root_transform().then(bone_aff).then(Affine3::from_trs(
+        let rt = rig.root_transform();
+        let skel_aff = rt.then(bone_aff).then(Affine3::from_trs(
             sock.local_pos,
             sock.local_rot,
             Vec3Fx::ONE,
         ));
+        let root_rot = if rt == Affine3::IDENTITY {
+            QuatFx::IDENTITY
+        } else {
+            QuatFx::look_rotation(rt.cols[2].neg(), rt.cols[1])
+        };
         Some(Pose3d {
             pos: root.pos.offset(root.rot.rotate(skel_aff.translation)),
-            rot: root.rot.mul(bone_rot.mul(sock.local_rot)),
+            rot: root.rot.mul(root_rot.mul(bone_rot.mul(sock.local_rot))),
         })
     }
 

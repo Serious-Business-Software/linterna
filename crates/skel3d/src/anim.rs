@@ -250,16 +250,25 @@ fn advance_clip(
     };
     if let Some(evs) = out {
         for e in &clip.events {
-            if (start_ok && e.time_us == 0)
-                || (e.time_us > lo && e.time_us <= hi)
-                || wrap_hi.is_some_and(|wh| e.time_us <= wh)
-            {
+            if (start_ok && e.time_us == 0) || (e.time_us > lo && e.time_us <= hi) {
                 evs.push(FiredEvent3d {
                     event: e.event,
                     track,
                     clip: ac.clip,
                     time_us: e.time_us,
                 });
+            }
+        }
+        if let Some(wh) = wrap_hi {
+            for e in &clip.events {
+                if e.time_us <= wh {
+                    evs.push(FiredEvent3d {
+                        event: e.event,
+                        track,
+                        clip: ac.clip,
+                        time_us: e.time_us,
+                    });
+                }
             }
         }
     }

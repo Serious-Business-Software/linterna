@@ -746,7 +746,7 @@ impl Game for Arena3d {
                 state.actor_running = running;
                 let clip_name = if running { "run" } else { "idle" };
                 if let Some(cid) = state.actor_rig.clip_id(clip_name) {
-                    state.actor.anim.crossfade(0, cid, 200_000, true);
+                    state.actor.anim.crossfade(0, cid, 12, true);
                 }
             }
             let mut skel_events = Vec::new();

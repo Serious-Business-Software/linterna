@@ -193,6 +193,7 @@ fn interp_skin(
     t: f32,
 ) -> (Vec<BoneMat3x4>, Vec<(u16, f32)>) {
     let DrawItem3d::SkinnedMesh {
+        mesh: cmesh,
         skin_pose: cs,
         morph_weights: cm,
         ..
@@ -201,39 +202,46 @@ fn interp_skin(
         return (Vec::new(), Vec::new());
     };
     let c_mats = cl.skin_slice(cs);
-    let pal = match p_it {
-        Some(&DrawItem3d::SkinnedMesh { skin_pose: ps, .. })
-            if pl.skin_slice(ps).len() == c_mats.len() =>
-        {
-            pl.skin_slice(ps)
-                .iter()
-                .zip(c_mats)
-                .map(|(&pa, &ca)| {
-                    let (pr, cr) = (affine_rows(pa), affine_rows(ca));
-                    [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| pr[r][c] + (cr[r][c] - pr[r][c]) * t))
-                })
-                .collect()
-        }
-        _ => c_mats.iter().copied().map(affine_rows).collect(),
-    };
-    let mut morphs = Vec::new();
-    let p_m = match p_it {
-        Some(&DrawItem3d::SkinnedMesh {
-            morph_weights: pm, ..
-        }) => pl.morph_slice(pm),
-        _ => &[],
+    let prev_match = p_it.and_then(|it| match *it {
+        DrawItem3d::SkinnedMesh {
+            mesh: pmesh,
+            skin_pose: ps,
+            morph_weights: pm,
+            ..
+        } if pmesh == cmesh && pl.skin_slice(ps).len() == c_mats.len() => Some((ps, pm)),
+        _ => None,
+    });
+    let pal = match prev_match {
+        Some((ps, _)) => pl
+            .skin_slice(ps)
+            .iter()
+            .zip(c_mats)
+            .map(|(&pa, &ca)| {
+                let (pr, cr) = (affine_rows(pa), affine_rows(ca));
+                [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| pr[r][c] + (cr[r][c] - pr[r][c]) * t))
+            })
+            .collect(),
+        None => c_mats.iter().copied().map(affine_rows).collect(),
     };
     let c_m = cl.morph_slice(cm);
-    for &(idx, cw) in c_m {
-        let pw = p_m
-            .iter()
-            .find(|&&(i, _)| i == idx)
-            .map_or(0.0, |&(_, w)| fx_f(w));
-        morphs.push((idx, pw + (fx_f(cw) - pw) * t));
-    }
-    for &(idx, pw) in p_m {
-        if !c_m.iter().any(|&(i, _)| i == idx) {
-            morphs.push((idx, fx_f(pw) * (1.0 - t)));
+    let mut morphs = Vec::new();
+    if let Some((_, pm)) = prev_match {
+        let p_m = pl.morph_slice(pm);
+        for &(idx, cw) in c_m {
+            let pw = p_m
+                .iter()
+                .find(|&&(i, _)| i == idx)
+                .map_or(0.0, |&(_, w)| fx_f(w));
+            morphs.push((idx, pw + (fx_f(cw) - pw) * t));
+        }
+        for &(idx, pw) in p_m {
+            if !c_m.iter().any(|&(i, _)| i == idx) {
+                morphs.push((idx, fx_f(pw) * (1.0 - t)));
+            }
+        }
+    } else {
+        for &(idx, cw) in c_m {
+            morphs.push((idx, fx_f(cw)));
         }
     }
     (pal, morphs)

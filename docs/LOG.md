@@ -13949,3 +13949,20 @@ Checks: red check confirmed `cargo test -p samples --features d3 --test samples_
 Results: `cargo test -p samples --features d3 --test samples_tests --locked` (62 passed), `cargo test -p samples --test samples_tests --locked` (58 passed), `cargo check -p samples --no-default-features --lib --bins --locked`, `cargo test -p game --locked` (597 passed + 5 doctests), `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, `cargo clippy -p samples --features d3 --all-targets -- -D warnings`, `cargo clippy -p samples --all-targets -- -D warnings`, `cargo clippy -p game --all-targets -- -D warnings`, `cargo xtask assets --all --check`, and `cargo fmt --all -- --check` all passed. Diff vs `0b18b8d2` across `crates/*/src/**`: 4 engine lines (`crates/game/src/d3/draw.rs`: +4/-0) and 315 sample source lines (`arena_3d.rs`: +304/-8, `models.rs`: +3/-0).
 
 Gate flags: `--allow-protected-edits crates/samples/Cargo.toml --allow-protected-edits crates/samples/tests/arena_3d_skinned_actor.rs --allow-protected-edits crates/samples/tests/suite/main.rs`.
+
+### [K3-F1] Fix skin interpolation mismatch, crossfade mix ticks, socket root rotation, and loop-wrap event order
+Plan: require `pmesh == cmesh` (`Mesh3dId`) and matching bone counts for both bone matrices and morph weights in `interp_skin` (`crates/render_core/src/frame3d.rs`), snapping cleanly when mismatched or snapped; fix `arena_3d` P2 run crossfade duration from `200_000` ticks to `12` ticks (`crates/samples/src/arena_3d.rs`); apply `rig.root_transform()` rotation in `Skeleton3d::socket_world_pose` (`crates/skel3d/src/instance.rs`); emit pre-wrap events before post-wrap events in `advance_clip` (`crates/skel3d/src/anim.rs`); add regression tests in `crates/render_core/tests/frame3d_skin_mismatch.rs`, `crates/skel3d/tests/gate2_fixes.rs`, and `crates/samples/tests/arena_3d_run_crossfade.rs`.
+
+Files:
+- `crates/render_core/src/frame3d.rs`
+- `crates/skel3d/src/{anim.rs,instance.rs}`
+- `crates/samples/src/arena_3d.rs`
+- `crates/render_core/tests/frame3d_skin_mismatch.rs`
+- `crates/skel3d/tests/gate2_fixes.rs`
+- `crates/samples/tests/{arena_3d_run_crossfade.rs,suite/main.rs}`
+- `docs/LOG.md`
+
+Checks: red checks confirmed `frame3d_skin_mismatch`, `skel3d::gate2_fixes`, and `arena_3d_run_crossfade` all failed (`RC=101`) against `eab85d92`.
+Results: `LINTERNA_NO_DEVICES=1 cargo test -p skel3d -p render_core --all-features --locked` (render_core 17 + skel3d 12 tests passed), `cargo test -p samples --features d3 --test samples_tests --locked` (63 passed), `cargo clippy -p skel3d -p render_core -p samples --all-features --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `eab85d92`: 99 lines (97 engine + 2 game: `frame3d.rs` +39/-31, `anim.rs` +13/-4, `instance.rs` +8/-2, `arena_3d.rs` +1/-1).
+
+Gate flags: `--allow-protected-edits crates/render_core/tests/frame3d_skin_mismatch.rs --allow-protected-edits crates/skel3d/tests/gate2_fixes.rs --allow-protected-edits crates/samples/tests/arena_3d_run_crossfade.rs --allow-protected-edits crates/samples/tests/suite/main.rs`.
