@@ -13931,3 +13931,21 @@ Checks: existing behavior, so the test passes on the parent. A temporary change 
 Results: `cargo test -p world --locked`, `cargo clippy -p world --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` passed. No engine source changed.
 
 Gate flags: `--coverage-only "streamed chunks draw like live generation"`.
+
+### [K3-7] Skinned character showcase in `samples::arena_3d`
+Plan: add `DrawList3d::skin_pose` alias in `crates/game/src/d3/draw.rs`; enable `linterna/skel3d` under `samples`'s opt-in `d3` feature in `crates/samples/Cargo.toml`; pack rigged/animated `crates/samples/art/hero_actor.glb` (`idle`/`run` clips, morph target `0`, `hand_r` socket) into `crates/samples/packed/models/hero_actor.l3d` via `cargo xtask assets samples`; integrate `Skeleton3d`/`SkeletonData3d` with idle/run crossfade, physics-raycast two-bone foot IK, head look-at IK, `Scene3d::attach_to_socket` held item tracking, `SkinnedMesh` + `HELD_ITEM_ID` drawing, and deterministic netplay hashing in `crates/samples/src/arena_3d.rs`; add `crates/samples/tests/arena_3d_skinned_actor.rs`.
+
+Files:
+- `crates/game/src/d3/draw.rs`
+- `crates/samples/Cargo.toml`
+- `crates/samples/assets.json`
+- `crates/samples/art/hero_actor.glb`
+- `crates/samples/packed/models/hero_actor.l3d`
+- `crates/samples/src/{arena_3d.rs,models.rs}`
+- `crates/samples/tests/{arena_3d_skinned_actor.rs,suite/main.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p samples --features d3 --test samples_tests --locked -- arena_3d_skinned_actor::` failed (`RED_EXIT=101`) on `0b18b8d2`.
+Results: `cargo test -p samples --features d3 --test samples_tests --locked` (62 passed), `cargo test -p samples --test samples_tests --locked` (58 passed), `cargo check -p samples --no-default-features --lib --bins --locked`, `cargo test -p game --locked` (597 passed + 5 doctests), `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, `cargo clippy -p samples --features d3 --all-targets -- -D warnings`, `cargo clippy -p samples --all-targets -- -D warnings`, `cargo clippy -p game --all-targets -- -D warnings`, `cargo xtask assets --all --check`, and `cargo fmt --all -- --check` all passed. Diff vs `0b18b8d2` across `crates/*/src/**`: 4 engine lines (`crates/game/src/d3/draw.rs`: +4/-0) and 315 sample source lines (`arena_3d.rs`: +304/-8, `models.rs`: +3/-0).
+
+Gate flags: `--allow-protected-edits crates/samples/Cargo.toml --allow-protected-edits crates/samples/tests/arena_3d_skinned_actor.rs --allow-protected-edits crates/samples/tests/suite/main.rs`.

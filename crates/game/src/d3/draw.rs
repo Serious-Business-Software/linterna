@@ -313,6 +313,10 @@ impl DrawList3d {
             .min(self.skin_matrices.len());
         &self.skin_matrices[start.min(end)..end]
     }
+
+    pub fn skin_pose(&self, s: DrawSlice3d) -> &[Affine3] {
+        self.skin_slice(s)
+    }
     pub fn morph_slice(&self, s: DrawSlice3d) -> &[(u16, Fx)] {
         let start = usize::try_from(s.offset).unwrap_or(self.morph_weights.len());
         let end = start

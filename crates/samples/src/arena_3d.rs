@@ -55,6 +55,10 @@ pub struct Bolt3d {
     pub life: u8,
 }
 
+pub type Config = Arena3dConfig;
+pub const ACTOR_ID: u32 = 1_090;
+pub const HELD_ITEM_ID: u32 = 1_091;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Arena3dState {
     pub pos_q16: [i32; 3],
@@ -84,8 +88,45 @@ pub struct Arena3dState {
     #[cfg(feature = "d3")]
     pub crate_bodies: [linterna::physics3d::Body3dId; 2],
     #[cfg(feature = "d3")]
+    pub actor_rig: linterna::skel3d::SkeletonData3d,
+    #[cfg(feature = "d3")]
+    pub actor: linterna::skel3d::Skeleton3d,
+    #[cfg(feature = "d3")]
+    pub actor_running: bool,
+    #[cfg(feature = "d3")]
+    pub actor_yaw_bits: u32,
+    #[cfg(feature = "d3")]
+    #[serde(with = "linterna::game::serde_pos3")]
+    pub held_item_pos: WorldPos3,
+    #[cfg(feature = "d3")]
+    #[serde(with = "linterna::game::serde_quat")]
+    pub held_item_rot: QuatFx,
+    #[cfg(feature = "d3")]
     #[serde(skip)]
     pub scene: linterna::scene3d::Scene3d,
+}
+
+impl Arena3dState {
+    pub fn held_item_pose(&self) -> Pose3d {
+        #[cfg(feature = "d3")]
+        {
+            Pose3d {
+                pos: self.held_item_pos,
+                rot: self.held_item_rot,
+            }
+        }
+        #[cfg(not(feature = "d3"))]
+        {
+            Pose3d {
+                pos: WorldPos3::from_units(
+                    Fx(self.p2_pos_q16[0]),
+                    Fx(self.p2_pos_q16[1]),
+                    Fx(self.p2_pos_q16[2]),
+                ),
+                rot: QuatFx::IDENTITY,
+            }
+        }
+    }
 }
 
 pub struct Arena3d;
@@ -260,6 +301,144 @@ fn build_physics(
 }
 
 #[cfg(feature = "d3")]
+fn build_actor_rig() -> Result<linterna::skel3d::SkeletonData3d, ConfigError> {
+    let idx = usize::from(crate::models::HERO_ACTOR.index);
+    let hero =
+        linterna::assets3d::model::ModelAsset3d::decode_l3d(crate::models::MODELS.blobs[idx])
+            .map_err(|e| ConfigError::Invalid {
+                field: "models".into(),
+                problem: e.to_string(),
+            })?;
+    let rig =
+        linterna::skel3d::SkeletonData3d::from_model(&hero).map_err(|e| ConfigError::Invalid {
+            field: "models".into(),
+            problem: e.to_string(),
+        })?;
+    let hand_bone = rig.bone_id("hand_r").map(|b| b.0);
+    Ok(rig.with_sockets(vec![linterna::assets3d::Socket3d {
+        name: "hand_r".into(),
+        bone: hand_bone,
+        local_pos: Vec3Fx::new(Fx::ZERO, Fx::ratio(-1, 10), Fx::ratio(-1, 5)),
+        local_rot: QuatFx::IDENTITY,
+    }]))
+}
+
+#[cfg(feature = "d3")]
+fn actor_root_pose(p2_pos_q16: [i32; 3], yaw_bits: u32) -> Pose3d {
+    Pose3d {
+        pos: WorldPos3::from_units(
+            Fx(p2_pos_q16[0]),
+            Fx(p2_pos_q16[1]).sub_sat(Fx::ratio(9, 10)),
+            Fx(p2_pos_q16[2]),
+        ),
+        rot: QuatFx::from_axis_angle(Vec3Fx::Y, Angle::from_bits(yaw_bits)),
+    }
+}
+
+#[cfg(feature = "d3")]
+fn facing_yaw_bits(dx: i32, dz: i32) -> Option<u32> {
+    let deg = match (dx.signum(), dz.signum()) {
+        (0, -1) => 0,
+        (-1, -1) => 45,
+        (-1, 0) => 90,
+        (-1, 1) => 135,
+        (0, 1) => 180,
+        (1, 1) => 225,
+        (1, 0) => 270,
+        (1, -1) => 315,
+        _ => return None,
+    };
+    Some(Angle::from_degrees(deg).bits())
+}
+
+#[cfg(feature = "d3")]
+fn pose_skinned_actor(
+    actor: &mut linterna::skel3d::Skeleton3d,
+    rig: &linterna::skel3d::SkeletonData3d,
+    physics: &linterna::physics3d::FixedPhysics3d,
+    root: Pose3d,
+    p1_eye: WorldPos3,
+    scene: &mut linterna::scene3d::Scene3d,
+) -> Pose3d {
+    use linterna::physics3d::{CollisionFilter, Physics3dBackend};
+    use linterna::skel3d::{LookAtIk3d, TwoBoneIk3d};
+
+    let mut pose = actor.anim.evaluate(rig);
+    let foot_clearance = Fx::ratio(1, 12);
+    for (u_name, l_name, e_name) in [
+        ("thigh_l", "shin_l", "foot_l"),
+        ("thigh_r", "shin_r", "foot_r"),
+    ] {
+        if let (Some(upper), Some(lower), Some(effector)) = (
+            rig.bone_id(u_name),
+            rig.bone_id(l_name),
+            rig.bone_id(e_name),
+        ) {
+            let hip_local = pose.world_pos(upper);
+            let foot_local = pose.world_pos(effector);
+            let ray_start = root.pos.offset(root.rot.rotate(Vec3Fx::new(
+                foot_local.x,
+                hip_local.y,
+                foot_local.z,
+            )));
+            if let Some(hit) = physics.raycast(
+                ray_start,
+                Vec3Fx::Y.neg(),
+                Fx::from_int(2),
+                CollisionFilter::ALL,
+            ) {
+                let ground_local_y = hip_local.y.sub_sat(hit.distance);
+                let target_y = ground_local_y
+                    .add_sat(foot_clearance)
+                    .clamp(Fx::ratio(-1, 5), Fx::ratio(2, 5))
+                    .max(foot_local.y);
+                let ik = TwoBoneIk3d {
+                    upper,
+                    lower,
+                    effector,
+                    target_local: Vec3Fx::new(foot_local.x, target_y, foot_local.z),
+                    pole_local: Vec3Fx::new(
+                        foot_local.x,
+                        hip_local.y.sub_sat(Fx::ratio(2, 5)),
+                        Fx::from_int(-1),
+                    ),
+                    weight: Fx::ratio(4, 5),
+                };
+                pose.apply_two_bone_ik(rig, &ik);
+            }
+        }
+    }
+    if let Some(head) = rig.bone_id("head") {
+        let to_eye = root.rot.conjugate().rotate(root.pos.delta_to(p1_eye));
+        pose.apply_look_at_ik(
+            rig,
+            &LookAtIk3d {
+                bone: head,
+                target_local: to_eye,
+                max_angle: Angle::from_degrees(45),
+                weight: Fx::ratio(3, 5),
+            },
+        );
+    }
+    actor.set_pose_override(Some(pose));
+    let held = actor.socket_world_pose(rig, root, "hand_r").unwrap_or(root);
+    if let Some(hero_id) = scene.node_by_name("hero_actor") {
+        let _ = scene.set_transform(
+            hero_id,
+            linterna::scene3d::Transform3d {
+                pos: WorldPos3::ORIGIN.delta_to(root.pos),
+                rot: root.rot,
+                scale: Vec3Fx::ONE,
+            },
+        );
+        if let Some(held_id) = scene.node_by_name("held_item") {
+            let _ = scene.attach_to_socket(held_id, hero_id, actor, rig, "hand_r");
+        }
+    }
+    held
+}
+
+#[cfg(feature = "d3")]
 fn hash_physics(state: &Arena3dState, h: &mut StateHasher) {
     use linterna::physics3d::Physics3dBackend;
     state.char_states[0].hash_into(h);
@@ -268,6 +447,19 @@ fn hash_physics(state: &Arena3dState, h: &mut StateHasher) {
         h.write_i32(vy);
     }
     state.physics.hash_into(h);
+    state.actor.hash_into(h);
+    state.actor_rig.hash_into(h);
+    h.write_u32(u32::from(state.actor_running));
+    h.write_u32(state.actor_yaw_bits);
+    for c in state.held_item_pos.chunk {
+        h.write_i32(c);
+    }
+    for l in state.held_item_pos.local {
+        h.write_fx(l);
+    }
+    for q in state.held_item_rot.components_q30() {
+        h.write_i32(q);
+    }
 }
 
 #[cfg(not(feature = "d3"))]
@@ -282,7 +474,7 @@ impl Game for Arena3d {
 
     fn init(config: &Self::Config, _seed: u32) -> Result<Self::State, ConfigError> {
         #[cfg(feature = "d3")]
-        let (scene, door_blocker, physics, door_body, crate_bodies) = {
+        let (mut scene, door_blocker, physics, door_body, crate_bodies, actor_rig, mut actor) = {
             let mut scene = linterna::scene3d::Scene3d::from_doc(
                 &config.scene,
                 linterna::game::ContentSet::empty_ref(),
@@ -313,7 +505,24 @@ impl Game for Arena3d {
                     problem: "missing door_blocker node".into(),
                 })?;
             let (physics, door_body, crate_bodies) = build_physics(&scene);
-            (scene, door_blocker, physics, door_body, crate_bodies)
+            let actor_rig = build_actor_rig()?;
+            let mut actor = linterna::skel3d::Skeleton3d::new();
+            let idle_id = actor_rig
+                .clip_id("idle")
+                .ok_or_else(|| ConfigError::Invalid {
+                    field: "models".into(),
+                    problem: "missing idle clip".into(),
+                })?;
+            actor.anim.play(0, idle_id, true);
+            (
+                scene,
+                door_blocker,
+                physics,
+                door_body,
+                crate_bodies,
+                actor_rig,
+                actor,
+            )
         };
         #[cfg(not(feature = "d3"))]
         let door_blocker = WorldPos3::from_units(
@@ -322,7 +531,7 @@ impl Game for Arena3d {
             Fx::from_int(10),
         );
         #[cfg(feature = "d3")]
-        let (char_states, pos_q16, p2_pos_q16) = {
+        let (char_states, pos_q16, p2_pos_q16, held_item) = {
             let p1_start =
                 WorldPos3::from_units(Fx::from_int(12), Fx::ratio(48, 25), Fx::from_int(18));
             let p2_start =
@@ -344,11 +553,27 @@ impl Game for Arena3d {
             }
             let p1 = WorldPos3::ORIGIN.delta_to(cs[0].position);
             let p2 = WorldPos3::ORIGIN.delta_to(cs[1].position);
-            (
-                cs,
-                [p1.x.raw(), p1.y.add_sat(Fx::ratio(7, 25)).raw(), p1.z.raw()],
-                [p2.x.raw(), p2.y.raw(), p2.z.raw()],
-            )
+            let p1_pos = [p1.x.raw(), p1.y.add_sat(Fx::ratio(7, 25)).raw(), p1.z.raw()];
+            let p2_pos = [p2.x.raw(), p2.y.raw(), p2.z.raw()];
+            let root = actor_root_pose(p2_pos, 0);
+            if let Ok(hero_id) = scene.spawn(
+                "hero_actor",
+                linterna::scene3d::Transform3d {
+                    pos: WorldPos3::ORIGIN.delta_to(root.pos),
+                    rot: root.rot,
+                    scale: Vec3Fx::ONE,
+                },
+            ) {
+                let _ = scene.spawn_child(
+                    hero_id,
+                    "held_item",
+                    linterna::scene3d::Transform3d::IDENTITY,
+                );
+            }
+            let p1_eye = WorldPos3::from_units(Fx(p1_pos[0]), Fx(p1_pos[1]), Fx(p1_pos[2]));
+            let held =
+                pose_skinned_actor(&mut actor, &actor_rig, &physics, root, p1_eye, &mut scene);
+            (cs, p1_pos, p2_pos, held)
         };
         #[cfg(not(feature = "d3"))]
         let (pos_q16, p2_pos_q16) = (
@@ -408,6 +633,18 @@ impl Game for Arena3d {
             door_body,
             #[cfg(feature = "d3")]
             crate_bodies,
+            #[cfg(feature = "d3")]
+            actor_rig,
+            #[cfg(feature = "d3")]
+            actor,
+            #[cfg(feature = "d3")]
+            actor_running: false,
+            #[cfg(feature = "d3")]
+            actor_yaw_bits: 0,
+            #[cfg(feature = "d3")]
+            held_item_pos: held_item.pos,
+            #[cfg(feature = "d3")]
+            held_item_rot: held_item.rot,
             #[cfg(feature = "d3")]
             scene,
         })
@@ -497,6 +734,41 @@ impl Game for Arena3d {
             state.pos_q16 = [p1.x.raw(), p1.y.add_sat(Fx::ratio(7, 25)).raw(), p1.z.raw()];
             let p2 = WorldPos3::ORIGIN.delta_to(state.char_states[1].position);
             state.p2_pos_q16 = [p2.x.raw(), p2.y.raw(), p2.z.raw()];
+
+            let p2_in = inputs.players[1];
+            let dx = i32::from(p2_in.axis[0].signum());
+            let dz = -i32::from(p2_in.axis[1].signum());
+            if let Some(yaw) = facing_yaw_bits(dx, dz) {
+                state.actor_yaw_bits = yaw;
+            }
+            let running = dx != 0 || dz != 0;
+            if running != state.actor_running {
+                state.actor_running = running;
+                let clip_name = if running { "run" } else { "idle" };
+                if let Some(cid) = state.actor_rig.clip_id(clip_name) {
+                    state.actor.anim.crossfade(0, cid, 200_000, true);
+                }
+            }
+            let mut skel_events = Vec::new();
+            state
+                .actor
+                .step(&state.actor_rig, Self::TICK_RATE, &mut skel_events);
+            let p1_eye = WorldPos3::from_units(
+                Fx(state.pos_q16[0]),
+                Fx(state.pos_q16[1]),
+                Fx(state.pos_q16[2]),
+            );
+            let root = actor_root_pose(state.p2_pos_q16, state.actor_yaw_bits);
+            let held = pose_skinned_actor(
+                &mut state.actor,
+                &state.actor_rig,
+                &state.physics,
+                root,
+                p1_eye,
+                &mut state.scene,
+            );
+            state.held_item_pos = held.pos;
+            state.held_item_rot = held.rot;
         }
         #[cfg(not(feature = "d3"))]
         {
@@ -707,6 +979,30 @@ impl Game for Arena3d {
                 }
             }
         }
+        #[cfg(feature = "d3")]
+        {
+            let root = actor_root_pose(state.p2_pos_q16, state.actor_yaw_bits);
+            state.actor.draw(
+                ACTOR_ID,
+                root,
+                Vec3Fx::ONE,
+                crate::models::HERO_ACTOR,
+                &state.actor_rig,
+                out,
+            );
+            out.push(
+                HELD_ITEM_ID,
+                DrawItem3d::Mesh {
+                    pose: state.held_item_pose(),
+                    scale: Vec3Fx::splat(Fx::ratio(2, 5)),
+                    mesh: crate::models::BEACON_PROP,
+                    submesh: None,
+                    material_override: None,
+                    cast_shadows: true,
+                },
+            );
+        }
+        #[cfg(not(feature = "d3"))]
         out.push(
             1_080,
             DrawItem3d::Primitive {

@@ -20,6 +20,7 @@
     "skel_demo": { "spine": "art/skel_demo.json", "images": "art/skel_demo", "scale": "0.0625" }
   },
   "models": {
-    "beacon_prop": "art/beacon_prop.glb"
+    "beacon_prop": "art/beacon_prop.glb",
+    "hero_actor": "art/hero_actor.glb"
   }
 }

@@ -5,8 +5,11 @@
 pub static MODELS: linterna::d3::ModelPack = linterna::d3::ModelPack {
     blobs: &[
         include_bytes!("../packed/models/beacon_prop.l3d"),
+        include_bytes!("../packed/models/hero_actor.l3d"),
     ],
 };
 
 #[rustfmt::skip]
 pub const BEACON_PROP: linterna::d3::Mesh3dId = linterna::d3::Mesh3dId { pack: &MODELS, index: 0 };
+#[rustfmt::skip]
+pub const HERO_ACTOR: linterna::d3::Mesh3dId = linterna::d3::Mesh3dId { pack: &MODELS, index: 1 };
