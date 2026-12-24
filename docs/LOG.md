@@ -13324,6 +13324,25 @@ Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_mesh_aov_capture.rs`.
 
+### [A3-8] Wire Scene3d .glb model nodes, sockets, colliders, and Arena3d showcase
+Plan: wire `assets3d::ModelAsset3d` simulation data into `Scene3d` (`bind_models`, `bind_named_models`, `draw_models`, `equipment_mask`/`set_equipment_set`, `socket_node`, and `.glb` `*-col`/`*-convex`/`*-trigger` collider emission in `describe_spatial`), add a textured `beacon_prop.glb` fixture with `Socket3d` and `EquipmentSet3d` metadata packed via `cargo xtask assets samples`, add `#[rustfmt::skip]` to `models3d_pack.rs` `pub const` generation so `cargo fmt --check` and `xtask assets --check` agree, and integrate the prop + socket-attached orb into `samples::arena_3d`.
+
+Files:
+- `Cargo.lock`
+- `crates/devtools/src/models3d_pack.rs`
+- `crates/scene3d/Cargo.toml`
+- `crates/scene3d/src/{emit.rs,graph.rs,lib.rs}`
+- `crates/samples/{Cargo.toml,arena_3d.json,assets.json,art/beacon_prop.glb,packed/models/beacon_prop.l3d}`
+- `crates/samples/src/{arena_3d.rs,lib.rs,models.rs}`
+- `crates/samples/tests/{arena_3d_glb_models.rs,suite/main.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `crates/samples/tests/arena_3d_glb_models.rs` failed on `33e0f3ba` before implementation.
+Results: `cargo test -p assets3d -p devtools -p scene3d -p render -p samples --features d3 --locked` (including `samples_tests`: `59 passed; 0 failed`), `cargo test -p samples --locked` (`57 passed; 0 failed`), `cargo test -p devtools --locked` (`99 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p samples --no-default-features --lib --bins --locked`, `cargo check -p app --no-default-features --locked`, `cargo check -p linterna --no-default-features --locked`, `cargo run -p xtask -- assets --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Engine non-test `.rs` diff vs `33e0f3ba` is 273 changed lines (total 305 including `samples`), float-free in `crates/scene3d/src`, and zero `macro_rules!`.
+
+Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/scene3d/Cargo.toml --allow-protected-edits crates/samples/Cargo.toml --allow-protected-edits crates/samples/tests/arena_3d_glb_models.rs`.
+
+
 
 
 

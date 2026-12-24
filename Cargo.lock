@@ -3478,6 +3478,7 @@ dependencies = [
 name = "samples"
 version = "0.11.0"
 dependencies = [
+ "agent",
  "anyhow",
  "linterna",
  "png",
@@ -3505,6 +3506,7 @@ dependencies = [
 name = "scene3d"
 version = "0.11.0"
 dependencies = [
+ "assets3d",
  "content",
  "fixed",
  "game",

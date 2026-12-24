@@ -72,6 +72,15 @@ pub struct Node3d {
     pub transform: Transform3d,
 }
 
+/// Runtime model metadata attached to a `Model` scene node via [`Scene3d::bind_models`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundModel3d {
+    pub equipment_sets: Vec<assets3d::extract::EquipmentSet3d>,
+    pub submesh_groups: Vec<u8>,
+    pub equipment_mask: u64,
+    pub colliders: Vec<assets3d::extract::ExtractedCollider3d>,
+}
+
 /// Deterministic hierarchical 3D scene rooted at a chunked world origin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scene3d {
@@ -79,6 +88,7 @@ pub struct Scene3d {
     nodes: BTreeMap<Node3dId, Node3d>,
     by_name: BTreeMap<String, Node3dId>,
     meta: BTreeMap<Node3dId, crate::format::NodeMeta>,
+    bound_models: BTreeMap<Node3dId, BoundModel3d>,
     next_id: u32,
 }
 
@@ -95,6 +105,7 @@ impl Scene3d {
             nodes: BTreeMap::new(),
             by_name: BTreeMap::new(),
             meta: BTreeMap::new(),
+            bound_models: BTreeMap::new(),
             next_id: 0,
         }
     }
@@ -116,6 +127,55 @@ impl Scene3d {
     }
     pub fn meta(&self, id: Node3dId) -> Option<&crate::format::NodeMeta> {
         self.meta.get(&id)
+    }
+    pub fn bound_model(&self, id: Node3dId) -> Option<&BoundModel3d> {
+        self.bound_models.get(&id)
+    }
+    pub(crate) fn set_bound_model(&mut self, id: Node3dId, bound: BoundModel3d) {
+        if self.nodes.contains_key(&id) {
+            self.bound_models.insert(id, bound);
+        }
+    }
+    pub fn equipment_mask(&self, id: Node3dId) -> Option<u64> {
+        self.bound_models.get(&id).map(|b| b.equipment_mask)
+    }
+    pub fn set_equipment_mask(&mut self, id: Node3dId, mask: u64) -> bool {
+        let Some(b) = self.bound_models.get_mut(&id) else {
+            return false;
+        };
+        b.equipment_mask = mask;
+        true
+    }
+    pub fn set_equipment_set(&mut self, id: Node3dId, set_id: &str, enabled: bool) -> bool {
+        let Some(b) = self.bound_models.get_mut(&id) else {
+            return false;
+        };
+        let Some(group) = b
+            .equipment_sets
+            .iter()
+            .find(|e| e.id == set_id)
+            .map(|e| e.group)
+        else {
+            return false;
+        };
+        if group >= 64 {
+            return false;
+        }
+        let bit = 1u64 << group;
+        if enabled {
+            b.equipment_mask |= bit;
+        } else {
+            b.equipment_mask &= !bit;
+        }
+        true
+    }
+    pub fn socket_node(&self, model_node: Node3dId, socket_name: &str) -> Option<Node3dId> {
+        let node = self.nodes.get(&model_node)?;
+        let clean: String = socket_name
+            .chars()
+            .map(|c| if c == '/' || c == '~' { '_' } else { c })
+            .collect();
+        self.by_name.get(&format!("{}.{clean}", node.name)).copied()
     }
     pub fn set_meta(
         &mut self,
@@ -239,6 +299,7 @@ impl Scene3d {
             if let Some(node) = self.nodes.remove(&cur) {
                 self.by_name.remove(&node.name);
                 self.meta.remove(&cur);
+                self.bound_models.remove(&cur);
                 stack.extend(node.children);
                 removed += 1;
             }
@@ -307,7 +368,34 @@ impl Scene3d {
                 .for_each(|&c| h.write_i32(c));
             wv(h, node.transform.scale);
             hash_meta(self.meta.get(&id), h, &ws);
+            hash_bound(self.bound_models.get(&id), h, &ws, &wv);
         }
+    }
+}
+
+fn hash_bound(
+    bound: Option<&BoundModel3d>,
+    h: &mut StateHasher,
+    ws: &impl Fn(&mut StateHasher, &str),
+    wv: &impl Fn(&mut StateHasher, Vec3Fx),
+) {
+    let Some(b) = bound else {
+        h.write_u32(0);
+        return;
+    };
+    h.write_u32(1);
+    h.write_u32((b.equipment_mask & 0xFFFF_FFFF) as u32);
+    h.write_u32((b.equipment_mask >> 32) as u32);
+    h.write_u32(b.submesh_groups.len() as u32);
+    b.submesh_groups
+        .iter()
+        .for_each(|&g| h.write_u32(u32::from(g)));
+    h.write_u32(b.colliders.len() as u32);
+    for c in &b.colliders {
+        ws(h, &c.name);
+        h.write_u32(c.kind as u32);
+        wv(h, c.aabb.min);
+        wv(h, c.aabb.max);
     }
 }
 

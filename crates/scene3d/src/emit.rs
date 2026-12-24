@@ -1,11 +1,15 @@
 //! Emits `DrawList3d` visuals and `SpatialWorld3d` colliders/landmarks from a [`Scene3d`].
 
-use crate::Scene3d;
-use crate::format::{ColliderKindDoc, LightKindDoc, MaterialDoc, NodePayload, PrimitiveKind};
+use crate::format::{
+    ColliderKindDoc, LightKindDoc, MaterialDoc, NodeMeta, NodePayload, PrimitiveKind,
+};
+use crate::{BoundModel3d, Node3dId, Scene3d, Transform3d};
+use assets3d::extract::ColliderTag3d;
+use assets3d::model::ModelAsset3d;
 use fixed::{Aabb3, Affine3, Angle, Fx, Vec3Fx, WorldPos3};
 use game::d3::{
-    Camera3d, ColliderRole3d, DrawItem3d, DrawList3d, Light3dKind, Material3d, Pose3d, Primitive3d,
-    Projection3d, Shading3d, SpatialWorld3d,
+    Camera3d, ColliderRole3d, DrawItem3d, DrawList3d, Light3dKind, Material3d, Mesh3dId, Pose3d,
+    Primitive3d, Projection3d, Shading3d, SpatialWorld3d,
 };
 use game::render::Viewport;
 use game::{Color, Rgba};
@@ -58,7 +62,158 @@ fn eff_scale(base: Vec3Fx, size: Option<[crate::format::DecimalFx; 3]>) -> Vec3F
     }
 }
 
+fn match_model<'a>(id: &str, models: &'a [ModelAsset3d]) -> Option<&'a ModelAsset3d> {
+    if let Ok(idx) = id.parse::<usize>()
+        && let Some(m) = models.get(idx)
+    {
+        return Some(m);
+    }
+    models
+        .iter()
+        .find(|m| {
+            m.sim.equipment_sets.iter().any(|e| e.id == id)
+                || m.sim.sockets.iter().any(|s| s.name == id)
+                || m.sim
+                    .colliders
+                    .iter()
+                    .any(|c| c.name == id || c.name.starts_with(id))
+        })
+        .or_else(|| (models.len() == 1).then(|| &models[0]))
+}
+
 impl Scene3d {
+    fn model_nodes(&self) -> Vec<(Node3dId, String, String)> {
+        self.ids()
+            .filter_map(|id| match self.meta(id)?.payload.as_ref()? {
+                NodePayload::Model { id: mid } => {
+                    Some((id, self.node(id)?.name.clone(), mid.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Binds packed `.l3d`/`.glb` model simulation data onto `NodePayload::Model` nodes,
+    /// spawning child `Socket3d` landmarks, populating `EquipmentSet3d` masks, and registering
+    /// extracted `.glb` colliders for [`Self::describe_spatial`].
+    pub fn bind_models(&mut self, models: &[ModelAsset3d]) {
+        for (id, node_name, mid) in self.model_nodes() {
+            if let Some(m) = match_model(&mid, models) {
+                self.bind_node_model(id, &node_name, m);
+            }
+        }
+    }
+
+    /// Binds named `(model_id, &ModelAsset3d)` pairs onto matching `NodePayload::Model` nodes.
+    pub fn bind_named_models(&mut self, models: &[(&str, &ModelAsset3d)]) {
+        for (id, node_name, mid) in self.model_nodes() {
+            if let Some((_, m)) = models.iter().find(|(name, _)| *name == mid) {
+                self.bind_node_model(id, &node_name, m);
+            }
+        }
+    }
+
+    fn bind_node_model(&mut self, id: Node3dId, node_name: &str, model: &ModelAsset3d) {
+        let mut mask = 1u64;
+        for es in &model.sim.equipment_sets {
+            if es.group < 64 {
+                mask |= 1u64 << es.group;
+            }
+        }
+        for sock in &model.sim.sockets {
+            let clean: String = sock
+                .name
+                .chars()
+                .map(|c| if c == '/' || c == '~' { '_' } else { c })
+                .collect();
+            let child_name = format!("{node_name}.{clean}");
+            if self.node_by_name(&child_name).is_none()
+                && let Ok(sid) = self.spawn_child(
+                    id,
+                    child_name,
+                    Transform3d {
+                        pos: sock.local_pos,
+                        rot: sock.local_rot,
+                        scale: Vec3Fx::ONE,
+                    },
+                )
+            {
+                let _ = self.set_meta(
+                    sid,
+                    NodeMeta {
+                        payload: Some(NodePayload::Landmark),
+                        material: None,
+                        collider: None,
+                    },
+                );
+            }
+        }
+        self.set_bound_model(
+            id,
+            BoundModel3d {
+                equipment_sets: model.sim.equipment_sets.clone(),
+                submesh_groups: model.sim.submesh_groups.clone(),
+                equipment_mask: mask,
+                colliders: model.sim.colliders.clone(),
+            },
+        );
+    }
+
+    /// Emits primitives/lights via [`Self::draw`] and resolves `Model` nodes into [`DrawItem3d::Mesh`] items.
+    pub fn draw_models(&self, out: &mut DrawList3d, lookup: impl Fn(&str) -> Option<Mesh3dId>) {
+        self.draw(out);
+        for id in self.ids() {
+            let Some((pos, rot, scale)) = self.world_pose(id) else {
+                continue;
+            };
+            let Some(meta) = self.meta(id) else {
+                continue;
+            };
+            let Some(NodePayload::Model { id: model_id }) = &meta.payload else {
+                continue;
+            };
+            let Some(mesh) = lookup(model_id) else {
+                continue;
+            };
+            let material_override = meta.material.as_ref().map(|m| to_material(Some(m)));
+            let bound = self.bound_model(id);
+            let all_active = bound.is_none_or(|b| {
+                b.submesh_groups
+                    .iter()
+                    .all(|&g| g < 64 && (b.equipment_mask & (1u64 << g)) != 0)
+            });
+            if all_active {
+                out.push(
+                    id.0,
+                    DrawItem3d::Mesh {
+                        pose: Pose3d { pos, rot },
+                        scale,
+                        mesh,
+                        submesh: None,
+                        material_override,
+                        cast_shadows: true,
+                    },
+                );
+            } else if let Some(b) = bound {
+                for (si, &g) in b.submesh_groups.iter().enumerate() {
+                    if g < 64 && (b.equipment_mask & (1u64 << g)) != 0 {
+                        out.push(
+                            id.0,
+                            DrawItem3d::Mesh {
+                                pose: Pose3d { pos, rot },
+                                scale,
+                                mesh,
+                                submesh: u16::try_from(si).ok(),
+                                material_override,
+                                cast_shadows: true,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// Appends renderable primitive and light nodes into `out` with deterministic `Node3dId.0` draw IDs.
     pub fn draw(&self, out: &mut DrawList3d) {
         for id in self.ids() {
@@ -136,6 +291,23 @@ impl Scene3d {
             if matches!(meta.payload, Some(NodePayload::Landmark)) {
                 out.push_landmark(node.name.clone(), pos, rot);
             }
+            let center = WorldPos3::ORIGIN.delta_to(pos);
+            if let Some(bound) = self.bound_model(id).filter(|b| !b.colliders.is_empty()) {
+                let xf = Affine3::from_trs(center, rot, scale);
+                for col in &bound.colliders {
+                    let role = if col.kind == ColliderTag3d::Trigger
+                        || meta.collider == Some(ColliderKindDoc::Trigger)
+                    {
+                        ColliderRole3d::Trigger
+                    } else if meta.collider == Some(ColliderKindDoc::Dynamic) {
+                        ColliderRole3d::Dynamic
+                    } else {
+                        ColliderRole3d::Static
+                    };
+                    out.push_aabb(id.0, role, col.aabb.transformed_bounds(xf));
+                }
+                continue;
+            }
             let role = match meta.collider {
                 Some(ColliderKindDoc::Static) => ColliderRole3d::Static,
                 Some(ColliderKindDoc::Dynamic) => ColliderRole3d::Dynamic,
@@ -147,7 +319,6 @@ impl Scene3d {
                 _ => None,
             };
             let half = eff_scale(scale, size).scale(Fx::ratio(1, 2));
-            let center = WorldPos3::ORIGIN.delta_to(pos);
             let aabb = Aabb3::from_center_half_extents(Vec3Fx::ZERO, half)
                 .transformed_bounds(Affine3::from_trs(center, rot, Vec3Fx::ONE));
             out.push_aabb(id.0, role, aabb);

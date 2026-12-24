@@ -121,7 +121,7 @@ impl Game for Arena3d {
     fn init(config: &Self::Config, _seed: u32) -> Result<Self::State, ConfigError> {
         #[cfg(feature = "d3")]
         let (scene, door_blocker) = {
-            let scene = linterna::scene3d::Scene3d::from_doc(
+            let mut scene = linterna::scene3d::Scene3d::from_doc(
                 &config.scene,
                 linterna::game::ContentSet::empty_ref(),
             )
@@ -129,6 +129,19 @@ impl Game for Arena3d {
                 field: "scene".into(),
                 problem: e.to_string(),
             })?;
+            let beacon =
+                linterna::assets3d::model::ModelAsset3d::decode_l3d(crate::models::MODELS.blobs[0])
+                    .map_err(|e| ConfigError::Invalid {
+                        field: "models".into(),
+                        problem: e.to_string(),
+                    })?;
+            scene.bind_named_models(&[("beacon_prop", &beacon)]);
+            if let Some(beacon_id) = scene.node_by_name("beacon_prop")
+                && let Some(sock_id) = scene.socket_node(beacon_id, "prop_top")
+                && let Some(orb_id) = scene.node_by_name("beacon_orb")
+            {
+                let _ = scene.reparent(orb_id, Some(sock_id));
+            }
             let door_blocker = scene
                 .node_by_name("door_blocker")
                 .and_then(|id| scene.world_pose(id))
@@ -329,7 +342,9 @@ impl Game for Arena3d {
             tonemap: Tonemap3d::Aces,
         });
         #[cfg(feature = "d3")]
-        state.scene.draw(out);
+        state.scene.draw_models(out, |id| {
+            (id == "beacon_prop").then_some(crate::models::BEACON_PROP)
+        });
         out.push(
             1_001,
             DrawItem3d::Light {

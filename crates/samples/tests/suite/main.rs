@@ -1,5 +1,7 @@
 #[path = "../a11y_inactive_cost_benchmark.rs"]
 mod a11y_inactive_cost_benchmark;
+#[path = "../arena_3d_glb_models.rs"]
+mod arena_3d_glb_models;
 #[path = "../bug_dodge_t120.rs"]
 mod bug_dodge_t120;
 #[path = "../bug_reports_reproduce_the_menu.rs"]

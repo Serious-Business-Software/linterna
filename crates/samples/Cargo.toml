@@ -26,6 +26,7 @@ serde_json = "1"
 anyhow = "1"
 
 [dev-dependencies]
+agent = { path = "../agent" }
 wat = "1"
 # The portrait goldens (E5 test 12): the render contract's Near comparison and PNG reading, both already in the tree.
 render = { path = "../render" }

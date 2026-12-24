@@ -53,6 +53,19 @@
         "pos": ["12", "1", "5"],
         "payload": { "kind": "Landmark" },
         "collider": "None"
+      },
+      "beacon_prop": {
+        "pos": ["9", "1", "13"],
+        "payload": { "kind": "Model", "id": "beacon_prop" },
+        "collider": "Dynamic"
+      },
+      "beacon_orb": {
+        "parent": "beacon_prop",
+        "pos": ["0", "0.25", "0"],
+        "scale": ["0.5", "0.5", "0.5"],
+        "payload": { "kind": "Primitive", "shape": "Sphere" },
+        "material": { "base_color": [96, 232, 240, 255], "roughness": 90 },
+        "collider": "Dynamic"
       }
     }
   }

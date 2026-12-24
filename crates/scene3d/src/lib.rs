@@ -12,4 +12,4 @@ pub use format::{
     ColliderKindDoc, DecimalFx, LightKindDoc, MaterialDoc, NodeMeta, NodePayload, PrimitiveKind,
     Scene3dDoc, SceneNodeDoc,
 };
-pub use graph::{Node3d, Node3dId, Scene3d, Scene3dError, Transform3d};
+pub use graph::{BoundModel3d, Node3d, Node3dId, Scene3d, Scene3dError, Transform3d};

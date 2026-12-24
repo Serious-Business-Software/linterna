@@ -174,7 +174,7 @@ pub fn models_table(models: &[PackedModel], engine: &str) -> Option<String> {
     for (i, m) in models.iter().enumerate() {
         let upper = m.name.to_uppercase();
         s += &format!(
-            "pub const {upper}: {d3}::Mesh3dId = {d3}::Mesh3dId {{ pack: &MODELS, index: {i} }};\n"
+            "#[rustfmt::skip]\npub const {upper}: {d3}::Mesh3dId = {d3}::Mesh3dId {{ pack: &MODELS, index: {i} }};\n"
         );
     }
     Some(s)

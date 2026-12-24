@@ -7,6 +7,7 @@
 pub mod arena_3d;
 pub mod dodge;
 pub mod garden;
+pub mod models;
 pub mod platformer;
 pub mod portrait;
 pub mod skel_demo;

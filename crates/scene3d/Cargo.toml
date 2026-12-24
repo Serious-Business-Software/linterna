@@ -15,6 +15,7 @@ publish = false
 workspace = true
 
 [dependencies]
+assets3d = { path = "../assets3d" }
 content = { path = "../content" }
 fixed = { path = "../fixed" }
 game = { path = "../game" }
