@@ -13399,6 +13399,20 @@ Results: `cargo test -p geom3d --locked` (2 tests passed: `analytic_contacts`, `
 
 Gate flags: none.
 
+### [P3-2b] Add bounded fixed-point EPA polytope expansion and contact_convex3
+Plan: add `crates/geom3d/src/gjk_epa.rs` (`EPA_MAX_FACES = 64`, bounded `i128` EPA polytope expansion, barycentric witness extraction, and `contact_convex3` dispatching `analytic_fast` then `gjk_simplex` + EPA), deduplicate `analytic_fast` in `gjk.rs`, export `EPA_MAX_FACES` and `contact_convex3` in `lib.rs`, and restore `crates/geom3d/tests/gjk_epa.rs`.
+
+Files:
+- `crates/geom3d/src/{gjk.rs,gjk_epa.rs,lib.rs}`
+- `crates/geom3d/tests/gjk_epa.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d --test gjk_epa --locked` failed on `b1ae4677` before implementing `gjk_epa.rs`.
+Results: `cargo test -p geom3d --locked` (3 integration tests passed: `analytic_contacts`, `gjk_epa`, `gjk_overlap`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `b1ae4677` is 233 changed lines (`gjk_epa.rs`: 177, `gjk.rs`: +41/-13, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
+
+Gate flags: none.
+
+
 
 
 

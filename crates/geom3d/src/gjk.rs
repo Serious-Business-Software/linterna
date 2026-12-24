@@ -1,4 +1,6 @@
-use crate::shapes::{Convex3, capsule_vs_sphere, obb_vs_obb_sat, sphere_vs_obb, sphere_vs_sphere};
+use crate::shapes::{
+    Contact3, Convex3, capsule_vs_sphere, obb_vs_obb_sat, sphere_vs_obb, sphere_vs_sphere,
+};
 use fixed::{Fx, QuatFx, Vec3Fx, isqrt_u128};
 
 pub const GJK_MAX_ITERS: usize = 32;
@@ -6,6 +8,8 @@ pub const GJK_MAX_ITERS: usize = 32;
 #[derive(Clone, Copy)]
 pub(crate) struct Sup {
     pub v: Vec3Fx,
+    pub a: Vec3Fx,
+    pub b: Vec3Fx,
 }
 
 pub(crate) fn raw(v: Vec3Fx) -> [i128; 3] {
@@ -162,7 +166,11 @@ pub(crate) fn support_pair(
     };
     let pa = pos_a.add_sat(rot_a.rotate(a.support_point(lq(rot_a, wq))));
     let pb = pos_b.add_sat(rot_b.rotate(b.support_point(lq(rot_b, wq.map(|c| -c)))));
-    Sup { v: pa.sub_sat(pb) }
+    Sup {
+        v: pa.sub_sat(pb),
+        a: pa,
+        b: pb,
+    }
 }
 
 pub(crate) fn gjk_simplex(
@@ -202,6 +210,52 @@ pub(crate) fn gjk_simplex(
     None
 }
 
+pub(crate) fn analytic_fast(
+    a: &Convex3,
+    pos_a: Vec3Fx,
+    rot_a: QuatFx,
+    b: &Convex3,
+    pos_b: Vec3Fx,
+    rot_b: QuatFx,
+) -> Option<Option<Contact3>> {
+    let flip = |c: Contact3| Contact3 {
+        normal: c.normal.neg(),
+        depth: c.depth,
+        point_a: c.point_b,
+        point_b: c.point_a,
+    };
+    Some(match (a, b) {
+        (Convex3::Hull { points }, _) | (_, Convex3::Hull { points }) if points.is_empty() => None,
+        (Convex3::Sphere { radius: ra }, Convex3::Sphere { radius: rb }) => {
+            sphere_vs_sphere(pos_a, *ra, pos_b, *rb)
+        }
+        (Convex3::Sphere { radius: ra }, Convex3::Box3 { half_extents: hb }) => {
+            sphere_vs_obb(pos_a, *ra, pos_b, rot_b, *hb)
+        }
+        (Convex3::Box3 { half_extents: ha }, Convex3::Sphere { radius: rb }) => {
+            sphere_vs_obb(pos_b, *rb, pos_a, rot_a, *ha).map(flip)
+        }
+        (
+            Convex3::CapsuleY {
+                half_height,
+                radius,
+            },
+            Convex3::Sphere { radius: rb },
+        ) => capsule_vs_sphere(pos_a, rot_a, *half_height, *radius, pos_b, *rb),
+        (
+            Convex3::Sphere { radius: ra },
+            Convex3::CapsuleY {
+                half_height,
+                radius,
+            },
+        ) => capsule_vs_sphere(pos_b, rot_b, *half_height, *radius, pos_a, *ra).map(flip),
+        (Convex3::Box3 { half_extents: ha }, Convex3::Box3 { half_extents: hb }) => {
+            obb_vs_obb_sat(pos_a, rot_a, *ha, pos_b, rot_b, *hb)
+        }
+        _ => return None,
+    })
+}
+
 pub fn intersects_convex3(
     a: &Convex3,
     pos_a: Vec3Fx,
@@ -210,34 +264,8 @@ pub fn intersects_convex3(
     pos_b: Vec3Fx,
     rot_b: QuatFx,
 ) -> bool {
-    match (a, b) {
-        (Convex3::Hull { points }, _) | (_, Convex3::Hull { points }) if points.is_empty() => false,
-        (Convex3::Sphere { radius: ra }, Convex3::Sphere { radius: rb }) => {
-            sphere_vs_sphere(pos_a, *ra, pos_b, *rb).is_some()
-        }
-        (Convex3::Sphere { radius: ra }, Convex3::Box3 { half_extents: hb }) => {
-            sphere_vs_obb(pos_a, *ra, pos_b, rot_b, *hb).is_some()
-        }
-        (Convex3::Box3 { half_extents: ha }, Convex3::Sphere { radius: rb }) => {
-            sphere_vs_obb(pos_b, *rb, pos_a, rot_a, *ha).is_some()
-        }
-        (
-            Convex3::CapsuleY {
-                half_height,
-                radius,
-            },
-            Convex3::Sphere { radius: rb },
-        ) => capsule_vs_sphere(pos_a, rot_a, *half_height, *radius, pos_b, *rb).is_some(),
-        (
-            Convex3::Sphere { radius: ra },
-            Convex3::CapsuleY {
-                half_height,
-                radius,
-            },
-        ) => capsule_vs_sphere(pos_b, rot_b, *half_height, *radius, pos_a, *ra).is_some(),
-        (Convex3::Box3 { half_extents: ha }, Convex3::Box3 { half_extents: hb }) => {
-            obb_vs_obb_sat(pos_a, rot_a, *ha, pos_b, rot_b, *hb).is_some()
-        }
-        _ => gjk_simplex(a, pos_a, rot_a, b, pos_b, rot_b).is_some(),
+    if let Some(hit) = analytic_fast(a, pos_a, rot_a, b, pos_b, rot_b) {
+        return hit.is_some();
     }
+    gjk_simplex(a, pos_a, rot_a, b, pos_b, rot_b).is_some()
 }
