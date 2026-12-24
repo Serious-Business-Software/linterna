@@ -159,6 +159,9 @@ pub struct AovPipelines {
     pub solid_cull: wgpu::RenderPipeline,
     pub solid_nocull: wgpu::RenderPipeline,
     pub wire: wgpu::RenderPipeline,
+    pub model_cull: wgpu::RenderPipeline,
+    pub model_nocull: wgpu::RenderPipeline,
+    pub model_wire: wgpu::RenderPipeline,
 }
 
 impl AovPipelines {
@@ -167,7 +170,7 @@ impl AovPipelines {
             label: Some("d3_aov"),
             source: wgpu::ShaderSource::Wgsl(AOV_3D_WGSL.into()),
         });
-        let mk = |vs, topo, cull, cmp, dw| {
+        let mk = |vs, topo, cull, cmp, dw, vb: wgpu::VertexBufferLayout<'static>| {
             let ds = DepthStencilState {
                 format: TextureFormat::Depth24Plus,
                 depth_write_enabled: Some(dw),
@@ -175,10 +178,7 @@ impl AovPipelines {
                 stencil: Default::default(),
                 bias: Default::default(),
             };
-            let (bufs, tgts) = (
-                [Some(vertex_layout_3d())],
-                [Some(TextureFormat::Rgba8Unorm.into())],
-            );
+            let (bufs, tgts) = ([Some(vb)], [Some(TextureFormat::Rgba8Unorm.into())]);
             dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("d3_aov_pipe"),
                 layout: Some(layout),
@@ -207,6 +207,7 @@ impl AovPipelines {
             })
         };
         use {PrimitiveTopology as Pt, wgpu::CompareFunction as Cf};
+        let (vl, mvl) = (vertex_layout_3d(), super::models::model_vertex_layout_3d());
         Self {
             solid_cull: mk(
                 "vs_main",
@@ -214,9 +215,34 @@ impl AovPipelines {
                 Some(Face::Back),
                 Cf::Less,
                 true,
+                vl.clone(),
             ),
-            solid_nocull: mk("vs_main", Pt::TriangleList, None, Cf::Less, true),
-            wire: mk("vs_wire", Pt::LineList, None, Cf::LessEqual, false),
+            solid_nocull: mk(
+                "vs_main",
+                Pt::TriangleList,
+                None,
+                Cf::Less,
+                true,
+                vl.clone(),
+            ),
+            wire: mk("vs_wire", Pt::LineList, None, Cf::LessEqual, false, vl),
+            model_cull: mk(
+                "vs_main",
+                Pt::TriangleList,
+                Some(Face::Back),
+                Cf::Less,
+                true,
+                mvl.clone(),
+            ),
+            model_nocull: mk(
+                "vs_main",
+                Pt::TriangleList,
+                None,
+                Cf::Less,
+                true,
+                mvl.clone(),
+            ),
+            model_wire: mk("vs_wire", Pt::LineList, None, Cf::LessEqual, false, mvl),
         }
     }
 }
@@ -247,18 +273,51 @@ impl Renderer3d {
         let (near, far) = cam_near_far(list_3d);
         let id_col = |idx: u32| [0, 8, 16].map(|s| ((idx >> s) & 255) as f32 / 255.0);
         for f3d in build_frames_3d(list_3d, list_3d, 1.0, size) {
-            let (mut draws, mut jobs, mut t_jobs) = (Vec::new(), Vec::new(), Vec::new());
             for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
-                let DrawKind3d::Primitive(shape) = inst.kind else {
-                    continue;
-                };
-                self.primitive_mesh(gpu, shape);
+                if let DrawKind3d::Mesh { mesh, .. } = inst.kind {
+                    self.ensure_model(gpu, mesh);
+                }
+            }
+            let (mut draws, mut jobs, mut m_jobs, mut t_jobs) =
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
                 let (model, normal_cols) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
                 let [r, g, b] = id_col(inst.item_index);
-                let mut du = DrawUniform3d::zeroed();
-                (du.model, du.normal_cols, du.emissive) = (model, normal_cols, [r, g, b, 1.0]);
-                draws.push(du);
-                jobs.push((shape, inst.material.double_sided));
+                match inst.kind {
+                    DrawKind3d::Primitive(shape) => {
+                        self.primitive_mesh(gpu, shape);
+                        let mut du = DrawUniform3d::zeroed();
+                        (du.model, du.normal_cols, du.emissive) =
+                            (model, normal_cols, [r, g, b, 1.0]);
+                        draws.push(du);
+                        jobs.push((shape, inst.material.double_sided));
+                    }
+                    DrawKind3d::Mesh { mesh, submesh } => {
+                        if let Some(cm) = self.model_cache.get(mesh) {
+                            let rng = submesh.map_or(0..cm.submeshes.len(), |s| {
+                                let i = usize::from(s).min(cm.submeshes.len());
+                                i..(i + usize::from(i < cm.submeshes.len()))
+                            });
+                            for si in rng {
+                                let mut du = DrawUniform3d::zeroed();
+                                (du.model, du.normal_cols, du.emissive) =
+                                    (model, normal_cols, [r, g, b, 1.0]);
+                                let dbl = match list_3d.items()[inst.item_index as usize].2 {
+                                    game::d3::DrawItem3d::Mesh {
+                                        material_override: Some(m),
+                                        ..
+                                    } => m.double_sided,
+                                    _ => cm.submeshes[si]
+                                        .material
+                                        .and_then(|mi| cm.materials.get(usize::from(mi)))
+                                        .is_some_and(|m| m.mat.double_sided),
+                                };
+                                m_jobs.push((draws.len() as u32, mesh, si, dbl));
+                                draws.push(du);
+                            }
+                        }
+                    }
+                }
             }
             for &(id, ii, orig, cast) in &f3d.terrains {
                 if let Some(key) =
@@ -324,6 +383,16 @@ impl Renderer3d {
                     p.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
                 self.draw_ter(&mut p, &t_jobs, Some([&ap.solid_cull, &ap.solid_nocull]));
+                for &(di, mesh_id, si, dbl) in &m_jobs {
+                    if let Some(cm) = self.model_cache.get(mesh_id) {
+                        let sm = &cm.submeshes[si];
+                        p.set_pipeline([&ap.model_cull, &ap.model_nocull][usize::from(dbl)]);
+                        p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
+                        p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
+                        p.set_index_buffer(sm.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                        p.draw_indexed(0..sm.index_count, 0, 0..1);
+                    }
+                }
                 if pass_kind == P::Wireframe {
                     p.set_pipeline(&ap.wire);
                     for (i, (shape, _)) in jobs.iter().enumerate() {
@@ -332,6 +401,16 @@ impl Renderer3d {
                         p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                         p.set_index_buffer(mesh.edge_buffer.slice(..), wgpu::IndexFormat::Uint16);
                         p.draw_indexed(0..mesh.edge_count, 0, 0..1);
+                    }
+                    p.set_pipeline(&ap.model_wire);
+                    for &(di, mesh_id, si, _) in &m_jobs {
+                        if let Some(cm) = self.model_cache.get(mesh_id) {
+                            let sm = &cm.submeshes[si];
+                            p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
+                            p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
+                            p.set_index_buffer(sm.edge_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                            p.draw_indexed(0..sm.edge_count, 0, 0..1);
+                        }
                     }
                 }
             }

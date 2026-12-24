@@ -13310,6 +13310,20 @@ Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_glb_pbr_capture.rs`.
 
+### [A3-7d] Add AOV diagnostic rendering for DrawKind3d::Mesh
+Plan: add `model_cull`, `model_nocull`, and `model_wire` (`model_vertex_layout_3d()`) to `AovPipelines` and handle `DrawKind3d::Mesh` in `Renderer3d::render_aov` (`crates/render/src/d3/aov.rs`) so Depth, WorldNormal, ObjectId, and Wireframe AOV passes cover `.glb`/`.l3d` meshes, plus `crates/render/tests/d3_mesh_aov_capture.rs`.
+
+Files:
+- `crates/render/src/d3/aov.rs`
+- `crates/render/tests/d3_mesh_aov_capture.rs`
+- `crates/render/tests/suite/main.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render --features d3 --test render_tests -- d3_mesh_aov_capture::` failed on `85096e60` (`ids.ids[center]` was `None` instead of `Some(42)`).
+Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -p render --features d3 --locked` (`487 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p render --no-default-features`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `85096e60` is 111 changed lines (`aov.rs` +95/-16), with zero `macro_rules!`.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_mesh_aov_capture.rs`.
+
 
 
 
