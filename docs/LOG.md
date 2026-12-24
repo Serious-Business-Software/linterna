@@ -13148,6 +13148,18 @@ Results: `cargo test -p assets3d --locked` (`11 passed; 0 failed`), `cargo test 
 
 Gate flags: none.
 
+### [A3-3d2] Extract glTF animation clips, normalized samplers, and cubic splines
+
+Implemented float-free glTF animation clip extraction (completing Task 4b) in `crates/assets3d`:
+- `crates/assets3d/src/clip.rs` & `crates/assets3d/src/lib.rs`: added `extract_skins_and_clips` and `extract_skins_and_clips_with_diagnostics` supporting `STEP`, `LINEAR`, and `CUBICSPLINE` interpolation, `FLOAT` and normalized integer (`BYTE`/`UNSIGNED_BYTE`/`SHORT`/`UNSIGNED_SHORT`) outputs for `translation`, `rotation`, `scale`, and `weights`, forward-axis conjugation matching skin bind poses, keyframe monotonicity/output-count validation, and diagnostics reporting for skipped unskinned channels.
+- `crates/assets3d/tests/skins_and_clips.rs`: tests forward-turned skin/clip alignment (`skins_and_clips_take_the_forward_turn_with_the_mesh`), `STEP`/`LINEAR`/`CUBICSPLINE` + normalized `UNSIGNED_SHORT` 2-target weights (`clip_samplers_decode_all_interpolations`), and repeated key times / short outputs / duplicate joint errors (`clip_errors_name_the_problem`).
+
+Red check before implementation on `a71fa99a`: `cargo test -p assets3d --test skins_and_clips` failed on missing `extract_skins_and_clips` and `extract_skins_and_clips_with_diagnostics`.
+
+Results: `cargo test -p assets3d --locked` (`14 passed; 0 failed` across 10 integration test binaries), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `a71fa99a` is 275 changed lines (`clip.rs` +273, `lib.rs` +2), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 
