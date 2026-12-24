@@ -293,12 +293,18 @@ impl DrawList3d {
             .extend_from_slice(&mats[..usize::from(len)]);
         DrawSlice3d { offset, len }
     }
+    pub fn push_skin_pose(&mut self, mats: &[Affine3]) -> DrawSlice3d {
+        self.alloc_skin_pose(mats)
+    }
     pub fn alloc_morphs(&mut self, weights: &[(u16, Fx)]) -> DrawSlice3d {
         let offset = self.morph_weights.len() as u32;
         let len = weights.len().min(usize::from(u16::MAX)) as u16;
         self.morph_weights
             .extend_from_slice(&weights[..usize::from(len)]);
         DrawSlice3d { offset, len }
+    }
+    pub fn push_morph_weights(&mut self, weights: &[(u16, Fx)]) -> DrawSlice3d {
+        self.alloc_morphs(weights)
     }
     pub fn skin_slice(&self, s: DrawSlice3d) -> &[Affine3] {
         let start = usize::try_from(s.offset).unwrap_or(self.skin_matrices.len());

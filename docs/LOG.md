@@ -13853,6 +13853,21 @@ Gate flags: `--allow-protected-edits crates/scene3d/Cargo.toml --allow-protected
 
 ### [G2D-STREAM-01] Test that streamed tile chunks draw like live generation
 Plan: add `crates/world/tests/streamed_tiles_draw_like_generated.rs`, which walks one focus across chunk edges on both sides of the origin, one million tiles out each way and back, feeds `Residency` plans into a `TileBase`, and compares the drawn items with live generation at each stop. It replaces the engine-facing part of the Tidal Transect preview. The 2D showcase games stay out of the engine and live in their own repository.
+### [K3-6a] Add SkinnedMesh between-tick bone/morph interpolation in frame3d
+Plan: add `push_skin_pose` and `push_morph_weights` helpers on `DrawList3d` in `crates/game/src/d3/draw.rs`; add `DrawKind3d::SkinnedMesh`, `BoneMat3x4`, `Frame3d::{skin_palettes, morph_batches}`, and between-tick bone/morph interpolation respecting `snap` in `crates/render_core/src/frame3d.rs`; add placeholder `SkinnedMesh` arm in `crates/render/src/d3/aov.rs` for `--all-features` compilation; and add `crates/render_core/tests/frame3d_skin_interp.rs`.
+
+Files:
+- `crates/game/src/d3/draw.rs`
+- `crates/render_core/src/frame3d.rs`
+- `crates/render/src/d3/aov.rs`
+- `crates/render_core/tests/frame3d_skin_interp.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render_core --features d3 --test frame3d_skin_interp --locked` failed (`RED_EXIT=101`) on `8731833f`.
+Results: `cargo test -p render_core --locked`, `cargo test -p render_core --all-features --locked`, `cargo test -p game --locked`, `cargo clippy -p render_core -p render --all-features --all-targets -- -D warnings`, `cargo check -p render_core --target wasm32-unknown-unknown --locked`, `cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `8731833f` is 135 changed lines (`draw.rs`: +6/-0, `aov.rs`: +1/-0, `frame3d.rs`: +124/-4).
+
+Gate flags: `--allow-protected-edits crates/render_core/tests/frame3d_skin_interp.rs`.
+
 
 Files:
 - `crates/world/tests/streamed_tiles_draw_like_generated.rs`

@@ -317,6 +317,7 @@ impl Renderer3d {
                             }
                         }
                     }
+                    DrawKind3d::SkinnedMesh { .. } => {}
                 }
             }
             for &(id, ii, orig, cast) in &f3d.terrains {

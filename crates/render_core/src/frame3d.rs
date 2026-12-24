@@ -1,6 +1,6 @@
 //! Camera-relative 3D frame interpolation.
 
-use fixed::{Fx, QuatFx, Vec3Fx, WorldPos3};
+use fixed::{Affine3, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::Color;
 use game::d3::*;
 use std::collections::HashMap;
@@ -12,6 +12,12 @@ pub enum DrawKind3d {
     Mesh {
         mesh: Mesh3dId,
         submesh: Option<u16>,
+    },
+    SkinnedMesh {
+        mesh: Mesh3dId,
+        group_mask: u64,
+        palette_index: u32,
+        morph_index: u32,
     },
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +45,7 @@ pub struct LightsUniform3d(pub Vec<(u32, [f32; 3])>);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EnvUniform3d(pub Environment3d);
 
+pub type BoneMat3x4 = [[f32; 4]; 3];
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame3d {
     pub viewport_px: [u32; 4],
@@ -50,6 +57,8 @@ pub struct Frame3d {
     pub terrains: Vec<(u32, u32, [f32; 3], bool)>,
     pub lights: LightsUniform3d,
     pub env: EnvUniform3d,
+    pub skin_palettes: Vec<Vec<BoneMat3x4>>,
+    pub morph_batches: Vec<Vec<(u16, f32)>>,
 }
 
 fn fx_f(v: Fx) -> f32 {
@@ -144,8 +153,90 @@ fn geom(it: &DrawItem3d) -> Option<(DrawKind3d, Pose3d, Vec3Fx, Material3d, bool
             material_override: o,
             cast_shadows: c,
         } => Some((K::Mesh { mesh, submesh }, p, s, o.unwrap_or(d), c)),
+        DrawItem3d::SkinnedMesh {
+            pose: p,
+            scale: s,
+            mesh,
+            group_mask,
+            material_override: o,
+            cast_shadows: c,
+            ..
+        } => Some((
+            K::SkinnedMesh {
+                mesh,
+                group_mask,
+                palette_index: 0,
+                morph_index: 0,
+            },
+            p,
+            s,
+            o.unwrap_or(d),
+            c,
+        )),
         _ => None,
     }
+}
+fn affine_rows(a: Affine3) -> BoneMat3x4 {
+    let [c0, c1, c2] = a.cols;
+    let tr = a.translation;
+    [
+        [fx_f(c0.x), fx_f(c1.x), fx_f(c2.x), fx_f(tr.x)],
+        [fx_f(c0.y), fx_f(c1.y), fx_f(c2.y), fx_f(tr.y)],
+        [fx_f(c0.z), fx_f(c1.z), fx_f(c2.z), fx_f(tr.z)],
+    ]
+}
+fn interp_skin(
+    pl: &DrawList3d,
+    cl: &DrawList3d,
+    p_it: Option<&DrawItem3d>,
+    c_it: &DrawItem3d,
+    t: f32,
+) -> (Vec<BoneMat3x4>, Vec<(u16, f32)>) {
+    let DrawItem3d::SkinnedMesh {
+        skin_pose: cs,
+        morph_weights: cm,
+        ..
+    } = *c_it
+    else {
+        return (Vec::new(), Vec::new());
+    };
+    let c_mats = cl.skin_slice(cs);
+    let pal = match p_it {
+        Some(&DrawItem3d::SkinnedMesh { skin_pose: ps, .. })
+            if pl.skin_slice(ps).len() == c_mats.len() =>
+        {
+            pl.skin_slice(ps)
+                .iter()
+                .zip(c_mats)
+                .map(|(&pa, &ca)| {
+                    let (pr, cr) = (affine_rows(pa), affine_rows(ca));
+                    [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| pr[r][c] + (cr[r][c] - pr[r][c]) * t))
+                })
+                .collect()
+        }
+        _ => c_mats.iter().copied().map(affine_rows).collect(),
+    };
+    let mut morphs = Vec::new();
+    let p_m = match p_it {
+        Some(&DrawItem3d::SkinnedMesh {
+            morph_weights: pm, ..
+        }) => pl.morph_slice(pm),
+        _ => &[],
+    };
+    let c_m = cl.morph_slice(cm);
+    for &(idx, cw) in c_m {
+        let pw = p_m
+            .iter()
+            .find(|&&(i, _)| i == idx)
+            .map_or(0.0, |&(_, w)| fx_f(w));
+        morphs.push((idx, pw + (fx_f(cw) - pw) * t));
+    }
+    for &(idx, pw) in p_m {
+        if !c_m.iter().any(|&(i, _)| i == idx) {
+            morphs.push((idx, fx_f(pw) * (1.0 - t)));
+        }
+    }
+    (pal, morphs)
 }
 fn lpos(it: &DrawItem3d) -> Option<WorldPos3> {
     match *it {
@@ -186,14 +277,41 @@ fn build_one(
     for (id, _, it) in pl.items() {
         pmap.entry((*id, discriminant(it))).or_insert(it);
     }
-    let (mut opaque_draws, mut transparent_draws, mut billboards, mut terrains, mut lights) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (
+        mut opaque_draws,
+        mut transparent_draws,
+        mut billboards,
+        mut terrains,
+        mut lights,
+        mut skin_palettes,
+        mut morph_batches,
+    ) = (
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    );
     for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
         let item_index = idx as u32;
         let p_it = (!snap)
             .then(|| pmap.get(&(*id, discriminant(item))).copied())
             .flatten();
-        if let Some((kind, pose, sc, material, cast_shadows)) = geom(item) {
+        if let Some((mut kind, pose, sc, material, cast_shadows)) = geom(item) {
+            if let DrawKind3d::SkinnedMesh {
+                ref mut palette_index,
+                ref mut morph_index,
+                ..
+            } = kind
+            {
+                let (pal, morphs) = interp_skin(pl, cl, p_it, item, t);
+                *palette_index = skin_palettes.len() as u32;
+                *morph_index = morph_batches.len() as u32;
+                skin_palettes.push(pal);
+                morph_batches.push(morphs);
+            }
             let (pp, pr, ps) = p_it.and_then(geom).map_or(
                 (pose.pos, quat_f(pose.rot), vec_f(sc)),
                 |(_, p, s, _, _)| (p.pos, quat_f(p.rot), vec_f(s)),
@@ -253,6 +371,8 @@ fn build_one(
         terrains,
         lights: LightsUniform3d(lights),
         env: EnvUniform3d(cl.environment()),
+        skin_palettes,
+        morph_batches,
     }
 }
 
