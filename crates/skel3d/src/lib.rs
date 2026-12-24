@@ -2,11 +2,12 @@
 
 pub mod anim;
 pub mod data;
+pub mod ik;
 pub mod timeline;
 
 pub use anim::{AnimState3d, FiredEvent3d, LayerBlend3d, Pose3dEval};
-
 pub use data::{Bone3dId, BoneData3d, Clip3dId, MAX_BONES_3D, Skel3dError, SkeletonData3d};
+pub use ik::{LookAtIk3d, TwoBoneIk3d};
 pub use timeline::{
     BoneTrs3d, ClipData3d, Event3dId, EventKey3d, Interp3d, Tangents3d, Track3d, TrackValues3d,
 };

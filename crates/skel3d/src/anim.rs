@@ -1,4 +1,4 @@
-use crate::data::{Clip3dId, SkeletonData3d};
+use crate::data::{Bone3dId, Clip3dId, SkeletonData3d};
 use crate::timeline::{BoneTrs3d, Event3dId};
 use fixed::{Fx, QuatFx, Vec3Fx};
 use game::StateHasher;
@@ -25,6 +25,8 @@ pub struct Pose3dEval {
     pub local: Vec<BoneTrs3d>,
     #[serde(with = "crate::data::fx_vec_serde")]
     pub morphs: Vec<Fx>,
+    #[serde(default)]
+    pub(crate) parents: Vec<Option<Bone3dId>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,7 +185,11 @@ impl AnimState3d {
                 *dst = dst.add_sat(src.sub_sat(base).mul_sat(w));
             }
         }
-        Pose3dEval { local, morphs }
+        Pose3dEval {
+            local,
+            morphs,
+            parents: rig.bones().iter().map(|b| b.parent).collect(),
+        }
     }
 
     pub fn hash_into(&self, h: &mut StateHasher) {

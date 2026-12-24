@@ -239,6 +239,15 @@ impl SkeletonData3d {
             })
             .collect()
     }
+    pub fn setup_pose_eval(&self) -> crate::anim::Pose3dEval {
+        let mut morphs = self.default_morph_weights.clone();
+        morphs.resize(self.morph_count(), Fx::ZERO);
+        crate::anim::Pose3dEval {
+            local: self.rest_local_trs(),
+            morphs,
+            parents: self.bones.iter().map(|b| b.parent).collect(),
+        }
+    }
     pub fn clips(&self) -> &[ClipData3d] {
         &self.clips
     }

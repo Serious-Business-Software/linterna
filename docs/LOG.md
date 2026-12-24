@@ -13798,6 +13798,19 @@ Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets 
 
 Gate flags: none.
 
+### [K3-4] Add float-free 3D two-bone limb IK and clamped look-at IK
+Plan: add `TwoBoneIk3d` (law-of-cosines `Fx::acos_angle`, pole vector orthogonalization, reach clamping, collinear/coincident target fallbacks, weight slerp), `LookAtIk3d` (aim bone `-Z` toward `target_local` clamped by `max_angle`, blended by `weight`), and `Pose3dEval::{world_pos, world_rot}` in `crates/skel3d/src/ik.rs`; store bone parent links on `Pose3dEval` in `crates/skel3d/src/anim.rs`; add `SkeletonData3d::setup_pose_eval` in `crates/skel3d/src/data.rs`; export `LookAtIk3d`/`TwoBoneIk3d` in `crates/skel3d/src/lib.rs`; and add `crates/skel3d/tests/ik3d.rs`.
+
+Files:
+- `crates/skel3d/src/{anim.rs,data.rs,ik.rs,lib.rs}`
+- `crates/skel3d/tests/ik3d.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p skel3d --test ik3d --locked` failed (`RED_EXIT=101`: `unresolved imports skel3d::LookAtIk3d, skel3d::TwoBoneIk3d` and `setup_pose_eval` missing) on `c999a96f`.
+Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets -- -D warnings`, `cargo check -p skel3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `c999a96f` is 255 changed lines (`anim.rs`: +8/-2, `data.rs`: +9/-0, `ik.rs`: +233/-0, `lib.rs`: +2/-1), with zero `f32`/`f64`/`macro_rules!`/`#[cfg(test)]` in `crates/skel3d/src` and zero `#[cfg(..)]` in `crates/skel3d/tests/`.
+
+Gate flags: none.
+
 
 
 
