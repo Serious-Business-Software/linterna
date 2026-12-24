@@ -18,6 +18,12 @@ pub struct Bone3dId(pub u16);
 )]
 pub struct Clip3dId(pub u16);
 
+impl From<u16> for Clip3dId {
+    fn from(v: u16) -> Self {
+        Self(v)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum Skel3dError {
     #[error("skeleton must contain at least one bone")]

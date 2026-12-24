@@ -13785,6 +13785,19 @@ Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets 
 
 Gate flags: none.
 
+### [K3-3] Add multi-track AnimState3d, crossfades, additive layers, and events
+Plan: implement `LayerBlend3d`, `FiredEvent3d`, `Pose3dEval`, and `AnimState3d` (`play`, `crossfade`, `set_layer_blend`, `set_track_mask`, `stop`, `step`, `evaluate`, `hash_into`) with bone masks, shortest-arc slerp blending, additive deltas, deterministic loop-wrap event firing, and serde persistence in `crates/skel3d/src/anim.rs`; add `From<u16> for Clip3dId` in `crates/skel3d/src/data.rs`; export the animation types in `crates/skel3d/src/lib.rs`; and add `crates/skel3d/tests/anim_mix.rs`.
+
+Files:
+- `crates/skel3d/src/{anim.rs,data.rs,lib.rs}`
+- `crates/skel3d/tests/anim_mix.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p skel3d --test anim_mix --locked` failed (`RED_EXIT=101`: `unresolved imports skel3d::AnimState3d, skel3d::LayerBlend3d`) on `b353e8c1`.
+Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets -- -D warnings`, `cargo check -p skel3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `b353e8c1` is 270 changed lines (`anim.rs`: +261/-0, `data.rs`: +6/-0, `lib.rs`: +3/-0), with zero `f32`/`f64`/`macro_rules!`/`#[cfg(test)]` in `crates/skel3d/src` and zero `#[cfg(..)]` in `crates/skel3d/tests/`.
+
+Gate flags: none.
+
 
 
 

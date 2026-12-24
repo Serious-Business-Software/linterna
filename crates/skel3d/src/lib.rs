@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 
+pub mod anim;
 pub mod data;
 pub mod timeline;
+
+pub use anim::{AnimState3d, FiredEvent3d, LayerBlend3d, Pose3dEval};
 
 pub use data::{Bone3dId, BoneData3d, Clip3dId, MAX_BONES_3D, Skel3dError, SkeletonData3d};
 pub use timeline::{
