@@ -10,6 +10,9 @@ use serde_json::{Map, Value};
 pub const MAX_BYTES: usize = 16 * 1024;
 
 /// One tool: a titled list of controls, each editing one value of a game's config. Data only, with no logic.
+///
+/// Reading one checks its fields and their types. [`Tool::check`] checks the rest that needs no config, and
+/// [`Tool::check_config`] checks it against a running config.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Tool {
@@ -104,14 +107,16 @@ impl ToolError {
 }
 
 impl Tool {
-    /// Reads a tool file's text.
+    /// Reads and checks a tool file's text, all but the checks that need a config.
     pub fn parse(text: &str) -> Result<Tool, ToolError> {
         let whole = |why: String| ToolError::new(None, "file", why);
         if text.len() > MAX_BYTES {
             return Err(whole(format!("is over {MAX_BYTES} bytes")));
         }
         let value = serde_json::from_str(text).map_err(|e| whole(e.to_string()))?;
-        Tool::from_value(value)
+        let tool = Tool::from_value(value)?;
+        tool.check()?;
+        Ok(tool)
     }
 
     /// Reads a tool from JSON, checking its fields and their types only.

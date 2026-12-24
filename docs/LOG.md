@@ -14041,3 +14041,16 @@ First failing test: `crates/tools/tests/tool_file.rs` (`the_contract_example_par
 Results: `cargo test -p tools --locked` (24 passed), `cargo clippy -p tools --all-targets -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 261 lines.
 
 Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/tools/Cargo.toml` (the `schemars` dependency).
+
+### [OT-1d] Checks on a tool, with and without a config
+Plan: `check_name` and `Tool::check` hold rules 1, 3 and 4, which the file alone decides, and `Tool::parse` now calls the latter. `Tool::check_config` holds rule 2 against a config completed with the game's defaults: pointers that resolve and do not overlap, and values that fit their blocks. Each refusal names the block index and field. `Block` also gives its kind, pointer, `Units` and `Steps`.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/tool_checks.rs` (`a_tool_has_1_to_32_blocks`), which failed with E0432 on [OT-1c].
+
+Readings where the contract is silent: the count and distinctness of a choice's `options` are checked with the config, since rule 2 states them; options and values compare as numbers, so 16 equals 16.0; plain text means no control characters; a pointer with a stray `~` is refused, since two spellings could otherwise name one value.
+
+Results: `cargo test -p tools --locked` (33 passed), `cargo clippy -p tools --all-targets -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 202 lines.
+
+Gate flags: none.

@@ -3,11 +3,13 @@
 //! no clock and no game type.
 #![forbid(unsafe_code)]
 
+mod check;
 mod decimal;
 mod file;
 mod number;
 mod steps;
 
+pub use check::check_name;
 pub use decimal::Dec;
 pub use file::{Block, MAX_BYTES, Tool, ToolError};
 pub use number::{Form, MAX_SCALE, NumberError, Units};
