@@ -13438,6 +13438,20 @@ Results: `cargo test -p geom3d --locked` (5 integration tests passed: `analytic_
 
 Gate flags: none.
 
+### [P3-4] Add HeightField3 DDA raycast and convex contact queries
+Plan: add `crates/geom3d/src/heightfield.rs` (`HeightField3::new`, `bounds`, bounded 2D grid DDA `raycast`, and `contacts_convex` over overlapped grid cells reusing `crate::tri::convex_vs_triangle`), export `HeightField3` in `crates/geom3d/src/lib.rs`, and add `crates/geom3d/tests/heightfield3.rs`.
+
+Files:
+- `crates/geom3d/src/{heightfield.rs,lib.rs}`
+- `crates/geom3d/tests/heightfield3.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d --test heightfield3 --locked` failed on `650bd44d` before implementing `heightfield.rs`.
+Results: `cargo test -p geom3d --locked` (6 integration tests passed: `analytic_contacts`, `gjk_epa`, `gjk_overlap`, `heightfield3`, `tri_queries`, `trimesh_bvh`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `650bd44d` is 162 changed lines (`heightfield.rs`: 160, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
+
+Gate flags: none.
+
+
 
 
 
