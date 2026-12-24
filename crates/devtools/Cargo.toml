@@ -30,6 +30,7 @@ miniz_oxide = "0.8"
 hound = "3.5"
 vorbis-enc = "0.1.2"
 # Skeleton import (`skel_import`): exact decimals, colours and the `.skel.json` model.
+assets3d = { path = "../assets3d" }
 fixed = { path = "../fixed" }
 game = { path = "../game" }
 # Probes the clips listed in `assets.json`.

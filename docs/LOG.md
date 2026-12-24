@@ -13224,6 +13224,23 @@ Results: `cargo test -p assets3d --locked` (`19 passed; 0 failed` across 15 inte
 
 Gate flags: none.
 
+### [A3-5] Add pack-time tangent synthesis and 64-bone skin submesh partitioning
+Plan: add `crates/devtools/src/models3d.rs` (`prepare_model_for_pack`) generating smooth area-weighted normals when missing, Lengyel orthonormal tangents when `normal_tex` is present and `TANGENT` is absent, and partitioning skinned submeshes using `> 64` joints into `<= 64`-bone batches while preserving vertex sharing, morph targets, and equipment group masks. Wire `assets3d` dependency into `crates/devtools/Cargo.toml` and `pub mod models3d;` in `crates/devtools/src/lib.rs`, with integration tests in `crates/devtools/tests/models3d_partition.rs`.
+
+Files:
+- `Cargo.lock`
+- `crates/devtools/Cargo.toml`
+- `crates/devtools/src/lib.rs`
+- `crates/devtools/src/models3d.rs`
+- `crates/devtools/tests/models3d_partition.rs`
+- `crates/devtools/tests/suite/main.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p devtools --test devtools_tests -- models3d_partition::` failed on `ceb222b6` with unresolved `assets3d` and `devtools::models3d`.
+Results: `cargo test -p devtools --locked` (`96 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p render --no-default-features`, `cargo check -p render_core --no-default-features`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `ceb222b6` is 279 changed lines (`models3d.rs` +278, `lib.rs` +1), with zero `macro_rules!`.
+
+Gate flags: `--allow-protected-edits crates/devtools/Cargo.toml`.
+
 
 
 

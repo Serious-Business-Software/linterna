@@ -1167,6 +1167,7 @@ name = "devtools"
 version = "0.11.0"
 dependencies = [
  "anyhow",
+ "assets3d",
  "clap",
  "fixed",
  "game",
