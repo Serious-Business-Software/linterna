@@ -27,7 +27,9 @@ impl FixedPhysics3d {
         let damp = Fx::ratio(255, 256);
         let mut props: BTreeMap<Body3dId, BodyProps> = BTreeMap::new();
         for (&id, b) in &mut self.bodies {
-            b.prev_pose = b.pose;
+            if !matches!(b.kind, BodyKind3d::Kinematic) {
+                b.prev_pose = b.pose;
+            }
             let inv_m = match b.kind {
                 BodyKind3d::Dynamic { mass, .. } if mass > Fx::ZERO => Fx::ONE.div_sat(mass),
                 _ => Fx::ZERO,

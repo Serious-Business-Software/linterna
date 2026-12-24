@@ -4,6 +4,7 @@ pub mod backend;
 pub mod conformance;
 pub mod narrowphase;
 mod serde_state;
+pub mod sleep;
 pub mod solver;
 pub mod types;
 pub mod world;

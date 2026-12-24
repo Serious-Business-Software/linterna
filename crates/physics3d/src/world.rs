@@ -109,6 +109,18 @@ impl FixedPhysics3d {
         self.sleep_ticks.remove(&id);
         for cid in rec.colliders {
             self.colliders.remove(&cid);
+            let wake: Vec<_> = self
+                .manifolds
+                .values()
+                .filter(|m| m.a == cid || m.b == cid)
+                .flat_map(|m| [m.body_a, m.body_b])
+                .collect();
+            for wid in wake {
+                if let Some(wb) = self.bodies.get_mut(&wid) {
+                    wb.sleeping = false;
+                }
+                self.sleep_ticks.insert(wid, 0);
+            }
             self.manifolds.retain(|&(a, b), _| a != cid && b != cid);
             self.active_sensors.retain(|&(a, b)| a != cid && b != cid);
         }

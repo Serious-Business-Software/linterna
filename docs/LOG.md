@@ -13558,3 +13558,16 @@ Checks: red check confirmed `cargo test -p physics3d --test checkpoint_serde --l
 Results: `cargo test -p geom3d -p physics3d --locked` (7 `geom3d` + 6 `physics3d` integration tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `ddee5393` is 209 changed lines (`serde_state.rs`: 151, `world.rs`: +21/-5, `heightfield.rs`: +16, `bvh.rs`: +8, `types.rs`: +6/-1, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src` and `crates/physics3d/src`.
 
 Gate flags: none.
+
+### [P3-7e1] Add FixedPhysics3d island sleeping, sensor events, and world hashing
+Plan: add `crates/physics3d/src/sleep.rs` (`FixedPhysics3d::{step_world, hash_world}`, island sleeping/waking, sorted sensor enter/exit `Physics3dEvent` emission), wake touching bodies on `remove_body` in `world.rs`, preserve kinematic `prev_pose` across `step_simulation` in `solver.rs`, expose `pub mod sleep;` in `lib.rs`, and add `crates/physics3d/tests/sleep_sensors_hash.rs`. (Split `[P3-7e2]` adds `queries.rs`: world `raycast`/`shape_cast`, `impl Physics3dBackend for FixedPhysics3d`, and `solver_stacks`/`solver_and_checkpoints` conformance tests.)
+
+Files:
+- `crates/physics3d/src/{lib.rs,sleep.rs,solver.rs,world.rs}`
+- `crates/physics3d/tests/sleep_sensors_hash.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test sleep_sensors_hash --locked` failed (`E0599`) on `6031cc9b` before adding `sleep.rs`.
+Results: `cargo test -p physics3d --locked` (7 integration tests passed), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `6031cc9b` is 219 changed lines (`sleep.rs`: 202, `world.rs`: +12, `solver.rs`: +3/-1, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
+
+Gate flags: none.
