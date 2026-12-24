@@ -13211,6 +13211,19 @@ Results: `cargo test -p assets3d --locked` (`18 passed; 0 failed` across 14 inte
 
 Gate flags: none.
 
+### [A3-4d2] Add full ModelAsset3d .l3d binary decoder and roundtrip test
+Plan: complete `crates/assets3d/src/l3d_dec.rs` with `ModelAsset3d::decode_l3d` decoding submeshes (using `bytemuck::pod_read_unaligned` and checked byte counts), materials, textures, skins, and clips/events with trailing-byte rejection, plus `crates/assets3d/tests/l3d_roundtrip.rs`.
+
+Files:
+- `crates/assets3d/src/l3d_dec.rs`
+- `crates/assets3d/tests/l3d_roundtrip.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p assets3d --test l3d_roundtrip` failed on `7e212ad8` with `E0599: no function or associated item named decode_l3d found for struct ModelAsset3d`.
+Results: `cargo test -p assets3d --locked` (`19 passed; 0 failed` across 15 integration test binaries), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `7e212ad8` is 220 changed lines (`l3d_dec.rs` +218/-2), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 

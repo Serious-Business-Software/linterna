@@ -1,9 +1,17 @@
+use crate::animation::{
+    JointAsset3d, RawClipAsset3d, RawEvent3d, RawInterp3d, RawTangentData3d, RawTangents3d,
+    RawTrack3d, RawTrackKind3d, SkinBindAsset3d,
+};
 use crate::extract::{ColliderTag3d, EquipmentSet3d, ExtractedCollider3d, ModelSimData, Socket3d};
 use crate::forward::AuthoredForward;
+use crate::material::{DecodedTexture3d, MaterialAsset3d, UvTransform3d};
 use crate::model::ModelAsset3d;
-use crate::verts::L3D_MAGIC;
+use crate::morph::MorphTargetAsset3d;
+use crate::verts::{L3D_MAGIC, L3dVertexWords, SubmeshAsset3d};
 use crate::wire::Asset3dError;
-use fixed::{Aabb3, Fx, QuatFx, Vec3Fx};
+use fixed::{Aabb3, Affine3, Fx, QuatFx, Vec2Fx, Vec3Fx};
+use game::Rgba;
+use game::d3::AlphaMode3d;
 use sha2::{Digest, Sha256};
 
 pub(crate) struct Dec<'a>(pub &'a [u8]);
@@ -32,6 +40,9 @@ impl<'a> Dec<'a> {
     pub fn u32(&mut self) -> Result<u32, Asset3dError> {
         Ok(u32::from_le_bytes(self.arr()?))
     }
+    pub fn u64(&mut self) -> Result<u64, Asset3dError> {
+        Ok(u64::from_le_bytes(self.arr()?))
+    }
     pub fn i32(&mut self) -> Result<i32, Asset3dError> {
         Ok(i32::from_le_bytes(self.arr()?))
     }
@@ -44,6 +55,20 @@ impl<'a> Dec<'a> {
     pub fn quat(&mut self) -> Result<QuatFx, Asset3dError> {
         let c = [self.i32()?, self.i32()?, self.i32()?, self.i32()?];
         QuatFx::from_q30_exact(c).ok_or(Asset3dError::InvalidL3d("quat"))
+    }
+    pub fn aff(&mut self) -> Result<Affine3, Asset3dError> {
+        let cols = [self.vec3()?, self.vec3()?, self.vec3()?];
+        Ok(Affine3 {
+            cols,
+            translation: self.vec3()?,
+        })
+    }
+    pub fn flag(&mut self) -> Result<bool, Asset3dError> {
+        match self.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(Asset3dError::InvalidL3d("bool")),
+        }
     }
     pub fn bytes(&mut self) -> Result<Vec<u8>, Asset3dError> {
         let n = self.u32()? as usize;
@@ -159,10 +184,201 @@ pub(crate) fn dec_sim(d: &mut Dec<'_>) -> Result<ModelSimData, Asset3dError> {
     })
 }
 
+fn dec_w3(d: &mut Dec<'_>) -> Result<Vec<[u32; 3]>, Asset3dError> {
+    d.vec(12, |d| Ok([d.u32()?, d.u32()?, d.u32()?]))
+}
+
+fn dec_td(d: &mut Dec<'_>) -> Result<RawTangentData3d, Asset3dError> {
+    match d.u8()? {
+        0 => Ok(RawTangentData3d::Vec3(d.vec(12, Dec::vec3)?)),
+        1 => {
+            Ok(RawTangentData3d::Quat4(d.vec(16, |d| {
+                Ok([d.i32()?, d.i32()?, d.i32()?, d.i32()?])
+            })?))
+        }
+        2 => Ok(RawTangentData3d::Weights(d.vec(4, Dec::fx)?)),
+        _ => Err(Asset3dError::InvalidL3d("tangent")),
+    }
+}
+
+fn dec_submesh(d: &mut Dec<'_>) -> Result<SubmeshAsset3d, Asset3dError> {
+    let name = d.str()?;
+    let part_order = d.opt(Dec::u32)?;
+    let group = d.u8()?;
+    let material = d.opt(Dec::u16)?;
+    let skin = d.opt(Dec::u16)?;
+    let bone_palette = d.vec(2, Dec::u16)?;
+    let vc = d.u32()? as usize;
+    let vsz = std::mem::size_of::<L3dVertexWords>();
+    let vb = d.take(
+        vc.checked_mul(vsz)
+            .ok_or(Asset3dError::InvalidL3d("count"))?,
+    )?;
+    let vertices = vb
+        .chunks_exact(vsz)
+        .map(bytemuck::pod_read_unaligned)
+        .collect();
+    let indices = d.vec(4, Dec::u32)?;
+    let morph_targets = d.vec(16, |d| {
+        Ok(MorphTargetAsset3d {
+            name: d.str()?,
+            pos_deltas: dec_w3(d)?,
+            normal_deltas: dec_w3(d)?,
+            tangent_deltas: dec_w3(d)?,
+        })
+    })?;
+    let default_morph_weights = d.vec(4, Dec::fx)?;
+    Ok(SubmeshAsset3d {
+        name,
+        part_order,
+        group,
+        material,
+        skin,
+        bone_palette,
+        vertices,
+        indices,
+        morph_targets,
+        default_morph_weights,
+    })
+}
+
+fn dec_mat(d: &mut Dec<'_>) -> Result<MaterialAsset3d, Asset3dError> {
+    let b = d.arr::<10>()?;
+    let emissive_strength = d.fx()?;
+    let alpha_mode = match d.u8()? {
+        0 => AlphaMode3d::Opaque,
+        1 => AlphaMode3d::Mask { cutoff: d.u8()? },
+        2 => AlphaMode3d::Blend,
+        _ => return Err(Asset3dError::InvalidL3d("alpha")),
+    };
+    let double_sided = d.flag()?;
+    let unlit = d.flag()?;
+    let uv_transform = UvTransform3d {
+        offset: Vec2Fx::new(d.fx()?, d.fx()?),
+        scale: Vec2Fx::new(d.fx()?, d.fx()?),
+        rotation: d.fx()?,
+        tex_coord: d.u32()?,
+    };
+    Ok(MaterialAsset3d {
+        base_color: Rgba::new(b[0], b[1], b[2], b[3]),
+        metallic: b[4],
+        roughness: b[5],
+        emissive: Rgba::new(b[6], b[7], b[8], b[9]),
+        emissive_strength,
+        alpha_mode,
+        double_sided,
+        unlit,
+        uv_transform,
+        base_color_tex: d.opt(Dec::u32)?,
+        normal_tex: d.opt(Dec::u32)?,
+        metallic_roughness_tex: d.opt(Dec::u32)?,
+        occlusion_tex: d.opt(Dec::u32)?,
+        emissive_tex: d.opt(Dec::u32)?,
+    })
+}
+
+fn dec_skin(d: &mut Dec<'_>) -> Result<SkinBindAsset3d, Asset3dError> {
+    let name = d.str()?;
+    let root_transform = d.aff()?;
+    let joints = d.vec(93, |d| {
+        Ok(JointAsset3d {
+            name: d.str()?,
+            parent: d.opt(Dec::u16)?,
+            rest_pos: d.vec3()?,
+            rest_rot: d.quat()?,
+            rest_scale: d.vec3()?,
+            inverse_bind: d.aff()?,
+        })
+    })?;
+    Ok(SkinBindAsset3d {
+        name,
+        joints,
+        root_transform,
+    })
+}
+
+fn dec_clip(d: &mut Dec<'_>) -> Result<RawClipAsset3d, Asset3dError> {
+    let name = d.str()?;
+    let duration_us = d.u64()?;
+    let tracks = d.vec(13, |d| {
+        let joint = d.u16()?;
+        let interp = match d.u8()? {
+            0 => RawInterp3d::Step,
+            1 => RawInterp3d::Linear,
+            2 => RawInterp3d::CubicSpline,
+            _ => return Err(Asset3dError::InvalidL3d("interp")),
+        };
+        let times_us = d.vec(8, Dec::u64)?;
+        let values = match d.u8()? {
+            0 => RawTrackKind3d::Translation(d.vec(12, Dec::vec3)?),
+            1 => RawTrackKind3d::Rotation(d.vec(16, Dec::quat)?),
+            2 => RawTrackKind3d::Scale(d.vec(12, Dec::vec3)?),
+            3 => RawTrackKind3d::Weights {
+                targets: d.u16()?,
+                values: d.vec(4, Dec::fx)?,
+            },
+            _ => return Err(Asset3dError::InvalidL3d("track")),
+        };
+        let tangents = d.opt(|d| {
+            Ok(RawTangents3d {
+                in_tangent: dec_td(d)?,
+                out_tangent: dec_td(d)?,
+            })
+        })?;
+        Ok(RawTrack3d {
+            joint,
+            interp,
+            times_us,
+            values,
+            tangents,
+        })
+    })?;
+    let events = d.vec(12, |d| {
+        Ok(RawEvent3d {
+            time_us: d.u64()?,
+            name: d.str()?,
+        })
+    })?;
+    Ok(RawClipAsset3d {
+        name,
+        duration_us,
+        tracks,
+        events,
+    })
+}
+
 impl ModelAsset3d {
     pub fn decode_l3d_sim(bytes: &[u8]) -> Result<([u8; 32], ModelSimData), Asset3dError> {
         let (mut d, fingerprint) = verify_l3d_body(bytes)?;
         let sim = dec_sim(&mut d)?;
         Ok((fingerprint, sim))
+    }
+
+    pub fn decode_l3d(bytes: &[u8]) -> Result<Self, Asset3dError> {
+        let (mut d, fingerprint) = verify_l3d_body(bytes)?;
+        let sim = dec_sim(&mut d)?;
+        let submeshes = d.vec(28, dec_submesh)?;
+        let materials = d.vec(46, dec_mat)?;
+        let textures = d.vec(12, |d| {
+            Ok(DecodedTexture3d {
+                width: d.u32()?,
+                height: d.u32()?,
+                rgba: d.bytes()?,
+            })
+        })?;
+        let skins = d.vec(56, dec_skin)?;
+        let clips = d.vec(20, dec_clip)?;
+        if !d.0.is_empty() {
+            return Err(Asset3dError::InvalidL3d("trailing"));
+        }
+        Ok(Self {
+            fingerprint,
+            sim,
+            submeshes,
+            materials,
+            textures,
+            skins,
+            clips,
+        })
     }
 }
