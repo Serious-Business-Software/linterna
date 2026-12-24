@@ -13908,6 +13908,19 @@ Results: `cargo clippy -p render -p render_core --all-features --all-targets -- 
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_skin_pipeline_init.rs --allow-protected-edits crates/render/tests/suite/main.rs`.
 
+### [K3-6b3] Wire SkinnedMesh draw/shadow/blend/morph/AOV passes in Renderer3d
+Plan: add `SkinnedJob`, `pack_skinned` (submesh `group_mask` filtering, bone palette uniform upload, cached dynamic CPU morph vertex buffer updates), and `draw_skinned_pass` in `crates/render/src/d3/skin.rs`; integrate `BlendDraw::Skinned`, shadow, opaque, and blended skinned draws in `crates/render/src/d3/mod.rs`; route `DrawKind3d::SkinnedMesh` with `group_mask` filtering in `crates/render/src/d3/aov.rs`; and add `crates/render/tests/d3_gpu_skinning_draw.rs`.
+
+Files:
+- `crates/render/src/d3/{aov.rs,mod.rs,skin.rs}`
+- `crates/render/tests/{d3_gpu_skinning_draw.rs,suite/main.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render --features d3 --test render_tests --locked -- d3_gpu_skinning_draw::` failed (`RED_EXIT=101`: missing skinned ObjectId hit) on `fe3db4f4`.
+Results: `cargo test -p render --features d3 --test render_tests --locked -- d3_gpu_skinning`, `cargo clippy -p render -p render_core --all-features --all-targets -- -D warnings`, `cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `fe3db4f4` is 229 changed lines (`aov.rs`: +25/-3, `mod.rs`: +34/-0, `skin.rs`: +164/-3).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_gpu_skinning_draw.rs --allow-protected-edits crates/render/tests/suite/main.rs`.
+
 
 Files:
 - `crates/world/tests/streamed_tiles_draw_like_generated.rs`

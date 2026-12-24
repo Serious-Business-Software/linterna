@@ -274,8 +274,11 @@ impl Renderer3d {
         let id_col = |idx: u32| [0, 8, 16].map(|s| ((idx >> s) & 255) as f32 / 255.0);
         for f3d in build_frames_3d(list_3d, list_3d, 1.0, size) {
             for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
-                if let DrawKind3d::Mesh { mesh, .. } = inst.kind {
-                    self.ensure_model(gpu, mesh);
+                match inst.kind {
+                    DrawKind3d::Mesh { mesh, .. } | DrawKind3d::SkinnedMesh { mesh, .. } => {
+                        self.ensure_model(gpu, mesh);
+                    }
+                    DrawKind3d::Primitive(_) => {}
                 }
             }
             let (mut draws, mut jobs, mut m_jobs, mut t_jobs) =
@@ -317,7 +320,26 @@ impl Renderer3d {
                             }
                         }
                     }
-                    DrawKind3d::SkinnedMesh { .. } => {}
+                    DrawKind3d::SkinnedMesh {
+                        mesh, group_mask, ..
+                    } => {
+                        if let Some(cm) = self.model_cache.get(mesh) {
+                            for (si, sm) in cm.submeshes.iter().enumerate() {
+                                if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
+                                    continue;
+                                }
+                                let mut du = DrawUniform3d::zeroed();
+                                (du.model, du.normal_cols, du.emissive) =
+                                    (model, normal_cols, [r, g, b, 1.0]);
+                                let dbl = sm
+                                    .material
+                                    .and_then(|mi| cm.materials.get(usize::from(mi)))
+                                    .is_some_and(|m| m.mat.double_sided);
+                                m_jobs.push((draws.len() as u32, mesh, si, dbl));
+                                draws.push(du);
+                            }
+                        }
+                    }
                 }
             }
             for &(id, ii, orig, cast) in &f3d.terrains {

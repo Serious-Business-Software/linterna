@@ -1,12 +1,15 @@
-use super::models::ModelPipelines;
-use super::pipelines::DRAW_STRIDE;
+use super::models::{CachedMaterial3d, ModelPipelines, mesh_uniform};
+use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
+use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
-use render_core::frame3d::BoneMat3x4;
+use game::d3::{DrawItem3d, DrawList3d, Mesh3dId};
+use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d};
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::num::NonZeroU64;
+use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
     BindGroup, BindGroupEntry as Bge, BindGroupLayout, Buffer, BufferUsages as Usages,
     PipelineLayoutDescriptor, ShaderStages as Stages, TextureFormat,
@@ -304,4 +307,162 @@ impl super::Renderer3d {
                 .write_buffer(&sp.skin_buf, 0, bytemuck::cast_slice(skins));
         }
     }
+
+    pub(super) fn pack_skinned(
+        &mut self,
+        gpu: &Gpu,
+        curr_3d: &DrawList3d,
+        f3d: &Frame3d,
+        draws: &mut Vec<DrawUniform3d>,
+        blend_draws: &mut Vec<(f32, BlendDraw)>,
+    ) -> (Vec<SkinnedJob>, Vec<SkinUniform3d>) {
+        let (mut jobs, mut skins) = (Vec::new(), Vec::new());
+        for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
+            if let DrawKind3d::SkinnedMesh { mesh, .. } = inst.kind {
+                self.ensure_model(gpu, mesh);
+                self.ensure_skin_pipelines(gpu);
+            }
+        }
+        for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
+            let DrawKind3d::SkinnedMesh {
+                mesh,
+                group_mask,
+                palette_index,
+                morph_index,
+            } = inst.kind
+            else {
+                continue;
+            };
+            let (Some(cm), Some(sp)) = (self.model_cache.get(mesh), self.skin_pipes.as_mut())
+            else {
+                continue;
+            };
+            let ov = match curr_3d.items()[inst.item_index as usize].2 {
+                DrawItem3d::SkinnedMesh {
+                    material_override, ..
+                } => material_override,
+                _ => None,
+            };
+            let (mm, nc) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
+            let pal = f3d
+                .skin_palettes
+                .get(palette_index as usize)
+                .map_or(&[][..], Vec::as_slice);
+            let active_m = f3d
+                .morph_batches
+                .get(morph_index as usize)
+                .map_or(&[][..], Vec::as_slice);
+            for (si, sm) in cm.submeshes.iter().enumerate() {
+                if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
+                    continue;
+                }
+                let skin_idx = skins.len() as u32;
+                skins.push(build_skin_uniform(pal, &sm.bone_palette));
+                let has_morph = !sm.morph_targets.is_empty()
+                    && active_m
+                        .iter()
+                        .any(|&(ti, w)| w.abs() > 1e-6 && usize::from(ti) < sm.morph_targets.len());
+                let morph_key = if has_morph {
+                    let key = (inst.draw_id, mesh.index, si);
+                    let wbits: Vec<(u16, u32)> =
+                        active_m.iter().map(|&(i, w)| (i, w.to_bits())).collect();
+                    if sp
+                        .morph_vbufs
+                        .get(&key)
+                        .is_none_or(|(prev, _)| prev != &wbits)
+                    {
+                        let blended =
+                            blend_morph_vertices(&sm.base_vertices, &sm.morph_targets, active_m);
+                        let bytes: &[u8] = bytemuck::cast_slice(&blended);
+                        if let Some((prev, buf)) = sp.morph_vbufs.get_mut(&key) {
+                            *prev = wbits;
+                            gpu.queue.write_buffer(buf, 0, bytes);
+                        } else {
+                            let buf = gpu.device.create_buffer_init(&BufferInitDescriptor {
+                                label: Some("d3_morph_vb"),
+                                contents: bytes,
+                                usage: Usages::VERTEX | Usages::COPY_DST,
+                            });
+                            sp.morph_vbufs.insert(key, (wbits, buf));
+                        }
+                    }
+                    Some(key)
+                } else {
+                    None
+                };
+                let mi = sm.material.map(usize::from);
+                let cmat: Option<&CachedMaterial3d> = mi.and_then(|i| cm.materials.get(i));
+                let (du, dbl, is_blend) = mesh_uniform(mm, nc, cmat, ov);
+                let job = SkinnedJob {
+                    draw_idx: draws.len() as u32,
+                    skin_idx,
+                    morph_key,
+                    mesh,
+                    submesh: si,
+                    mat_idx: mi,
+                    dbl,
+                    cast: inst.cast_shadows && !is_blend,
+                };
+                draws.push(du);
+                if is_blend {
+                    blend_draws.push((inst.cam_space_z, BlendDraw::Skinned(job)));
+                } else {
+                    jobs.push(job);
+                }
+            }
+        }
+        (jobs, skins)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SkinnedJob {
+    pub draw_idx: u32,
+    pub skin_idx: u32,
+    pub morph_key: Option<(u32, u16, usize)>,
+    pub mesh: Mesh3dId,
+    pub submesh: usize,
+    pub mat_idx: Option<usize>,
+    pub dbl: bool,
+    pub cast: bool,
+}
+
+pub(super) fn draw_skinned_pass(
+    r: &super::Renderer3d,
+    pass: &mut wgpu::RenderPass<'_>,
+    job: SkinnedJob,
+    pipes: [&wgpu::RenderPipeline; 2],
+    with_mat: bool,
+) {
+    let (Some(cm), Some(mp), Some(sp)) = (
+        r.model_cache.get(job.mesh),
+        r.model_pipes.as_ref(),
+        r.skin_pipes.as_ref(),
+    ) else {
+        return;
+    };
+    let sm = &cm.submeshes[job.submesh];
+    let bg = job
+        .mat_idx
+        .and_then(|i| cm.materials.get(i))
+        .map_or(&mp.default_mat_group, |c| &c.bind_group);
+    let vb = job
+        .morph_key
+        .and_then(|k| sp.morph_vbufs.get(&k))
+        .map_or(&sm.vertex_buffer, |(_, b)| b);
+    pass.set_pipeline(pipes[usize::from(job.dbl)]);
+    pass.set_bind_group(
+        1,
+        &sp.skin_draw_group,
+        &[
+            job.draw_idx * DRAW_STRIDE as u32,
+            job.skin_idx * SKIN_STRIDE as u32,
+        ],
+    );
+    if with_mat {
+        pass.set_bind_group(3, bg, &[]);
+    }
+    pass.set_vertex_buffer(0, vb.slice(..));
+    pass.set_index_buffer(sm.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+    pass.draw_indexed(0..sm.index_count, 0, 0..1);
 }

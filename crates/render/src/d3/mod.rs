@@ -28,6 +28,7 @@ pub(in crate::d3) enum BlendDraw {
     Prim(u32, game::d3::Primitive3d, bool),
     Bb(u32, usize),
     Mesh(MeshJob),
+    Skinned(SkinnedJob),
 }
 
 pub(super) fn set_vp(pass: &mut wgpu::RenderPass<'_>, vp: [u32; 4]) {
@@ -256,6 +257,7 @@ impl Renderer3d {
             }
         }
         let mesh_jobs = self.pack_meshes(gpu, curr_3d, f3d, &mut draws, &mut blend_draws);
+        let (skin_jobs, skins) = self.pack_skinned(gpu, curr_3d, f3d, &mut draws, &mut blend_draws);
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
             if let Some(key) = self
@@ -346,6 +348,7 @@ impl Renderer3d {
             params: [inv[0], inv[1], vp[2] as f32, vp[3] as f32],
         };
         self.ensure_draw_capacity(gpu, draws.len().max(1));
+        self.sync_skin_buffers(gpu, &skins);
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));
@@ -395,6 +398,19 @@ impl Renderer3d {
                                 &mut pass,
                                 job,
                                 [&mp.shadow_pipe, &mp.shadow_pipe],
+                                false,
+                            );
+                        }
+                    }
+                }
+                if let Some(sp) = &self.skin_pipes {
+                    for &job in &skin_jobs {
+                        if job.cast {
+                            draw_skinned_pass(
+                                self,
+                                &mut pass,
+                                job,
+                                [&sp.shadow_pipe, &sp.shadow_pipe],
                                 false,
                             );
                         }
@@ -452,6 +468,12 @@ impl Renderer3d {
                     draw_mesh_pass(self, &mut pass, job, ps, true);
                 }
             }
+            if let Some(sp) = &self.skin_pipes {
+                let ps = [&sp.solid_cull, &sp.solid_nocull];
+                for &job in &skin_jobs {
+                    draw_skinned_pass(self, &mut pass, job, ps, true);
+                }
+            }
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
             for &(_, kind) in &blend_draws {
@@ -480,6 +502,18 @@ impl Renderer3d {
                                 &mut pass,
                                 job,
                                 [&mp.blend_cull, &mp.blend_nocull],
+                                true,
+                            );
+                        }
+                    }
+                    BlendDraw::Skinned(job) => {
+                        if let Some(sp) = &self.skin_pipes {
+                            pass.set_bind_group(2, shadow_group, &[]);
+                            draw_skinned_pass(
+                                self,
+                                &mut pass,
+                                job,
+                                [&sp.blend_cull, &sp.blend_nocull],
                                 true,
                             );
                         }
