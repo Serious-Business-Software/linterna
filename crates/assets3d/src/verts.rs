@@ -53,6 +53,13 @@ fn read_vec2(
         .collect())
 }
 
+fn check_finite_words(words: &[u32]) -> Result<(), Asset3dError> {
+    if words.iter().any(|&w| (w & 0x7F80_0000) == 0x7F80_0000) {
+        return Err(Asset3dError::NonFiniteVertex);
+    }
+    Ok(())
+}
+
 fn read_vec3(
     glb: &ParsedGlb<'_>,
     idx: Option<u32>,
@@ -62,8 +69,12 @@ fn read_vec3(
     let Some(i) = idx else {
         return Ok(vec![[0; 3]; vc]);
     };
-    Ok(glb
-        .read_f32_words(i)?
+    if glb.accessor(i)?.kind != "VEC3" {
+        return Err(Asset3dError::InvalidAccessor("attribute must be VEC3"));
+    }
+    let words = glb.read_f32_words(i)?;
+    check_finite_words(&words)?;
+    Ok(words
         .chunks_exact(3)
         .map(|c| fwd.turn_f32_words([c[0], c[1], c[2]]))
         .collect())
@@ -78,8 +89,12 @@ fn read_tan(
     let Some(i) = idx else {
         return Ok(vec![[0; 4]; vc]);
     };
-    Ok(glb
-        .read_f32_words(i)?
+    if glb.accessor(i)?.kind != "VEC4" {
+        return Err(Asset3dError::InvalidAccessor("TANGENT must be VEC4"));
+    }
+    let words = glb.read_f32_words(i)?;
+    check_finite_words(&words)?;
+    Ok(words
         .chunks_exact(4)
         .map(|c| {
             let [x, y, z] = fwd.turn_f32_words([c[0], c[1], c[2]]);
@@ -133,7 +148,11 @@ fn read_colors(glb: &ParsedGlb<'_>, idx: Option<u32>, vc: usize) -> Result<Vec<u
 
 fn read_joints(glb: &ParsedGlb<'_>, idx: Option<u32>, vc: usize) -> Result<Vec<u32>, Asset3dError> {
     let Some(i) = idx else { return Ok(vec![0; vc]) };
-    let ct = glb.accessor(i)?.component_type;
+    let acc = glb.accessor(i)?;
+    if acc.kind != "VEC4" {
+        return Err(Asset3dError::InvalidSkin("JOINTS_0 must be VEC4"));
+    }
+    let ct = acc.component_type;
     let raw = glb.read_accessor_bytes(i)?;
     match ct {
         5121 => Ok(raw
@@ -164,7 +183,11 @@ fn read_weights(
     let Some(i) = idx else {
         return Ok(vec![if skinned { [65535, 0] } else { [0, 0] }; vc]);
     };
-    let ct = glb.accessor(i)?.component_type;
+    let acc = glb.accessor(i)?;
+    if acc.kind != "VEC4" {
+        return Err(Asset3dError::InvalidSkin("WEIGHTS_0 must be VEC4"));
+    }
+    let ct = acc.component_type;
     let raw = glb.read_accessor_bytes(i)?;
     let pack = |w: [u16; 4]| {
         [
@@ -213,8 +236,15 @@ pub fn build_submesh_vertices(
     fwd: AuthoredForward,
     skinned: bool,
 ) -> Result<(Vec<L3dVertexWords>, Vec<u32>), Asset3dError> {
-    let pos_idx = prim.attributes["POSITION"];
-    let vc = glb.accessor(pos_idx)?.count as usize;
+    let &pos_idx = prim
+        .attributes
+        .get("POSITION")
+        .ok_or(Asset3dError::InvalidAccessor("missing POSITION"))?;
+    let pos_acc = glb.accessor(pos_idx)?;
+    if pos_acc.buffer_view.is_none() {
+        return Err(Asset3dError::InvalidAccessor("POSITION missing bufferView"));
+    }
+    let vc = pos_acc.count as usize;
     let pos = read_vec3(glb, Some(pos_idx), vc, fwd)?;
     let nrm = read_vec3(glb, prim.attributes.get("NORMAL").copied(), vc, fwd)?;
     let uv0 = read_vec2(glb, prim.attributes.get("TEXCOORD_0").copied(), vc)?;

@@ -89,33 +89,33 @@ pub fn decompose_node_matrix(
             m[i + 2].to_scaled(1 << 30)?,
         ])
     };
-    let (mut c0, c1, c2) = (col(0)?, col(4)?, col(8)?);
+    let (c0, c1, c2) = (col(0)?, col(4)?, col(8)?);
     let len = |c: [i64; 3]| {
         isqrt_u128(
             c.into_iter()
                 .map(|v| (v as i128).unsigned_abs().pow(2))
                 .sum(),
-        ) as i64
+        )
     };
-    let (mut sx, sy, sz) = (len(c0), len(c1), len(c2));
-    if sx == 0 || sy == 0 || sz == 0 {
+    let (ux, uy, uz) = (len(c0), len(c1), len(c2));
+    if ux == 0 || uy == 0 || uz == 0 {
         return Ok((t, QuatFx::IDENTITY, Vec3Fx::ZERO));
     }
+    let norm = |c: [i64; 3], s: u64| c.map(|v| (((v as i128) << 30) / i128::from(s)) as i32);
+    let (mut u0, u1, u2) = (norm(c0, ux), norm(c1, uy), norm(c2, uz));
     let cross = [
-        c1[1] as i128 * c2[2] as i128 - c1[2] as i128 * c2[1] as i128,
-        c1[2] as i128 * c2[0] as i128 - c1[0] as i128 * c2[2] as i128,
-        c1[0] as i128 * c2[1] as i128 - c1[1] as i128 * c2[0] as i128,
+        i128::from(u1[1]) * i128::from(u2[2]) - i128::from(u1[2]) * i128::from(u2[1]),
+        i128::from(u1[2]) * i128::from(u2[0]) - i128::from(u1[0]) * i128::from(u2[2]),
+        i128::from(u1[0]) * i128::from(u2[1]) - i128::from(u1[1]) * i128::from(u2[0]),
     ];
-    let det = c0[0] as i128 * cross[0] + c0[1] as i128 * cross[1] + c0[2] as i128 * cross[2];
-    if det < 0 {
-        (sx, c0) = (-sx, [-c0[0], -c0[1], -c0[2]]);
+    let det =
+        i128::from(u0[0]) * cross[0] + i128::from(u0[1]) * cross[1] + i128::from(u0[2]) * cross[2];
+    let neg_x = det < 0;
+    if neg_x {
+        u0 = [-u0[0], -u0[1], -u0[2]];
     }
-    let norm = |c: [i64; 3], s: i64| c.map(|v| (((v as i128) << 30) / s as i128) as i32);
-    let ([r00, r10, r20], [r01, r11, r21], [r02, r12, r22]) = (
-        norm(c0, sx).map(i128::from),
-        norm(c1, sy).map(i128::from),
-        norm(c2, sz).map(i128::from),
-    );
+    let ([r00, r10, r20], [r01, r11, r21], [r02, r12, r22]) =
+        (u0.map(i128::from), u1.map(i128::from), u2.map(i128::from));
     let one = i128::from(QuatFx::ONE_Q30);
     let tr = r00 + r11 + r22;
     let (qx, qy, qz, qw) = if tr > 0 {
@@ -133,8 +133,17 @@ pub fn decompose_node_matrix(
         (qz >> 2) as i32,
         (qw >> 2) as i32,
     );
-    let to_fx = |v: i64| Fx(((v + if v >= 0 { 1 << 13 } else { -(1 << 13) }) >> 14) as i32);
-    Ok((t, rot, Vec3Fx::new(to_fx(sx), to_fx(sy), to_fx(sz))))
+    let to_fx = |v: u64, neg: bool| -> Result<Fx, Asset3dError> {
+        let q16 = ((u128::from(v) + (1 << 13)) >> 14) as i128;
+        i32::try_from(if neg { -q16 } else { q16 })
+            .map(Fx)
+            .map_err(|_| Asset3dError::InvalidAccessor("matrix scale out of Fx range"))
+    };
+    Ok((
+        t,
+        rot,
+        Vec3Fx::new(to_fx(ux, neg_x)?, to_fx(uy, false)?, to_fx(uz, false)?),
+    ))
 }
 
 pub fn node_local_trs(node: &GlbNode) -> Result<(Vec3Fx, QuatFx, Vec3Fx), Asset3dError> {

@@ -13,8 +13,11 @@ fn validate_meshes(parsed: &ParsedGlb<'_>) -> Result<(), Asset3dError> {
             .get("POSITION")
             .ok_or(Asset3dError::InvalidAccessor("missing POSITION"))?;
         let pos_acc = parsed.accessor(pos)?;
-        if pos_acc.kind != "VEC3" || pos_acc.component_type != 5126 {
-            return Err(Asset3dError::InvalidAccessor("POSITION must be VEC3 FLOAT"));
+        if pos_acc.kind != "VEC3" || pos_acc.component_type != 5126 || pos_acc.buffer_view.is_none()
+        {
+            return Err(Asset3dError::InvalidAccessor(
+                "POSITION must be VEC3 FLOAT with bufferView",
+            ));
         }
         let vc = pos_acc.count;
         for &a in prim
@@ -74,6 +77,9 @@ fn validate_nodes(root: &GlbJsonRoot) -> Result<(), Asset3dError> {
     for node in &root.nodes {
         if node.children.iter().any(|&i| i as usize >= n)
             || node.mesh.is_some_and(|m| m as usize >= root.meshes.len())
+            || node
+                .skin
+                .is_some_and(|s| s as usize >= root.skins.len() || u16::try_from(s).is_err())
         {
             return Err(Asset3dError::IndexOutOfBounds);
         }

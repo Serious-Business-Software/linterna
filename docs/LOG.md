@@ -13342,6 +13342,22 @@ Results: `cargo test -p assets3d -p devtools -p scene3d -p render -p samples --f
 
 Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/scene3d/Cargo.toml --allow-protected-edits crates/samples/Cargo.toml --allow-protected-edits crates/samples/tests/arena_3d_glb_models.rs`.
 
+### [A3-F1] Fix assets3d GLB bounds/matrix/attribute validation and scene3d ColliderKindDoc::None
+Plan: guard omitted-`bufferView` accessor OOM (`<= 1_048_576` elements and `<= 16 MiB`) and require `bufferView` on `POSITION`, `indices`, `sampler.input`, and `inverseBindMatrices`; validate `node.skin`, vertex attribute kinds (`VEC3`/`VEC4`), `NORMAL`/`TANGENT` NaN/Inf words, `POSITION` lookup, and animation morph `weights` target counts; normalize matrix columns before `i128` determinant and fix `det < 0` scale sign without double-negation in `decompose_node_matrix`; skip `prim.mode != 4` consistently in `extract_model_sim` and `extract_morph_targets`; suppress `.glb` colliders when `ColliderKindDoc::None` is explicitly set in `Scene3d::describe_spatial`.
+
+Files:
+- `crates/assets3d/src/{accessor.rs,animation.rs,clip.rs,extract.rs,forward.rs,morph.rs,validate.rs,verts.rs}`
+- `crates/assets3d/tests/glb_gate2_fixes.rs`
+- `crates/scene3d/src/emit.rs`
+- `crates/scene3d/tests/model_collider_none.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `model_collider_none` and `glb_gate2_fixes` failed on `17f08d91` before fixes.
+Results: `cargo test -p assets3d -p scene3d -p samples --features d3 --locked` (including `glb_gate2_fixes`: 4 passed; `model_collider_none`: 1 passed; `samples_tests`: 59 passed), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `17f08d91` is 152 changed lines (+115/-37), with zero `f32`/`f64` or `macro_rules!` in `crates/{assets3d,scene3d}/src`.
+
+Gate flags: none.
+
+
 
 
 

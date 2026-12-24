@@ -72,6 +72,9 @@ fn read_uint(b: &[u8], comp_type: u32) -> Result<u32, Asset3dError> {
     }
 }
 
+const MAX_OMITTED_BV_COUNT: u32 = 1_048_576;
+const MAX_OMITTED_BV_BYTES: usize = 16 * 1024 * 1024;
+
 pub(crate) fn validate_accessors(root: &GlbJsonRoot, bin: &[u8]) -> Result<(), Asset3dError> {
     for (i, bv) in root.buffer_views.iter().enumerate() {
         bv_slice(root, bin, i as u32)?;
@@ -95,6 +98,12 @@ pub(crate) fn validate_accessors(root: &GlbJsonRoot, bin: &[u8]) -> Result<(), A
                     .ok_or(Asset3dError::BufferBoundsOverflow)?,
             };
             span_end(acc.byte_offset, tail, bv.byte_length as usize)?;
+        } else if acc.count > MAX_OMITTED_BV_COUNT
+            || (acc.count as usize)
+                .checked_mul(elem)
+                .is_none_or(|b| b > MAX_OMITTED_BV_BYTES)
+        {
+            return Err(Asset3dError::BufferBoundsOverflow);
         }
         if let Some(sp) = &acc.sparse {
             if sp.count > acc.count {
@@ -155,6 +164,11 @@ impl<'a> ParsedGlb<'a> {
         let total = (acc.count as usize)
             .checked_mul(elem)
             .ok_or(Asset3dError::BufferBoundsOverflow)?;
+        if acc.buffer_view.is_none()
+            && (acc.count > MAX_OMITTED_BV_COUNT || total > MAX_OMITTED_BV_BYTES)
+        {
+            return Err(Asset3dError::BufferBoundsOverflow);
+        }
         let mut out = vec![0u8; total];
         if let Some(bv_idx) = acc.buffer_view {
             let slice = bv_slice(&self.root, self.bin, bv_idx)?;
@@ -187,8 +201,10 @@ impl<'a> ParsedGlb<'a> {
 
     pub fn read_indices(&self, acc_idx: u32) -> Result<Vec<u32>, Asset3dError> {
         let acc = self.accessor(acc_idx)?;
-        if acc.kind != "SCALAR" {
-            return Err(Asset3dError::InvalidAccessor("indices must be SCALAR"));
+        if acc.kind != "SCALAR" || acc.buffer_view.is_none() {
+            return Err(Asset3dError::InvalidAccessor(
+                "indices must be SCALAR with bufferView",
+            ));
         }
         let step = comp_size(acc.component_type)?;
         let raw = self.read_accessor_bytes(acc_idx)?;

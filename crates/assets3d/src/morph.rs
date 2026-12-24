@@ -99,7 +99,7 @@ fn visit_morphs(
 
         for (_, prim_idx) in order {
             let prim = &mesh.primitives[prim_idx];
-            if prim.targets.is_empty() {
+            if prim.mode != 4 || prim.targets.is_empty() {
                 continue;
             }
             if prim.targets.len() > MAX_MORPH_TARGETS {

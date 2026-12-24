@@ -103,9 +103,13 @@ fn read_ibms(
         return Ok(vec![Affine3::IDENTITY; count]);
     };
     let acc = glb.accessor(idx)?;
-    if acc.kind != "MAT4" || acc.component_type != 5126 || (acc.count as usize) < count {
+    if acc.kind != "MAT4"
+        || acc.component_type != 5126
+        || (acc.count as usize) < count
+        || acc.buffer_view.is_none()
+    {
         return Err(Asset3dError::InvalidSkin(
-            "inverseBindMatrices must be MAT4 FLOAT",
+            "inverseBindMatrices must be MAT4 FLOAT with bufferView",
         ));
     }
     let words = glb.read_f32_words(idx)?;

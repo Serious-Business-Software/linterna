@@ -158,6 +158,9 @@ impl<'a> ExtractAcc<'a> {
                     0
                 };
                 for prim in &mesh.primitives {
+                    if prim.mode != 4 {
+                        continue;
+                    }
                     self.submesh_groups.push(group);
                     if let Some(&pos) = prim.attributes.get("POSITION") {
                         let pts: Vec<_> = self

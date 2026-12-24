@@ -50,9 +50,13 @@ fn read_norm(glb: &ParsedGlb<'_>, acc_idx: u32, one: i64) -> Result<Vec<i32>, As
 
 fn read_times(glb: &ParsedGlb<'_>, acc_idx: u32) -> Result<Vec<u64>, Asset3dError> {
     let acc = glb.accessor(acc_idx)?;
-    if acc.kind != "SCALAR" || acc.component_type != 5126 || acc.count == 0 {
+    if acc.kind != "SCALAR"
+        || acc.component_type != 5126
+        || acc.count == 0
+        || acc.buffer_view.is_none()
+    {
         return Err(Asset3dError::InvalidSkin(
-            "sampler input must be non-empty SCALAR FLOAT",
+            "sampler input must be non-empty SCALAR FLOAT with bufferView",
         ));
     }
     let mut times = Vec::with_capacity(acc.count as usize);
@@ -165,7 +169,11 @@ fn decode_channel_data(
             if acc.kind != "SCALAR" || acc.count == 0 || !(acc.count as usize).is_multiple_of(exp) {
                 return Err(Asset3dError::AnimOutputCountMismatch);
             }
-            let targets = (acc.count as usize / exp) as u16;
+            let t_count = acc.count as usize / exp;
+            if t_count > crate::morph::MAX_MORPH_TARGETS {
+                return Err(Asset3dError::TooManyMorphTargets { count: t_count });
+            }
+            let targets = t_count as u16;
             let vals: Vec<Fx> = read_norm(glb, out_acc, i64::from(Fx::ONE.0))?
                 .into_iter()
                 .map(Fx)

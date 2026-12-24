@@ -292,7 +292,9 @@ impl Scene3d {
                 out.push_landmark(node.name.clone(), pos, rot);
             }
             let center = WorldPos3::ORIGIN.delta_to(pos);
-            if let Some(bound) = self.bound_model(id).filter(|b| !b.colliders.is_empty()) {
+            if meta.collider != Some(ColliderKindDoc::None)
+                && let Some(bound) = self.bound_model(id).filter(|b| !b.colliders.is_empty())
+            {
                 let xf = Affine3::from_trs(center, rot, scale);
                 for col in &bound.colliders {
                     let role = if col.kind == ColliderTag3d::Trigger
