@@ -13425,6 +13425,20 @@ Results: `cargo test -p geom3d --locked` (4 integration tests passed: `analytic_
 
 Gate flags: none.
 
+### [P3-3b] Add TriMesh3 BVH with raycast and internal-edge seam clamping
+Plan: add `crates/geom3d/src/bvh.rs` implementing deterministic median-split `TriMesh3` (`build`, `bounds`, `raycast`, `contacts_convex` consuming `crate::tri::{Geom3dError, convex_vs_triangle, ray_triangle}`), export `TriMesh3` in `crates/geom3d/src/lib.rs`, and restore `crates/geom3d/tests/trimesh_bvh.rs`.
+
+Files:
+- `crates/geom3d/src/{bvh.rs,lib.rs}`
+- `crates/geom3d/tests/trimesh_bvh.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d --test trimesh_bvh --locked` failed on `90d8d8a9` before implementing `bvh.rs`.
+Results: `cargo test -p geom3d --locked` (5 integration tests passed: `analytic_contacts`, `gjk_epa`, `gjk_overlap`, `tri_queries`, `trimesh_bvh`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `90d8d8a9` is 184 changed lines (`bvh.rs`: 182, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
+
+Gate flags: none.
+
+
 
 
 
