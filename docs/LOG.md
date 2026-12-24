@@ -13895,6 +13895,19 @@ Results: `cargo test -p render_core --all-features --locked`, `cargo test -p ren
 
 Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/render/tests/d3_gpu_skinning.rs --allow-protected-edits crates/render/tests/suite/main.rs --allow-protected-edits Cargo.lock`.
 
+### [K3-6b2] Add SkinnedPipelines, uniform/morph buffer layouts, and lazy Renderer3d init
+Plan: add `skin_pipes` slot on `Renderer3d` in `crates/render/src/d3/pipelines.rs`; implement `SkinnedPipelines` (solid/blend/shadow render pipelines, 64-bone dynamic uniform buffer + bind group sync, `MorphVbufCache`, `has_skin_pipelines`, `ensure_skin_pipelines`, `sync_skin_buffers`) in `crates/render/src/d3/skin.rs`; and add `crates/render/tests/d3_skin_pipeline_init.rs`.
+
+Files:
+- `crates/render/src/d3/{pipelines.rs,skin.rs}`
+- `crates/render/tests/{d3_skin_pipeline_init.rs,suite/main.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render --features d3 --test render_tests --locked -- d3_skin_pipeline_init::` failed (`RED_EXIT=101`) on `8570716a`.
+Results: `cargo clippy -p render -p render_core --all-features --all-targets -- -D warnings`, `cargo test -p render --features d3 --test render_tests --locked -- d3_skin_pipeline_init::`, `cargo test -p render --features d3 --test render_tests --locked -- d3_gpu_skinning::`, `cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `8570716a` is 201 changed lines (`pipelines.rs`: +2/-0, `skin.rs`: +199/-0).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_skin_pipeline_init.rs --allow-protected-edits crates/render/tests/suite/main.rs`.
+
 
 Files:
 - `crates/world/tests/streamed_tiles_draw_like_generated.rs`
