@@ -13992,3 +13992,13 @@ Checks: red check confirmed `cargo test -p render --features d3 --test render_te
 Results: `cargo test -p render --features d3 --test render_tests --locked -- d3_` (27 passed), `cargo test -p samples --features d3 --test samples_tests --locked -- arena_3d` (8 passed), `cargo clippy -p render -p render_core --all-features --all-targets -- -D warnings`, `cargo check -p render --no-default-features --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` + `.wgsl` diff (`added + deleted`) vs `09f80c6f`: 238 lines (`aov.rs`: +40/-22, `skin.rs`: +139/-4, `skin.wgsl`: +33/-0).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_skinned_aov.rs --allow-protected-edits crates/render/tests/suite/main.rs`.
+### [OT-0] On-demand tools contract
+Plan: `docs/superpowers/specs/2026-12-24-on-demand-tools-contract.md`. Small tools an agent writes as data and a running game's window opens as a panel, with no build: slider, number, toggle and choice blocks over the config file, with undo, redo, revert and apply, shared preferences, the `tool` agent command, and steps OT-1 to OT-7. World blocks, colour and curve blocks, and documents other than the config are named as later additions.
+
+Hypothesis: none.
+
+First failing test: none (docs only).
+
+Results: docs only. Two adversarial reviews. The first found three blockers (Apply restarting the game through the config watch, live edits breaking rewind and saves, and drags showing nothing on a long run), all fixed. The second found none; its findings are applied in the text and were not reviewed again.
+
+Gate flags: `--no-test-reason "docs only: OT on-demand tools contract"`.
