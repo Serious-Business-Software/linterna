@@ -13412,6 +13412,20 @@ Results: `cargo test -p geom3d --locked` (3 integration tests passed: `analytic_
 
 Gate flags: none.
 
+### [P3-3a] Add float-free triangle contact, raycast, and shared-edge clamping helpers
+Plan: add `crates/geom3d/src/tri.rs` (`Geom3dError`, `closest_on_triangle`, `sphere_vs_triangle`, `capsule_vs_triangle`, `convex_vs_triangle`, `ray_triangle`) with shared internal-edge normal clamping so sliding bodies do not snag on coplanar triangle seams, export via `crates/geom3d/src/lib.rs`, and add `crates/geom3d/tests/tri_queries.rs`.
+
+Files:
+- `crates/geom3d/src/{lib.rs,tri.rs}`
+- `crates/geom3d/tests/tri_queries.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d --test tri_queries --locked` failed on `47f57158` before implementing `tri.rs`.
+Results: `cargo test -p geom3d --locked` (4 integration tests passed: `analytic_contacts`, `gjk_epa`, `gjk_overlap`, `tri_queries`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `47f57158` is 211 changed lines (`tri.rs`: 206, `lib.rs`: +5), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
+
+Gate flags: none.
+
+
 
 
 

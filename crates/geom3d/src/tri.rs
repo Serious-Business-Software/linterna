@@ -1,0 +1,206 @@
+use crate::gjk::{cross, dot, raw, sub};
+use crate::gjk_epa::contact_convex3;
+use crate::shapes::{Contact3, Convex3};
+use fixed::{Fx, QuatFx, Ray3, RayHit3, Sat, Vec3Fx, isqrt_u128};
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Geom3dError {
+    EmptyMesh,
+    IndexOutOfBounds,
+    DegenerateTriangle,
+    InvalidGrid,
+}
+
+impl fmt::Display for Geom3dError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::EmptyMesh => "triangle mesh has no triangles",
+            Self::IndexOutOfBounds => "triangle index out of vertex bounds",
+            Self::DegenerateTriangle => "triangle has zero area",
+            Self::InvalidGrid => "heightfield grid dimensions or cell_size invalid",
+        })
+    }
+}
+
+impl std::error::Error for Geom3dError {}
+
+fn seg_edge_closest(p0: [i128; 3], p1: [i128; 3], a: [i128; 3], b: [i128; 3]) -> Vec3Fx {
+    let (d1, d2, r) = (sub(p1, p0), sub(b, a), sub(p0, a));
+    let (aa, ee, ff) = (dot(d1, d1), dot(d2, d2), dot(d2, r));
+    let (c, bb) = (dot(d1, r), dot(d1, d2));
+    let denom = aa * ee - bb * bb;
+    if denom == 0 {
+        return Vec3Fx::new(Fx(p0[0] as i32), Fx(p0[1] as i32), Fx(p0[2] as i32));
+    }
+    let s = (bb * ff - c * ee).clamp(0, denom);
+    Vec3Fx::new(
+        Fx((p0[0] + d1[0] * s / denom) as i32),
+        Fx((p0[1] + d1[1] * s / denom) as i32),
+        Fx((p0[2] + d1[2] * s / denom) as i32),
+    )
+}
+
+pub fn closest_on_triangle(p: Vec3Fx, tri: [Vec3Fx; 3], sh: [bool; 3]) -> (Vec3Fx, bool) {
+    let (p, a, b, c) = (raw(p), raw(tri[0]), raw(tri[1]), raw(tri[2]));
+    let (ab, ac) = (sub(b, a), sub(c, a));
+    let (ap, bp, cp) = (sub(p, a), sub(p, b), sub(p, c));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    if d1 <= 0 && d2 <= 0 {
+        return (tri[0], sh[0] || sh[2]);
+    }
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0 && d4 <= d3 {
+        return (tri[1], sh[0] || sh[1]);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    let pt = |base: [i128; 3], e1: [i128; 3], n1: i128, e2: [i128; 3], n2: i128, den: i128| {
+        Vec3Fx::new(
+            Fx((base[0] + (e1[0] * n1 + e2[0] * n2) / den) as i32),
+            Fx((base[1] + (e1[1] * n1 + e2[1] * n2) / den) as i32),
+            Fx((base[2] + (e1[2] * n1 + e2[2] * n2) / den) as i32),
+        )
+    };
+    if vc <= 0 && d1 >= 0 && d3 <= 0 {
+        return (pt(a, ab, d1, [0; 3], 0, d1 - d3), sh[0]);
+    }
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0 && d5 <= d6 {
+        return (tri[2], sh[1] || sh[2]);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0 && d2 >= 0 && d6 <= 0 {
+        return (pt(a, ac, d2, [0; 3], 0, d2 - d6), sh[2]);
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0 {
+        let w = d4 - d3;
+        return (pt(b, sub(c, b), w, [0; 3], 0, w + (d5 - d6)), sh[1]);
+    }
+    (pt(a, ab, vb, ac, vc, va + vb + vc), false)
+}
+
+pub fn sphere_vs_triangle(
+    center: Vec3Fx,
+    r: Fx,
+    tri: [Vec3Fx; 3],
+    nrm: Vec3Fx,
+    sh: [bool; 3],
+) -> Option<Contact3> {
+    let (cl, on_edge) = closest_on_triangle(center, tri, sh);
+    let diff = center.sub_sat(cl);
+    let d2 = diff.length_sq_raw();
+    let dist_raw = isqrt_u128(d2);
+    let r_pos = r.max(Fx::ZERO);
+    if dist_raw >= u64::from(r_pos.0 as u32) {
+        return None;
+    }
+    let mut normal = if d2 == 0 {
+        nrm
+    } else {
+        diff.normalize_or_zero()
+    };
+    if normal == Vec3Fx::ZERO || (on_edge && normal.dot_wide(nrm) >= 0) {
+        normal = nrm;
+    }
+    Some(Contact3 {
+        normal,
+        depth: r_pos.sub_sat(Fx(dist_raw.min(i32::MAX as u64) as i32)),
+        point_a: center.sub_sat(normal.scale_sat(r_pos)),
+        point_b: cl,
+    })
+}
+
+pub fn capsule_vs_triangle(
+    pos: Vec3Fx,
+    rot: QuatFx,
+    hh: Fx,
+    r: Fx,
+    tri: [Vec3Fx; 3],
+    nrm: Vec3Fx,
+    sh: [bool; 3],
+) -> Option<Contact3> {
+    let up = rot.rotate(Vec3Fx::Y).scale_sat(hh.max(Fx::ZERO));
+    let (p0, p1) = (pos.sub_sat(up), pos.add_sat(up));
+    let (r0, r1) = (raw(p0), raw(p1));
+    let cands = [
+        p0,
+        p1,
+        seg_edge_closest(r0, r1, raw(tri[0]), raw(tri[1])),
+        seg_edge_closest(r0, r1, raw(tri[1]), raw(tri[2])),
+        seg_edge_closest(r0, r1, raw(tri[2]), raw(tri[0])),
+    ];
+    let best_p = cands
+        .into_iter()
+        .min_by_key(|&sp| {
+            sp.sub_sat(closest_on_triangle(sp, tri, sh).0)
+                .length_sq_raw()
+        })
+        .unwrap_or(pos);
+    sphere_vs_triangle(best_p, r, tri, nrm, sh)
+}
+
+pub fn convex_vs_triangle(
+    shape: &Convex3,
+    pos: Vec3Fx,
+    rot: QuatFx,
+    tri: [Vec3Fx; 3],
+    nrm: Vec3Fx,
+    sh: [bool; 3],
+) -> Option<Contact3> {
+    match *shape {
+        Convex3::Sphere { radius } => sphere_vs_triangle(pos, radius, tri, nrm, sh),
+        Convex3::CapsuleY {
+            half_height,
+            radius,
+        } => capsule_vs_triangle(pos, rot, half_height, radius, tri, nrm, sh),
+        _ => contact_convex3(
+            shape,
+            pos,
+            rot,
+            &Convex3::Hull {
+                points: tri.to_vec(),
+            },
+            Vec3Fx::ZERO,
+            QuatFx::IDENTITY,
+        )
+        .map(|mut c| {
+            if sh.iter().any(|&s| s) && c.normal.dot_wide(nrm) >= 0 {
+                c.normal = nrm;
+            }
+            c
+        }),
+    }
+}
+
+pub fn ray_triangle(ray: Ray3, tri: [Vec3Fx; 3], face_nrm: Vec3Fx) -> Option<RayHit3> {
+    let (a, dir) = (raw(tri[0]), ray.dir_q30.map(i128::from));
+    let (e1, e2) = (sub(raw(tri[1]), a), sub(raw(tri[2]), a));
+    let h = cross(dir, e2);
+    let det = dot(e1, h);
+    if det == 0 {
+        return None;
+    }
+    let s = sub(raw(ray.origin), a);
+    let (u, q) = (dot(s, h), cross(s, e1));
+    let v = dot(dir, q);
+    let inside = if det > 0 {
+        u >= 0 && v >= 0 && u + v <= det
+    } else {
+        u <= 0 && v <= 0 && u + v >= det
+    };
+    if !inside {
+        return None;
+    }
+    let t_raw = (dot(e2, q) << 30) / det;
+    if t_raw < 0 || t_raw > i128::from(ray.max_dist.0) {
+        return None;
+    }
+    let mut sat = Sat::default();
+    let pt = [0, 1, 2].map(|i| sat.narrow_wide(raw(ray.origin)[i] + ((dir[i] * t_raw) >> 30)));
+    Some(RayHit3 {
+        toi: Fx(t_raw as i32),
+        point: Vec3Fx::new(pt[0], pt[1], pt[2]),
+        normal: if det < 0 { face_nrm.neg() } else { face_nrm },
+    })
+}
