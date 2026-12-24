@@ -13868,6 +13868,19 @@ Results: `cargo test -p render_core --locked`, `cargo test -p render_core --all-
 
 Gate flags: `--allow-protected-edits crates/render_core/tests/frame3d_skin_interp.rs`.
 
+### [K3-5c] Preserve parent node scale in Scene3d::attach_to_socket
+Plan: compute the model-space socket pose from identity root via `Skeleton3d::socket_world_pose` in `crates/scene3d/src/graph.rs` and assign its translation and rotation as the child node's local transform under `model_node` so parent scale applies naturally, and add `crates/scene3d/tests/socket_scale.rs`.
+
+Files:
+- `crates/scene3d/src/graph.rs`
+- `crates/scene3d/tests/socket_scale.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p scene3d --features skel3d --test socket_scale --locked` failed (`RED_EXIT=101`) on `c2d3f17d`.
+Results: `cargo test -p scene3d --all-features --locked`, `cargo test -p scene3d --locked`, `cargo clippy -p scene3d --all-features --all-targets -- -D warnings`, `cargo check -p scene3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `c2d3f17d` is 24 changed lines (`graph.rs`: +10/-14).
+
+Gate flags: `--allow-protected-edits crates/scene3d/tests/socket_scale.rs`.
+
 
 Files:
 - `crates/world/tests/streamed_tiles_draw_like_generated.rs`

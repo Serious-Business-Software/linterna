@@ -355,33 +355,29 @@ impl Scene3d {
         if !self.nodes.contains_key(&child) {
             return Err(Scene3dError::UnknownNode(child));
         }
-        let (parent_aff, parent_rot, _) = self
-            .world_trs(model_node)
-            .ok_or(Scene3dError::UnknownNode(model_node))?;
-        let root = game::d3::Pose3d {
-            pos: self.origin.offset(parent_aff.translation),
-            rot: parent_rot,
+        if !self.nodes.contains_key(&model_node) {
+            return Err(Scene3dError::UnknownNode(model_node));
+        }
+        let identity = game::d3::Pose3d {
+            pos: WorldPos3::ORIGIN,
+            rot: QuatFx::IDENTITY,
         };
-        let Some(wp) = skel.socket_world_pose(rig, root, socket_name) else {
+        let Some(local_sock) = skel.socket_world_pose(rig, identity, socket_name) else {
             return Ok(false);
         };
         self.reparent(child, Some(model_node))?;
-        let raw = self.origin.delta_raw(wp.pos);
-        let world_pt = Vec3Fx::new(
+        let raw = WorldPos3::ORIGIN.delta_raw(local_sock.pos);
+        let local_pos = Vec3Fx::new(
             fixed::Fx(raw[0].clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32),
             fixed::Fx(raw[1].clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32),
             fixed::Fx(raw[2].clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32),
-        );
-        let local_pos = parent_aff.inverse().map_or_else(
-            || world_pt.sub_sat(parent_aff.translation),
-            |inv| inv.apply(world_pt),
         );
         let scale = self.nodes[&child].transform.scale;
         self.set_transform(
             child,
             Transform3d {
                 pos: local_pos,
-                rot: parent_rot.conjugate().mul(wp.rot),
+                rot: local_sock.rot,
                 scale,
             },
         )?;
