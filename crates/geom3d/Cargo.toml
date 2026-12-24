@@ -1,0 +1,18 @@
+[package]
+name = "geom3d"
+description = "Float-free 3D convex shapes, GJK-EPA, SAT, BVH, heightfield, and swept cast geometry kernels for Linterna."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fixed = { path = "../fixed" }

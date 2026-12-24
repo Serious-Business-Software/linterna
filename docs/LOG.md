@@ -13371,6 +13371,22 @@ Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_mesh_aov_gate2_fix.rs`.
 
+### [P3-1] Create crates/geom3d with Convex3 shapes and analytic/SAT contacts
+Plan: create float-free `crates/geom3d` (`#![forbid(unsafe_code)]`, zero floats) implementing `Convex3` (`Sphere`, `Box3`, `CapsuleY`, `Hull` with `support_point` and `local_aabb`), `Contact3`, `sphere_vs_sphere`, `sphere_vs_obb`, `capsule_vs_sphere`, and `obb_vs_obb_sat`, plus `crates/geom3d/tests/analytic_contacts.rs`.
+
+Files:
+- `Cargo.lock`
+- `crates/geom3d/Cargo.toml`
+- `crates/geom3d/src/{lib.rs,shapes.rs}`
+- `crates/geom3d/tests/analytic_contacts.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p geom3d` failed before implementing `shapes.rs`.
+Results: `cargo test -p geom3d --locked` (`1 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` size is 287 lines (`lib.rs`: 7, `shapes.rs`: 280), with zero `f32`/`f64` or `macro_rules!` in `crates/geom3d/src`.
+
+Gate flags: `--allow-new-member geom3d --allow-protected-edits Cargo.lock`.
+
+
 
 
 
