@@ -1,0 +1,21 @@
+[package]
+name = "tools"
+description = "On-demand tools for Linterna: the tool file an agent writes, its checks, and exact number forms for config values."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fixed = { path = "../fixed" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"

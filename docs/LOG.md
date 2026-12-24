@@ -14002,3 +14002,18 @@ First failing test: none (docs only).
 Results: docs only. Two adversarial reviews. The first found three blockers (Apply restarting the game through the config watch, live edits breaking rewind and saves, and drags showing nothing on a long run), all fixed. The second found none; its findings are applied in the text and were not reviewed again.
 
 Gate flags: `--no-test-reason "docs only: OT on-demand tools contract"`.
+
+### [OT-1a] The `tools` crate: exact decimals and shown to stored numbers
+Plan: new crate `crates/tools` for the on-demand tools contract (rules 3 and 4). `Dec` is exact decimal text, `Form` is `int`, `fx_raw`, `fx_text` or `float`, and `Units` (a form and a scale) turns a shown number into the JSON value to store, rounded once in `i128`. OT-1 is four stacked commits because of the 300 line limit: this one, [OT-1b] stored to shown and slider steps, [OT-1c] the tool file, [OT-1d] its checks. `fixed::decimal_scaled` was not used because it rounds ties to even and cannot divide by a scale.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/stored_numbers.rs` (`rounds_once_half_away_from_zero`), which failed with E0432 against an empty crate.
+
+Contract change (rule 4, amended here by the reviewer): `fx_text` rounds toward zero, not half away from zero. `Fx::parse` cuts toward zero, so it reads "0.3" as raw 19660, while the nearest raw value is 19661. With the rule as written, picking 0.3 would write "0.30001" to the file, and a config that already says "0.3" would be on no step, against rule 5's intent. Rounding as `Fx::parse` does keeps the text the user picked. `fx_raw` follows the rule as written.
+
+Ranges the contract leaves open: `int` is `i64::MIN` to `u64::MAX` (what `serde_json` holds); `fx_text` is plus or minus 32767.99998 (`Fx::parse` refuses -32768); `float` bounds are plus or minus 2^53 - 1, up to which an `f64` holds every whole number. A decimal has at most 18 places and 36 digits.
+
+Results: `cargo test -p tools --locked` (5 passed), `cargo clippy -p tools --all-targets -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 242 lines.
+
+Gate flags: `--allow-new-member tools --allow-protected-edits Cargo.lock`.

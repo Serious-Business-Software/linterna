@@ -4080,6 +4080,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tools"
+version = "0.11.0"
+dependencies = [
+ "fixed",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "tracing"
 version = "0.1.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"

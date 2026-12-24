@@ -1,0 +1,10 @@
+//! On-demand tools: small data files that name config values and the controls to edit them with, opened as a panel by a
+//! running game's window (`docs/superpowers/specs/2026-12-24-on-demand-tools-contract.md`). This crate has no window,
+//! no clock and no game type.
+#![forbid(unsafe_code)]
+
+mod decimal;
+mod number;
+
+pub use decimal::Dec;
+pub use number::{Form, MAX_SCALE, NumberError, Units};

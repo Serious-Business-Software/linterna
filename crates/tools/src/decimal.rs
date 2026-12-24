@@ -1,0 +1,99 @@
+//! Exact decimals: a whole number times a power of ten, never an `f64`.
+
+use crate::NumberError;
+use core::fmt;
+
+/// `m * 10^e`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Num {
+    pub m: i128,
+    pub e: i32,
+}
+
+/// `10^n`, or `None` when it does not fit.
+pub(crate) fn pow10(n: i32) -> Option<i128> {
+    10i128.checked_pow(u32::try_from(n).ok()?)
+}
+
+impl Num {
+    /// Reads `-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?`. `None` for any other text, or more digits than an `i128` holds.
+    pub fn parse(text: &str) -> Option<Num> {
+        let (mantissa, exp) = match text.split_once(['e', 'E']) {
+            Some((mantissa, exp)) => (mantissa, exp.parse::<i32>().ok()?),
+            None => (text, 0),
+        };
+        let body = mantissa.strip_prefix('-').unwrap_or(mantissa);
+        let (whole, frac) = body.split_once('.').unwrap_or((body, "0"));
+        if whole.is_empty() || frac.is_empty() {
+            return None;
+        }
+        let frac = frac.trim_end_matches('0');
+        let mut m = 0i128;
+        for c in whole.chars().chain(frac.chars()) {
+            m = m.checked_mul(10)?.checked_add(c.to_digit(10)?.into())?;
+        }
+        Some(Num {
+            m: if body.len() < mantissa.len() { -m } else { m },
+            e: exp.checked_sub(i32::try_from(frac.len()).ok()?)?,
+        })
+    }
+}
+
+/// `num / den` rounded to the nearest whole number, half away from zero, for a positive `den`.
+pub(crate) fn div_half_away(num: i128, den: i128) -> i128 {
+    let rest = (num % den).abs();
+    let up = rest != 0 && rest >= den - rest;
+    num / den + if up { num.signum() } else { 0 }
+}
+
+/// The shortest plain decimal: no exponent, no trailing zeros after the point and no `-0`.
+impl fmt::Display for Num {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let digits = self.m.unsigned_abs().to_string();
+        let places = usize::try_from(-self.e).unwrap_or(0);
+        let digits = format!("{digits:0>width$}", width = places + 1);
+        let (whole, frac) = digits.split_at(digits.len() - places);
+        let frac = frac.trim_end_matches('0');
+        let zeros = if self.m == 0 { 0 } else { self.e.max(0) };
+        write!(f, "{}{whole}", if self.m < 0 { "-" } else { "" })?;
+        write!(f, "{}", "0".repeat(zeros as usize))?;
+        match frac {
+            "" => Ok(()),
+            _ => write!(f, ".{frac}"),
+        }
+    }
+}
+
+/// An exact decimal as a tool file writes it, such as `"0.01"`: `-?[0-9]+(\.[0-9]+)?` with at most 18 decimals and 36
+/// digits. It keeps its own text, so a file is written back as it was read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dec(String);
+
+impl Dec {
+    pub fn new(text: &str) -> Result<Dec, NumberError> {
+        let plain = |c: char| c.is_ascii_digit() || c == '.' || c == '-';
+        let digits = text.chars().filter(char::is_ascii_digit).count();
+        let places = text.split_once('.').map_or(0, |(_, frac)| frac.len());
+        let long = digits > 36 || places > 18;
+        match Num::parse(text) {
+            None if !long => Err(NumberError::NotDecimal(text.into())),
+            _ if !text.chars().all(plain) => Err(NumberError::NotDecimal(text.into())),
+            _ if long => Err(NumberError::TooManyDigits),
+            _ => Ok(Dec(text.into())),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub(crate) fn num(&self) -> Num {
+        Num::parse(&self.0).expect("checked when it was made")
+    }
+}
+
+impl fmt::Display for Dec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
