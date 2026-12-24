@@ -1,6 +1,6 @@
 use crate::d3::camera::Camera3d;
 use crate::draw::{Color, Rgba, SpriteId};
-use fixed::{Angle, Fx, QuatFx, Vec2Fx, Vec3Fx, WorldPos3};
+use fixed::{Affine3, Angle, Fx, QuatFx, Vec2Fx, Vec3Fx, WorldPos3};
 use std::hash::{Hash, Hasher};
 #[derive(Debug)]
 pub struct ModelPack {
@@ -148,6 +148,11 @@ impl Default for Environment3d {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawSlice3d {
+    pub offset: u32,
+    pub len: u16,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileExtrusionSpec {
     pub revision: u64,
@@ -187,6 +192,16 @@ pub enum DrawItem3d {
         material_override: Option<Material3d>,
         cast_shadows: bool,
     },
+    SkinnedMesh {
+        pose: Pose3d,
+        scale: Vec3Fx,
+        mesh: Mesh3dId,
+        group_mask: u64,
+        skin_pose: DrawSlice3d,
+        morph_weights: DrawSlice3d,
+        material_override: Option<Material3d>,
+        cast_shadows: bool,
+    },
     Billboard {
         pos: WorldPos3,
         size: Vec2Fx,
@@ -217,12 +232,16 @@ pub struct DrawList3d {
     cameras: Vec<Camera3d>,
     environment: Option<Environment3d>,
     items: Vec<(u32, bool, DrawItem3d)>,
+    skin_matrices: Vec<Affine3>,
+    morph_weights: Vec<(u16, Fx)>,
 }
 impl DrawList3d {
     pub const EMPTY: DrawList3d = DrawList3d {
         cameras: Vec::new(),
         environment: None,
         items: Vec::new(),
+        skin_matrices: Vec::new(),
+        morph_weights: Vec::new(),
     };
     pub const fn new() -> DrawList3d {
         Self::EMPTY
@@ -231,7 +250,11 @@ impl DrawList3d {
         *self = Self::EMPTY;
     }
     pub fn is_empty(&self) -> bool {
-        self.items.is_empty() && self.cameras.is_empty() && self.environment.is_none()
+        self.items.is_empty()
+            && self.cameras.is_empty()
+            && self.environment.is_none()
+            && self.skin_matrices.is_empty()
+            && self.morph_weights.is_empty()
     }
     pub fn set_camera(&mut self, cam: Camera3d) {
         if self.cameras.is_empty() {
@@ -262,5 +285,33 @@ impl DrawList3d {
     }
     pub fn items(&self) -> &[(u32, bool, DrawItem3d)] {
         &self.items
+    }
+    pub fn alloc_skin_pose(&mut self, mats: &[Affine3]) -> DrawSlice3d {
+        let offset = self.skin_matrices.len() as u32;
+        let len = mats.len().min(usize::from(u16::MAX)) as u16;
+        self.skin_matrices
+            .extend_from_slice(&mats[..usize::from(len)]);
+        DrawSlice3d { offset, len }
+    }
+    pub fn alloc_morphs(&mut self, weights: &[(u16, Fx)]) -> DrawSlice3d {
+        let offset = self.morph_weights.len() as u32;
+        let len = weights.len().min(usize::from(u16::MAX)) as u16;
+        self.morph_weights
+            .extend_from_slice(&weights[..usize::from(len)]);
+        DrawSlice3d { offset, len }
+    }
+    pub fn skin_slice(&self, s: DrawSlice3d) -> &[Affine3] {
+        let start = usize::try_from(s.offset).unwrap_or(self.skin_matrices.len());
+        let end = start
+            .saturating_add(usize::from(s.len))
+            .min(self.skin_matrices.len());
+        &self.skin_matrices[start.min(end)..end]
+    }
+    pub fn morph_slice(&self, s: DrawSlice3d) -> &[(u16, Fx)] {
+        let start = usize::try_from(s.offset).unwrap_or(self.morph_weights.len());
+        let end = start
+            .saturating_add(usize::from(s.len))
+            .min(self.morph_weights.len());
+        &self.morph_weights[start.min(end)..end]
     }
 }

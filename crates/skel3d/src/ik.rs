@@ -29,7 +29,7 @@ impl Pose3dEval {
         self.world_trs(id).1
     }
 
-    fn world_trs(&self, id: Bone3dId) -> (Affine3, QuatFx) {
+    pub(crate) fn world_trs(&self, id: Bone3dId) -> (Affine3, QuatFx) {
         let mut chain = [0usize; MAX_BONES_3D];
         let (mut len, mut cur) = (0usize, Some(id));
         while let Some(Bone3dId(i)) = cur {

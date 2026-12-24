@@ -1,5 +1,5 @@
 use crate::timeline::{BoneTrs3d, ClipData3d, Event3dId};
-use assets3d::{MAX_MORPH_TARGETS, ModelAsset3d, RawClipAsset3d};
+use assets3d::{MAX_MORPH_TARGETS, ModelAsset3d, RawClipAsset3d, Socket3d};
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
 use game::StateHasher;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -66,6 +66,8 @@ pub struct SkeletonData3d {
     default_morph_weights: Vec<Fx>,
     clips: Vec<ClipData3d>,
     events: Vec<String>,
+    #[serde(default, with = "sockets_serde")]
+    sockets: Vec<Socket3d>,
 }
 
 impl SkeletonData3d {
@@ -128,6 +130,7 @@ impl SkeletonData3d {
             default_morph_weights: Vec::new(),
             clips: Vec::new(),
             events: Vec::new(),
+            sockets: Vec::new(),
         })
     }
 
@@ -178,7 +181,17 @@ impl SkeletonData3d {
         defaults.resize(morph_count, Fx::ZERO);
         skel.morph_count = morph_count as u16;
         skel.default_morph_weights = defaults;
-        skel.with_clips(model.clips.clone())
+        let sockets = model
+            .sim
+            .sockets
+            .iter()
+            .cloned()
+            .map(|mut s| {
+                s.bone = s.bone.and_then(|j| skel.mapped_bone(j)).map(|b| b.0);
+                s
+            })
+            .collect();
+        skel.with_sockets(sockets).with_clips(model.clips.clone())
     }
 
     pub fn with_clips(mut self, raw: Vec<RawClipAsset3d>) -> Result<Self, Skel3dError> {
@@ -266,6 +279,16 @@ impl SkeletonData3d {
             .position(|e| e == name)
             .map(|i| Event3dId(i as u16))
     }
+    pub fn with_sockets(mut self, sockets: Vec<Socket3d>) -> Self {
+        self.sockets = sockets;
+        self
+    }
+    pub fn sockets(&self) -> &[Socket3d] {
+        &self.sockets
+    }
+    pub fn socket(&self, name: &str) -> Option<&Socket3d> {
+        self.sockets.iter().find(|s| s.name == name)
+    }
     pub fn event_name(&self, id: Event3dId) -> Option<&str> {
         self.events.get(usize::from(id.0)).map(String::as_str)
     }
@@ -318,6 +341,17 @@ impl SkeletonData3d {
         h.write_u32(self.events.len() as u32);
         h.write_u32(self.clips.len() as u32);
         self.clips.iter().for_each(|c| c.hash_into(h));
+        h.write_u32(self.sockets.len() as u32);
+        for s in &self.sockets {
+            h.write_u32(s.name.len() as u32);
+            s.name.bytes().for_each(|b| h.write_u32(u32::from(b)));
+            h.write_i32(s.bone.map_or(-1, i32::from));
+            wv(h, s.local_pos);
+            s.local_rot
+                .components_q30()
+                .into_iter()
+                .for_each(|q| h.write_i32(q));
+        }
     }
 }
 
@@ -344,5 +378,35 @@ pub(crate) mod fx_vec_serde {
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Fx>, D::Error> {
         Ok(Vec::<i32>::deserialize(d)?.into_iter().map(Fx).collect())
+    }
+}
+
+mod sockets_serde {
+    use super::*;
+    type Tuple = (String, Option<u16>, [i32; 3], [i32; 4]);
+    pub fn serialize<S: Serializer>(v: &[Socket3d], s: S) -> Result<S::Ok, S::Error> {
+        let items: Vec<Tuple> = v
+            .iter()
+            .map(|k| {
+                (
+                    k.name.clone(),
+                    k.bone,
+                    [k.local_pos.x.0, k.local_pos.y.0, k.local_pos.z.0],
+                    k.local_rot.components_q30(),
+                )
+            })
+            .collect();
+        items.serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Socket3d>, D::Error> {
+        Ok(Vec::<Tuple>::deserialize(d)?
+            .into_iter()
+            .map(|(name, bone, p, q)| Socket3d {
+                name,
+                bone,
+                local_pos: Vec3Fx::new(Fx(p[0]), Fx(p[1]), Fx(p[2])),
+                local_rot: QuatFx::from_q30_normalized(q[0], q[1], q[2], q[3]),
+            })
+            .collect())
     }
 }

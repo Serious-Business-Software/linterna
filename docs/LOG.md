@@ -13811,6 +13811,20 @@ Results: `cargo test -p skel3d --locked`, `cargo clippy -p skel3d --all-targets 
 
 Gate flags: none.
 
+### [K3-5a1] Add DrawList3d skin/morph arena slices and SkeletonData3d sockets
+Plan: add `DrawSlice3d`, `DrawItem3d::SkinnedMesh`, and `DrawList3d::{alloc_skin_pose, alloc_morphs, skin_slice, morph_slice}` in `crates/game/src/d3/draw.rs`; store, serialize, and hash `Socket3d` definitions (`with_sockets`, `sockets`, `socket`) in `crates/skel3d/src/data.rs`; expose `Pose3dEval::world_trs` as `pub(crate)` in `crates/skel3d/src/ik.rs`; and add `crates/skel3d/tests/draw_slices_and_sockets.rs`.
+
+Files:
+- `crates/game/src/d3/draw.rs`
+- `crates/skel3d/src/{data.rs,ik.rs}`
+- `crates/skel3d/tests/draw_slices_and_sockets.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p skel3d --test draw_slices_and_sockets --locked` failed (`RED_EXIT=101`: `with_sockets`, `SkinnedMesh`, `alloc_skin_pose`, `alloc_morphs` missing) on `0bf79f2c`.
+Results: `cargo test -p skel3d -p game --locked`, `cargo clippy -p skel3d -p game -p scene3d -p render_core -p agent --all-targets -- -D warnings`, `cargo check -p skel3d -p game --target wasm32-unknown-unknown --locked`, `cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `0bf79f2c` is 125 changed lines (`draw.rs`: +53/-2, `data.rs`: +66/-2, `ik.rs`: +1/-1).
+
+Gate flags: none.
+
 
 
 
