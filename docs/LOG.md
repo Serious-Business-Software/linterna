@@ -13173,6 +13173,18 @@ Results: `cargo test -p assets3d --locked` (`15 passed; 0 failed`), `cargo test 
 
 Gate flags: none.
 
+### [A3-4b] Assemble ModelAsset3d from GLB bytes
+
+Implemented `ModelAsset3d::from_glb_bytes` and `from_glb_bytes_with_options` in `crates/assets3d`:
+- `crates/assets3d/src/model.rs` & `crates/assets3d/src/lib.rs`: added `ModelAsset3d` assembling `sim`, visual `SubmeshAsset3d`s (matched equipment groups, materials, bone palettes, morph targets, and `build_submesh_vertices`), `materials`, `textures`, `skins`, `clips`, and SHA-256 `fingerprint`.
+- `crates/assets3d/tests/model_assemble.rs`: tests assembling a skinned, animated `.glb` into `ModelAsset3d` with deterministic `fingerprint`, `SubmeshAsset3d` attributes/indices, and `skins`/`clips`.
+
+Red check before implementation on `d4630ffd`: `cargo test -p assets3d --test model_assemble` failed on missing `ModelAsset3d`.
+
+Results: `cargo test -p assets3d --locked` (`16 passed; 0 failed` across 12 integration test binaries), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `d4630ffd` is 144 changed lines (`model.rs` +142, `lib.rs` +2), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 
