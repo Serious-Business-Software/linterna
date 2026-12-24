@@ -1,0 +1,239 @@
+use crate::types::*;
+use fixed::{Aabb3, Affine3, Fx, QuatFx, Vec3Fx};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BodyRecord {
+    pub(crate) kind: BodyKind3d,
+    pub(crate) pose: Pose3,
+    pub(crate) prev_pose: Pose3,
+    pub(crate) velocity: Velocity3,
+    pub(crate) sleeping: bool,
+    pub(crate) colliders: Vec<Collider3dId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ColliderRecord {
+    pub(crate) def: Collider3dDef,
+    pub(crate) world_aabb: Aabb3,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContactPoint3 {
+    pub point: Vec3Fx,
+    pub depth: Fx,
+    pub normal_impulse: Fx,
+    pub tangent_impulse: [Fx; 2],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Manifold3 {
+    pub a: Collider3dId,
+    pub b: Collider3dId,
+    pub body_a: Body3dId,
+    pub body_b: Body3dId,
+    pub normal: Vec3Fx,
+    pub friction: Fx,
+    pub restitution: Fx,
+    pub is_sensor: bool,
+    pub points: Vec<ContactPoint3>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FixedPhysics3d {
+    pub(crate) cfg: Physics3dConfig,
+    pub(crate) next_body: u64,
+    pub(crate) next_collider: u64,
+    pub(crate) bodies: BTreeMap<Body3dId, BodyRecord>,
+    pub(crate) colliders: BTreeMap<Collider3dId, ColliderRecord>,
+    pub(crate) manifolds: BTreeMap<(Collider3dId, Collider3dId), Manifold3>,
+}
+
+impl FixedPhysics3d {
+    pub fn new(cfg: Physics3dConfig) -> Self {
+        assert!(cfg.validate().is_ok(), "invalid Physics3dConfig");
+        Self {
+            cfg,
+            next_body: 1,
+            next_collider: 1,
+            bodies: BTreeMap::new(),
+            colliders: BTreeMap::new(),
+            manifolds: BTreeMap::new(),
+        }
+    }
+
+    pub fn config(&self) -> &Physics3dConfig {
+        &self.cfg
+    }
+
+    pub fn manifolds(&self) -> &BTreeMap<(Collider3dId, Collider3dId), Manifold3> {
+        &self.manifolds
+    }
+
+    pub fn add_body(&mut self, mut def: Body3dDef) -> Body3dId {
+        def.pose.position = def.pose.position.rebase();
+        let id = Body3dId(self.next_body);
+        self.next_body += 1;
+        self.bodies.insert(
+            id,
+            BodyRecord {
+                kind: def.kind,
+                pose: def.pose,
+                prev_pose: def.pose,
+                velocity: def.velocity,
+                sleeping: false,
+                colliders: Vec::new(),
+            },
+        );
+        id
+    }
+
+    pub fn remove_body(&mut self, id: Body3dId) -> bool {
+        let Some(rec) = self.bodies.remove(&id) else {
+            return false;
+        };
+        for cid in rec.colliders {
+            self.colliders.remove(&cid);
+            self.manifolds.retain(|&(a, b), _| a != cid && b != cid);
+        }
+        true
+    }
+
+    pub fn add_collider(&mut self, def: Collider3dDef) -> Option<Collider3dId> {
+        let (pos, rot) = self.collider_pose(&self.bodies.get(&def.body)?.pose, &def);
+        let world_aabb = shape_bounds(&def.shape, pos, rot);
+        let cid = Collider3dId(self.next_collider);
+        self.next_collider += 1;
+        self.bodies.get_mut(&def.body)?.colliders.push(cid);
+        self.colliders
+            .insert(cid, ColliderRecord { def, world_aabb });
+        Some(cid)
+    }
+
+    pub fn body_state(&self, id: Body3dId) -> Option<Body3dState> {
+        self.bodies.get(&id).map(|b| Body3dState {
+            pose: b.pose,
+            velocity: b.velocity,
+            sleeping: b.sleeping,
+        })
+    }
+
+    pub fn set_body_velocity(&mut self, id: Body3dId, vel: Velocity3) -> bool {
+        let Some(b) = self.bodies.get_mut(&id) else {
+            return false;
+        };
+        b.velocity = vel;
+        b.sleeping = false;
+        true
+    }
+
+    pub fn set_kinematic_target(&mut self, id: Body3dId, target: Pose3) -> bool {
+        let Some(b) = self.bodies.get_mut(&id) else {
+            return false;
+        };
+        b.prev_pose = b.pose;
+        b.pose = Pose3 {
+            position: target.position.rebase(),
+            rotation: target.rotation,
+        };
+        b.sleeping = false;
+        let cids = b.colliders.clone();
+        let pose = b.pose;
+        for cid in cids {
+            if let Some(c) = self.colliders.get_mut(&cid) {
+                let pos = self
+                    .cfg
+                    .origin
+                    .delta_to(pose.position)
+                    .add_sat(pose.rotation.rotate(c.def.local_pos));
+                c.world_aabb = shape_bounds(&c.def.shape, pos, pose.rotation.mul(c.def.local_rot));
+            }
+        }
+        true
+    }
+
+    pub fn body_frame_displacement(&self, id: Body3dId) -> Vec3Fx {
+        self.bodies.get(&id).map_or(Vec3Fx::ZERO, |b| {
+            b.prev_pose.position.delta_to(b.pose.position)
+        })
+    }
+
+    pub fn broadphase_pairs(&self) -> Vec<(Collider3dId, Collider3dId)> {
+        let cell_raw = i64::from(Fx::from_int(4).0);
+        let mut grid: BTreeMap<[i32; 3], Vec<Collider3dId>> = BTreeMap::new();
+        let mut large: Vec<Collider3dId> = Vec::new();
+        for (&cid, cr) in &self.colliders {
+            let b = cr.world_aabb;
+            let min_c =
+                [b.min.x, b.min.y, b.min.z].map(|v| i64::from(v.0).div_euclid(cell_raw) as i32);
+            let max_c =
+                [b.max.x, b.max.y, b.max.z].map(|v| i64::from(v.0).div_euclid(cell_raw) as i32);
+            let span: i64 = (0..3)
+                .map(|i| i64::from(max_c[i]) - i64::from(min_c[i]) + 1)
+                .product();
+            if span > 64 {
+                large.push(cid);
+                continue;
+            }
+            for cx in min_c[0]..=max_c[0] {
+                for cy in min_c[1]..=max_c[1] {
+                    for cz in min_c[2]..=max_c[2] {
+                        grid.entry([cx, cy, cz]).or_default().push(cid);
+                    }
+                }
+            }
+        }
+        let mut pairs: BTreeSet<(Collider3dId, Collider3dId)> = BTreeSet::new();
+        let mut try_pair = |x: Collider3dId, y: Collider3dId| {
+            let (a, b) = if x < y { (x, y) } else { (y, x) };
+            if a == b {
+                return;
+            }
+            let (ca, cb) = (&self.colliders[&a], &self.colliders[&b]);
+            if ca.def.body == cb.def.body
+                || !ca.def.filter.allows(cb.def.filter)
+                || !ca.world_aabb.overlaps(cb.world_aabb)
+            {
+                return;
+            }
+            let (ba, bb) = (&self.bodies[&ca.def.body], &self.bodies[&cb.def.body]);
+            let any_dyn = matches!(ba.kind, BodyKind3d::Dynamic { .. })
+                || matches!(bb.kind, BodyKind3d::Dynamic { .. });
+            if any_dyn || ca.def.is_sensor || cb.def.is_sensor {
+                pairs.insert((a, b));
+            }
+        };
+        for bucket in grid.values() {
+            for i in 0..bucket.len() {
+                for j in (i + 1)..bucket.len() {
+                    try_pair(bucket[i], bucket[j]);
+                }
+            }
+        }
+        for &lc in &large {
+            for &cid in self.colliders.keys() {
+                try_pair(lc, cid);
+            }
+        }
+        pairs.into_iter().collect()
+    }
+
+    pub(crate) fn collider_pose(&self, bp: &Pose3, def: &Collider3dDef) -> (Vec3Fx, QuatFx) {
+        (
+            self.cfg
+                .origin
+                .delta_to(bp.position)
+                .add_sat(bp.rotation.rotate(def.local_pos)),
+            bp.rotation.mul(def.local_rot),
+        )
+    }
+}
+
+pub(crate) fn shape_bounds(s: &ColliderShape3d, pos: Vec3Fx, rot: QuatFx) -> Aabb3 {
+    let local = match s {
+        ColliderShape3d::Convex(c) => c.local_aabb(),
+        ColliderShape3d::TriMesh(m) => m.bounds(),
+        ColliderShape3d::HeightField(h) => h.bounds(),
+    };
+    local.transformed_bounds(Affine3::from_trs(pos, rot, Vec3Fx::ONE))
+}

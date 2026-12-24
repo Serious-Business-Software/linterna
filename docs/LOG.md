@@ -13505,3 +13505,16 @@ Checks: red check confirmed `cargo test -p physics3d --test conformance_contract
 Results: `cargo test -p physics3d --locked` (2 integration tests passed: `conformance_contract`, `trait_seam`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `6c894d5d` is 107 changed lines (`conformance.rs`: 106, `lib.rs`: +1), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
 
 Gate flags: none.
+
+### [P3-7a] Add FixedPhysics3d deterministic world storage and spatial-hash broadphase
+Plan: add `crates/physics3d/src/world.rs` (`FixedPhysics3d` deterministic `BTreeMap` body/collider storage, kinematic `body_frame_displacement`, and spatial-hash `broadphase_pairs`), export `ContactPoint3`, `FixedPhysics3d`, and `Manifold3` in `crates/physics3d/src/lib.rs`, and add `crates/physics3d/tests/world_storage_broadphase.rs`. (Split `[P3-7b]` adds sorted narrowphase contact manifold collection to stay under the 300-line step limit.)
+
+Files:
+- `crates/physics3d/src/{world.rs,lib.rs}`
+- `crates/physics3d/tests/world_storage_broadphase.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p physics3d --test world_storage_broadphase --locked` failed (`E0432`) on `8fad0a63` before adding `world.rs`.
+Results: `cargo test -p physics3d --locked` (3 integration tests passed: `conformance_contract`, `trait_seam`, `world_storage_broadphase`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p physics3d --target wasm32-unknown-unknown --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `8fad0a63` is 241 changed lines (`world.rs`: 239, `lib.rs`: +2), with zero `f32`/`f64` or `macro_rules!` in `crates/physics3d/src`.
+
+Gate flags: none.

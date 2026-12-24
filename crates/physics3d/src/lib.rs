@@ -3,6 +3,8 @@
 pub mod backend;
 pub mod conformance;
 pub mod types;
+pub mod world;
 
 pub use backend::Physics3dBackend;
 pub use types::*;
+pub use world::{ContactPoint3, FixedPhysics3d, Manifold3};
