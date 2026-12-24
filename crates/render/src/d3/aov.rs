@@ -289,8 +289,8 @@ impl Renderer3d {
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =
                             (model, normal_cols, [r, g, b, 1.0]);
+                        jobs.push((draws.len() as u32, shape, inst.material.double_sided));
                         draws.push(du);
-                        jobs.push((shape, inst.material.double_sided));
                     }
                     DrawKind3d::Mesh { mesh, submesh } => {
                         if let Some(cm) = self.model_cache.get(mesh) {
@@ -374,10 +374,10 @@ impl Renderer3d {
                 });
                 set_vp(&mut p, f3d.viewport_px);
                 p.set_bind_group(0, &self.frame_group, &[]);
-                for (i, (shape, dbl)) in jobs.iter().enumerate() {
-                    let mesh = &self.primitives[shape];
-                    p.set_pipeline([&ap.solid_cull, &ap.solid_nocull][usize::from(*dbl)]);
-                    p.set_bind_group(1, &self.draw_group, &[i as u32 * DRAW_STRIDE as u32]);
+                for &(di, shape, dbl) in &jobs {
+                    let mesh = &self.primitives[&shape];
+                    p.set_pipeline([&ap.solid_cull, &ap.solid_nocull][usize::from(dbl)]);
+                    p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
                     p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                     p.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                     p.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -395,9 +395,9 @@ impl Renderer3d {
                 }
                 if pass_kind == P::Wireframe {
                     p.set_pipeline(&ap.wire);
-                    for (i, (shape, _)) in jobs.iter().enumerate() {
-                        let mesh = &self.primitives[shape];
-                        p.set_bind_group(1, &self.draw_group, &[i as u32 * DRAW_STRIDE as u32]);
+                    for &(di, shape, _) in &jobs {
+                        let mesh = &self.primitives[&shape];
+                        p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
                         p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                         p.set_index_buffer(mesh.edge_buffer.slice(..), wgpu::IndexFormat::Uint16);
                         p.draw_indexed(0..mesh.edge_count, 0, 0..1);

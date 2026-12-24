@@ -13357,6 +13357,21 @@ Results: `cargo test -p assets3d -p scene3d -p samples --features d3 --locked` (
 
 Gate flags: none.
 
+### [A3-F2] Fix AOV primitive uniform buffer offset after preceding Mesh draws
+Plan: store the shared `draws.len() as u32` uniform index inside `jobs: Vec<(u32, Primitive3d, bool)>` in `Renderer3d::render_aov` (`crates/render/src/d3/aov.rs`) and bind `di * DRAW_STRIDE as u32` in both the solid AOV pass and wireframe pass, plus add `crates/render/tests/d3_mesh_aov_gate2_fix.rs`.
+
+Files:
+- `crates/render/src/d3/aov.rs`
+- `crates/render/tests/d3_mesh_aov_gate2_fix.rs`
+- `crates/render/tests/suite/main.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `d3_mesh_aov_gate2_fix` failed fast (`0.16s`, `expected right-half Primitive object id 20 pixels >= 50, got 0`) on `2d10124f` before fixing `aov.rs`.
+Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -p render --features d3 --locked` (`488 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p render --no-default-features --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `2d10124f` is 16 changed lines (`aov.rs` +8/-8), with zero `macro_rules!`.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_mesh_aov_gate2_fix.rs`.
+
+
 
 
 
