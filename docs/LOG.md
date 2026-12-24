@@ -13260,6 +13260,25 @@ Results: `cargo test -p devtools --locked` (`99 passed; 0 failed`), `cargo test 
 
 Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`.
 
+### [A3-7a] Add portable textured PBR shader, 72-byte model vertex layout, and optional assets3d dep
+Plan: split Track 4 Task 8 into `[A3-7a]` (shader, vertex layout, texture upload helpers, uniform UV/material slots, optional `assets3d` dep under `render/d3`) and `[A3-7b]` (`ModelPipelines`, lazy `ModelCache3d`, and `Renderer3d` / `AovPipelines` rendering). Add `crates/render/src/d3/pbr_textured.wgsl`, `crates/render/src/d3/models.rs`, and `DrawUniform3d` UV/flag fields in `crates/render/src/d3/pipelines.rs`.
+
+Files:
+- `Cargo.lock`
+- `crates/render/Cargo.toml`
+- `crates/render/src/d3/mod.rs`
+- `crates/render/src/d3/models.rs`
+- `crates/render/src/d3/pbr_textured.wgsl`
+- `crates/render/src/d3/pipelines.rs`
+- `crates/render/tests/d3_model_cache_wgsl.rs`
+- `crates/render/tests/suite/main.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p render --features d3 --test render_tests -- d3_model_cache_wgsl::` failed on `641d70fb` with unresolved `PBR_TEXTURED_WGSL` and `model_vertex_layout_3d`.
+Results: `cargo test -p render --locked` (`467 passed; 0 failed`), `cargo test -p render --features d3 --locked` (`483 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo check -p render --no-default-features`, `cargo check -p render_core --no-default-features`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` + `.wgsl` diff vs `641d70fb` is 242 changed lines (`models.rs` +84, `pbr_textured.wgsl` +116, `pipelines.rs` +35/-3, `mod.rs` +3/-1), with zero `macro_rules!`.
+
+Gate flags: `--allow-protected-edits crates/render/Cargo.toml --allow-protected-edits crates/render/tests/d3_model_cache_wgsl.rs`.
+
 
 
 

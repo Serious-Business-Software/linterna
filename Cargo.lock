@@ -3249,6 +3249,7 @@ name = "render"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "assets3d",
  "bytemuck",
  "fixed",
  "game",

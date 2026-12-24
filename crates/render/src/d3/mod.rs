@@ -1,9 +1,11 @@
 //! 3D wgpu rendering state, pipelines, and frame draw recording.
 
 pub mod aov;
+pub mod models;
 pub mod pipelines;
 pub mod terrain;
 pub use aov::*;
+pub use models::*;
 pub use pipelines::*;
 
 use crate::gpu::Gpu;
@@ -214,7 +216,7 @@ impl Renderer3d {
                 base_color: [br, bg, bb, byte(m.base_color.rgba().a)],
                 emissive: [er * es, eg * es, eb * es, 0.0],
                 params: [byte(m.roughness), byte(m.metallic), 0.5, sh],
-                _pad: [[0.0; 4]; 6],
+                ..DrawUniform3d::zeroed()
             });
             Some((idx, shape, m.double_sided, inst.cast_shadows))
         };

@@ -74,6 +74,8 @@ mod d3_billboard_25d;
 mod d3_hud_and_aovs;
 #[path = "../d3_hud_overlay.rs"]
 mod d3_hud_overlay;
+#[path = "../d3_model_cache_wgsl.rs"]
+mod d3_model_cache_wgsl;
 #[path = "../d3_pbr_and_toon.rs"]
 mod d3_pbr_and_toon;
 #[path = "../d3_pipeline_init.rs"]

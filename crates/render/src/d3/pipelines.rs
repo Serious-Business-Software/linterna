@@ -49,7 +49,10 @@ pub struct DrawUniform3d {
     pub base_color: [f32; 4],
     pub emissive: [f32; 4],
     pub params: [f32; 4],
-    pub _pad: [[f32; 4]; 6],
+    pub uv_mat: [f32; 4],
+    pub uv_off: [f32; 4],
+    pub tex_flags: [f32; 4],
+    pub _pad: [[f32; 4]; 3],
 }
 pub struct GpuMesh3d {
     pub vertex_buffer: Buffer,
@@ -485,6 +488,15 @@ fn make_shadow_pipe(
     layout: &PipelineLayout,
     shader: &wgpu::ShaderModule,
 ) -> wgpu::RenderPipeline {
+    make_shadow_pipe_v(dev, layout, shader, vertex_layout_3d())
+}
+
+pub fn make_shadow_pipe_v(
+    dev: &wgpu::Device,
+    layout: &PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    vb: wgpu::VertexBufferLayout<'static>,
+) -> wgpu::RenderPipeline {
     let ds = wgpu::DepthStencilState {
         format: TextureFormat::Depth24Plus,
         depth_write_enabled: Some(true),
@@ -496,7 +508,7 @@ fn make_shadow_pipe(
             clamp: 0.0,
         },
     };
-    let buffers = [Some(vertex_layout_3d())];
+    let buffers = [Some(vb)];
     dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("d3_shadow"),
         layout: Some(layout),
@@ -564,6 +576,26 @@ fn make_solid_pipeline(
     cull_mode: Option<wgpu::Face>,
     blend: bool,
 ) -> wgpu::RenderPipeline {
+    make_solid_pipeline_v(
+        dev,
+        layout,
+        shader,
+        format,
+        cull_mode,
+        blend,
+        vertex_layout_3d(),
+    )
+}
+
+pub fn make_solid_pipeline_v(
+    dev: &wgpu::Device,
+    layout: &PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: TextureFormat,
+    cull_mode: Option<wgpu::Face>,
+    blend: bool,
+    vb: wgpu::VertexBufferLayout<'static>,
+) -> wgpu::RenderPipeline {
     let depth = wgpu::DepthStencilState {
         format: TextureFormat::Depth24Plus,
         depth_write_enabled: Some(!blend),
@@ -576,7 +608,7 @@ fn make_solid_pipeline(
         blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
         write_mask: wgpu::ColorWrites::ALL,
     };
-    let (buffers, targets) = ([Some(vertex_layout_3d())], [Some(target)]);
+    let (buffers, targets) = ([Some(vb)], [Some(target)]);
     dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("d3_solid"),
         layout: Some(layout),
