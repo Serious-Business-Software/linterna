@@ -3,6 +3,7 @@
 //! no clock and no game type.
 #![forbid(unsafe_code)]
 
+mod caller;
 mod check;
 mod decimal;
 mod disk;
@@ -18,6 +19,7 @@ mod steps;
 mod typed;
 mod window;
 
+pub use caller::{Answer, Caller};
 pub use check::check_name;
 pub use decimal::Dec;
 pub use disk::{ApplyError, Conflict};

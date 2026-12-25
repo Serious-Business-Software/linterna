@@ -19,6 +19,26 @@ pub enum ToolsError {
     /// The file or folder at fault, and why.
     #[error("{0}: {1}")]
     File(String, String),
+    #[error("{}", no_window(.game, *.saved))]
+    NoWindow {
+        game: String,
+        /// Whether the tool given was saved for the next window.
+        saved: bool,
+    },
+    #[error("several windows are open, so name one as \"window\": {}", .0.join(", "))]
+    Windows(Vec<String>),
+    #[error("no live window of this tool's game is named {0:?}")]
+    NotLive(String),
+    #[error("no window has been asked for the tool {0:?}")]
+    NoResult(String),
+}
+
+fn no_window(game: &str, saved: bool) -> String {
+    let saved = if saved { "The tool is saved. " } else { "" };
+    format!(
+        "no window of {game:?} takes tools. {saved}Start a debug build of the game that has Play::tools and \
+         Play::config_file, then open the tool again or press F7"
+    )
 }
 
 impl ToolsError {

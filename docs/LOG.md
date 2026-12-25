@@ -14483,3 +14483,16 @@ Choices: the contract has the window rename the waiting tool file into place. It
 Results: `cargo test -p tools --locked` (96 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 265 lines.
 
 Gate flags: none.
+
+### [OT-5d] Asking a window for a tool
+Plan: the caller's end of the mailbox (on-demand tools contract, rules 18 to 21), which the agent command of OT-6 will use. `tools::Caller` asks the one live window of a tool's game, or the one named, to open or close a tool, and reads its result. With no live window a given tool is saved and the error says how to start one; several are an error that lists them. A result is `requested` while a request waits, so right after a reopen it is not the last run's, and a tool that was open in a window that died is `closed`.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/mailbox.rs` (`open_edit_apply_and_result`), which failed on the parent with E0432.
+
+Conformance: test 9.
+
+Results: `cargo test -p tools --locked` (110 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 233 lines.
+
+Gate flags: none.
