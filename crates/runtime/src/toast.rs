@@ -49,6 +49,17 @@ impl Toasts {
             .extend(achievements.into_iter().map(Toast::Unlocked));
     }
 
+    /// Queues a toast for each of the achievements `G` just unlocked, unless it announces them itself
+    /// (`Game::ACHIEVEMENT_TOASTS`).
+    pub fn push_unlocked<G: game::Game>(
+        &mut self,
+        achievements: impl IntoIterator<Item = &'static Achievement>,
+    ) {
+        if G::ACHIEVEMENT_TOASTS {
+            self.push_all(achievements);
+        }
+    }
+
     /// Passes `ns` of play: the showing toast ends once it has shown for [`SHOW_NS`], and the next one starts.
     pub fn advance(&mut self, ns: u64) {
         if self.queue.is_empty() {

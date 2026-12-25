@@ -14732,3 +14732,14 @@ First failing test: `crates/build_web/tests/wrapper_3d.rs`.
 Results: `cargo test -p build_web --locked` passed. A small 3D game built with `cargo xtask release` drew its 3D world in a real browser with no console errors.
 
 Gate flags: none.
+
+### [R12-2] A game can announce its own achievements
+Plan: `Game::ACHIEVEMENT_TOASTS`, true by default. A game that draws its own banner sets it to false, and the window and web runners then queue no achievement toast. Saves and other messages still show, and achievements are kept either way.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/achievement_toasts_off.rs`.
+
+Results: `cargo test -p runtime --locked --test achievement_toasts_off --test progress_toast` passed.
+
+Gate flags: none.

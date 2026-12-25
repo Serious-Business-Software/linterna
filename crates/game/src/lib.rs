@@ -141,6 +141,10 @@ pub trait Game: Sized {
     /// The virtual screen `Space::Screen` draws on and how hosts place it (E5): [`Screen::LANDSCAPE`] by default,
     /// or [`Screen::PORTRAIT`] for a portrait frame. Sessions, hashing and replays never read it.
     const SCREEN: Screen = Screen::LANDSCAPE;
+    /// Whether the window and the web player show their own small toast when an achievement unlocks: true by default.
+    /// A game that announces its achievements itself sets it to false; they are kept all the same. Sessions, hashing
+    /// and replays never read it.
+    const ACHIEVEMENT_TOASTS: bool = true;
     /// Whether F3 shows and hides the debug overlay in the desktop window and the web player: true by default. A
     /// game that uses F3 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
     const DEBUG_OVERLAY_KEY: bool = true;

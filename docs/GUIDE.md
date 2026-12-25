@@ -1,6 +1,6 @@
 # Make your first Linterna game
 
-Linterna is a deterministic 2D engine: the same config, seed and inputs always produce the same game, tick for tick, on every machine. That makes games easy to test, replay and hand to an agent. This guide gets a game on screen and under test.
+Linterna is a deterministic 2D and 3D engine: the same config, seed and inputs always produce the same game, tick for tick, on every machine. That makes games easy to test, replay and hand to an agent. This guide gets a game on screen and under test.
 
 ## Try the samples
 
@@ -688,7 +688,7 @@ impl Game for CoinRush {
 
 `ctx.record.progress(id)` gives an achievement's progress for a bar. A game that does not override `draw_with` draws exactly as before. Under `Shell`, the game's `draw_with` gets the record while it plays.
 
-The toast shows "Achievement unlocked" and the title at the top centre for three seconds, one at a time, drawn over the game like the debug overlay. A host of its own can do the same with `linterna::runtime::progress::ProgressKeeper`: `after_tick(session.events())` after each step, then `take_unlocked()` for the toasts, and `progress()` for the record (`is_unlocked`, `progress`, `scores`).
+The toast shows "Achievement unlocked" and the title at the top centre for three seconds, one at a time, drawn over the game like the debug overlay. It is small and plain, so a game with a look of its own can set `const ACHIEVEMENT_TOASTS: bool = false` on its `Game` and draw a banner itself; achievements are kept either way. A host of its own can do the same with `linterna::runtime::progress::ProgressKeeper`: `after_tick(session.events())` after each step, then `take_unlocked()` for the toasts, and `progress()` for the record (`is_unlocked`, `progress`, `scores`).
 
 ## Daily runs, saved profiles and fresh sessions
 
@@ -1818,7 +1818,7 @@ To work on the engine and a game together, copy the game's `.cargo/local-engine.
 
 ## 2.5D and 3D games
 
-Linterna's `Game` trait stays single and deterministic for 2.5D and 3D games. Keep all simulation in fixed point (`Vec3Fx`, `QuatFx`, `WorldPos3`) and enable only the opt-in 3D crates your game needs (`linterna` features `d3`, `physics3d`, `skel3d`, `nav3d`).
+Linterna's `Game` trait stays single and deterministic for 2.5D and 3D games. Keep all simulation in fixed point (`Vec3Fx`, `QuatFx`, `WorldPos3`) and enable only the opt-in 3D crates your game needs (`linterna` features `d3`, `physics3d`, `skel3d`, `nav3d`). A complete first game and a page on each part are in [docs/site/3d](site/3d/_index.md).
 
 - **Drawing and cameras:** Implement `Game::draw_3d` (pushing `DrawItem3d::Primitive`, `Mesh`, `SkinnedMesh`, `Billboard`, `Light`, `HeightField`, or `TileExtrusion` plus `Camera3d`, `Environment3d`, and `Tonemap3d::Agx` / `Aces`) alongside `Game::draw` for any 2D HUD. Pure 3D games can rely on the default no-op `Game::draw` and `Game::view`.
 - **3D pointer and look:** Return `Some(PointerMode3d::ViewPlane { viewport })` from `Game::pointer_3d` for aspect-scaled cursor ray-picking with `Camera3d::view_plane_ray`, or `Some(PointerMode3d::LockedLook)` with `LookTracker` for first-person / third-person look without rollback spin.

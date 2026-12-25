@@ -511,7 +511,7 @@ impl<G: Game> GameRunner<G> {
                 if let Err(e) = keeper.after_tick(self.live.session().events()) {
                     eprintln!("achievements and scores not saved: {e}");
                 }
-                self.toasts.push_all(keeper.take_unlocked());
+                self.toasts.push_unlocked::<G>(keeper.take_unlocked());
             }
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {

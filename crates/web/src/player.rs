@@ -690,7 +690,8 @@ impl<G: Game> Player<G> {
                     &format!("achievements and scores not saved: {e}").into(),
                 );
             }
-            self.toasts.push_all(self.progress.take_unlocked());
+            self.toasts
+                .push_unlocked::<G>(self.progress.take_unlocked());
             if let Some(audio) = self.audio.as_mut() {
                 let started = Instant::now();
                 if let Some(next) = G::audio_settings(self.live.session().state())
