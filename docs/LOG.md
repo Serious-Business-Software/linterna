@@ -14173,3 +14173,16 @@ First failing test: `crates/runtime/tests/config_watch_equal.rs` (`a_file_that_s
 Results: `cargo test -p runtime --locked` (454 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 27 lines.
 
 Gate flags: none.
+
+### [OT-3c] Live config edits, re-runs and restarts
+Plan: `LiveSession::edit_config` puts a finished edit into effect (rules 8 and 14 to 16). It opens a session on the new config, which is the check, and offers the config to `Game::retune` with a copy of the state. If the game takes it, the opened session goes on at the live tick with that state, and nothing but the session and the config changes. If not, the opened session runs the recorded inputs again, at least one tick and otherwise up to 8 ms a call of `advance_rerun`, on a clock the caller passes in, or takes over at tick 0 for one of the four reasons in `NoRerun`. `try_config` is the same without the re-run and the restart, for a control being dragged. `restart` starts again on the current config. The session before the first live edit is kept until `forget_before_edits`. The driver's `renew` gives a context the latest profile and save slots; `next_launch` now goes through it.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/live_edit_retune.rs` (`the_game_keeps_its_place_and_gets_the_new_value`), which failed on the parent with E0432 and E0599, as `live_edit_rerun.rs` did.
+
+Readings where the contract is silent: `LiveSession`'s config becomes the new one when the edit is accepted, so a session launched during a re-run starts on it; an edit back to the config the session runs on drops a re-run and changes nothing else; a refused edit leaves a re-run going; the re-run reads its inputs from the live session, so it stays right if the host seeks or steps that session meanwhile; only a host with a launch driver ends a re-run at `END_SESSION`, since without one the live game plays on past it, as `seek` has it; a restart lists the save slots anew, as a launch does; a profile the game refuses makes the edit a refused value and is not set aside.
+
+Results: `cargo test -p runtime --locked` (474 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 293 lines.
+
+Gate flags: none.

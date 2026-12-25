@@ -6,8 +6,11 @@ use fixed::StateHash;
 use game::launch::{END_SESSION, LaunchContext, PROFILE};
 use game::profile::ScopeRecorder;
 use game::session::{Session, SessionError};
-use game::{Game, Inputs};
+use game::{Event, Game, Inputs};
 use services::ServiceHost;
+
+mod edit;
+pub use edit::{LiveEdit, NoRerun, RERUN_MAX_TICKS, RERUN_SLICE};
 
 /// The session a host plays, with the launch driver that keeps its profile when the game uses launch contexts.
 pub struct LiveSession<G: Game, S, C> {
@@ -29,6 +32,15 @@ pub struct LiveSession<G: Game, S, C> {
     warnings: Vec<String>,
     /// The host services the game asks and hears from (HS); never in playback.
     services: Option<ServiceHost>,
+    /// The session before the first live edit, and the re-run in progress, always at or before the live tick.
+    before_edits: Option<Session<G>>,
+    rerun: Option<Session<G>>,
+}
+
+/// The entry of the next session, if this tick's events end this one.
+fn session_end(events: &[Event]) -> Option<u32> {
+    let end = events.iter().rev().find(|e| e.kind == END_SESSION);
+    end.map(|e| e.id)
 }
 
 impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
@@ -48,6 +60,8 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
             cycled: false,
             warnings: Vec::new(),
             services: None,
+            before_edits: None,
+            rerun: None,
         }
     }
 
@@ -238,7 +252,7 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         };
         match self.launch(entry) {
             Ok(session) => {
-                self.session = session;
+                (self.session, self.rerun) = (session, None);
                 (self.long_background, self.since_check, self.cycled) = (false, 0, true);
                 self.retell();
                 true
@@ -284,9 +298,7 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
             if events.iter().any(|e| e.kind == PROFILE) {
                 driver.save_profile(G::profile(self.session.state()));
             }
-            if let Some(end) = events.iter().rev().find(|e| e.kind == END_SESSION) {
-                self.pending = Some(end.id);
-            }
+            self.pending = session_end(events).or(self.pending);
         }
         hash
     }
@@ -300,9 +312,8 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         let old = std::mem::replace(&mut self.config, config);
         match self.launch(0) {
             Ok(session) => {
-                (self.session, self.pending, self.cycled) = (session, None, true);
-                (self.long_background, self.check_now, self.since_check) = (false, false, 0);
-                self.retell();
+                self.session = session;
+                self.restarted();
                 Ok(())
             }
             Err(e) => {
@@ -310,6 +321,13 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
                 Err(e)
             }
         }
+    }
+
+    /// The session was replaced: nothing of the old one is pending, and the host and the services hear of it.
+    fn restarted(&mut self) {
+        (self.pending, self.rerun, self.cycled) = (None, None, true);
+        (self.long_background, self.check_now, self.since_check) = (false, false, 0);
+        self.retell();
     }
 
     /// Replaces the session with one loaded from a save; later sessions start on its config (and, without a
@@ -334,9 +352,8 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
             self.seed = session.seed();
         }
         self.config = session.config_json().clone();
-        (self.session, self.pending, self.cycled) = (session, None, true);
-        (self.long_background, self.check_now, self.since_check) = (false, false, 0);
-        self.retell();
+        self.session = session;
+        self.restarted();
         Ok(())
     }
 
@@ -345,15 +362,12 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
     /// have left it.
     pub fn seek(&mut self, tick: u32) -> Result<StateHash, SessionError> {
         let hash = self.session.seek(tick)?;
+        if let Some(rerun) = self.rerun.as_mut().filter(|r| r.tick_index() > tick) {
+            rerun.seek(tick)?;
+        }
         self.retell();
         let live = self.driver.is_some() && !self.playback;
-        let ended = self
-            .session
-            .events()
-            .iter()
-            .rev()
-            .find(|e| e.kind == END_SESSION);
-        self.pending = ended.filter(|_| live).map(|e| e.id);
+        self.pending = session_end(self.session.events()).filter(|_| live);
         Ok(hash)
     }
 

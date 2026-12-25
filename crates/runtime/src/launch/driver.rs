@@ -161,14 +161,6 @@ impl<S: ProfileStore, C: HostClock> LaunchDriver<S, C> {
     /// The seed and context for the next session with `entry`. Retries a failed load (until the game has saved
     /// since) and a failed write first.
     pub fn next_launch(&mut self, entry: u32) -> (u32, LaunchContext) {
-        if self.saving == (Saving::LoadFailed { saved: false }) {
-            self.load();
-        }
-        if self.pending_write
-            && let Some(profile) = self.profile.clone()
-        {
-            self.write(&profile);
-        }
         let seed = match self.seeds {
             SeedPolicy::Fixed(seed) => seed,
             SeedPolicy::Entropy => self.clock.entropy(),
@@ -177,10 +169,27 @@ impl<S: ProfileStore, C: HostClock> LaunchDriver<S, C> {
             date: self.clock.today(),
             capabilities: self.capabilities,
             entry,
+            ..LaunchContext::default()
+        };
+        (seed, self.renew(context))
+    }
+
+    /// `context` with the latest profile and the save slots as they are now, for a session that starts again. Retries
+    /// as [`LaunchDriver::next_launch`] does.
+    pub fn renew(&mut self, context: LaunchContext) -> LaunchContext {
+        if self.saving == (Saving::LoadFailed { saved: false }) {
+            self.load();
+        }
+        if self.pending_write
+            && let Some(profile) = self.profile.clone()
+        {
+            self.write(&profile);
+        }
+        LaunchContext {
             profile: self.profile.clone(),
             saves: self.list_saves(),
-        };
-        (seed, context)
+            ..context
+        }
     }
 
     /// Lists the game's save slots in every later session's context (`LaunchContext::saves`), read when each
