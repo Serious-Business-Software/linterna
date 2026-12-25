@@ -26,6 +26,8 @@ mod dodge_content;
 mod garden;
 #[path = "../platformer.rs"]
 mod platformer;
+#[path = "../platformer_retune.rs"]
+mod platformer_retune;
 #[path = "../portrait_ui_matches_goldens.rs"]
 mod portrait_ui_matches_goldens;
 #[path = "../repro_from_bug_reports.rs"]

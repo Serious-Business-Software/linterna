@@ -14679,3 +14679,14 @@ First failing test: `crates/agent/tests/tool_fields.rs` (`a_field_the_action_doe
 Results: `cargo test -p agent -p app --locked` (468 passed), `cargo clippy -p agent -p app --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 36 lines.
 
 Gate flags: none.
+
+### [OT-7a] The platformer takes new tuning while it runs
+Plan: the platformer has `Game::retune`, so a value dragged in a tool is felt in the next jump (on-demand tools contract, rule 14). It takes every config value and leaves the position, speed, coins, falls and ticks. `start` is read at `init` and after a fall, so a new one is where the next fall ends. `init` and `retune` refuse a config by one check, which names the field at fault: the old message named `gravity` whichever value was wrong, and a tool shows that message under the control. No hash, replay or default changes.
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/platformer_retune.rs` (`new_tuning_keeps_all_the_player_did_and_the_next_jump_has_it`), which failed on the parent, where the session runs again instead.
+
+Results: `cargo test -p samples --locked` (62 passed), `cargo clippy -p samples --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 52 lines.
+
+Gate flags: none.

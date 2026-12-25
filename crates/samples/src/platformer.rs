@@ -82,6 +82,29 @@ fn world(v: Vec2Fx) -> WorldPos {
     WorldPos::from_units(Fx::ZERO, Fx::ZERO) + v
 }
 
+/// Where the player starts, once `config` is known to be one the level can be played with.
+fn check(config: &PlatformerConfig) -> Result<Vec2Fx, ConfigError> {
+    let refuse = |field: &str, problem: &str| {
+        let (field, problem) = (field.into(), problem.into());
+        Err(ConfigError::Invalid { field, problem })
+    };
+    for (field, value) in [
+        ("gravity", config.gravity),
+        ("jump_speed", config.jump_speed),
+        ("run_speed", config.run_speed),
+        ("max_fall", config.max_fall),
+    ] {
+        if value <= Fx::ZERO {
+            return refuse(field, "must be more than 0");
+        }
+    }
+    let start = units(config.start[0], config.start[1]);
+    if SOLIDS.iter().any(|s| overlaps(start, s)) {
+        return refuse("start", "the start position is inside a solid box");
+    }
+    Ok(start)
+}
+
 pub struct Platformer;
 
 impl Game for Platformer {
@@ -92,25 +115,7 @@ impl Game for Platformer {
     const TICK_RATE: u32 = 60;
 
     fn init(config: &PlatformerConfig, _seed: u32) -> Result<PlatformerState, ConfigError> {
-        let positive = [
-            config.gravity,
-            config.jump_speed,
-            config.run_speed,
-            config.max_fall,
-        ];
-        if positive.iter().any(|v| *v <= Fx::ZERO) {
-            return Err(ConfigError::Invalid {
-                field: "gravity".into(),
-                problem: "gravity, jump_speed, run_speed and max_fall must be positive".into(),
-            });
-        }
-        let start = units(config.start[0], config.start[1]);
-        if SOLIDS.iter().any(|s| overlaps(start, s)) {
-            return Err(ConfigError::Invalid {
-                field: "start".into(),
-                problem: "the start position is inside a solid box".into(),
-            });
-        }
+        let start = check(config)?;
         Ok(PlatformerState {
             config: config.clone(),
             pos: start,
@@ -121,6 +126,15 @@ impl Game for Platformer {
             ticks: 0,
             facing_left: false,
         })
+    }
+
+    /// Takes every value, so that the next jump has the new tuning. `start` is where the next fall ends.
+    fn retune(state: &mut PlatformerState, config: &PlatformerConfig) -> bool {
+        if check(config).is_err() {
+            return false;
+        }
+        state.config = config.clone();
+        true
     }
 
     fn tick(state: &mut PlatformerState, inputs: &Inputs, _ctx: &mut TickCtx) {
