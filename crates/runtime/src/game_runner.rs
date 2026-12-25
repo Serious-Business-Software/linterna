@@ -11,7 +11,9 @@ use crate::gfx::Gfx;
 use crate::input::TextReport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
-use crate::input::{self, RunnerInput, TouchPad, TouchPhase, TouchPointer};
+use crate::input::{
+    self, MotionSampler, MouseTilt, RunnerInput, TouchPad, TouchPhase, TouchPointer,
+};
 use crate::launch::{DeviceClock, LaunchDriver, LiveSession, SlotProfile};
 use crate::overlay::{DebugOverlay, OverlayMeter, copy_frame};
 use crate::plans::Plans;
@@ -215,6 +217,10 @@ struct GameRunner<G: Game> {
     touch: TouchPad,
     /// The first finger as the pointer, for games whose `Game::TOUCH` makes a finger the pointer (M-31).
     pointer: TouchPointer,
+    /// How the phone is held and moved, for games with `Game::MOTION`.
+    motion: MotionSampler,
+    /// Its desktop stand-in, in development builds.
+    mouse_tilt: Option<MouseTilt>,
     /// The current draw list with the touch controls or the debug overlay added, rebuilt each frame they are shown.
     overlay: DrawList,
     /// Whether the debug overlay is shown, and its key.
@@ -425,6 +431,7 @@ impl<G: Game> GameRunner<G> {
         if clear_inputs {
             self.input.clear_controls();
         }
+        self.read_motion(elapsed_ns, clear_inputs || hold);
         self.ui.ingest(self.input.frame_events(), viewport);
         if clear_inputs {
             self.ui.clear_pointer();
@@ -475,6 +482,7 @@ impl<G: Game> GameRunner<G> {
             if std::mem::take(&mut self.resume_pending) {
                 live.players[0].buttons |= game::buttons::RESUMED;
             }
+            live.motion = self.motion.take();
             let cues = self.ui.tick_live(&mut self.live, &mut live);
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
@@ -1004,6 +1012,23 @@ impl<G: Game> GameRunner<G> {
         }
     }
 
+    /// Reads the motion sensor for a frame. Turning is dropped while the game is not taking input.
+    fn read_motion(&mut self, elapsed_ns: u64, dropped: bool) {
+        if let Some(tilt) = self.mouse_tilt.as_mut() {
+            for event in self.input.frame_events() {
+                if let input::HostEvent::Device(event) = event {
+                    tilt.event(event);
+                }
+            }
+            if let Some(reading) = tilt.reading(elapsed_ns as f32 / 1e9) {
+                self.motion.read(reading);
+            }
+        }
+        if dropped || !self.window_focused {
+            self.motion.drop_turning();
+        }
+    }
+
     /// Sends the rumbles the last tick asked for to the players' pads; on iOS a rumble for player one with no pad to
     /// take it becomes a tap of the phone's haptics (F-160).
     fn send_rumbles(&mut self) {
@@ -1051,6 +1076,7 @@ impl<G: Game> GameRunner<G> {
             rewind.close();
         }
         self.profiler.clear();
+        self.motion.drop_turning();
         self.restart_video();
         self.plans = Plans::new::<G>(self.live.session().state());
         self.redraw();
@@ -1106,6 +1132,7 @@ impl<G: Game> GameRunner<G> {
 
     /// The app is back: the background's length by this process's clock goes to the live session.
     fn came_back(&mut self) {
+        self.motion.drop_turning();
         if let Some(since) = self.background_since.take() {
             self.live.foregrounded(since.elapsed().as_secs());
         }
@@ -1623,6 +1650,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
         self.background_tick();
         self.left_foreground();
         self.suspended = true;
+        self.motion.stop();
         self.touch.release_all();
         self.pointer.release_all();
         #[cfg(target_os = "ios")]
@@ -2058,6 +2086,9 @@ fn play_configured<G: Game>(
             }
             touch
         },
+        motion: MotionSampler::default(),
+        mouse_tilt: (G::MOTION && cfg!(debug_assertions) && !mobile && opts.replay.is_none())
+            .then(MouseTilt::default),
         overlay: DrawList::default(),
         debug: DebugOverlay::for_game::<G>(opts.debug_overlay),
         meter: OverlayMeter::default(),

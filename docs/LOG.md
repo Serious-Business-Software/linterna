@@ -14849,3 +14849,14 @@ First failing test: `crates/game/tests/tilt_and_shake.rs`. On the parent it does
 Results: `cargo test -p game` passed, 7 tests of them new. The shake's threshold (one and a half g for about a fifth of a second) is a first guess that has not been felt on a phone.
 
 Gate flags: none.
+
+### [PH-3] Sensor readings become a tick's motion
+Plan: `runtime::input::MotionSampler` takes readings in the phone's own axes (`MotionReading`) and how the screen is turned (`ScreenTurn`), and gives one `Motion` a tick in the axes the player sees. Turning is added up, and the part too small to record waits for the next tick, so it does not depend on the frame rate. The way down changes only when a reading is more than three quarters of a step away, so a still phone records the same value. The runner asks it for each tick's motion and drops turning that no tick took while the console is open, a rewind is scrubbed, a tool holds the game or the window is not focused, and when the app comes back or a session starts. In a debug build on a desktop `MouseTilt` stands in for the sensor: holding Alt and moving the mouse tilts. No phone sensor is connected yet (PH-4 to PH-6).
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_motion_sampler.rs`. On the parent it does not compile: `runtime::input` has no `MotionSampler`, `MotionReading`, `ScreenTurn` or `MouseTilt`.
+
+Results: every `runtime` test binary passed, 583 tests, 12 of them new, and clippy is clean for the workspace. The tests cover the sampler and the stand-in as plain code. The few lines in the runner that call them have no test of their own, because the runner needs a window.
+
+Gate flags: none.
