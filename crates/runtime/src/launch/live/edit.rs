@@ -4,7 +4,7 @@
 
 use super::super::{HostClock, ProfileStore};
 use super::{LiveSession, session_end};
-use crate::config::same_config;
+use crate::config::{ConfigWatch, same_config};
 use game::Game;
 use game::launch::LaunchContext;
 use game::session::{Session, SessionError};
@@ -43,7 +43,25 @@ pub enum NoRerun {
     TooLong,
 }
 
+/// Why no tool opens on the running game (rule 17). An online match has no `LiveSession`, so no tool either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NoTools {
+    #[error("a recording is playing")]
+    Playback,
+    #[error("the game was started without a config file (Play::config_file)")]
+    NoConfigFile,
+}
+
 impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
+    /// Why a tool may not open, or `None` when it may. `watch` is the window's config file, if it has one.
+    pub fn no_tools(&self, watch: Option<&ConfigWatch>) -> Option<NoTools> {
+        if self.playback {
+            return Some(NoTools::Playback);
+        }
+        let file = watch.and_then(ConfigWatch::path);
+        file.is_none().then_some(NoTools::NoConfigFile)
+    }
+
     /// Tries `config` while a control is being dragged: `true` if the game took it with [`Game::retune`], and
     /// `false`, with nothing changed, if it does not retune. An error is the game's reason for refusing the config,
     /// and changes nothing.

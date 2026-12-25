@@ -75,7 +75,7 @@ Sources are written `key:<KeyCode>` (such as `key:KeyA`, `key:ArrowUp`, `key:Spa
 
 `linterna::play::<CoinRush>(config).action_map()` returns the bindings `run` will use as an `anyhow::Result<linterna::bindings::ActionMap>`, so a test can check them: `map.sources(0, Action::MoveLeft)` lists what moves player one left. `play` exists only with the default `window` feature, so a test that calls it must not use `--no-default-features`.
 
-`config_file` keeps the config in `coin_rush.json` (written from `Config::default()` if missing). Edit and save it while the window is open and the game restarts on the new numbers; a file that does not load is reported in the terminal and play goes on. `.saves()` turns on progress saves for a game that implements `linterna::saves::SaveGame`, which the starter does, with F5 to quick-save and F8 to quick-load.
+`config_file` keeps the config in `coin_rush.json` (written from `Config::default()` if missing). Edit and save it while the window is open and the game restarts on the new numbers; a file that does not load is reported in the terminal and play goes on. A file saved with the values the game already runs on restarts nothing. `.saves()` turns on progress saves for a game that implements `linterna::saves::SaveGame`, which the starter does, with F5 to quick-save and F8 to quick-load.
 
 ## Keys, buttons and Escape
 

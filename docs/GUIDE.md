@@ -58,7 +58,32 @@ Sources are written `key:<KeyCode>` (such as `key:KeyA`, `key:ArrowUp`, `key:Spa
 
 `linterna::play(config).action_map()` returns the bindings `run` will use, so a test can check them.
 
-`config_file` keeps the config in `coin_rush.json` (written from `Config::default()` if missing). Edit and save it while the window is open and the game restarts on the new numbers; a file that does not load is reported in the terminal and play goes on.
+`config_file` keeps the config in `coin_rush.json` (written from `Config::default()` if missing). Edit and save it while the window is open and the game restarts on the new numbers; a file that does not load is reported in the terminal and play goes on. A file saved with the values the game already runs on restarts nothing.
+
+### Tuning a running game
+
+A game's config is read when a session starts, so a config changed while the game runs needs a way in. `Game::retune` is that way: put the new tuning into the state and return `true`, and play goes on from the same tick with the new values.
+
+```rust
+impl Game for CoinRush {
+    // ...
+    fn retune(state: &mut State, config: &Config) -> bool {
+        state.speed = config.speed;
+        state.jump = config.jump;
+        true
+    }
+}
+```
+
+Without it (the default returns `false`) the engine plays the recorded inputs again from tick 0 on the new config, up to the tick you were at. The same inputs on new values can leave the player somewhere else: a higher jump lands on another ledge, and everything after it differs. So a game meant to be tuned by feel, one where you drag a value and want to feel the next jump, should implement `retune`.
+
+- Change only what the config tunes, and everything it tunes: speeds, forces, timers. Leave positions, scores and anything else the player did.
+- The config has already passed `init`, and `state` is a copy that is used only when you return `true`.
+- Return `false` when a change cannot be taken in halfway, such as another level size; the engine then runs the inputs again.
+- A session that was retuned holds no replay from tick 0, since its inputs were played on more than one config. Restart it to record one.
+- Inputs are not run again, and the game restarts at tick 0 instead, after a loaded save, a retune or a direct state edit, in a game with host services, and past 36,000 ticks (ten minutes at 60 a second).
+
+The panel that edits a running game this way is still being built; `LiveSession::edit_config` in `linterna::runtime::launch` is what it calls. It will open with F7, and a game that uses F7 itself sets `const TOOLS_KEY: bool = false;`.
 
 ## Keys, buttons and Escape
 
@@ -764,7 +789,7 @@ impl SaveGame for CoinRush {
 
 The saves sit in `saves/slots` inside the game's data folder (`linterna::data_dir`), one `<slot>.json` each. A save replaces its file all at once (a temporary file, flushed, renamed over the old one, then the folder flushed), so a crash or a full disk mid-save leaves the previous save. Slot names are 1 to 40 lowercase letters, digits, `_` and `-`; names starting with `linterna-` are the engine's.
 
-Outside the window, `linterna::saves::Saves` keeps one game's slots in any `SaveStore`: `saves.save("slot-1", &session, now_ms)`, `saves.load("slot-1", snapshot_every)` (a `Session` at the saved tick), `saves.info`, `saves.list()` (every slot with its details, or why it cannot be read; a damaged save is listed, never hidden) and `saves.delete`. `linterna::saves::on_device::<G>()` is the window's folder; `MemoryStore` keeps them in memory for tests. A loaded session holds the ticks from its save on, so it cannot seek earlier or record a replay from tick 0 (`try_record` says so, and F9 refuses a bug report for it).
+Outside the window, `linterna::saves::Saves` keeps one game's slots in any `SaveStore`: `saves.save("slot-1", &session, now_ms)`, `saves.load("slot-1", snapshot_every)` (a `Session` at the saved tick), `saves.info`, `saves.list()` (every slot with its details, or why it cannot be read; a damaged save is listed, never hidden) and `saves.delete`. `linterna::saves::on_device::<G>()` is the window's folder; `MemoryStore` keeps them in memory for tests. A loaded session holds the ticks from its save on, so it cannot seek earlier or record a replay from tick 0 (`try_record` says so, and an F9 bug report of it has the state and the screenshot but no replay).
 
 When the state changes shape, old saves keep loading:
 

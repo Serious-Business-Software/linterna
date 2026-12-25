@@ -101,6 +101,11 @@ impl ConfigWatch {
         }
     }
 
+    /// The file watched, if there is one.
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.common.config.as_deref()
+    }
+
     /// `None` while the file is unchanged; otherwise the reloaded session, or why the new file does not load.
     pub fn poll<G: Game>(&mut self) -> Option<anyhow::Result<Session<G>>> {
         self.changed()?;

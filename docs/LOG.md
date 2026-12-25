@@ -14186,3 +14186,18 @@ Readings where the contract is silent: `LiveSession`'s config becomes the new on
 Results: `cargo test -p runtime --locked` (474 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 293 lines.
 
 Gate flags: none.
+
+### [OT-3d] Bug reports of resumed sessions, refused tools and the guide
+Plan: F9 on a session that went on from a live edit or a loaded save writes the state and the screenshot without a replay, and its README and `no-bundle.txt` say why (rule 16). `LiveSession::no_tools` says why a tool may not open (rule 17), and `ConfigWatch::path` gives the file. The guide has a section on `Game::retune` (rule 14), and three pages that described the old behaviour are corrected.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/bug_report_resumed.rs` (`a_live_edited_game_gets_its_report_without_a_replay`), which failed on the parent with E0432 and E0599.
+
+Contract against an existing test: `game_save_hook.rs` holds that `bug_report::write` refuses a game continued from a save, while rule 16 wants F9 to report one. Existing tests do not change, so `write` still refuses, for a caller that needs the replay, and the new `write_any`, which F9 uses, does not.
+
+Rule 17's online match: `runtime` plays none. Online play has its own windows with no `LiveSession`, so `NoTools` has no case for it.
+
+Results: `cargo test -p runtime --locked` (477 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 88 lines.
+
+Gate flags: none.

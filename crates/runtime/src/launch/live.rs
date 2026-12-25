@@ -10,7 +10,7 @@ use game::{Event, Game, Inputs};
 use services::ServiceHost;
 
 mod edit;
-pub use edit::{LiveEdit, NoRerun, RERUN_MAX_TICKS, RERUN_SLICE};
+pub use edit::{LiveEdit, NoRerun, NoTools, RERUN_MAX_TICKS, RERUN_SLICE};
 
 /// The session a host plays, with the launch driver that keeps its profile when the game uses launch contexts.
 pub struct LiveSession<G: Game, S, C> {

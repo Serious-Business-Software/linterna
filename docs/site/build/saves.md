@@ -118,7 +118,7 @@ Saves are plain JSON files in the data folder, keyed by the game's name and not 
 
 Deleting the game's data folder deletes its saves, profile and achievements.
 
-Outside the window, `linterna::saves::Saves` keeps one game's slots in any `SaveStore`: `saves.save("slot-1", &session, now_ms)`, `saves.load("slot-1", snapshot_every)` (a `Session` at the saved tick), `saves.info`, `saves.list()` (every slot with its details, or why it cannot be read; a damaged save is listed, never hidden) and `saves.delete`. `linterna::saves::on_device::<G>()` is the window's folder; `MemoryStore` keeps them in memory for tests. A loaded session holds the ticks from its save on, so it cannot seek earlier or record a replay from tick 0 (`try_record` says so, and F9 refuses a bug report for it).
+Outside the window, `linterna::saves::Saves` keeps one game's slots in any `SaveStore`: `saves.save("slot-1", &session, now_ms)`, `saves.load("slot-1", snapshot_every)` (a `Session` at the saved tick), `saves.info`, `saves.list()` (every slot with its details, or why it cannot be read; a damaged save is listed, never hidden) and `saves.delete`. `linterna::saves::on_device::<G>()` is the window's folder; `MemoryStore` keeps them in memory for tests. A loaded session holds the ticks from its save on, so it cannot seek earlier or record a replay from tick 0 (`try_record` says so, and an F9 bug report of it has the state and the screenshot but no replay).
 
 When the state changes shape, old saves keep loading:
 
