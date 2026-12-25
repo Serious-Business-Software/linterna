@@ -1,6 +1,7 @@
 //! How every tool's panel looks (contract rule 24a): `<dir>/tools/prefs.json`, shared by all tools.
 
 use crate::file::{Fields, MAX_BYTES, ToolError};
+use crate::shelf::read_prefs;
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 
@@ -100,7 +101,8 @@ fn is_under(path: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct PrefsWatch {
     dir: PathBuf,
-    seen: Option<Vec<u8>>,
+    /// What was read last, or why it was not.
+    seen: Option<Result<String, String>>,
     prefs: Prefs,
 }
 
@@ -126,12 +128,16 @@ impl PrefsWatch {
     /// `None` while the file is unchanged or missing. Otherwise whether its preferences are now in use, or why not; each
     /// change is reported once.
     pub fn poll(&mut self) -> Option<Result<(), ToolError>> {
-        let bytes = std::fs::read(self.dir.join("tools/prefs.json")).ok()?;
-        if self.seen.as_ref() == Some(&bytes) {
+        let text = read_prefs(&self.dir).map_err(|e| e.to_string());
+        let text = text.transpose()?;
+        if self.seen.as_ref() == Some(&text) {
             return None;
         }
-        let read = Prefs::parse(&String::from_utf8_lossy(&bytes));
-        self.seen = Some(bytes);
+        let read = match &text {
+            Ok(text) => Prefs::parse(text),
+            Err(why) => Err(ToolError::new(None, "file", why)),
+        };
+        self.seen = Some(text);
         Some(read.map(|prefs| self.prefs = prefs))
     }
 }

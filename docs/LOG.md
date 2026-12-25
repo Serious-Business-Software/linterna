@@ -14449,3 +14449,13 @@ Checks: red check confirmed `cargo test -p samples --all-features --locked -- ar
 Results: `cargo test -p samples --all-features --locked -- arena_3d` (10 passed), `cargo test -p samples --locked` (58 passed), `cargo clippy -p samples -p app --all-features --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Zero `macro_rules!`. Non-test `.rs` diff (`added + deleted`) vs `fd6934c2`: 58 lines (`crates/samples/src/arena_3d.rs`).
 
 Gate flags: none (new test `crates/samples/tests/arena_3d_skilled_bot.rs` added cleanly to `suite/main.rs`; pass `--allow-protected-edits crates/samples/tests/arena_3d_skilled_bot.rs` if required by step policy).
+### [OT-5a] Saved tools and preferences on disk
+Plan: on-demand tools contract, rules 1, 18, 21 and 24a. `tools::Shelf` loads, saves, lists and deletes the tools in `<dir>/tools` and merges preference fields. Names cannot form a path, sizes are checked before a file is read, neither a linked file nor a linked `tools` folder is followed, and each write is a temporary file that is renamed. `PrefsWatch` reads `prefs.json` the same way, so a huge file or a pipe there cannot hold up the frame that polls it.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/saved_tools.rs` (`a_saved_tool_reads_back_and_lists_by_game`), which failed on the parent with E0432.
+
+Results: `cargo test -p tools --locked` (83 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 262 lines.
+
+Gate flags: none.
