@@ -14617,3 +14617,12 @@ First failing test: `crates/tools/tests/steps_are_quick.rs` (`a_tool_full_of_lon
 Results: `cargo test -p tools -p runtime --locked` (677 passed), `cargo clippy -p tools -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 8 lines.
 
 Gate flags: none.
+
+### [OT-5p] What OT-4 and OT-5 settled, in the on-demand tools contract
+Plan: put into the contract what building the panel and the window settled: a tool is saved as the window read and opened it, not renamed into place (rule 18); what an agent hears when the user cancels (rule 18); input while the game is held, and the console (rule 22); Shift and F7, the list, and rewind's keys (rule 23); where the replay from before the edits is saved (rule 16); the preference defaults and the steppers of a narrow panel (rule 24a).
+
+Hypothesis: none.
+
+Results: `cargo test -p agent -p samples -p web -p game -p tools -p app -p linterna -p ui --locked` (1704 passed), the same with `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all -- --check`, and `cargo check` of `runtime` with no features, for wasm32 and for iOS, and in release all passed on the parent. Counted non-test source: 0 lines.
+
+Gate flags: `--no-test-reason "docs only: the on-demand tools contract"`.
