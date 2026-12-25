@@ -520,7 +520,7 @@ impl<G: Game> GameRunner<G> {
             self.meter.tick(tick_ns);
             self.print_launch_warnings();
             if self.replay.is_none() {
-                self.send_rumbles();
+                self.send_haptics();
             }
             if let Some(keeper) = self.progress.as_mut() {
                 if let Err(e) = keeper.after_tick(self.live.session().events()) {
@@ -1093,35 +1093,29 @@ impl<G: Game> GameRunner<G> {
         }
     }
 
-    /// Sends the rumbles the last tick asked for to the players' pads; on iOS a rumble for player one with no pad to
-    /// take it becomes a tap of the phone's haptics (F-160).
-    fn send_rumbles(&mut self) {
-        let asked: Vec<_> = self
-            .live
-            .session()
-            .events()
-            .iter()
-            .filter_map(game::haptics::Rumble::from_event)
-            .collect();
-        for (player, rumble) in asked {
-            let level = u16::try_from(u32::from(rumble.strength()) * u32::from(u16::MAX) / 100)
-                .unwrap_or(u16::MAX);
-            let effect = input::Rumble {
-                low: level,
-                high: level,
-                duration_ms: rumble.duration_ms(),
-            };
-            let sent = self.input.rumble(player as usize, effect);
-            #[cfg(target_os = "ios")]
-            if sent.is_err() && player == 0 {
-                ios_native::haptics::impact(f64::from(rumble.strength()) / 100.0);
-            }
-            #[cfg(target_os = "android")]
-            if sent.is_err() && player == 0 {
-                android_native::haptics::vibrate(rumble.strength(), rumble.duration_ms());
-            }
-            let _ = sent;
-        }
+    /// Plays the rumbles and the haptic the last tick asked for on the players' pads; one for player one with no pad to
+    /// take it plays on the phone (F-160).
+    fn send_haptics(&mut self) {
+        input::play_haptics(
+            self.live.session().events(),
+            |player, effect| self.input.rumble(player, effect),
+            |haptic| {
+                #[cfg(target_os = "ios")]
+                match haptic {
+                    input::PhoneHaptic::Rumble(r) => {
+                        ios_native::haptics::impact(f64::from(r.strength()) / 100.0)
+                    }
+                    input::PhoneHaptic::Haptic(h) => {
+                        ios_native::haptics::play(crate::platform::feedback(h))
+                    }
+                }
+                #[cfg(target_os = "android")]
+                if let input::PhoneHaptic::Rumble(r) = haptic {
+                    android_native::haptics::vibrate(r.strength(), r.duration_ms());
+                }
+                let _ = haptic;
+            },
+        );
     }
 
     /// Starts the pending new session, if any, before a tick's inputs are built.

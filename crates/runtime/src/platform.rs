@@ -129,3 +129,21 @@ pub fn data_dir_for(os: &str, app: &str, env: impl Fn(&str) -> Option<String>) -
     };
     Some(base.join(app))
 }
+
+/// UIKit's own feedback for a haptic.
+#[cfg(target_os = "ios")]
+pub(crate) fn feedback(haptic: game::haptics::Haptic) -> ios_native::haptics::Feedback {
+    use game::haptics::Haptic;
+    use ios_native::haptics::Feedback;
+    match haptic {
+        Haptic::Select => Feedback::Selection,
+        Haptic::Light => Feedback::Light,
+        Haptic::Medium => Feedback::Medium,
+        Haptic::Heavy => Feedback::Heavy,
+        Haptic::Soft => Feedback::Soft,
+        Haptic::Rigid => Feedback::Rigid,
+        Haptic::Success => Feedback::Success,
+        Haptic::Warning => Feedback::Warning,
+        Haptic::Failure => Feedback::Error,
+    }
+}

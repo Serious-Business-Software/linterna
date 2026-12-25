@@ -281,7 +281,7 @@ pub mod prelude {
     };
     pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;
-    pub use game::haptics::Rumble;
+    pub use game::haptics::{Haptic, Rumble};
     pub use game::input::ButtonEdges;
     pub use game::platform::{InputKind, Orientation, Platform, SafeArea, SafeView, TouchMode};
     pub use game::platformer::{Jump, JumpConfig};

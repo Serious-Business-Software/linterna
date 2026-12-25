@@ -14956,3 +14956,16 @@ First failing test: `crates/web/tests/web_fingers.rs`. On the parent it does not
 Results: the 174 `web` tests pass, 5 of them new. Clippy is clean for the workspace, and for `web` on wasm except for the needless `return` in `player.rs` that was there before. A throwaway game was also played in headless Chrome with made-up touch events on its canvas: two fingers at once, a move, a lift, a tap on a widget, a tap beside it, a second finger on the widget, a cancel, a hidden page and taps while paused all gave the right fingers, clicks and UI actions. The pause has no test in the suite, only that run. No part of this has run on a phone.
 
 Gate flags: none.
+
+### [PH-10] Named haptics on an iPhone and on pads
+Plan: `ctx.haptic(Haptic::Success)` asks for one of nine named taps. It travels as an event of kind `haptic` whose value says which, like `Rumble`, so no state or hash changes. `runtime::input::play_haptics` is the plain code that says where a tick's rumbles and haptics go, for both hosts: every rumble, then only the last haptic. A haptic is player one's. A pad that takes it plays `Haptic::rumble`, a short rumble for each, and otherwise the phone plays it, never both. On an iPhone each is the matching UIKit feedback: `UISelectionFeedbackGenerator`, `UIImpactFeedbackGenerator` with its five styles, and `UINotificationFeedbackGenerator` with its three types. Each generator is made once, on first use, and prepared again after every tap. `Rumble` goes where it did. On Android a haptic does nothing until PH-11.
+
+Limits: the engine cannot rumble a pad that is connected to a phone, on either system, so there the phone plays instead, as it does for a rumble. An iPad has no haptics.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/haptic_event.rs` and `crates/runtime/tests/input_haptics.rs`. On the parent neither compiles: there is no `Haptic` and no `play_haptics`.
+
+Results: all 625 `runtime` tests pass, 4 of them new, with the 629 `game` tests, 4 of them new, and the 86 `linterna` tests. Clippy is clean for the workspace, and for `runtime` on iOS, Android and wasm. The numbers and methods were read from UIKit's headers in the installed SDK. The UIKit calls have been compiled and never run: there is no simulator runtime on this machine, and a simulator cannot be felt. An iPhone must show that each tap plays and how it feels.
+
+Gate flags: none.

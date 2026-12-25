@@ -56,6 +56,8 @@ mod game_a11y_element_and_overrides;
 mod game_overrides;
 #[path = "../games_choose_their_screen.rs"]
 mod games_choose_their_screen;
+#[path = "../haptic_event.rs"]
+mod haptic_event;
 #[path = "../hash_state.rs"]
 mod hash_state;
 #[path = "../hit_sparks.rs"]
