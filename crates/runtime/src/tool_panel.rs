@@ -1,16 +1,21 @@
 //! The panel of an on-demand tool (contract `docs/superpowers/specs/2026-12-24-on-demand-tools-contract.md`): the tool's
 //! controls beside the running game, with their own tree and `ui::Host`. Like `Rewind`, it has no window. Desktop only.
 
+mod input;
 mod tree;
 
 pub use tree::{PANEL, PAUSE, REDO, REVERT, SCROLL, UNDO, control, option, stepper};
 
 use crate::config::{ConfigWatch, complete_config};
+use crate::input::HostEvent;
 use crate::launch::{HostClock, LiveSession, NoTools, ProfileStore};
+use game::widget::UiEvent;
 use game::{DrawItem, DrawList, Game, UiState, UiTree, View, WorldPos};
+use input::Input;
 use serde_json::Value;
 use std::marker::PhantomData;
 use std::path::PathBuf;
+use std::time::Duration;
 use tools::{History, PrefsWatch, Steps, Tool, ToolError};
 use ui::{TextScale, Theme, ThemeWatch, UiEnv};
 
@@ -34,6 +39,18 @@ pub enum OpenError {
     ConfigFile(String),
 }
 
+/// What a frame of the panel leaves to its window.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PanelFrame {
+    /// The frame's events as the game and its UI may see them (rule 22).
+    pub events: Vec<HostEvent>,
+    /// The game runs no tick this frame.
+    pub hold: bool,
+}
+
+/// How often the preferences and the theme are read again.
+const POLL: Duration = Duration::from_millis(500);
+
 /// An open tool.
 pub struct ToolPanel<G: Game> {
     tool: Tool,
@@ -53,6 +70,10 @@ pub struct ToolPanel<G: Game> {
     /// What is wrong with the preferences and with the theme.
     wrong: [Option<String>; 2],
     paused: bool,
+    input: Input,
+    /// The time of the last frame, and when the preferences are read next.
+    last: Option<Duration>,
+    poll: Duration,
     _game: PhantomData<fn() -> G>,
 }
 
@@ -97,6 +118,9 @@ impl<G: Game> ToolPanel<G> {
             tree: UiTree::default(),
             wrong: [None, None],
             paused: false,
+            input: Input::default(),
+            last: None,
+            poll: Duration::ZERO,
             _game: PhantomData,
         };
         panel.read_prefs();
@@ -120,6 +144,42 @@ impl<G: Game> ToolPanel<G> {
 
     pub fn host(&self) -> &ui::Host {
         &self.host
+    }
+
+    /// Takes a frame's host events, before the frame's ticks. `now` is a clock that only goes forward.
+    pub fn frame<S: ProfileStore, C: HostClock>(
+        &mut self,
+        live: &mut LiveSession<G, S, C>,
+        events: &[HostEvent],
+        viewport: [u32; 2],
+        mut now: impl FnMut() -> Duration,
+    ) -> PanelFrame {
+        let time = now();
+        let passed = time.saturating_sub(self.last.replace(time).unwrap_or(time));
+        if time >= self.poll {
+            self.read_prefs();
+            self.refresh();
+            self.poll = time + POLL;
+        }
+        self.input.feed.set_viewport(viewport);
+        let mut game = Vec::new();
+        for event in events {
+            if self.route(event, &mut game) {
+                self.resolve(live, &mut game);
+            }
+        }
+        self.resolve(live, &mut game);
+        self.host.advance(&self.tree, passed.as_millis() as u32);
+        PanelFrame {
+            events: game,
+            hold: self.paused,
+        }
+    }
+
+    fn act(&mut self, event: UiEvent) {
+        if let UiEvent::Changed { id: PAUSE, .. } = event {
+            self.paused = !self.paused;
+        }
     }
 
     /// Reads the preferences and the theme again (rule 24a). What is wrong with them shows in the panel, and the last

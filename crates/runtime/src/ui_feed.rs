@@ -148,7 +148,7 @@ impl UiFeed {
 
     /// A drawable pixel in Q16 virtual screen pixels through the letterbox, floored to a raw unit; a pixel in the
     /// bars lands outside the virtual screen.
-    fn project(&self, px: [f32; 2]) -> Option<Vec2Fx> {
+    pub(crate) fn project(&self, px: [f32; 2]) -> Option<Vec2Fx> {
         let [left, top, width, height] = self.screen.place(self.viewport).rect;
         let [fw, fh] = self.screen.screen.size.map(i32::from);
         if width == 0 || height == 0 || !px.iter().all(|v| v.is_finite()) {

@@ -14336,3 +14336,16 @@ Choices: when the screen, divided by the text size, is under 360 pixels tall, th
 Results: `cargo test -p runtime --locked` (483 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 120 lines.
 
 Gate flags: none.
+
+### [OT-4e] What the panel takes of a frame's input
+Plan: `ToolPanel::frame` takes a frame's host events and gives back those the game may see (on-demand tools contract, rule 22). A pointer over the panel, or pressed on it, is the panel's until it is let go, with its moves, wheel and raw motion, and so is a touch that started on it. While a number is typed, key presses and text are the panel's, and the game sees every key it held let go. Everything else passes unchanged and in order. The panel resolves again after each press and release, so a click and a key in one frame are not lost. Pause, and later a re-run, hold the game's ticks through `PanelFrame::hold`.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_isolation.rs` (`a_script_that_never_touches_the_panel_plays_the_same`), which failed with E0432 and E0599 on the parent.
+
+Choices: the first text typed into a number replaces it, since the toolkit's field has no selection and would add to its end; Backspace first edits what is there. A press anywhere ends the typing as Enter does. Control characters are dropped from typed text, because the window reports Enter and Backspace with theirs.
+
+Results: `cargo test -p runtime --locked` (489 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 287 lines.
+
+Gate flags: none.

@@ -3,13 +3,18 @@
 #![allow(dead_code)] // Each test file uses its own part of this.
 
 use game::session::Session;
-use game::{ConfigError, Game, Inputs, StateHasher, TickCtx};
+use game::{ConfigError, Game, Inputs, Space, StateHasher, TickCtx, View, WidgetId, WorldPos};
 use runtime::config::{Common, ConfigWatch};
+use runtime::input::{
+    ActionMap, DefaultResolver, DeviceEvent as D, HostEvent, KeyCode, LiveInput, MouseButton,
+    TextEvent, default_manifest,
+};
 use runtime::launch::{LiveSession, MemoryProfile, ScriptedClock};
 use runtime::tool_panel::ToolPanel;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 use tools::{PrefsWatch, Tool};
 
 /// `(speed, jumps, ghost, mode)`: a raw Q16.16 speed, a count that may not be 7, a flag and "slow" or "fast". It moves by
@@ -131,4 +136,70 @@ impl Drop for Files {
 pub fn live<const TUNES: bool>() -> Live<TUNES> {
     let session = Session::from_json(config(), 5, 60).unwrap();
     Live::from_session(session, None, 60).unwrap()
+}
+
+/// The drawable, as large as the virtual screen, so a pixel is a virtual pixel.
+pub const VIEWPORT: [u32; 2] = [1280, 720];
+/// The panel is on the screen only, so any view does.
+pub const VIEW: View = View {
+    center: WorldPos {
+        chunk: [0; 2],
+        local: [game::Fx::ZERO; 2],
+    },
+    half_height: game::Fx::ONE,
+};
+
+pub fn device(event: D) -> HostEvent {
+    HostEvent::Device(event)
+}
+
+pub fn at(px: [f32; 2]) -> HostEvent {
+    device(D::Pointer(px))
+}
+
+pub fn left(down: bool) -> HostEvent {
+    device(D::MouseButton(MouseButton::Left, down))
+}
+
+pub fn key(code: KeyCode, down: bool) -> HostEvent {
+    device(D::Key(code, down))
+}
+
+/// A key pressed and let go, with the text it types, as the window reports it.
+pub fn typed(code: KeyCode, text: &str) -> [HostEvent; 3] {
+    let commit = HostEvent::Text(TextEvent::Commit(text.into()));
+    [key(code, true), commit, key(code, false)]
+}
+
+/// The middle of widget `id`, which may be scrolled out of view.
+pub fn middle<G: Game>(panel: &ToolPanel<G>, id: WidgetId) -> [f32; 2] {
+    let (layout, _) = panel.host().layout(panel.tree(), &VIEW);
+    let [x, y, w, h] = layout.rect(id).unwrap().to_px();
+    [(x + w / 2) as f32, (y + h / 2) as f32]
+}
+
+/// Moves the pointer to `id` and clicks it.
+pub fn click<G: Game>(panel: &ToolPanel<G>, id: WidgetId) -> Vec<HostEvent> {
+    vec![at(middle(panel, id)), left(true), left(false)]
+}
+
+/// The game's side of the window: its live input, sampled once a frame.
+pub struct Pad(pub LiveInput);
+
+impl Pad {
+    pub fn new() -> Pad {
+        let map = ActionMap::from_profile(&default_manifest(), &Default::default());
+        Pad(LiveInput::new(map.unwrap(), VIEWPORT))
+    }
+
+    pub fn frame(&mut self, events: &[HostEvent]) -> Inputs {
+        self.0.ingest(events);
+        let camera = render::present::Camera::follow(WorldPos::default(), 10.0, 16.0 / 9.0);
+        self.0.sample(&DefaultResolver, &camera, Space::Screen)
+    }
+}
+
+/// The time of frame `n` at 60 frames a second.
+pub fn frame_time(n: u64) -> Duration {
+    Duration::from_micros(n * 16_667)
 }
