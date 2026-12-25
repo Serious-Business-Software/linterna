@@ -4,6 +4,9 @@
 //! one that lands at the top middle holds Start (most HUDs keep that spot free), and one anywhere else on the right
 //! half holds Action.
 //! The controls press player one's default keys, so games, bindings and replays see ordinary key presses.
+//!
+//! Where each control is comes from [`TouchControls`], with the player's [`TouchLayout`] applied. Once a player has
+//! changed anything, a finger on a control's own spot gets that control, wherever it is.
 
 use fixed::{Fx, Vec2Fx, WorldPos};
 use game::platform::TouchMode;
@@ -43,30 +46,10 @@ const DUAL_DPAD_DEAD: f32 = 14.;
 const DUAL_AXIS_HYSTERESIS: f32 = 1.30;
 /// How far the drawn knob may move from the stick's centre.
 const KNOB_REACH: f32 = 70.;
-/// The Start zone at the top middle: within this many units of the centre line, and above this y.
-const START_ZONE: [f32; 2] = [90., 110.];
-/// `DualControls` right-hand wing layout (relative to the full visible `ScreenView` edges so buttons
-/// sit cleanly in the wide iPhone side wings off the playable world, matching `draw_touch_controls` 1:1).
-const DUAL_DPAD_OFFSET_X: f32 = 90.;
-const DUAL_DPAD_Y: f32 = 544.;
+/// How near the anchored D-pad's centre a finger must land to press an arrow at once.
 const DUAL_DPAD_TAP_INNER: f32 = 10.;
-const DUAL_DPAD_TAP_OUTER: f32 = 148.;
-const DUAL_RIGHT_OFFSET_X: f32 = 88.;
-const DUAL_PAUSE_Y: f32 = 124.;
-const DUAL_PAUSE_RADIUS: f32 = 82.;
-const DUAL_CHARGE_Y: f32 = 446.;
-const DUAL_CHARGE_RADIUS: f32 = 82.;
 /// Secondary top-center Pause tap fallback on the HUD console bar.
 const DUAL_HUD_PAUSE_ZONE: [f32; 2] = [140., 76.];
-/// `Pinball` layout hit zones, in the virtual units of a 720 by 1280 portrait screen, which is the screen a `Pinball`
-/// game must use: the zones are fixed positions, not derived from the screen, so a game draws its Pause, Launch and
-/// Nudge art at these spots.
-const PINBALL_PAUSE_AT: [f32; 2] = [668., 146.];
-const PINBALL_PAUSE_RADIUS: f32 = 50.;
-const PINBALL_LAUNCH_AT: [f32; 2] = [646., 1212.];
-const PINBALL_LAUNCH_RADIUS: f32 = 56.;
-const PINBALL_NUDGE_AT: [f32; 2] = [324., 1238.];
-const PINBALL_NUDGE_HALF: [f32; 2] = [60., 42.];
 /// The drawn radii of the stick's base, its knob, Action and Start, at size 100.
 const RADII: [i32; 4] = [80, 34, 60, 24];
 /// Draw ids, far above any a game uses.
@@ -161,67 +144,8 @@ impl TouchPad {
         match (phase, index) {
             (TouchPhase::Start, None) => {
                 self.shown = true;
-                let has_stick = self.stick().is_some();
-                let [w, _h] = self.size();
-                let middle = w / 2.;
-                let role = match self.layout {
-                    PadLayout::Classic => {
-                        if (at[0] - middle).abs() < START_ZONE[0] && at[1] < START_ZONE[1] {
-                            Role::Button(START)
-                        } else if at[0] < middle {
-                            if has_stick {
-                                return;
-                            }
-                            Role::Stick {
-                                origin: at,
-                                at,
-                                anchored: false,
-                                last_dir: None,
-                            }
-                        } else {
-                            Role::Button(ACTION)
-                        }
-                    }
-                    PadLayout::Dual => {
-                        let view = self.screen.place(self.viewport).view;
-                        let right_x = view.right as f32 - DUAL_RIGHT_OFFSET_X;
-                        let pause_dist = (at[0] - right_x).hypot(at[1] - DUAL_PAUSE_Y);
-                        let charge_dist = (at[0] - right_x).hypot(at[1] - DUAL_CHARGE_Y);
-                        let on_hud_pause = (at[0] - middle).abs() < DUAL_HUD_PAUSE_ZONE[0]
-                            && at[1] < DUAL_HUD_PAUSE_ZONE[1];
-                        if pause_dist <= DUAL_PAUSE_RADIUS || on_hud_pause {
-                            Role::Button(PAUSE)
-                        } else if at[0] < middle {
-                            if has_stick {
-                                return;
-                            }
-                            // Hybrid forgiving D-Pad: tapping anywhere on or around the 4 D-pad arms
-                            // anchors the origin at the D-pad center so the arrow triggers immediately
-                            // in crisp 90° cardinal wedges; touching elsewhere starts a floating stick.
-                            let dpad_cx = view.left as f32 + DUAL_DPAD_OFFSET_X;
-                            let dpad_cy = DUAL_DPAD_Y;
-                            let dpad_dist = (at[0] - dpad_cx).hypot(at[1] - dpad_cy);
-                            let anchored =
-                                (DUAL_DPAD_TAP_INNER..=DUAL_DPAD_TAP_OUTER).contains(&dpad_dist);
-                            let origin = if anchored { [dpad_cx, dpad_cy] } else { at };
-                            let last_dir = if anchored {
-                                dual_cardinal_dir(origin, at, true, None, self.stick_scale())
-                            } else {
-                                None
-                            };
-                            Role::Stick {
-                                origin,
-                                at,
-                                anchored,
-                                last_dir,
-                            }
-                        } else if charge_dist <= DUAL_CHARGE_RADIUS {
-                            Role::Button(SECONDARY)
-                        } else {
-                            Role::Button(ACTION)
-                        }
-                    }
-                    PadLayout::Pinball => Role::Button(pinball_key(at, middle)),
+                let Some(role) = self.role_at(at) else {
+                    return;
                 };
                 self.contacts.push((id, role));
             }
@@ -229,8 +153,7 @@ impl TouchPad {
                 if self.layout == PadLayout::Pinball {
                     // A thumb slides across the flippers, so a finger takes the role of the zone it is in now, and
                     // letting a held Launch or Nudge slide away releases it.
-                    let middle = self.size()[0] / 2.;
-                    self.contacts[i].1 = Role::Button(pinball_key(at, middle));
+                    self.contacts[i].1 = Role::Button(self.pinball_key(at));
                 }
                 let size = self.stick_scale();
                 if let Role::Stick {
@@ -340,6 +263,91 @@ impl TouchPad {
         }
     }
 
+    /// What a finger landing at `at` (virtual screen units) gets, or `None` for a second finger on the stick.
+    fn role_at(&self, at: [f32; 2]) -> Option<Role> {
+        if self.layout == PadLayout::Pinball {
+            return Some(Role::Button(self.pinball_key(at)));
+        }
+        let controls = self.controls();
+        let on = |control| controls.spot(control).is_some_and(|spot| covers(spot, at));
+        let middle = self.size()[0] / 2.;
+        let hud = self.layout == PadLayout::Dual
+            && (at[0] - middle).abs() < DUAL_HUD_PAUSE_ZONE[0]
+            && at[1] < DUAL_HUD_PAUSE_ZONE[1];
+        let start = controls.spot(TouchControl::Start);
+        if start.is_some_and(|spot| on_start(spot, self.start_at(spot), at)) {
+            return Some(Role::Button(START));
+        }
+        if on(TouchControl::Pause) {
+            return Some(Role::Button(PAUSE));
+        }
+        // A changed control may be anywhere, so its own spot comes before the halves. The default layout keeps to the
+        // halves alone, which matter on screens so small that the spots cross the middle.
+        let changed = !self.adjusted.is_default();
+        if changed && on(TouchControl::Action) {
+            return Some(Role::Button(ACTION));
+        }
+        if changed && on(TouchControl::Secondary) {
+            return Some(Role::Button(SECONDARY));
+        }
+        let stick = controls.spot(TouchControl::Stick)?;
+        let on_stick = changed && covers(stick, at);
+        if hud && !on_stick {
+            return Some(Role::Button(PAUSE));
+        }
+        let stick_is_left = (stick.at[0] as f32) < middle || !changed;
+        if on_stick || (at[0] < middle) == stick_is_left {
+            return self.stick().is_none().then(|| self.new_stick(stick, at));
+        }
+        let button = match on(TouchControl::Secondary) {
+            true => SECONDARY,
+            false => ACTION,
+        };
+        Some(Role::Button(button))
+    }
+
+    /// The stick a finger landing at `at` holds. In `DualControls`, tapping anywhere on or around the 4 D-pad arms
+    /// anchors the origin at the D-pad centre so the arrow triggers immediately in crisp 90° cardinal wedges; touching
+    /// elsewhere starts a floating stick.
+    fn new_stick(&self, spot: TouchSpot, at: [f32; 2]) -> Role {
+        let size = self.stick_scale();
+        let [x, y] = float(spot.at);
+        let away = (at[0] - x).hypot(at[1] - y);
+        let ring = DUAL_DPAD_TAP_INNER * size..=spot.half[0] as f32;
+        if self.layout == PadLayout::Dual && ring.contains(&away) {
+            let origin = [x, y];
+            return Role::Stick {
+                origin,
+                at,
+                anchored: true,
+                last_dir: dual_cardinal_dir(origin, at, true, None, size),
+            };
+        }
+        Role::Stick {
+            origin: at,
+            at,
+            anchored: false,
+            last_dir: None,
+        }
+    }
+
+    /// The key a `Pinball` touch at `at` (virtual screen units) presses: Pause, Launch and Nudge win over the flipper
+    /// halves, which stay where they are in every layout.
+    fn pinball_key(&self, at: [f32; 2]) -> usize {
+        let controls = self.controls();
+        let zones = [
+            (TouchControl::Pause, PAUSE),
+            (TouchControl::Launch, START),
+            (TouchControl::Nudge, UP),
+        ];
+        let on = |control| controls.spot(control).is_some_and(|spot| covers(spot, at));
+        match zones.into_iter().find(|(control, _)| on(*control)) {
+            Some((_, key)) => key,
+            None if at[0] < self.size()[0] / 2. => ACTION,
+            None => SECONDARY,
+        }
+    }
+
     /// The centre of Start. While it has not moved it is the exact middle of the screen, which a [`TouchSpot`] rounds
     /// to a whole pixel on an odd width.
     fn start_at(&self, spot: TouchSpot) -> [f32; 2] {
@@ -427,6 +435,23 @@ fn float(at: [i32; 2]) -> [f32; 2] {
     at.map(|v| v as f32)
 }
 
+/// `at` is on `spot`: in its circle, or in its box when its two reaches differ.
+fn covers(spot: TouchSpot, at: [f32; 2]) -> bool {
+    let ([x, y], [half_x, half_y]) = (float(spot.at), float(spot.half));
+    let (dx, dy) = ((at[0] - x).abs(), (at[1] - y).abs());
+    match spot.half[0] == spot.half[1] {
+        true => dx.hypot(dy) <= half_x,
+        false => dx <= half_x && dy <= half_y,
+    }
+}
+
+/// `at` is in the Start zone at `[x, y]`. One that reaches the top of the screen goes on above it, into the bar there.
+fn on_start(spot: TouchSpot, [x, y]: [f32; 2], at: [f32; 2]) -> bool {
+    let [half_x, half_y] = float(spot.half);
+    let above = y - half_y;
+    (at[0] - x).abs() < half_x && at[1] < y + half_y && (above <= 0. || at[1] > above)
+}
+
 /// A circle in `color` at `opacity` percent.
 fn faded(center: WorldPos, radius: Fx, color: Color, opacity: u8) -> DrawItem {
     let Rgba { r, g, b, a } = color.rgba();
@@ -437,25 +462,6 @@ fn faded(center: WorldPos, radius: Fx, color: Color, opacity: u8) -> DrawItem {
         shape: FillShape::Ellipse,
         color: Rgba { r, g, b, a },
         layer: 0,
-    }
-}
-
-/// The key a `Pinball` touch at `at` (virtual screen units) presses: Pause, Launch and Nudge win over the flipper halves.
-fn pinball_key(at: [f32; 2], middle: f32) -> usize {
-    if (at[0] - PINBALL_PAUSE_AT[0]).hypot(at[1] - PINBALL_PAUSE_AT[1]) <= PINBALL_PAUSE_RADIUS {
-        PAUSE
-    } else if (at[0] - PINBALL_LAUNCH_AT[0]).hypot(at[1] - PINBALL_LAUNCH_AT[1])
-        <= PINBALL_LAUNCH_RADIUS
-    {
-        START
-    } else if (at[0] - PINBALL_NUDGE_AT[0]).abs() <= PINBALL_NUDGE_HALF[0]
-        && (at[1] - PINBALL_NUDGE_AT[1]).abs() <= PINBALL_NUDGE_HALF[1]
-    {
-        UP
-    } else if at[0] < middle {
-        ACTION
-    } else {
-        SECONDARY
     }
 }
 

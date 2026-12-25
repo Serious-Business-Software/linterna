@@ -15063,3 +15063,14 @@ First failing test: `crates/runtime/tests/input_touch_pad_drawn.rs` (it does not
 Results: `cargo test -p runtime --test input_touch_pad_drawn` passed 3 tests. The older pad and overlay tests pass unchanged, 15 and 4.
 
 Gate flags: none.
+
+### [TC-3] Fingers follow the layout
+Plan: choose what a finger presses from the same `TouchControls` the pad draws, in place of the fixed zones. Once a player has changed anything, a finger on a control's own spot gets that control wherever it is, and then the halves decide: the stick owns the half its spot is in. With no change the pad keeps to the halves in the old order, so tiny screens, odd widths and the bars around the frame answer exactly as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_touch_pad_adjusted.rs`: on the parent `swapped_controls_put_the_stick_under_the_right_thumb`, `a_swapped_d_pad_answers_at_its_new_place`, `a_moved_button_works_on_the_sticks_side` and `a_bigger_button_takes_more_of_the_screen` fail, because the zones ignore the layout.
+
+Results: `cargo test -p runtime --test input_touch_pad_adjusted` passed 5 tests. One compares the pad with a copy of the fixed rules at every ninth pixel of four screens with bars, for all three pads. The older pad tests pass unchanged, 15.
+
+Gate flags: none.
