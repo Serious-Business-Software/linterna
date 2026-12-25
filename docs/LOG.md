@@ -14712,3 +14712,12 @@ First failing test: none, docs only.
 Results: `cargo test -p samples -p app -p agent -p runtime -p linterna -p tools -p web --locked` (1474 passed), `cargo clippy -p samples -p app -p agent -p runtime -p linterna -p tools -p web --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 0 lines.
 
 Gate flags: `--no-test-reason "docs only: the guide page of on-demand tools"`.
+
+### [OT-7d] The platformer's tool tests fail on the parent as the gate wants them
+Plan: gate g-2243 passed every test and refused how `crates/samples/tests/platformer_tool_ranges.rs` fails on the parent: `include_str!` of a file that is not there is a compile error without a code. It and `platformer_tools.rs` now read the jump tool when they run.
+
+Hypothesis: none.
+
+Results: `cargo test -p samples --features d3,window --test samples_tests --locked`, `cargo clippy -p samples --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. On the parent each of the two files alone fails: one with a panic, one with a compiler error that has a code. Counted non-test source: 0 lines.
+
+Gate flags: none.

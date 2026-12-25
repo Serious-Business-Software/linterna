@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-const JUMP: &str = include_str!("../tools/jump.tool.json");
 /// The default config as its file is written, but for the spacing of one line, which has to stay.
 const CONFIG: &str = "{\n  \"gravity\": 1310,\n  \"jump_speed\":   27525,\n  \"run_speed\": 7864,\n  \"max_fall\": 32768,\n  \"start\": [-10, 1]\n}\n";
 /// The drawable, as large as the virtual screen, so a pixel is a virtual pixel.
@@ -24,6 +23,12 @@ const VIEWPORT: [u32; 2] = [1280, 720];
 const NOW: Duration = Duration::from_secs(1_000);
 /// The jump speed's block.
 const SPEED: usize = 0;
+
+/// The project's own jump tool.
+fn jump() -> String {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/jump.tool.json");
+    std::fs::read_to_string(file).unwrap()
+}
 
 /// A repository of its own for each call, with the sample's folder where the real one has it, removed when dropped.
 struct Repo(PathBuf);
@@ -37,7 +42,7 @@ impl Repo {
         std::fs::create_dir_all(repo.dir().join("tools")).unwrap();
         std::fs::write(repo.dir().join("platformer.json"), CONFIG).unwrap();
         for name in ["jump", "other"] {
-            std::fs::write(repo.tool(name), JUMP).unwrap();
+            std::fs::write(repo.tool(name), jump()).unwrap();
         }
         repo
     }
@@ -392,7 +397,7 @@ fn a_loaded_save_offers_apply_or_discard_only() {
 fn the_saved_jump_tool_holds_the_default_config() {
     let config = serde_json::to_value(PlatformerConfig::default()).unwrap();
     assert_eq!(serde_json::from_str::<Value>(CONFIG).unwrap(), config);
-    let tool: Value = serde_json::from_str(JUMP).unwrap();
+    let tool: Value = serde_json::from_str(&jump()).unwrap();
     for block in tool["blocks"].as_array().unwrap() {
         let value = config.pointer(block["slider"].as_str().unwrap()).unwrap();
         let end = |key: &str| Fx::parse(block[key].as_str().unwrap()).unwrap().raw();

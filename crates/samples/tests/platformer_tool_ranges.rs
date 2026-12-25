@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 
 /// Each slider's pointer, and what the config holds at its two ends.
 fn sliders() -> Vec<(String, [i32; 2])> {
-    let tool: Value = serde_json::from_str(include_str!("../tools/jump.tool.json")).unwrap();
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/jump.tool.json");
+    let tool: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
     let blocks = tool["blocks"].as_array().unwrap().iter();
     let end = |block: &Value, key: &str| Fx::parse(block[key].as_str().unwrap()).unwrap().raw();
     blocks
