@@ -14459,3 +14459,14 @@ First failing test: `crates/tools/tests/saved_tools.rs` (`a_saved_tool_reads_bac
 Results: `cargo test -p tools --locked` (83 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 262 lines.
 
 Gate flags: none.
+
+### [OT-5b] Windows that take tools, and which are live
+Plan: the mailbox folder of the on-demand tools contract (rule 20), `<dir>/.linterna/live/`. `tools::Window` gives a window a name of its own from a random token, writes `<window>.json`, renews it each second and removes it at the end. The time is passed in. A window whose file is 5 seconds old, or unreadable, is dead, and the next to write removes its files. A linked mailbox folder is refused.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/mailbox_windows.rs` (`a_window_renews_its_file_each_second_and_removes_it`), which failed on the parent with E0432.
+
+Results: `cargo test -p tools --locked` (88 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 167 lines.
+
+Gate flags: none.
