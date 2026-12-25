@@ -33,15 +33,21 @@ pub(crate) fn build_from_spatial(
             if role != ColliderRole3d::Static {
                 continue;
             }
-            let (top_y, hi, lo) = (
+            let (top_y, hi, lo, step_top) = (
                 bb.max.y,
                 bb.max.y.add_sat(agent.height),
                 bb.max.y.add_sat(eps),
+                bb.max.y.add_sat(agent.max_step),
             );
             let blockers: Vec<[i32; 4]> = boxes
                 .iter()
                 .enumerate()
-                .filter(|&(oi, &(_, ob))| oi != bi && ob.min.y < hi && ob.max.y > lo)
+                .filter(|&(oi, &(_, ob))| {
+                    oi != bi
+                        && ob.min.y < hi
+                        && ob.max.y > lo
+                        && (ob.max.y > step_top || ob.min.y > step_top)
+                })
                 .map(|(_, &(_, ob))| {
                     [
                         ob.min.x.sub_sat(r_in).0,
@@ -73,10 +79,9 @@ pub(crate) fn build_from_spatial(
                 (xs.into_iter().collect(), zs.into_iter().collect());
             for wx in xv.windows(2) {
                 for wz in zv.windows(2) {
-                    let (cx, cz) = (wx[0].midpoint(wx[1]), wz[0].midpoint(wz[1]));
                     if blockers
                         .iter()
-                        .any(|b| cx > b[0] && cx < b[1] && cz > b[2] && cz < b[3])
+                        .any(|b| wx[0] >= b[0] && wx[1] <= b[1] && wz[0] >= b[2] && wz[1] <= b[3])
                     {
                         continue;
                     }

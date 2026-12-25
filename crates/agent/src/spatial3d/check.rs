@@ -308,7 +308,10 @@ pub fn check_session_3d(
     let (mut d3, mut sp) = (DrawList3d::new(), SpatialWorld3d::new());
     s.draw_3d(&mut d3);
     s.spatial_3d(&mut sp);
-    let has_3d = !d3.items().is_empty() || !d3.cameras().is_empty() || !sp.bodies.is_empty();
+    let has_3d = !d3.items().is_empty()
+        || !d3.cameras().is_empty()
+        || !sp.bodies.is_empty()
+        || !sp.nav_tris.is_empty();
     let mut out = Vec::new();
     let mut nav = None;
     if has_3d {

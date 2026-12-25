@@ -188,10 +188,13 @@ impl NavMesh3d {
         for (i, poly) in self.polys.iter().enumerate() {
             let (cp, _) = closest_on_triangle(p, poly.verts, [false; 3]);
             if vertical_extents >= Fx::ZERO {
-                if (cp.y.0 - p.y.0).abs() > vertical_extents.0 {
+                if (i128::from(cp.y.0) - i128::from(p.y.0)).abs() > i128::from(vertical_extents.0) {
                     continue;
                 }
-                let (dx, dz) = (i128::from(cp.x.0 - p.x.0), i128::from(cp.z.0 - p.z.0));
+                let (dx, dz) = (
+                    i128::from(cp.x.0) - i128::from(p.x.0),
+                    i128::from(cp.z.0) - i128::from(p.z.0),
+                );
                 if dx * dx + dz * dz > h_sq {
                     continue;
                 }
@@ -257,9 +260,9 @@ fn avg3(a: Fx, b: Fx, c: Fx) -> Fx {
 fn walkable_normal(pts: [Vec3Fx; 3], cos_min: u128) -> Option<Vec3Fx> {
     let sub = |u: Vec3Fx, v: Vec3Fx| {
         [
-            i128::from(u.x.0 - v.x.0),
-            i128::from(u.y.0 - v.y.0),
-            i128::from(u.z.0 - v.z.0),
+            i128::from(u.x.0) - i128::from(v.x.0),
+            i128::from(u.y.0) - i128::from(v.y.0),
+            i128::from(u.z.0) - i128::from(v.z.0),
         ]
     };
     let (e1, e2) = (sub(pts[1], pts[0]), sub(pts[2], pts[0]));

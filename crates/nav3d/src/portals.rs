@@ -11,10 +11,24 @@ pub(crate) fn push_oriented_edge(
     cost_q16: i64,
     link_idx: Option<usize>,
 ) {
-    let a = pa.sub_sat(polys[from].center);
-    let b = pb.sub_sat(polys[from].center);
-    let cross_xz = i128::from(a.x.0) * i128::from(b.z.0) - i128::from(a.z.0) * i128::from(b.x.0);
-    let (portal_a, portal_b) = if cross_xz >= 0 { (pa, pb) } else { (pb, pa) };
+    let (portal_a, portal_b) = if link_idx.is_some() {
+        (pa, pb)
+    } else {
+        let c = polys[from].center;
+        let (ax, az) = (
+            i128::from(pa.x.0) - i128::from(c.x.0),
+            i128::from(pa.z.0) - i128::from(c.z.0),
+        );
+        let (bx, bz) = (
+            i128::from(pb.x.0) - i128::from(c.x.0),
+            i128::from(pb.z.0) - i128::from(c.z.0),
+        );
+        if ax * bz - az * bx >= 0 {
+            (pa, pb)
+        } else {
+            (pb, pa)
+        }
+    };
     polys[from].neighbors.push(NavEdge3d {
         to: to as u32,
         portal_a,
@@ -47,30 +61,43 @@ fn shared_edge_or_step(
     tol: i128,
 ) -> Option<(Vec3Fx, Vec3Fx)> {
     let lerp = |u: Vec3Fx, v: Vec3Fx, num: i128, den: i128| {
-        let m =
-            |x0: Fx, x1: Fx| Fx((i128::from(x0.0) + (i128::from(x1.0 - x0.0) * num) / den) as i32);
+        let m = |x0: Fx, x1: Fx| {
+            Fx((i128::from(x0.0) + ((i128::from(x1.0) - i128::from(x0.0)) * num) / den) as i32)
+        };
         Vec3Fx::new(m(u.x, v.x), m(u.y, v.y), m(u.z, v.z))
     };
     for ea in 0..3 {
         let (a0, a1) = (a[ea], a[(ea + 1) % 3]);
-        let (dx, dz) = (i128::from(a1.x.0 - a0.x.0), i128::from(a1.z.0 - a0.z.0));
+        let (dx, dz) = (
+            i128::from(a1.x.0) - i128::from(a0.x.0),
+            i128::from(a1.z.0) - i128::from(a0.z.0),
+        );
         let len2 = dx * dx + dz * dz;
         if len2 == 0 {
             continue;
         }
-        let lim = tol * tol * len2;
+        let lim = (tol * tol * len2) as u128;
         for eb in 0..3 {
             let (b0, b1) = (b[eb], b[(eb + 1) % 3]);
             let proj = |q: Vec3Fx| {
-                let (rx, rz) = (i128::from(q.x.0 - a0.x.0), i128::from(q.z.0 - a0.z.0));
+                let (rx, rz) = (
+                    i128::from(q.x.0) - i128::from(a0.x.0),
+                    i128::from(q.z.0) - i128::from(a0.z.0),
+                );
                 (-rx * dz + rz * dx, rx * dx + rz * dz)
             };
             let ((p0, t0), (p1, t1)) = (proj(b0), proj(b1));
-            if p0 * p0 > lim || p1 * p1 > lim {
+            let p0_sq = p0.unsigned_abs().saturating_mul(p0.unsigned_abs());
+            let p1_sq = p1.unsigned_abs().saturating_mul(p1.unsigned_abs());
+            if p0_sq > lim || p1_sq > lim {
                 continue;
             }
             let (s_lo, s_hi) = (t0.min(t1).max(0), t0.max(t1).min(len2));
-            if s_hi <= s_lo || (s_hi - s_lo) * (s_hi - s_lo) <= lim {
+            if s_hi <= s_lo {
+                continue;
+            }
+            let ds = (s_hi - s_lo) as u128;
+            if ds.saturating_mul(ds) <= lim {
                 continue;
             }
             let (pa, pb) = (lerp(a0, a1, s_lo, len2), lerp(a0, a1, s_hi, len2));
@@ -82,7 +109,10 @@ fn shared_edge_or_step(
                 }
             };
             let (qa, qb) = (q(s_lo), q(s_hi));
-            if (pa.y.0 - qa.y.0).abs() <= max_step.0 && (pb.y.0 - qb.y.0).abs() <= max_step.0 {
+            let step = i128::from(max_step.0);
+            if (i128::from(pa.y.0) - i128::from(qa.y.0)).abs() <= step
+                && (i128::from(pb.y.0) - i128::from(qb.y.0)).abs() <= step
+            {
                 return Some((
                     Vec3Fx::new(pa.x, pa.y.max(qa.y), pa.z),
                     Vec3Fx::new(pb.x, pb.y.max(qb.y), pb.z),

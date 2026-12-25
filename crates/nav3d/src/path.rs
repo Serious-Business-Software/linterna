@@ -191,20 +191,24 @@ fn xz_eq(a: Vec3Fx, b: Vec3Fx) -> bool {
     a.x == b.x && a.z == b.z
 }
 
+fn sub128(a: Fx, b: Fx) -> i128 {
+    i128::from(a.0) - i128::from(b.0)
+}
+
 fn tri_xz(a: Vec3Fx, b: Vec3Fx, c: Vec3Fx) -> i128 {
-    let (ax, az) = (i128::from(b.x.0 - a.x.0), i128::from(b.z.0 - a.z.0));
-    let (bx, bz) = (i128::from(c.x.0 - a.x.0), i128::from(c.z.0 - a.z.0));
+    let (ax, az) = (sub128(b.x, a.x), sub128(b.z, a.z));
+    let (bx, bz) = (sub128(c.x, a.x), sub128(c.z, a.z));
     ax * bz - az * bx
 }
 
 fn intersect_portal_xz(p0: Vec3Fx, p1: Vec3Fx, pa: Vec3Fx, pb: Vec3Fx) -> Vec3Fx {
-    let (dx, dz) = (i128::from(p1.x.0 - p0.x.0), i128::from(p1.z.0 - p0.z.0));
-    let (ex, ez) = (i128::from(pb.x.0 - pa.x.0), i128::from(pb.z.0 - pa.z.0));
+    let (dx, dz) = (sub128(p1.x, p0.x), sub128(p1.z, p0.z));
+    let (ex, ez) = (sub128(pb.x, pa.x), sub128(pb.z, pa.z));
     let den = dx * ez - dz * ex;
     let num = if den == 0 {
         1
     } else {
-        i128::from(p0.x.0 - pa.x.0) * dz - i128::from(p0.z.0 - pa.z.0) * dx
+        sub128(pa.x, p0.x) * dz - sub128(pa.z, p0.z) * dx
     };
     let (n, d) = if den == 0 {
         (1, 2)
@@ -213,7 +217,7 @@ fn intersect_portal_xz(p0: Vec3Fx, p1: Vec3Fx, pa: Vec3Fx, pb: Vec3Fx) -> Vec3Fx
     } else {
         (num.clamp(0, den), den)
     };
-    let mix = |u: Fx, v: Fx| Fx((i128::from(u.0) + (i128::from(v.0 - u.0) * n) / d) as i32);
+    let mix = |u: Fx, v: Fx| Fx((i128::from(u.0) + (sub128(v, u) * n) / d) as i32);
     Vec3Fx::new(mix(pa.x, pb.x), mix(pa.y, pb.y), mix(pa.z, pb.z))
 }
 
@@ -226,15 +230,13 @@ fn simplify_y_inflections(pts: &[Vec3Fx], out: &mut Vec<Vec3Fx>) {
     let tol = i128::from(Fx::ratio(1, 16).0);
     for k in 1..(pts.len().saturating_sub(1)) {
         let next = pts[k + 1];
-        let full_xz = i128::from(next.sub_sat(last_kept).x.0).pow(2)
-            + i128::from(next.sub_sat(last_kept).z.0).pow(2);
-        let cur_xz = i128::from(pts[k].sub_sat(last_kept).x.0)
-            * i128::from(next.sub_sat(last_kept).x.0)
-            + i128::from(pts[k].sub_sat(last_kept).z.0) * i128::from(next.sub_sat(last_kept).z.0);
+        let (nx, nz) = (sub128(next.x, last_kept.x), sub128(next.z, last_kept.z));
+        let full_xz = nx * nx + nz * nz;
+        let cur_xz = sub128(pts[k].x, last_kept.x) * nx + sub128(pts[k].z, last_kept.z) * nz;
         let expected_y = if full_xz == 0 {
             i128::from(last_kept.y.0)
         } else {
-            i128::from(last_kept.y.0) + (i128::from(next.y.0 - last_kept.y.0) * cur_xz) / full_xz
+            i128::from(last_kept.y.0) + (sub128(next.y, last_kept.y) * cur_xz) / full_xz
         };
         if (i128::from(pts[k].y.0) - expected_y).abs() > tol {
             push_wp(out, pts[k]);

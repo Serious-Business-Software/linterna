@@ -44,7 +44,7 @@ impl NavSteer3d {
             return true;
         };
         self.cursor + 1 >= path.waypoints.len()
-            && pos.sub_sat(goal).length() <= self.waypoint_radius
+            && reached_waypoint(pos, goal, self.waypoint_radius, self.vertical_window)
     }
 
     pub fn follow(&mut self, agent: &SteeringAgent3d, path: &NavPath3d) -> Vec3Fx {
@@ -56,12 +56,28 @@ impl NavSteer3d {
             self.cursor = n - 1;
         }
         while self.cursor + 1 < n
-            && agent.pos.sub_sat(path.waypoints[self.cursor]).length() <= self.waypoint_radius
+            && reached_waypoint(
+                agent.pos,
+                path.waypoints[self.cursor],
+                self.waypoint_radius,
+                self.vertical_window,
+            )
         {
             self.cursor += 1;
         }
         steer_toward(agent.pos, path.waypoints[self.cursor], agent.max_speed)
     }
+}
+
+fn reached_waypoint(pos: Vec3Fx, wp: Vec3Fx, wp_r: Fx, v_win: Fx) -> bool {
+    let dy = (i128::from(pos.y.0) - i128::from(wp.y.0)).abs();
+    if dy > i128::from(v_win.0) {
+        return false;
+    }
+    let dx = i128::from(pos.x.0) - i128::from(wp.x.0);
+    let dz = i128::from(pos.z.0) - i128::from(wp.z.0);
+    let r = i128::from(wp_r.0);
+    dx * dx + dz * dz <= r * r
 }
 
 pub fn follow_path_3d(agent: &SteeringAgent3d, path: &NavPath3d, waypoint_radius: Fx) -> Vec3Fx {

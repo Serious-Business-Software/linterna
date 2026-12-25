@@ -37,9 +37,11 @@ pub fn spatial_gain_and_pan_3d(
     let ty = 2.0 * (qz * v[0] - qx * v[2]);
     let tz = 2.0 * (qx * v[1] - qy * v[0]);
     let lx = v[0] + qw * tx + (qy * tz - qz * ty);
+    let ly = v[1] + qw * ty + (qz * tx - qx * tz);
     let lz = v[2] + qw * tz + (qx * ty - qy * tx);
     let horiz = lx.hypot(lz);
-    let pan = if horiz <= 1e-3 {
+    let eps = (1e-3 * units as f64).max(ly.abs() * 1e-4);
+    let pan = if horiz <= eps {
         0.0
     } else {
         (lx / horiz).clamp(-1.0, 1.0) as f32

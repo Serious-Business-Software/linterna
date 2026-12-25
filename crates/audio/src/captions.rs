@@ -202,16 +202,16 @@ impl Captions {
             let Some(sound) = self.sounds.get(event.kind) else {
                 continue;
             };
+            let Some(pan) = sound.pan_for_3d(event.id, pos2.get(&i), pos3.get(&i), l2, hw, l3)
+            else {
+                continue;
+            };
             let text = match (resolve_key.as_deref_mut(), sound.caption_key.as_deref()) {
                 (Some(f), Some(k)) => f(k, event).unwrap_or_else(|| format!("[missing: {k}]")),
                 _ => match sound.caption.clone() {
                     Some(c) => c,
                     None => continue,
                 },
-            };
-            let Some(pan) = sound.pan_for_3d(event.id, pos2.get(&i), pos3.get(&i), l2, hw, l3)
-            else {
-                continue;
             };
             self.push_line(text, side_for_pan(pan));
         }

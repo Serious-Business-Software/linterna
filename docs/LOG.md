@@ -14421,3 +14421,18 @@ First failing test: `crates/runtime/tests/tool_panel_keys.rs` (`space_starts_typ
 Results: `cargo test -p runtime -p tools --locked` (590 passed), `cargo clippy -p runtime -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 11 lines.
 
 Gate flags: none.
+
+### [N3-F1] Fix Track 7 nav3d portal, link, overflow, and spatial stair bugs plus Gate 2 polish
+Plan: fix `intersect_portal_xz` numerator sign (`pa - p0`) in `crates/nav3d/src/path.rs`, skip XZ orientation swapping for directed `OffMeshLink3d` edges in `crates/nav3d/src/portals.rs`, widen all coordinate subtractions and squared-distance bounds checks to `i128`/`u128::saturating_mul` across `crates/nav3d/src/{builder,path,portals}.rs`, exempt `<= max_step` steppable `Aabb3` surfaces from horizontal wall carving and replace `midpoint` 1-ulp sliver checks with exact interval bounds in `crates/nav3d/src/spatial.rs`, wire `vertical_window` into `NavSteer3d::{follow, is_finished}` in `crates/nav3d/src/steering.rs`, fold in `has_3d` `nav_tris` check in `crates/agent/src/spatial3d/check.rs`, early range culling before `resolve_key` in `crates/audio/src/captions.rs`, Q16.16-scaled overhead azimuth epsilon in `crates/audio/src/spatial3d.rs`, exact 3D symbol names in `docs/GUIDE.md`, and add `crates/nav3d/tests/repair_regressions.rs`.
+
+Files:
+- `crates/nav3d/src/{builder.rs,path.rs,portals.rs,spatial.rs,steering.rs}`
+- `crates/nav3d/tests/repair_regressions.rs`
+- `crates/agent/src/spatial3d/check.rs`
+- `crates/audio/src/{captions.rs,spatial3d.rs}`
+- `docs/{GUIDE.md,LOG.md}`
+
+Checks: red check confirmed `cargo test -p nav3d --test repair_regressions --locked` failed (4 failed, 0 passed, `RED_RC=101`) on `8f451e5b`.
+Results: `cargo test -p nav3d --locked` (15 passed across all 6 test suites), `cargo test -p agent --locked` (183 passed), `cargo test -p audio --locked` (150 passed), `cargo test -p samples --all-features --locked -- arena_3d` (9 passed), `cargo clippy -p nav3d -p agent -p audio --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Zero `f32`/`f64`/`macro_rules!` in `crates/nav3d/src/`. Non-test `.rs` diff (`added + deleted`) vs `8f451e5b`: 143 lines (`nav3d`: 126, `agent`: 5, `audio`: 12).
+
+Gate flags: none.
