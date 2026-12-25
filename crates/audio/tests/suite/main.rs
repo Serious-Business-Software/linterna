@@ -66,6 +66,8 @@ mod sound_captions;
 mod sound_reload_keeps_the_last_good;
 #[path = "../sound_reload_stops_the_old_copies.rs"]
 mod sound_reload_stops_the_old_copies;
+#[path = "../spatial_3d.rs"]
+mod spatial_3d;
 #[path = "../stream_fades.rs"]
 mod stream_fades;
 #[path = "../streaming_playback.rs"]

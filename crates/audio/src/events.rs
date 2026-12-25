@@ -6,8 +6,12 @@ use crate::mixer::{Bus, PlayParams, pan_from_world_x};
 use crate::sound::{AudioError, SoundData, decode_bytes};
 use crate::spatial::Falloff;
 use crate::stream::{PcmSource, StreamedSound};
+use fixed::{QuatFx, WorldPos3};
 use game::a11y::Politeness;
-use game::{Event, EventPosition, EventPositions, Fx, WorldPos, replay::EventRecord};
+use game::{
+    Event, EventPosition, EventPosition3d, EventPositions, EventPositions3d, Fx, WorldPos,
+    replay::EventRecord,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -118,6 +122,40 @@ impl EventSound {
         let raw_one = Fx::ONE.raw() as f32;
         let pan = pan_from_world_x(offset[0] as f32 / raw_one, 0.0, half_width);
         Some((gain.raw() as f32 / raw_one, pan))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn pan_for_3d(
+        &self,
+        id: u32,
+        p2: Option<&EventPosition>,
+        p3: Option<&EventPosition3d>,
+        l2: WorldPos,
+        hw: f32,
+        l3: Option<(WorldPos3, QuatFx)>,
+    ) -> Option<f32> {
+        self.spatial_gain_pan_3d(id, p2, p3, l2, hw, l3)
+            .map(|(_, p)| p)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn spatial_gain_pan_3d(
+        &self,
+        id: u32,
+        p2: Option<&EventPosition>,
+        p3: Option<&EventPosition3d>,
+        l2: WorldPos,
+        hw: f32,
+        l3: Option<(WorldPos3, QuatFx)>,
+    ) -> Option<(f32, f32)> {
+        if let Some(pos) = p3 {
+            let Some(falloff) = self.falloff else {
+                return Some((1.0, self.legacy_pan(id, hw)));
+            };
+            let (lp, lr) = l3.unwrap_or((WorldPos3::ORIGIN, QuatFx::IDENTITY));
+            return crate::spatial3d::spatial_gain_and_pan_3d(lp, lr, pos.0, falloff);
+        }
+        self.spatial_gain_pan(id, p2, l2, hw)
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -478,6 +516,50 @@ impl<B: AudioBackend> AudioPlayer<B> {
         for (i, ev) in events.iter().enumerate() {
             self.trigger(&ev.kind, |sound| {
                 sound.spatial_gain_pan(ev.id, positions.get(&i), listener, half_width)
+            });
+        }
+    }
+
+    /// Plays live events with 2D or 3D positions and active 2D/3D listeners.
+    pub fn handle_events_at_3d(
+        &mut self,
+        events: &[Event],
+        pos2: &EventPositions,
+        pos3: &EventPositions3d,
+        listener2: WorldPos,
+        half_width: f32,
+        listener3: Option<(WorldPos3, QuatFx)>,
+    ) {
+        let items = events.iter().map(|e| (e.kind, e.id));
+        self.trigger_list_3d(items, pos2, pos3, listener2, half_width, listener3);
+    }
+
+    /// Plays one replay tick with recorded 2D or 3D positions and active 2D/3D listeners.
+    pub fn handle_event_records_at_3d(
+        &mut self,
+        events: &[EventRecord],
+        pos2: &EventPositions,
+        pos3: &EventPositions3d,
+        listener2: WorldPos,
+        half_width: f32,
+        listener3: Option<(WorldPos3, QuatFx)>,
+    ) {
+        let items = events.iter().map(|e| (e.kind.as_str(), e.id));
+        self.trigger_list_3d(items, pos2, pos3, listener2, half_width, listener3);
+    }
+
+    fn trigger_list_3d<'a>(
+        &mut self,
+        items: impl Iterator<Item = (&'a str, u32)>,
+        pos2: &EventPositions,
+        pos3: &EventPositions3d,
+        l2: WorldPos,
+        hw: f32,
+        l3: Option<(WorldPos3, QuatFx)>,
+    ) {
+        for (i, (kind, id)) in items.enumerate() {
+            self.trigger(kind, |s| {
+                s.spatial_gain_pan_3d(id, pos2.get(&i), pos3.get(&i), l2, hw, l3)
             });
         }
     }

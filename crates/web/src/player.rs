@@ -635,6 +635,11 @@ impl<G: Game> Player<G> {
                 pointer_camera(plan, &view, size),
                 listener_camera_in(plan, &view, size, [0.0; 4]),
             );
+            let listener_3d = self
+                .curr_3d
+                .cameras()
+                .last()
+                .map(|c| (c.eye, c.orientation));
             let mut inputs = self
                 .input
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
@@ -693,19 +698,23 @@ impl<G: Game> Player<G> {
                 {
                     apply_shell_settings(audio, next);
                 }
-                audio.handle_events_at(
+                audio.handle_events_at_3d(
                     self.live.session().events(),
                     self.live.session().event_positions(),
+                    self.live.session().event_positions_3d(),
                     listener.center,
                     listener.half_extent_units[0],
+                    listener_3d,
                 );
                 if let Some(captions) = self.captions.as_mut().filter(|_| crate::captions_on()) {
                     let strings = self.ui.strings();
-                    captions.hear_with(
+                    captions.hear_3d_with(
                         self.live.session().events(),
                         self.live.session().event_positions(),
+                        self.live.session().event_positions_3d(),
                         listener.center,
                         listener.half_extent_units[0],
+                        listener_3d,
                         |k, ev| strings.optional_event(k, ev),
                     );
                     let errs = strings.errors();
@@ -714,7 +723,7 @@ impl<G: Game> Player<G> {
                 }
                 self.meter.audio(nanos_since(started));
             }
-            self.observe_announcements(&listener);
+            self.observe_announcements(&listener, listener_3d);
             let started = Instant::now();
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
@@ -898,7 +907,11 @@ impl<G: Game> Player<G> {
         }
     }
 
-    fn observe_announcements(&mut self, listener: &render::present::Camera) {
+    fn observe_announcements(
+        &mut self,
+        listener: &render::present::Camera,
+        listener_3d: Option<(fixed::WorldPos3, fixed::QuatFx)>,
+    ) {
         let emit_live = crate::screen_reader_on();
         let capture_captions = crate::captions_on();
         if !emit_live && !capture_captions {
@@ -906,6 +919,7 @@ impl<G: Game> Player<G> {
         }
         let events = self.live.session().events();
         let positions = self.live.session().event_positions();
+        let positions_3d = self.live.session().event_positions_3d();
         let hw_f = listener.half_extent_units[0];
         let half_width = if hw_f.is_finite() && hw_f > 0.0 {
             fixed::Fx(
@@ -927,7 +941,14 @@ impl<G: Game> Player<G> {
                     .flatten()?;
                 Some(
                     sound
-                        .spatial_gain_pan(ev.id, positions.get(&i), listener.center, hw_f)
+                        .spatial_gain_pan_3d(
+                            ev.id,
+                            positions.get(&i),
+                            positions_3d.get(&i),
+                            listener.center,
+                            hw_f,
+                            listener_3d,
+                        )
                         .map(|(_, pan)| audio::captions::side_for_pan(pan))
                         .ok_or(()),
                 )

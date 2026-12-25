@@ -5,8 +5,9 @@
 //! and keeps nothing a session or replay sees. Lines last [`CAPTION_NS`] of wall time.
 
 use crate::events::{AudioConfig, EventSound};
+use fixed::{QuatFx, WorldPos3};
 pub use game::a11y::SoundSide as Side;
-use game::{Event, EventPositions, WorldPos};
+use game::{Event, EventPositions, EventPositions3d, WorldPos};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How long a caption stays, in nanoseconds of wall time.
@@ -151,6 +152,66 @@ impl Captions {
                     Some(c) => c,
                     None => continue,
                 },
+            };
+            self.push_line(text, side_for_pan(pan));
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn hear_3d(
+        &mut self,
+        events: &[Event],
+        pos2: &EventPositions,
+        pos3: &EventPositions3d,
+        l2: WorldPos,
+        hw: f32,
+        l3: Option<(WorldPos3, QuatFx)>,
+    ) {
+        self.hear_3d_inner(events, pos2, pos3, l2, hw, l3, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn hear_3d_with(
+        &mut self,
+        events: &[Event],
+        pos2: &EventPositions,
+        pos3: &EventPositions3d,
+        l2: WorldPos,
+        hw: f32,
+        l3: Option<(WorldPos3, QuatFx)>,
+        mut resolve_key: impl FnMut(&str, &Event) -> Option<String>,
+    ) {
+        self.hear_3d_inner(events, pos2, pos3, l2, hw, l3, Some(&mut resolve_key));
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn hear_3d_inner(
+        &mut self,
+        events: &[Event],
+        pos2: &EventPositions,
+        pos3: &EventPositions3d,
+        l2: WorldPos,
+        hw: f32,
+        l3: Option<(WorldPos3, QuatFx)>,
+        mut resolve_key: Option<&mut dyn FnMut(&str, &Event) -> Option<String>>,
+    ) {
+        for (i, event) in events.iter().enumerate() {
+            if self.skip.contains(event.kind) {
+                continue;
+            }
+            let Some(sound) = self.sounds.get(event.kind) else {
+                continue;
+            };
+            let text = match (resolve_key.as_deref_mut(), sound.caption_key.as_deref()) {
+                (Some(f), Some(k)) => f(k, event).unwrap_or_else(|| format!("[missing: {k}]")),
+                _ => match sound.caption.clone() {
+                    Some(c) => c,
+                    None => continue,
+                },
+            };
+            let Some(pan) = sound.pan_for_3d(event.id, pos2.get(&i), pos3.get(&i), l2, hw, l3)
+            else {
+                continue;
             };
             self.push_line(text, side_for_pan(pan));
         }

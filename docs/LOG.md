@@ -14259,3 +14259,19 @@ Checks: red checks confirmed `game`, `netplay`, and `goals` failed (`RED_RC=101`
 Results: `cargo test -p game --locked` (603 passed), `cargo test -p netplay --locked` (144 passed), `cargo test -p goals --locked` (92 passed), `cargo clippy -p game -p netplay -p goals --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `40ae3cfb`: 200 lines (`game`: 71, `netplay`: 82, `goals`: 47).
 
 Gate flags: `--allow-protected-edits crates/game/tests/moment_link.rs`.
+
+### [N3-4b] Add listener-relative 3D positional audio, captions, and runner routing
+Plan: add `crates/audio/src/spatial3d.rs` (`spatial_gain_and_pan_3d` using 3D `Falloff` distance and `listener_rot.conjugate()` listener-local azimuth panning), `EventSound::{spatial_gain_pan_3d, pan_for_3d}`, `AudioPlayer::{handle_events_at_3d, handle_event_records_at_3d}`, and `Captions::{hear_3d, hear_3d_with}` (suppressing out-of-range silent 3D events and emitting `<` / `>` azimuth side indicators); route active `Camera3d` `(eye, orientation)` in `crates/runtime/src/game_runner.rs` and `crates/web/src/player.rs` (for audio, captions, and `Announcer` overrides; `app::online_window` and `web::online::play` have no audio pipeline); add `crates/audio/tests/spatial_3d.rs` wired in `crates/audio/tests/suite/main.rs`.
+
+Files:
+- `Cargo.lock`
+- `crates/audio/{Cargo.toml,src/{captions.rs,events.rs,lib.rs,spatial3d.rs}}`
+- `crates/audio/tests/{spatial_3d.rs,suite/main.rs}`
+- `crates/runtime/src/game_runner.rs`
+- `crates/web/src/player.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p audio --test audio_tests --locked -- spatial_3d::` failed (`RED_RC=101`) on `43927aba`.
+Results: `cargo test -p audio --locked` (150 passed), `cargo test -p runtime --all-features --locked` (all test binaries passed, 0 failed), `cargo check -p web --all-features --locked`, `cargo check -p app --all-targets --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::` (1 passed), `cargo clippy -p audio -p runtime -p web -p app --all-targets --locked -- -D warnings`, `cargo clippy -p runtime -p web --all-features --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `43927aba`: 261 lines (`audio`: 197, `runtime`: 33, `web`: 31).
+
+Gate flags: none.

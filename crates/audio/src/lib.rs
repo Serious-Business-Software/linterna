@@ -25,6 +25,7 @@ pub mod mixer;
 pub mod session;
 pub mod sound;
 mod spatial;
+pub mod spatial3d;
 pub mod stream;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -47,6 +48,7 @@ pub use mixer::{
 pub use session::{RouteChange, SessionAction, SessionEvent, SessionPolicy};
 pub use sound::{AudioError, SoundData, decode_bytes, decode_ogg, decode_wav, load_file};
 pub use spatial::Falloff;
+pub use spatial3d::spatial_gain_and_pan_3d;
 pub use stream::{
     MAX_BUFFERED_SAMPLES, MAX_DIRECTED_FRAMES, PcmSource, StreamDecoder, StreamedSound, ogg_length,
 };

@@ -449,6 +449,11 @@ impl<G: Game> GameRunner<G> {
             let (plan, view) = (&self.plans.curr, G::view(state));
             let camera = pointer_camera_in(plan, &view, viewport, self.safe);
             let listener = listener_camera_in(plan, &view, viewport, self.safe);
+            let listener_3d = self
+                .curr_3d
+                .cameras()
+                .last()
+                .map(|c| (c.eye, c.orientation));
             let mut live = self.input.take_tick_inputs(&camera, G::mouse_space(state));
             if std::mem::take(&mut self.resume_pending) {
                 live.players[0].buttons |= game::buttons::RESUMED;
@@ -499,19 +504,23 @@ impl<G: Game> GameRunner<G> {
                 {
                     apply_shell_settings(audio, next);
                 }
-                audio.handle_events_at(
+                audio.handle_events_at_3d(
                     self.live.session().events(),
                     self.live.session().event_positions(),
+                    self.live.session().event_positions_3d(),
                     listener.center,
                     listener.half_extent_units[0],
+                    listener_3d,
                 );
                 if let Some(captions) = self.captions.as_mut() {
                     let strings = self.ui.strings();
-                    captions.hear_with(
+                    captions.hear_3d_with(
                         self.live.session().events(),
                         self.live.session().event_positions(),
+                        self.live.session().event_positions_3d(),
                         listener.center,
                         listener.half_extent_units[0],
+                        listener_3d,
                         |key, ev| strings.optional_event(key, ev),
                     );
                     let errs = strings.errors();
@@ -521,7 +530,7 @@ impl<G: Game> GameRunner<G> {
                 self.meter.audio(nanos_since(started));
             }
             self.step_video();
-            self.observe_announcements(&listener);
+            self.observe_announcements(&listener, listener_3d);
             let started = Instant::now();
             let draw_tok = self.recorder.enter("draw");
             self.redraw_profiled();
@@ -860,7 +869,12 @@ impl<G: Game> GameRunner<G> {
         let _ = scrubbing;
     }
 
-    fn observe_announcements(&mut self, listener: &Camera) {
+    fn observe_announcements(
+        &mut self,
+        listener: &Camera,
+        listener_3d: Option<(fixed::WorldPos3, fixed::QuatFx)>,
+    ) {
+        let _ = listener_3d;
         let emit_live = self.a11y.is_active();
         let capture_captions = self.captions_on;
         if !emit_live && !capture_captions {
@@ -868,6 +882,8 @@ impl<G: Game> GameRunner<G> {
         }
         let events = self.live.session().events();
         let positions = self.live.session().event_positions();
+        let positions_3d = self.live.session().event_positions_3d();
+        let _ = positions_3d;
         let hw_f = listener.half_extent_units[0];
         let half_width = if hw_f.is_finite() && hw_f > 0.0 {
             fixed::Fx(
@@ -895,7 +911,14 @@ impl<G: Game> GameRunner<G> {
                 {
                     return Some(
                         sound
-                            .spatial_gain_pan(ev.id, positions.get(&i), listener.center, hw_f)
+                            .spatial_gain_pan_3d(
+                                ev.id,
+                                positions.get(&i),
+                                positions_3d.get(&i),
+                                listener.center,
+                                hw_f,
+                                listener_3d,
+                            )
                             .map(|(_, pan)| audio::captions::side_for_pan(pan))
                             .ok_or(()),
                     );
