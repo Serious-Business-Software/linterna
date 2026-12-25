@@ -14135,3 +14135,16 @@ Checks: red check confirmed `cargo test -p nav3d --locked` failed (`RED_RC=101`)
 Results: `cargo test -p nav3d --locked` (3 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `ec6b41a1`: 202 lines (`builder.rs`: +100/-7, `lib.rs`: +1/-0, `portals.rs`: +94).
 
 Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/nav3d/Cargo.toml`.
+
+### [N3-1c] Add `NavMesh3d::from_spatial` builder from `SpatialWorld3d`
+Plan: add `crates/nav3d/src/spatial.rs` (`build_from_spatial`) carving walkable static top surfaces around static/dynamic obstacle AABBs with `agent.radius` and `agent.height` clearance checks while accepting explicit walkable `nav_tris`; expose `NavMesh3d::from_spatial` in `crates/nav3d/src/builder.rs` (`lib.rs` `pub mod spatial;`); add `crates/nav3d/tests/spatial_build.rs`.
+
+Files:
+- `crates/nav3d/src/{builder.rs,lib.rs,spatial.rs}`
+- `crates/nav3d/tests/spatial_build.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p nav3d --locked` failed (`RED_RC=101`) on `ba8b7fce`.
+Results: `cargo test -p nav3d --locked` (5 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `ba8b7fce`: 105 lines (`builder.rs`: +4/-0, `lib.rs`: +1/-0, `spatial.rs`: +100).
+
+Gate flags: none.

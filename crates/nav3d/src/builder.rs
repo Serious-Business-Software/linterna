@@ -139,6 +139,10 @@ impl NavMesh3d {
         .with_off_mesh_links(links))
     }
 
+    pub fn from_spatial(spatial: &SpatialWorld3d, agent: &NavAgent3d) -> Result<Self, Nav3dError> {
+        crate::spatial::build_from_spatial(spatial, agent)
+    }
+
     pub fn add_off_mesh_link(&mut self, link: OffMeshLink3d) {
         let li = self.links.len();
         self.links.push(link);
