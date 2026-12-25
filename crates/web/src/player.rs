@@ -805,11 +805,7 @@ impl<G: Game> Player<G> {
                 || !captions.is_empty()
                 || rewind_shows;
             let curr = if shown || self.ui.shows() {
-                self.overlay.clear();
-                for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
-                    let space = self.curr.space(i);
-                    self.overlay.push_in(space, *id, *snap, item.clone());
-                }
+                runtime::overlay::copy_frame(&self.curr, &mut self.overlay);
                 for warning in self.ui.draw::<G>(state, &mut self.overlay) {
                     web_sys::console::warn_1(&format!("ui: {warning:?}").into());
                 }

@@ -25,6 +25,12 @@ const LINE_STEP: i32 = 20;
 /// The backing's colour: black, mostly opaque.
 const BACKING: Rgba = Rgba::new(0, 0, 0, 190);
 
+/// Makes `out` the frame's list `curr`, for a runner to add what it draws over the game. The game's items keep their clips,
+/// materials, blend modes and flashes, which copying them one by one would drop.
+pub fn copy_frame(curr: &DrawList, out: &mut DrawList) {
+    out.clone_from(curr);
+}
+
 /// What the overlay shows, for a panel or a test: frame times from the window's stats, the time one sim tick
 /// takes, ticks run per second, the items in the frame's draw list, the current tick and the state hash.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

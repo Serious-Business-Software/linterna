@@ -14507,3 +14507,14 @@ First failing test: `crates/runtime/tests/tool_panel_writes.rs` (`apply_writes_t
 Results: `cargo test -p tools -p runtime --locked` (632 passed), `cargo clippy -p tools -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 107 lines.
 
 Gate flags: none.
+
+### [OT-5f] What is drawn over the game keeps the game's own frame
+Plan: the desktop window and the web player copied the frame's list item by item, by id and space only, whenever they drew anything over it: the debug overlay, the console, the profiler, the rewind bar, toasts, captions, touch controls, and also the game's own widgets. While any of these was up, the game's items lost their clips, materials, blend modes and flashes. Both now copy the whole list (`runtime::overlay::copy_frame`), so opening a tool's panel does not change how the game looks (on-demand tools contract, rule 22). This is a fix for every game that draws with these and shows a widget.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/overlay_keeps_the_game.rs` (`an_open_panel_draws_over_the_same_frame`), which failed with `copy_frame` written as the old loop: the materials, clips, blend modes and flashes were gone.
+
+Results: `cargo test -p game -p runtime -p web --locked` (1287 passed), `cargo clippy -p game -p runtime -p web --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 31 lines.
+
+Gate flags: none.

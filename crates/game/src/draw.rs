@@ -723,6 +723,17 @@ impl Clone for DrawList {
             profiler: None,
         }
     }
+
+    /// As [`Clone::clone`], in the room this list already has.
+    fn clone_from(&mut self, from: &Self) {
+        self.items.clone_from(&from.items);
+        self.spaces.clone_from(&from.spaces);
+        self.materials.clone_from(&from.materials);
+        self.clips.clone_from(&from.clips);
+        self.blends.clone_from(&from.blends);
+        self.flashes.clone_from(&from.flashes);
+        self.profiler = None;
+    }
 }
 
 impl PartialEq for DrawList {

@@ -13,7 +13,7 @@ use crate::input::TextReport;
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
 use crate::input::{self, RunnerInput, TouchPad, TouchPhase, TouchPointer};
 use crate::launch::{DeviceClock, LaunchDriver, LiveSession, SlotProfile};
-use crate::overlay::{DebugOverlay, OverlayMeter};
+use crate::overlay::{DebugOverlay, OverlayMeter, copy_frame};
 use crate::plans::Plans;
 use crate::profiler::{MonotonicClock, Profiler};
 use crate::progress::ProgressKeeper;
@@ -774,11 +774,7 @@ impl<G: Game> GameRunner<G> {
             || self.toasts.is_shown()
             || !captions.is_empty();
         let curr = if shown || self.ui.shows() {
-            self.overlay.clear();
-            for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
-                let space = self.curr.space(i);
-                self.overlay.push_in(space, *id, *snap, item.clone());
-            }
+            copy_frame(&self.curr, &mut self.overlay);
             for warning in self.ui.draw::<G>(state, &mut self.overlay) {
                 eprintln!("ui: {warning:?}");
             }
