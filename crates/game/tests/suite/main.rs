@@ -154,6 +154,8 @@ mod repro_review_fixes;
 mod repro_review_fixes_r2;
 #[path = "../repro_review_fixes_r3.rs"]
 mod repro_review_fixes_r3;
+#[path = "../retune.rs"]
+mod retune;
 #[path = "../rumble_event.rs"]
 mod rumble_event;
 #[path = "../run_trace.rs"]

@@ -56,6 +56,8 @@ pub struct Session<G: Game> {
     hashes: Vec<StateHash>,
     events_log: Vec<TickEvents>,
     snapshots: Vec<(u32, G::State)>,
+    /// Whether the state was given rather than played to from tick 0, so there is no replay, even with `start` 0.
+    resumed: bool,
     edited_at: Option<u32>,
     rejection: Option<Rejection>,
     /// False for [`Session::unrecorded`]: no input, hash or event logs and no snapshots.
@@ -325,11 +327,29 @@ impl<G: Game> Session<G> {
             .map_err(|e| SessionError::Config(e.to_string()))?;
         let mut session = Session::from_json_in(config, seed, None, content, snapshot_every)?;
         session.launch = launch;
-        session.start = tick;
-        session.tick = tick;
-        session.snapshots = vec![(tick, state.clone())];
-        session.state = state;
-        Ok(session)
+        Ok(session.resumed_at(tick, state))
+    }
+
+    /// This session put at `tick` with `state`, as [`Session::resume_in`] opens one: it keeps its config, seed, packs
+    /// and launch context (without the profile and saves, since the state holds the game's own copy) and drops what it
+    /// recorded. A caller that opened it with the running session's launch context has so checked the config against
+    /// that context, which `resume_in` does not, with one `init`.
+    pub fn resumed_at(mut self, tick: u32, state: G::State) -> Session<G> {
+        if let Some(launch) = self.launch.as_mut() {
+            (launch.profile, launch.saves) = (None, Vec::new());
+        }
+        (self.inputs, self.hashes, self.events_log) = (Vec::new(), Vec::new(), Vec::new());
+        (self.last, self.mod_logs) = (TickEvents::default(), Vec::new());
+        (self.edited_at, self.rejection) = (None, None);
+        (self.start, self.tick, self.resumed) = (tick, tick, true);
+        self.snapshots = vec![(tick, state.clone())];
+        self.state = state;
+        self
+    }
+
+    /// Whether the session went on from a given state (a loaded save, a live config edit) instead of tick 0's.
+    pub fn is_resumed(&self) -> bool {
+        self.resumed
     }
 
     /// The seed every tick's random numbers come from.
@@ -379,6 +399,7 @@ impl<G: Game> Session<G> {
             inputs: Vec::new(),
             hashes: Vec::new(),
             events_log: Vec::new(),
+            resumed: false,
             edited_at: None,
             rejection: None,
             recorded: true,
@@ -615,9 +636,9 @@ impl<G: Game> Session<G> {
         if !self.recorded {
             return Err(SessionError::Unrecorded);
         }
-        match self.start {
-            0 => Ok(self.record()),
-            start => Err(SessionError::Resumed { start }),
+        match self.resumed {
+            false => Ok(self.record()),
+            true => Err(SessionError::Resumed { start: self.start }),
         }
     }
 
@@ -674,6 +695,7 @@ impl<G: Game> Clone for Session<G> {
             hashes: self.hashes.clone(),
             events_log: self.events_log.clone(),
             snapshots: self.snapshots.clone(),
+            resumed: self.resumed,
             edited_at: self.edited_at,
             rejection: self.rejection,
             recorded: self.recorded,

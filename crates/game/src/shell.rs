@@ -357,6 +357,7 @@ impl<G: Game> Game for Shell<G> {
     const SCREEN: crate::Screen = G::SCREEN;
     const DEBUG_OVERLAY_KEY: bool = G::DEBUG_OVERLAY_KEY;
     const DEV_CONSOLE_KEY: bool = G::DEV_CONSOLE_KEY;
+    const TOOLS_KEY: bool = G::TOOLS_KEY;
     // Shell<G> keeps online play off whatever G declares (rollback netcode decision 9).
     const NETPLAY: crate::Netplay = crate::Netplay::OFF;
 
@@ -382,6 +383,15 @@ impl<G: Game> Game for Shell<G> {
         let inner = G::init_content(config, seed, None, content)?;
         let history = SaveHistory::with_content::<G>(config, seed, content)?;
         Ok(Self::around(inner, seed, history))
+    }
+
+    /// Retunes the run being played and the state that Quit to title and Replay this run start from; New run takes
+    /// the new config. "Replay this run" then plays the run's inputs on the new tuning. A [`SaveSlot`] replays from
+    /// the title screen, so one made after this does not load: its hash differs.
+    fn retune(state: &mut Self, config: &Self::Config) -> bool {
+        G::retune(&mut state.inner, config)
+            && G::retune(&mut state.initial, config)
+            && state.history.set_config::<G>(config)
     }
 
     fn tick(state: &mut Self, inputs: &Inputs, ctx: &mut TickCtx) {

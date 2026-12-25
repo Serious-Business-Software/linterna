@@ -148,6 +148,9 @@ pub trait Game: Sized {
     /// default. A game that uses Backquote itself sets it to false and gets the key. Sessions, hashing and replays
     /// never read it.
     const DEV_CONSOLE_KEY: bool = true;
+    /// Whether F7 opens and closes the on-demand tools in a debug desktop window: true by default. A game that uses
+    /// F7 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
+    const TOOLS_KEY: bool = true;
     /// Whether hosts build a launch context (E4) for each session, keep the game's profile and cycle its sessions.
     /// Off by default, which keeps everything as it was. Sessions never read it.
     const LAUNCH_CONTEXT: bool = false;
@@ -218,6 +221,13 @@ pub trait Game: Sized {
         _host: launch::HostProfile<'_>,
     ) -> Result<(), String> {
         Err("this game does not say how a loaded save takes the player's profile (Game::adopt_profile)".into())
+    }
+    /// Takes new tuning into a running game (on-demand tools contract, rule 14): puts what `config` tunes into
+    /// `state` and returns `true`, and play goes on from this tick. `state` is a copy, used only on `true`, and
+    /// `config` has passed [`Game::init_content`]. The default returns `false`, and the engine then plays the
+    /// recorded inputs again from tick 0 on the new config. Ticks and replays never call it.
+    fn retune(_state: &mut Self::State, _config: &Self::Config) -> bool {
+        false
     }
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);

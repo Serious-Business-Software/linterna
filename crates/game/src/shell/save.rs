@@ -120,6 +120,12 @@ impl SaveHistory {
         &self.config
     }
 
+    /// Takes `config` for later runs; `false` if it cannot be written as JSON.
+    pub(super) fn set_config<G: Game>(&mut self, config: &G::Config) -> bool {
+        let json = serde_json::to_value(config).map(Arc::new);
+        json.map(|json| self.config = json).is_ok()
+    }
+
     pub(super) fn push(&mut self, inputs: Inputs) {
         self.log.push(inputs);
     }

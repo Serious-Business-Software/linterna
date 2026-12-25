@@ -14146,5 +14146,19 @@ Files:
 
 Checks: red check confirmed `cargo test -p nav3d --locked` failed (`RED_RC=101`) on `ba8b7fce`.
 Results: `cargo test -p nav3d --locked` (5 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `ba8b7fce`: 105 lines (`builder.rs`: +4/-0, `lib.rs`: +1/-0, `spatial.rs`: +100).
+### [OT-3a] `Game::retune`, `Game::TOOLS_KEY` and a session put at a tick
+Plan: `Game::retune` (default `false`) takes new tuning into a copy of the state, and `Game::TOOLS_KEY` (default `true`) leaves F7 to the tools. `Shell`, the only type that wraps another `Game`, forwards both. `Session::resumed_at` puts a session just opened on a config at a tick with a given state, and `is_resumed` says a session went on from a given state. OT-3 is stacked commits because of the 300 line limit: this one, [OT-3b] the config watch, [OT-3c] live edits, re-runs and restarts, [OT-3d] refused sessions, bug reports and the guide.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/retune.rs` (`a_shell_tunes_the_game_inside_it`), which failed on the parent with E0407, E0438 and E0599.
+
+Why `resumed_at` and not `resume_in` (rules 8 and 14): `resume_in` checks the config with `init`, never with the launch context, while rule 8 wants the check made with the context, and one `init` a try. So the caller opens the session with the context, which is the check, and then puts it at the tick. The result is what `resume_in` gives; `resume_in` itself now ends in `resumed_at`.
+
+Changed behaviour: a session resumed at tick 0 (a save made before the first tick, or a live edit there) now says it has no replay. It counted as unresumed because only its start tick was looked at.
+
+Limits: `Shell` retunes the run being played and the state that Quit to title and Replay this run start from, and New run takes the new config. A `SaveSlot` replays the shell's inputs from the title screen, so one made after a retune does not load (its hash differs). A slot has nowhere to say when the config changed, and rule 16's saves, which hold the state, are not affected.
+
+Results: `cargo test -p game --locked` (607 passed), `cargo clippy -p game --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 64 lines.
 
 Gate flags: none.
