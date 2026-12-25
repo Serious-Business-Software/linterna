@@ -14551,3 +14551,14 @@ First failing test: `crates/runtime/tests/tool_window_input.rs` (`a_game_that_is
 Results: `cargo test -p runtime --locked` (534 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 296 lines.
 
 Gate flags: none.
+
+### [OT-5j] A window opens, replaces and closes tools
+Plan: what a window does with an agent's requests, without a window (on-demand tools contract, rules 9, 17 and 18). `runtime::tool_window::ToolWindow` runs once a frame before the ticks. A tool that does not open leaves the open one alone, with no question. One that does open, or a close, waits while the panel asks about unapplied edits; when the user cancels or something else takes its place, the agent hears that. Apply and Done write the config file. The panel is asked once more before it closes, since a frame can hold an edit made after Done.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_window_agent.rs` (`replacing_a_tool_asks_about_its_edits_and_the_agent_hears_the_answer`), which failed on the parent with E0432.
+
+Results: `cargo test -p runtime --locked` (538 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 297 lines.
+
+Gate flags: none.
