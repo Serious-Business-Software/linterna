@@ -14386,3 +14386,14 @@ Choices: a file the game refuses, or a Discard to a value of the file it refuses
 Results: `cargo test -p runtime --locked` (508 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 290 lines.
 
 Gate flags: none.
+
+### [OT-4i] A scroll bar moves no control in the tool panel
+Plan: the panel's controls are as wide with a scroll bar as without one. The first live edit adds "Live edit" and Restart below the blocks, which could bring up the scroll bar in the middle of the drag that made it. The slider then grew narrower under a still pointer, and the value moved. The bar's room is now always kept, and the panel's padding is 5 pixels instead of 8, so a slider still fits from 280 pixels. Before, a panel of 280 to 285 pixels with a scroll bar cut its slider off. A message below the blocks is at most three lines, so a long error cannot take the blocks' room.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_steady.rs` (`controls_are_as_wide_with_a_scroll_bar_as_without`), which failed on the parent (216 against 210 pixels).
+
+Results: `cargo test -p runtime --locked` (509 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 48 lines.
+
+Gate flags: none.

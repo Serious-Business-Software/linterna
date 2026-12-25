@@ -22,8 +22,11 @@ pub const PAUSE: WidgetId = WidgetId::of("tool.pause", 0);
 
 /// The most bytes a number may be typed with: 36 digits, a sign, a point and some room.
 const TYPED_BYTES: u8 = 48;
-/// The narrowest panel a slider fits in: 256 pixels, and the padding of the panel and the scroll area.
-const SLIDER_WIDTH: u16 = 256 + 2 * (8 + 4);
+/// The padding of the panel and of its scroll area, and with the scroll bar's room what they take of the width.
+const PADDING: [u16; 2] = [5, 4];
+const EDGES: u16 = 2 * (PADDING[0] + PADDING[1]) + ui::SCROLL_BAR as u16;
+/// The narrowest panel a slider fits in.
+const SLIDER_WIDTH: u16 = 256 + EDGES;
 const FILL: Size = Size::Fill(1);
 
 /// The control of block `i`: its slider, number or toggle.
@@ -88,23 +91,27 @@ impl<G: Game> ToolPanel<G> {
                     self.title(n);
                 }
                 n.scroll(SCROLL, Axis::Vertical, |n| {
-                    if small {
-                        self.title(n);
-                    }
-                    if self.leaving {
-                        self.question(n, columns);
-                    } else {
-                        for i in 0..self.tool.blocks.len() {
-                            self.block(n, i, columns);
+                    // As wide with a scroll bar as without, so that one coming up moves no slider being dragged.
+                    n.column(|n| {
+                        if small {
+                            self.title(n);
                         }
-                        self.actions(n, columns);
-                    }
-                    if small {
-                        self.status(n, live);
-                    }
+                        if self.leaving {
+                            self.question(n, columns);
+                        } else {
+                            for i in 0..self.tool.blocks.len() {
+                                self.block(n, i, columns);
+                            }
+                            self.actions(n, columns);
+                        }
+                        if small {
+                            self.status(n, live);
+                        }
+                    })
+                    .gap(16)
+                    .width(Size::Px(self.width().saturating_sub(EDGES)));
                 })
-                .padding([4; 4])
-                .gap(16)
+                .padding([PADDING[1]; 4])
                 .width(FILL)
                 .height(FILL);
                 if !small {
@@ -112,7 +119,7 @@ impl<G: Game> ToolPanel<G> {
                 }
             })
             .class("panel")
-            .padding([8; 4])
+            .padding([PADDING[0]; 4])
             .gap(8)
             .width(Size::Px(self.width()))
             .height(Size::Px(height));
@@ -277,7 +284,10 @@ impl<G: Game> ToolPanel<G> {
             text(n, "Esc: keys to the game");
         }
         for says in self.wrong.iter().chain([&self.says]).flatten() {
-            text(n, says);
+            n.label(says.as_str())
+                .class("small")
+                .max_lines(3)
+                .width(FILL);
         }
         if let Some([done, all]) = live.rerun() {
             text(n, &format!("Running again: {done} of {all} ticks"));
