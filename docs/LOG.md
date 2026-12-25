@@ -14816,3 +14816,12 @@ First failing test: `crates/runtime/tests/input_touch_pinch.rs`.
 Results: `cargo test -p runtime --test input_touch_pinch` passed 8 tests and `cargo test -p web touch_` passed 13. The tests of `TouchMode::Pointer` pass unchanged. It has not been tried on a phone.
 
 Gate flags: none.
+
+### [MB-2] Version 0.14.0
+Plan: set the workspace version to 0.14.0 (minor: a new touch mode), update `Cargo.lock`, and write the changelog and release notes for MB-1.
+
+Hypothesis: none.
+
+Results: `cargo test -p xtask --locked docs_` passed.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

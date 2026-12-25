@@ -2,6 +2,12 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
+## 0.14.0 (preview)
+
+- Added: `TouchMode::PointerAndPinch`. One finger is the mouse pointer, and two fingers moving apart or together turn the mouse wheel, on iPhone, iPad, Android and in the browser. It has not been tried on a phone.
+- Added: a trackpad pinch on a Mac turns the mouse wheel.
+- Changed: code that matches every `TouchMode` needs an arm for the new mode. `TouchMode::is_pointer` is true for both pointer modes.
+
 ## 0.13.0 (preview)
 
 - Added: smooth edges in 3D, and a glow of a few pixels around colours brighter than the screen can show. `Tonemap3d::None` has neither.

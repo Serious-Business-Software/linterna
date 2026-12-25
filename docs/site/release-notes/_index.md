@@ -7,7 +7,8 @@ engine_version: "%%ENGINE_VERSION%%"
 
 What this version contains.
 
-- [Release notes for %%TAG%%](v0-13-0.md): What changed in %%TAG%% since v0.12.0 for a game maker: a better 3D picture, with smooth edges, sky reflections, a glow around bright colours and cleaner far textures.
+- [Release notes for %%TAG%%](v0-14-0.md): What changed in %%TAG%% since v0.13.0 for a game maker: a pinch that zooms, for games played with a finger.
+- [Release notes for v0.13.0](v0-13-0.md): The prior release: what changed in v0.13.0 since v0.12.0 for a game maker: a better 3D picture, with smooth edges, sky reflections, a glow around bright colours and cleaner far textures.
 - [Release notes for v0.12.0](v0-12-0.md): The prior release: what changed in v0.12.0 since v0.11.0 for a game maker: 3D and 2.5D games with physics, animation, scenes and navigation, agent tools that see in 3D, and panels that tune a running game.
 - [Release notes for v0.11.0](v0-11-0.md): The prior release: what changed in v0.11.0 since v0.10.0 for a game maker: video playback as a preview and selling through the App Store.
 - [Release notes for v0.10.0](v0-10-0.md): The prior release: what changed in v0.10.0 since v0.9.0 for a game maker: selling things, host services, one release command for every platform, platform builders and the first part of platform ports, staggered isometric maps and many fixes.

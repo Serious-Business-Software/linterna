@@ -2,7 +2,7 @@
 title: "MCP tools"
 weight: 20
 description: "The tools the linterna MCP server offers and the parameters of each."
-engine_version: "0.13.0"
+engine_version: "0.14.0"
 ---
 
 This page is generated from the running server's tool list, so it matches this version exactly.
