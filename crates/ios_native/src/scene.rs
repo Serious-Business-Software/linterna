@@ -93,6 +93,22 @@ pub fn connected() -> bool {
     SCENE.with(|s| s.borrow().is_some())
 }
 
+/// How the screen is turned, as a `UIInterfaceOrientation`, once a window scene is connected. Read it each frame: a
+/// half turn changes it and nothing else.
+pub fn interface_orientation() -> Option<isize> {
+    let scene = SCENE.with(|s| s.borrow().clone())?;
+    // SAFETY: `scene` is a live UIKit object used on the main thread. `interfaceOrientation` is a getter that exists
+    // only on `UIWindowScene`. The scene delegate is handed a plain `UIScene`, so ask first: an unrecognised selector
+    // would raise an Objective-C exception and abort the app.
+    unsafe {
+        let responds: objc2::runtime::Bool =
+            msg_send![&*scene, respondsToSelector: objc2::sel!(interfaceOrientation)];
+        responds
+            .as_bool()
+            .then(|| msg_send![&*scene, interfaceOrientation])
+    }
+}
+
 /// `CGPoint`, `CGSize`, `CGRect` on 64-bit iOS (`CGFloat` = `f64`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -137,16 +153,15 @@ unsafe impl Encode for CgRect {
 pub fn safe_area_insets() -> Option<[u32; 4]> {
     let view = VIEW.with(|v| v.borrow().clone())?;
     let window = WINDOW.with(|w| w.borrow().clone());
-    let scene = SCENE.with(|s| s.borrow().clone());
-    // SAFETY: `view`, `window`, and `scene` are live UIKit objects accessed on the main thread;
-    // `safeAreaInsets`, `contentScaleFactor`, `bounds`, and `interfaceOrientation` are read-only getters.
-    let (v_insets, scale, v_bounds, w_bounds, w_insets, orient): (
+    let orient = interface_orientation();
+    // SAFETY: `view` and `window` are live UIKit objects accessed on the main thread;
+    // `safeAreaInsets`, `contentScaleFactor` and `bounds` are read-only getters.
+    let (v_insets, scale, v_bounds, w_bounds, w_insets): (
         UiEdgeInsets,
         f64,
         CgRect,
         Option<CgRect>,
         Option<UiEdgeInsets>,
-        Option<isize>,
     ) = unsafe {
         let v_insets: UiEdgeInsets = msg_send![&*view, safeAreaInsets];
         let scale: f64 = msg_send![&*view, contentScaleFactor];
@@ -154,16 +169,7 @@ pub fn safe_area_insets() -> Option<[u32; 4]> {
         let w_bounds: Option<CgRect> = window.as_ref().map(|w| msg_send![&**w, bounds]);
         let w_insets: Option<UiEdgeInsets> =
             window.as_ref().map(|w| msg_send![&**w, safeAreaInsets]);
-        // `interfaceOrientation` exists only on `UIWindowScene`. The scene delegate is handed a plain `UIScene`, so
-        // ask first: an unrecognised selector would raise an Objective-C exception and abort the app.
-        let orient: Option<isize> = scene.as_ref().and_then(|s| {
-            let responds: objc2::runtime::Bool =
-                msg_send![&**s, respondsToSelector: objc2::sel!(interfaceOrientation)];
-            responds
-                .as_bool()
-                .then(|| msg_send![&**s, interfaceOrientation])
-        });
-        (v_insets, scale, v_bounds, w_bounds, w_insets, orient)
+        (v_insets, scale, v_bounds, w_bounds, w_insets)
     };
     let (bounds, mut insets) = if v_bounds.size.width > 0.0 && v_bounds.size.height > 0.0 {
         (v_bounds, v_insets)
@@ -172,7 +178,7 @@ pub fn safe_area_insets() -> Option<[u32; 4]> {
     } else {
         (v_bounds, v_insets)
     };
-    // UIInterfaceOrientationLandscapeLeft = 3, UIInterfaceOrientationLandscapeRight = 4.
+    // UIInterfaceOrientationLandscapeRight = 3, UIInterfaceOrientationLandscapeLeft = 4.
     let is_landscape = matches!(orient, Some(3 | 4)) || bounds.size.width > bounds.size.height;
     if is_landscape && insets.top >= 40.0 && insets.left == 0.0 && insets.right == 0.0 {
         let notch = insets.top;

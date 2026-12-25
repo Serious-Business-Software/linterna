@@ -14873,3 +14873,16 @@ First failing test: `crates/runtime/tests/input_apple_motion.rs`. On the parent 
 Results: its 7 tests pass, one of them a half turn from `LandscapeRight` to `LandscapeLeft` with the window size unchanged.
 
 Gate flags: none.
+
+### [PH-4b] The motion sensors on an iPhone and iPad
+Plan: `ios_native::motion` polls one `CMMotionManager` once a frame, which is what Apple advises for games, and the runner gives each new sample to `AppleMotion` and the sampler. It starts with the first frame of a game with `Game::MOTION`, stops in the background and starts again on return. The runner also asks the window scene for `interfaceOrientation` every frame, so a half turn of the screen reaches `MotionSampler::set_turn` although no window size changes. `motion = "why"` under `[package.metadata.linterna]` becomes `NSMotionUsageDescription` in the app bundle and in the Xcode project; without it nothing changes in either. There is no new dependency: the calls go through `objc2` and the framework is loaded when it is first needed.
+
+What Apple's documentation says about permission: `NSMotionUsageDescription` "is required if your app uses APIs that access the device's motion data", and an app without it crashes when it tries. The page names `CMSensorRecorder`, `CMPedometer`, `CMMotionActivityManager` and `CMMovementDisorderManager` as examples, not `CMMotionManager`. The pages on `CMMotionManager` and on device motion mention no question to the player. But `CMMotionManager.authorizationStatus` is listed as new in iOS 27.2, with no explanation, and the iOS 27.2 release notes do not mention it. So whether device motion asks is not settled by the documentation and may change with 27.2. The engine is safe either way: with no text it leaves the sensor alone and says so in the log, and until a first sample arrives, or if the player refuses, `Inputs::motion` is `None`.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/ios_motion_text.rs`. On the parent it does not compile: there is no `motion_text`, `IosPlist::to_xml_with` or `XcodeProject::with_motion`.
+
+Results: the 103 `devtools` tests pass, 4 of them new, and the `xtask` iOS, bundle and docs tests. `runtime` and `ios_native` pass clippy for `aarch64-apple-ios`, and the starter game links for it. `ios_native`'s sensor code was also run on a Mac, which has no motion sensor: it refuses without the text, and with it loads the framework, makes the manager and finds no sensor. The type encodings of the calls it makes match the ones Core Motion reports. No part of this has run on a phone. A phone must show that samples arrive, that the axes are right in all four orientations, and whether iOS asks the player.
+
+Gate flags: none.

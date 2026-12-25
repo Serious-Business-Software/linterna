@@ -106,6 +106,18 @@ impl Orientation {
     }
 }
 
+/// What iOS tells a player when a game that takes `Inputs::motion` asks for the motion sensors: `motion` under
+/// `[package.metadata.linterna]`, or `None` for a game that does not take it.
+pub fn motion_text(metadata: &serde_json::Value, package: &str) -> Result<Option<String>> {
+    match &package_entry(metadata, package)?["metadata"]["linterna"]["motion"] {
+        serde_json::Value::Null => Ok(None),
+        serde_json::Value::String(s) if !s.trim().is_empty() => Ok(Some(s.clone())),
+        other => bail!(
+            "{package}: package.metadata.linterna.motion must be the text that tells the player why, not {other}"
+        ),
+    }
+}
+
 /// The workspace at `root` as `cargo metadata --no-deps --format-version 1` describes it.
 pub fn cargo_metadata(root: &Path) -> Result<serde_json::Value> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
@@ -253,6 +265,11 @@ impl IosPlist<'_> {
 
     /// The plist for a game played in `orientation`.
     pub fn to_xml_in(&self, orientation: Orientation) -> String {
+        self.to_xml_with(orientation, None)
+    }
+
+    /// The plist for a game played in `orientation` that says `motion` when it asks for the motion sensors.
+    pub fn to_xml_with(&self, orientation: Orientation, motion: Option<&str>) -> String {
         let mut xml = String::from(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
              <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -295,6 +312,12 @@ impl IosPlist<'_> {
              \x20   <key>UILaunchScreen</key>\n    <dict/>\n",
         );
         xml.push_str(SCENE_MANIFEST);
+        if let Some(text) = motion {
+            xml.push_str(&format!(
+                "    <key>NSMotionUsageDescription</key>\n    <string>{}</string>\n",
+                escape(text)
+            ));
+        }
         xml.push_str("</dict>\n</plist>\n");
         xml
     }
@@ -435,6 +458,10 @@ pub fn build(
     };
     let orientation = Orientation::of_package(root, package)?;
     write_app_bundle(&app, &binary, &plist, orientation)?;
+    if let Some(text) = motion_text(&cargo_metadata(root)?, package)? {
+        let xml = plist.to_xml_with(orientation, Some(&text));
+        fs::write(app.join("Info.plist"), xml)?;
+    }
     crate::assets::copy_videos(root, package, &app.join("videos"))?;
     let app_text = app.to_string_lossy().into_owned();
     println!("wrote {app_text}");

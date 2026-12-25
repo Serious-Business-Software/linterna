@@ -219,6 +219,8 @@ struct GameRunner<G: Game> {
     pointer: TouchPointer,
     /// How the phone is held and moved, for games with `Game::MOTION`.
     motion: MotionSampler,
+    #[cfg(target_os = "ios")]
+    apple_motion: input::AppleMotion,
     /// Its desktop stand-in, in development builds.
     mouse_tilt: Option<MouseTilt>,
     /// The current draw list with the touch controls or the debug overlay added, rebuilt each frame they are shown.
@@ -1024,8 +1026,30 @@ impl<G: Game> GameRunner<G> {
                 self.motion.read(reading);
             }
         }
+        #[cfg(target_os = "ios")]
+        if G::MOTION && self.replay.is_none() && !self.suspended {
+            self.read_apple_motion();
+        }
         if dropped || !self.window_focused {
             self.motion.drop_turning();
+        }
+    }
+
+    /// Polls Core Motion, and which way up the screen is, since a half turn changes no window size.
+    #[cfg(target_os = "ios")]
+    fn read_apple_motion(&mut self) {
+        let turn = ios_native::scene::interface_orientation();
+        if let Some(turn) = turn.and_then(input::ScreenTurn::from_interface_orientation) {
+            self.motion.set_turn(turn);
+        }
+        let sample = ios_native::motion::read().map(|s| input::AppleSample {
+            gravity: s.gravity,
+            push: s.user_acceleration,
+            attitude: s.attitude,
+            timestamp: s.timestamp,
+        });
+        if let Some(reading) = sample.and_then(|s| self.apple_motion.reading(s)) {
+            self.motion.read(reading);
         }
     }
 
@@ -1651,6 +1675,11 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
         self.left_foreground();
         self.suspended = true;
         self.motion.stop();
+        #[cfg(target_os = "ios")]
+        {
+            ios_native::motion::stop();
+            self.apple_motion.restart();
+        }
         self.touch.release_all();
         self.pointer.release_all();
         #[cfg(target_os = "ios")]
@@ -2087,6 +2116,8 @@ fn play_configured<G: Game>(
             touch
         },
         motion: MotionSampler::default(),
+        #[cfg(target_os = "ios")]
+        apple_motion: input::AppleMotion::default(),
         mouse_tilt: (G::MOTION && cfg!(debug_assertions) && !mobile && opts.replay.is_none())
             .then(MouseTilt::default),
         overlay: DrawList::default(),

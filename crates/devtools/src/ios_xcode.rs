@@ -11,7 +11,7 @@
 use crate::apple_store::{self, StoreParts};
 use crate::ios::{
     IosVersion, Orientation, PRIVACY_MANIFEST_FILE, cargo_metadata, display_name,
-    ios_bundle_identifier, package_entry, write_privacy_manifest,
+    ios_bundle_identifier, motion_text, package_entry, write_privacy_manifest,
 };
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -60,7 +60,7 @@ targets:
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations:
 {PHONE_ORIENTATIONS}        UISupportedInterfaceOrientations~ipad:
-{PAD_ORIENTATIONS}    settings:
+{PAD_ORIENTATIONS}{MOTION}    settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: {ID}
         PRODUCT_NAME: {NAME}
@@ -136,6 +136,8 @@ pub struct XcodeProject {
     root: String,
     orientation: Orientation,
     version: IosVersion,
+    /// What iOS says when the game asks for the motion sensors.
+    motion: Option<String>,
     has_assets: bool,
     store: StoreParts,
     videos: Vec<String>,
@@ -161,6 +163,7 @@ impl XcodeProject {
                 marketing: env!("CARGO_PKG_VERSION").to_string(),
                 build: 1,
             },
+            motion: None,
             has_assets: false,
             store: StoreParts::new(false, Path::new(""), "iOS", "16.0", ""),
             videos: Vec::new(),
@@ -189,6 +192,12 @@ impl XcodeProject {
     /// The same project for a game played in `orientation` (landscape unless changed).
     pub fn with_orientation(mut self, orientation: Orientation) -> XcodeProject {
         self.orientation = orientation;
+        self
+    }
+
+    /// The same project with the text iOS shows when the game asks for the motion sensors.
+    pub fn with_motion(mut self, text: Option<String>) -> XcodeProject {
+        self.motion = text;
         self
     }
 
@@ -256,7 +265,13 @@ impl XcodeProject {
 
     /// The XcodeGen spec, `project.yml`.
     pub fn project_yml(&self) -> String {
+        // Filled last, so nothing in the text is taken for a placeholder. A JSON string is a YAML one too.
+        let motion = self.motion.as_ref().map(|text| {
+            let text = serde_json::Value::from(text.as_str());
+            format!("        NSMotionUsageDescription: {text}\n")
+        });
         self.fill(PROJECT_YML)
+            .replace("{MOTION}", &motion.unwrap_or_default())
     }
 
     /// The Run Script, `build-rust.sh`.
@@ -329,6 +344,7 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
     let project = XcodeProject::new(package, &path_to_root(root, &dir)?)
         .with_orientation(Orientation::of_package(root, package)?)
         .with_version(&IosVersion::of_package(root, package)?)
+        .with_motion(motion_text(&metadata, package)?)
         .with_assets(dir.join("Assets.xcassets").is_dir())
         .with_video_dir(clips.strip_prefix(root)?.to_string_lossy().into_owned())
         .with_videos(videos)
