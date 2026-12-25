@@ -4,7 +4,8 @@ use crate::check::check_name;
 use crate::file::{MAX_BYTES, Tool, ToolError};
 use crate::files;
 use crate::prefs::Prefs;
-use serde::Serialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -14,7 +15,9 @@ use std::path::{Path, PathBuf};
 pub enum ToolsError {
     #[error(transparent)]
     Tool(#[from] ToolError),
-    #[error("no saved tool is named {0:?}")]
+    #[error(
+        "no saved tool is named {0:?}. Give a new one as \"tool\", or the name of one that `list` shows"
+    )]
     NoTool(String),
     /// The file or folder at fault, and why.
     #[error("{0}: {1}")]
@@ -27,9 +30,13 @@ pub enum ToolsError {
     },
     #[error("several windows are open, so name one as \"window\": {}", .0.join(", "))]
     Windows(Vec<String>),
-    #[error("no live window of this tool's game is named {0:?}")]
+    #[error(
+        "no live window of this tool's game is named {0:?}. Leave \"window\" out, or name one that is live"
+    )]
     NotLive(String),
-    #[error("no window has been asked for the tool {0:?}")]
+    #[error(
+        "no window has been asked for the tool {0:?}. Open it first, and name a \"window\" only if you asked that one"
+    )]
     NoResult(String),
 }
 
@@ -48,7 +55,7 @@ impl ToolsError {
 }
 
 /// One line of [`Shelf::list`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Listed {
     pub name: String,
     pub title: String,

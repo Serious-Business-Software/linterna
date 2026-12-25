@@ -2,11 +2,12 @@
 
 use crate::file::{Fields, MAX_BYTES, ToolError};
 use crate::shelf::read_prefs;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 
 /// The side of the screen the panel is on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     Left,
@@ -15,7 +16,7 @@ pub enum Side {
 }
 
 /// How a slider block is shown: as a slider, or as a number with buttons that step it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NumberStyle {
     #[default]
@@ -24,7 +25,7 @@ pub enum NumberStyle {
 }
 
 /// The panel's preferences. Every field of the file is optional and has a default.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Prefs {
     pub side: Side,
     /// 240 to 640 pixels of the game's virtual screen.

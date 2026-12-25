@@ -81,6 +81,7 @@ impl Caller {
     }
 
     /// Asks the window that has the tool `name` open to close it, which asks there about edits not applied.
+    /// Where none has, the window of the saved tool's game is asked.
     pub fn close(
         &self,
         name: &str,
@@ -88,8 +89,12 @@ impl Caller {
         now: Duration,
     ) -> Result<Answer, ToolsError> {
         check_name(name)?;
-        let game = self.shelf.load(name)?.game;
-        let window = self.window(&game, window, now)?;
+        let open = self.result(name, window, now).ok();
+        let open = open.filter(|a| a.status == Status::Open);
+        let window = match open.and_then(|answer| answer.window) {
+            Some(open) => open,
+            None => self.window(&self.shelf.load(name)?.game, window, now)?,
+        };
         self.ask(name, Action::Close, window, files::token(), now)
     }
 
@@ -102,7 +107,7 @@ impl Caller {
         now: Duration,
     ) -> Result<Answer, ToolsError> {
         check_name(name)?;
-        let live: Vec<String> = self.live(now)?.into_iter().map(|(w, _)| w).collect();
+        let live = self.windows(None, now)?;
         let files = self.mailbox.files()?;
         let mut waits: Vec<&str> = Vec::new();
         let mut had: Vec<&str> = Vec::new();
@@ -176,9 +181,7 @@ impl Caller {
         window: Option<&str>,
         now: Duration,
     ) -> Result<String, ToolsError> {
-        let mut live = self.live(now)?;
-        live.retain(|(_, of)| of == game);
-        let mut names: Vec<String> = live.into_iter().map(|(name, _)| name).collect();
+        let mut names = self.windows(Some(game), now)?;
         if let Some(window) = window {
             let found = names.into_iter().find(|name| name == window);
             return found.ok_or_else(|| ToolsError::NotLive(window.into()));
@@ -194,8 +197,11 @@ impl Caller {
         }
     }
 
-    fn live(&self, now: Duration) -> Result<Vec<(String, String)>, ToolsError> {
-        self.mailbox.windows(now)
+    /// The live windows of `game`, or of every game, by name.
+    pub fn windows(&self, game: Option<&str>, now: Duration) -> Result<Vec<String>, ToolsError> {
+        let mut live = self.mailbox.windows(now)?;
+        live.retain(|(_, of)| game.is_none_or(|game| game == of));
+        Ok(live.into_iter().map(|(name, _)| name).collect())
     }
 }
 

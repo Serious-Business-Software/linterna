@@ -94,6 +94,8 @@ pub struct ToolError {
     pub block: Option<usize>,
     pub field: String,
     pub why: String,
+    /// What the field at fault could have been, where that is a short list.
+    pub valid: Vec<String>,
 }
 
 impl ToolError {
@@ -102,6 +104,7 @@ impl ToolError {
             block,
             field: field.into(),
             why: why.to_string(),
+            valid: Vec::new(),
         }
     }
 }
@@ -172,6 +175,8 @@ impl<'de> Deserialize<'de> for Tool {
 pub(crate) struct Fields {
     block: Option<usize>,
     map: Map<String, Value>,
+    /// Every field asked for, whether or not it was there.
+    known: Vec<String>,
 }
 
 impl Fields {
@@ -181,7 +186,11 @@ impl Fields {
         value: Value,
     ) -> Result<Fields, ToolError> {
         match value {
-            Value::Object(map) => Ok(Fields { block, map }),
+            Value::Object(map) => Ok(Fields {
+                block,
+                map,
+                known: Vec::new(),
+            }),
             _ => Err(ToolError::new(block, field, "is not a JSON object")),
         }
     }
@@ -190,6 +199,7 @@ impl Fields {
         &mut self,
         field: &str,
     ) -> Result<Option<T>, ToolError> {
+        self.known.push(field.into());
         let value = self.map.remove(field).unwrap_or_default();
         serde_json::from_value(value).map_err(|e| ToolError::new(self.block, field, e))
     }
@@ -202,7 +212,10 @@ impl Fields {
     /// Refuses any field not taken.
     pub(crate) fn end(self) -> Result<(), ToolError> {
         match self.map.keys().next() {
-            Some(field) => Err(ToolError::new(self.block, field, "is an unknown field")),
+            Some(field) => Err(ToolError {
+                valid: self.known,
+                ..ToolError::new(self.block, field, "is an unknown field")
+            }),
             None => Ok(()),
         }
     }
@@ -244,7 +257,10 @@ fn read_block((index, value): (usize, Value)) -> Result<Block, ToolError> {
         },
         None => {
             let why = "names no kind: slider, number, toggle or choice";
-            return Err(ToolError::new(Some(index), "blocks", why));
+            return Err(ToolError {
+                valid: kinds.map(String::from).to_vec(),
+                ..ToolError::new(Some(index), "blocks", why)
+            });
         }
     };
     f.end()?;

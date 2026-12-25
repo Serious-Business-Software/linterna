@@ -8,6 +8,7 @@
 use crate::files;
 use crate::history::{Edit, History};
 use crate::shelf::ToolsError;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ const RESULT: usize = 256 * 1024;
 /// The most files looked at in one go.
 const FILES: usize = 10_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     /// The window has not answered yet.

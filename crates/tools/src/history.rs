@@ -1,6 +1,7 @@
 //! The edits made in an open tool (contract rules 6, 7 and 9): undo, redo, revert, and what Apply writes.
 
 use crate::file::{Block, Tool, ToolError};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -9,7 +10,7 @@ use std::collections::VecDeque;
 pub const MAX_HISTORY: usize = 256;
 
 /// One change of one value: its pointer, and the value before and after.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Edit {
     pub path: String,
     pub old: Value,

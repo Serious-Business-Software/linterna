@@ -14646,3 +14646,14 @@ Hypothesis: none.
 Results: `cargo test -p linterna --test linterna_tests` with the gate's features (87 passed), `cargo test -p tools -p runtime --locked` (678 passed), `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 0 lines.
 
 Gate flags: none.
+
+### [OT-6a] Tool errors say what to do next
+Plan: an agent reads these errors and has to act on them (on-demand tools contract, rule 18). An unknown field of a tool or of the preferences, and a block of no kind, now list the choices, as does a caller asking for the live windows by game; a missing tool, a window that is not live and a tool no window was asked for each say what to do. `close` goes to the window that has the tool open, so it works with several windows of a game and after the saved file was deleted or damaged. The types an answer holds get their JSON schemas.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/asking_again.rs` (`an_unknown_field_lists_the_ones_there_are`), which failed on the parent with E0609.
+
+Results: `cargo test -p tools -p runtime --locked` (682 passed), `cargo clippy -p tools -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 74 lines.
+
+Gate flags: none.
