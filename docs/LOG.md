@@ -15085,3 +15085,14 @@ First failing test: `crates/runtime/tests/input_touch_saved.rs` (it does not com
 Results: `cargo test -p runtime --test input_touch_saved` passed 7 tests.
 
 Gate flags: none.
+
+### [TC-5] A screen that adjusts the touch controls
+Plan: add `TouchEditor`, the logic of the screen on which a player drags a control and presses Smaller, Bigger, Fainter, Clearer, Swap sides, Reset and Done. It is plain code: virtual positions of fingers in, a `TouchLayout` out. It follows one finger at a time, a tap only selects, and the panel can be dragged away by its title but never off the screen. Drawing it is TC-6. No runner opens it yet.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/touch_editor.rs` (it does not compile on the parent, E0432: there is no `TouchEditor`).
+
+Results: `cargo test -p runtime --test touch_editor` passed 6 tests.
+
+Gate flags: none.

@@ -43,9 +43,9 @@ Each game has a small document of its own beside the key bindings: `touch.json` 
 - Both ways need the touch controls to be on the screen and live play: a replay, a browser moment and a desktop without touch ignore them.
 - While it is up the game gets no input and no ticks. These two runners never play an online match (the online windows have loops of their own and no touch controls yet), so `NETPLAY` makes no difference.
 - Opening lifts every finger from the pad, the pointer, the gestures and the widgets and ends that frame's ticks. While it is open the held input is cleared every frame and only the editor gets the touches. After Done a finger that is still down is ignored until it lifts, so nothing done in the editor reaches the game.
-- Every control shows as an outlined circle with its name. Drag one to move it; touching one selects it. The panel in the middle has Smaller, Bigger, Fainter, Clearer, Swap sides, Reset and Done, each at least 44 points tall on the smallest supported phone. A control under the panel can be reached by dragging the panel's title bar away. The whole panel is kept inside the visible screen on every frame, and Escape and Back act as Done.
+- Every control shows as a see-through disc with its name. Drag one to move it; touching one selects it. The panel in the middle has Smaller, Bigger, Fainter, Clearer, Swap sides, Reset and Done, each at least 44 points tall on the smallest supported phone. A control under the panel can be reached by dragging the panel's title bar away. The whole panel is kept inside the visible screen on every frame, and Escape and Back act as Done.
 - The words come from the game's string tables under `linterna.touch.*` when they have them, else they are English.
-- The editor's outlines show whatever the game draws. A game that draws its own buttons is also drawn again after each change: the runner rebuilds the current lists, copies them over the previous ones, leaves the render plans alone and draws at the newest tick, so nothing blends between two positions.
+- The discs show whatever the game draws. A game that draws its own buttons is also drawn again after each change: the runner rebuilds the current lists, copies them over the previous ones, leaves the render plans alone and draws at the newest tick, so nothing blends between two positions.
 
 ### Browser
 
@@ -63,12 +63,13 @@ Each game has a small document of its own beside the key bindings: `touch.json` 
 | TC-2 | `TouchPad` draws from a `TouchLayout`, with the default unchanged | `crates/runtime/tests/input_touch_pad_drawn.rs` |
 | TC-3 | Fingers follow the layout, with the default unchanged | `crates/runtime/tests/input_touch_pad_adjusted.rs` |
 | TC-4 | The saved document and its stores | `crates/runtime/tests/input_touch_saved.rs` |
-| TC-5 | The adjusting screen as plain code: drags, buttons, drawing | `crates/runtime/tests/touch_editor.rs` |
-| TC-6 | `Game::TOUCH_ADJUST`, `TickCtx::adjust_touch_controls` and `Shell` | `crates/game/tests/touch_adjust_api.rs` |
-| TC-7 | `TouchDesk`: pad, hold, editor and store together, as plain code | `crates/runtime/tests/touch_desk.rs` |
-| TC-8 | The phone runner uses it, the docs | `crates/runtime/tests/touch_desk_play.rs` |
-| TC-9 | `ui::Host::takes_touch` and the finger routing for the browser as plain code | `crates/web/tests/touch_controls_web.rs` |
-| TC-10 | The browser player uses it, the docs | tested in a browser; a native test covers the modes that take `touch-action` |
+| TC-5 | The adjusting screen as plain code: drags and buttons | `crates/runtime/tests/touch_editor.rs` |
+| TC-6 | What the adjusting screen looks like | `crates/runtime/tests/touch_editor_drawn.rs` |
+| TC-7 | `Game::TOUCH_ADJUST`, `TickCtx::adjust_touch_controls` and `Shell` | `crates/game/tests/touch_adjust_api.rs` |
+| TC-8 | `TouchDesk`: pad, hold, editor and store together, as plain code | `crates/runtime/tests/touch_desk.rs` |
+| TC-9 | The phone runner uses it, the docs | `crates/runtime/tests/touch_desk_play.rs` |
+| TC-10 | `ui::Host::takes_touch` and the finger routing for the browser as plain code | `crates/web/tests/touch_controls_web.rs` |
+| TC-11 | The browser player uses it, the docs | tested in a browser; a native test covers the modes that take `touch-action` |
 
 Shared files (`game_runner.rs`, `player.rs`, `touch.rs`) get only calls into `TouchDesk` and the routing module.
 
