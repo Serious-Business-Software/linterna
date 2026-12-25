@@ -44,6 +44,9 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::KeyCode;
 use winit::window::{Window, WindowId};
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+mod tools;
+
 /// Why the live session refused a loaded save, in the player's words: the reason alone, without an error kind.
 fn refusal(e: game::session::SessionError) -> String {
     match e {
@@ -76,6 +79,10 @@ pub struct PlayOptions {
     /// sets up in development builds (not on the web, iOS or Android).
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     pub asset_watch: Option<crate::asset_watch::AssetWatch>,
+    /// The folder of the game's on-demand tools and their mailbox, as `linterna::Play::tools` sets it (not on the web, iOS
+    /// or Android, nor in release builds, which do not touch it).
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    pub tools: Option<std::path::PathBuf>,
     /// The quality tier the window draws at, or `None` for the device's default (render contract, Fixed rule 16).
     pub quality: Option<game::render::Quality>,
     /// Where F9 saves a bug report (replay, state and screenshot); `None` turns the key off.
@@ -278,6 +285,8 @@ struct GameRunner<G: Game> {
     replay: Option<ReplayInputs>,
     /// F6 rewind and branch, in development builds only (`rewind::AVAILABLE`).
     rewind: Option<crate::rewind::Rewind<G>>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    tools: Option<tools::Tools<G>>,
     watch_config: Option<crate::config::ConfigWatch>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     shader_watch: Option<crate::shader_watch::ShaderWatch>,
@@ -403,7 +412,13 @@ impl<G: Game> GameRunner<G> {
         self.audio_session(None);
         #[cfg(all(target_os = "android", feature = "audio"))]
         self.android_audio_session(None);
-        self.input.begin_frame();
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        let hold = self.begin_input(el, viewport);
+        #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+        let hold = {
+            self.input.begin_frame();
+            false
+        };
         let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
         let clear_inputs =
             crate::console::take_clear_held(&self.console, &mut self.console_opened) || scrubbing;
@@ -442,6 +457,8 @@ impl<G: Game> GameRunner<G> {
         let scale = G::tick_scale(self.live.session().state()).max(1);
         let due = self.replay.as_ref().map_or(ticks, |r| r.ticks_for(ticks));
         let due = self.rewind.as_ref().map_or(due, |r| r.frame_ticks(due));
+        // A held game shows its last tick, not somewhere on the way to it.
+        let (due, frac) = if hold { (0, 1.0) } else { (due, frac) };
         for _ in 0..frame_tick_budget(due, scale) {
             self.begin_tick();
             self.sync_cursor_grab();
@@ -589,9 +606,14 @@ impl<G: Game> GameRunner<G> {
         self.frames += 1;
         if self.frames.is_multiple_of(TITLE_EVERY) {
             self.update_title();
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            let taken = self.tools_read_config();
+            #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+            let taken = false;
             match self
                 .watch_config
                 .as_mut()
+                .filter(|_| !taken)
                 .and_then(|w| w.poll_new_config::<G>(self.live.config()))
             {
                 Some(Ok(config)) => match self.live.replace_config(config) {
@@ -681,6 +703,11 @@ impl<G: Game> GameRunner<G> {
     /// a session as a new one does and applies its audio settings.
     fn replace_session(&mut self, session: Session<G>) -> Result<(), game::session::SessionError> {
         self.live.load(session)?;
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        if let Some(tools) = self.tools.as_mut() {
+            let watch = self.watch_config.as_ref();
+            tools.window.save_loaded(&mut self.live, watch);
+        }
         self.live.take_cycled();
         self.reset_session_state();
         #[cfg(feature = "audio")]
@@ -754,6 +781,7 @@ impl<G: Game> GameRunner<G> {
 
     fn draw(&mut self, t: f32) -> anyhow::Result<bool> {
         let captions = self.caption_lines();
+        let tools_open = self.tools_open();
         let Some(g) = self.gfx.as_mut() else {
             return Ok(false);
         };
@@ -772,7 +800,8 @@ impl<G: Game> GameRunner<G> {
             || self.console.is_open()
             || self.rewind.as_ref().is_some_and(|r| r.shows())
             || self.toasts.is_shown()
-            || !captions.is_empty();
+            || !captions.is_empty()
+            || tools_open;
         let curr = if shown || self.ui.shows() {
             copy_frame(&self.curr, &mut self.overlay);
             for warning in self.ui.draw::<G>(state, &mut self.overlay) {
@@ -801,6 +830,10 @@ impl<G: Game> GameRunner<G> {
             let env = &self.ui.host().env;
             let (scale, safe) = (env.text_scale, env.safe_area);
             crate::captions::draw_on(&mut self.overlay, &captions, scale, safe, G::SCREEN.size);
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            if let Some(tools) = self.tools.as_mut() {
+                tools.window.draw(&mut self.overlay);
+            }
             &self.overlay
         } else {
             &self.curr
@@ -1118,6 +1151,23 @@ impl<G: Game> GameRunner<G> {
         self.plans.advance::<G>(self.live.session().state());
     }
 
+    /// Whether an on-demand tool or their list is up.
+    fn tools_open(&self) -> bool {
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        return self.tools.as_ref().is_some_and(|t| t.window.is_open());
+        #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+        false
+    }
+
+    /// Whether the keys are an on-demand tool's.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn tools_have_keys(&self) -> bool {
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        return self.tools.as_ref().is_some_and(|t| t.window.has_keys());
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        false
+    }
+
     fn sync_cursor_grab(&mut self) {
         let state = self.live.session().state();
         let mode = G::pointer_3d(state);
@@ -1125,6 +1175,7 @@ impl<G: Game> GameRunner<G> {
         let locked = self.replay.is_none()
             && self.window_focused
             && !self.console.is_open()
+            && !self.tools_open()
             && !scrubbing
             && !self.ui.shows()
             && mode == Some(game::d3::PointerMode3d::LockedLook);
@@ -1192,6 +1243,10 @@ impl<G: Game> GameRunner<G> {
         self.input.set_screen(setup);
         self.touch.set_screen(setup);
         self.ui.set_screen(setup);
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        if let Some(tools) = self.tools.as_mut() {
+            tools.window.set_screen(setup);
+        }
         let placed = setup.place(g.size);
         self.platform.safe_area = placed.safe;
         self.screen_view = Some(placed.view);
@@ -1256,6 +1311,10 @@ impl<G: Game> GameRunner<G> {
             if let Some(rewind) = self.rewind.as_mut() {
                 rewind.set_shift(s.shift_key());
             }
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            if let Some(tools) = self.tools.as_mut() {
+                tools.window.set_shift(s.shift_key());
+            }
             return;
         }
         if let WindowEvent::Ime(ime) = event {
@@ -1308,6 +1367,15 @@ impl<G: Game> GameRunner<G> {
                 if consumed {
                     return;
                 }
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+                if let (Some(tools), Some(code)) = (self.tools.as_mut(), mapped_key)
+                    && tools.window.handle_key(code, down, key_ev.repeat)
+                {
+                    return;
+                }
+                // Its bar's arrows and Enter are the tools' while they have the keyboard.
+                let mapped_key = mapped_key
+                    .filter(|key| *key == crate::rewind::REWIND_KEY || !self.tools_have_keys());
                 if let (Some(rewind), Some(code)) = (self.rewind.as_mut(), mapped_key)
                     && rewind.handle_key(&mut self.live, code, down)
                 {
@@ -1375,6 +1443,8 @@ impl<G: Game> GameRunner<G> {
         } = report
             && code == KeyCode::Escape
             && self.escape_quits
+            // The tools say when it was not theirs.
+            && !self.tools_open()
             && !self.ui.host().editing()
         {
             el.exit();
@@ -1608,6 +1678,10 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
             }
             WindowEvent::Focused(false) => {
                 self.window_focused = false;
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+                if let Some(tools) = self.tools.as_mut() {
+                    tools.window.set_shift(false);
+                }
                 self.sync_cursor_grab();
                 self.console.reset_modifiers();
                 self.debug.reset_held();
@@ -1621,6 +1695,12 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                 self.came_back();
             }
             WindowEvent::CloseRequested => {
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+                if let Some(tools) = self.tools.as_mut()
+                    && !tools.window.ask_quit()
+                {
+                    return;
+                }
                 el.exit();
                 return;
             }
@@ -1686,6 +1766,14 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = event;
+    }
+
+    /// The loop ends, also when the system closes the app, after which nothing else runs.
+    fn exiting(&mut self, _el: &ActiveEventLoop) {
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        if let Some(tools) = self.tools.take() {
+            tools.window.finish();
+        }
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -2019,6 +2107,8 @@ fn play_configured<G: Game>(
         rewind: crate::rewind::AVAILABLE.then(crate::rewind::Rewind::new),
         watch_config: opts.watch_config,
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        tools: tools::Tools::start(opts.tools.as_deref()),
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         shader_watch: opts.shader_watch,
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         asset_watch: opts.asset_watch,
@@ -2257,6 +2347,8 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             shader_watch: None,
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             asset_watch: None,
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            tools: None,
             quality: None,
             bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
             debug_overlay: false,

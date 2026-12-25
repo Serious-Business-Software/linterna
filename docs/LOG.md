@@ -14595,3 +14595,14 @@ First failing test: `crates/runtime/tests/tool_window_text.rs` (`a_number_is_typ
 Results: `cargo test -p runtime --locked` (561 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 42 lines.
 
 Gate flags: none.
+
+### [OT-5n] Tools in the window, and Play::tools
+Plan: the wiring (on-demand tools contract, rules 9, 12, 17 and 22 to 24). `Play::tools(dir)` gives the window its tools in debug desktop builds; without it no thread starts and no file is read or written. Each frame the runner passes its input through `ToolWindow` before the game and its UI see it. While a tool holds the game no tick runs and the last one is drawn still. F7 comes after the console and before rewind, whose arrows and Enter wait while a tool has the keyboard. An open tool releases a locked pointer, is drawn after everything else, and takes changes to the config file in place of the restart. The close button and Escape wait for its answer, a loaded save closes it, and the end of the event loop tells the agent.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/play_tools.rs` (`the_folder_is_used_in_debug_builds_only_and_not_before_the_window_opens`), which failed on the parent with E0599.
+
+Results: `cargo test -p runtime -p linterna -p app --locked` (917 passed), `cargo clippy -p runtime -p linterna -p app --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 202 lines.
+
+Gate flags: none.

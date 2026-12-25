@@ -337,6 +337,7 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         config_file: None,
         shader_dir: None,
         asset_dir: None,
+        tools: None,
         quality: None,
         bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
         bindings: bindings::ActionMap::default(),
@@ -387,6 +388,7 @@ pub struct Play<G: game::Game> {
     config_file: Option<std::path::PathBuf>,
     shader_dir: Option<std::path::PathBuf>,
     asset_dir: Option<std::path::PathBuf>,
+    tools: Option<std::path::PathBuf>,
     quality: Option<game::render::Quality>,
     bug_reports: Option<std::path::PathBuf>,
     bindings: bindings::ActionMap,
@@ -510,6 +512,27 @@ impl<G: game::Game> Play<G> {
         #[cfg(not(feature = "audio"))]
         let sounds: Vec<(String, String)> = Vec::new();
         Some(runtime::asset_watch::AssetWatch::new(dir.clone(), sounds))
+    }
+
+    /// Takes on-demand tools from `<dir>/tools`: panels that an agent makes to tune this game's config while it runs.
+    /// F7 opens the last one, or a list of them, and closes it (unless `Game::TOOLS_KEY` is false); Shift and F7 give
+    /// it the keyboard. A tool changes the running game at once, and [`Play::config_file`], which it needs, only when
+    /// you press Apply or Done. Window and agent meet in `<dir>/.linterna`, which belongs in `.gitignore`. In debug
+    /// builds on a desktop only: elsewhere this does nothing.
+    pub fn tools(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.tools = Some(dir.into());
+        self
+    }
+
+    /// The folder `run` takes tools from: the one given to [`Play::tools`], in a build that has them.
+    pub fn tools_dir(&self) -> Option<&std::path::Path> {
+        let desktop = cfg!(not(any(
+            target_arch = "wasm32",
+            target_os = "ios",
+            target_os = "android"
+        )));
+        let dir = self.tools.as_deref();
+        dir.filter(|_| desktop && cfg!(debug_assertions))
     }
 
     /// Where F9 saves a bug report (the run's replay, its state and a screenshot), or `None` to turn the key
@@ -835,6 +858,8 @@ impl<G: game::Game> Play<G> {
             shader_watch: self.shader_watch(),
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             asset_watch: self.asset_watch(),
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            tools: self.tools_dir().map(Into::into),
             quality: self.quality,
             bug_reports: self.bug_reports.clone(),
             debug_overlay: self.debug_overlay,

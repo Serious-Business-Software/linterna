@@ -213,6 +213,12 @@ pub fn execute_with_audio<G: Game>(
                         target_os = "android"
                     )))]
                     asset_watch: None,
+                    #[cfg(not(any(
+                        target_arch = "wasm32",
+                        target_os = "ios",
+                        target_os = "android"
+                    )))]
+                    tools: None,
                     quality: None,
                     bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
                     debug_overlay: false,
