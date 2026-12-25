@@ -14162,3 +14162,14 @@ Limits: `Shell` retunes the run being played and the state that Quit to title an
 Results: `cargo test -p game --locked` (607 passed), `cargo clippy -p game --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 64 lines.
 
 Gate flags: none.
+
+### [OT-3b] A config file equal to the live config restarts nothing
+Plan: `ConfigWatch::poll_new_config` is `poll_config` that also passes over a file whose config, completed with the game's defaults, equals the live one (rules 12 and 14), and the window polls through it. `same_config` compares two configs that way, and `LiveSession::config` gives the live one. `poll` and `poll_config` are unchanged, since they are not told the live config.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/config_watch_equal.rs` (`a_file_that_says_what_is_live_is_no_change`), which failed on the parent with E0432 and E0599.
+
+Results: `cargo test -p runtime --locked` (454 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 27 lines.
+
+Gate flags: none.

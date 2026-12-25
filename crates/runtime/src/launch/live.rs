@@ -194,6 +194,11 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         &self.session
     }
 
+    /// The config the session runs on, which later ones start on; `null` in playback.
+    pub fn config(&self) -> &serde_json::Value {
+        &self.config
+    }
+
     pub fn driver(&self) -> Option<&LaunchDriver<S, C>> {
         self.driver.as_ref()
     }

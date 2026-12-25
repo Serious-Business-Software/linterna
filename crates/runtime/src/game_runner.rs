@@ -583,7 +583,7 @@ impl<G: Game> GameRunner<G> {
             match self
                 .watch_config
                 .as_mut()
-                .and_then(|w| w.poll_config::<G>())
+                .and_then(|w| w.poll_new_config::<G>(self.live.config()))
             {
                 Some(Ok(config)) => match self.live.replace_config(config) {
                     Ok(()) => {

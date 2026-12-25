@@ -56,6 +56,16 @@ pub fn load_config<G: Game>(
     Ok(config)
 }
 
+/// Whether `a` and `b` are the same config once completed with `G`'s defaults, so that spelling and left out fields
+/// do not count. `false` when either is not a config of `G`.
+pub fn same_config<G: Game>(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    let complete = |value: &serde_json::Value| {
+        let config = serde_json::from_value::<G::Config>(value.clone()).ok()?;
+        serde_json::to_value(config).ok()
+    };
+    complete(a).is_some_and(|a| Some(a) == complete(b))
+}
+
 /// A session advanced `ticks` ticks with neutral inputs (bots play themselves; humans stand still).
 pub fn session_at<G: Game>(
     default_json: &str,
@@ -102,6 +112,16 @@ impl ConfigWatch {
     pub fn poll_config<G: Game>(&mut self) -> Option<anyhow::Result<serde_json::Value>> {
         self.changed()?;
         Some(load_config::<G>(&self.default_json, &self.common))
+    }
+
+    /// [`ConfigWatch::poll_config`], which also takes a file as unchanged when its config, once completed, equals the
+    /// `live` one ([`same_config`]): there is nothing to restart for.
+    pub fn poll_new_config<G: Game>(
+        &mut self,
+        live: &serde_json::Value,
+    ) -> Option<anyhow::Result<serde_json::Value>> {
+        self.poll_config::<G>()
+            .filter(|new| !new.as_ref().is_ok_and(|new| same_config::<G>(new, live)))
     }
 
     fn changed(&mut self) -> Option<()> {
