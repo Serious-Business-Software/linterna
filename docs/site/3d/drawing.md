@@ -83,9 +83,9 @@ fn pillar(id: u32, pos: WorldPos3, out: &mut DrawList3d) {
 |---|---|
 | `shading` | `Pbr` for physically based light, `Toon` for three bands of light and a bright rim, `Unlit` for the plain colour with fog |
 | `base_color` | The surface's colour |
-| `metallic` | 0 (default) to 255. Metal takes its colour into its highlights |
+| `metallic` | 0 (default) to 255. Metal takes its colour into its highlights, and mirrors the sky when it is smooth |
 | `roughness` | 0 (mirror sharp) to 255 (chalk). Default 180 |
-| `emissive`, `emissive_strength` | Light the surface gives off, added after lighting. It does not light other things; add a light for that |
+| `emissive`, `emissive_strength` | Light the surface gives off, added after lighting. It does not light other things; add a light for that. A strength of 2 or more on a light colour also gives a small glow |
 | `alpha_mode` | `Opaque`, `Mask { cutoff }` for holes with hard edges, `Blend` for see-through |
 | `double_sided` | Draws the back of each face too |
 
@@ -132,9 +132,11 @@ fn lights(lamp: WorldPos3, out: &mut DrawList3d) {
 `out.set_environment(Environment3d { .. })` sets what surrounds the scene:
 
 - `sky`: `Sky3d::Solid(color)`, or `Sky3d::Gradient { zenith, horizon, nadir }`. The gradient lights the scene softly too.
-- `ambient_intensity`: how strong that soft light is. Default one half.
+- `ambient_intensity`: how strong that soft light is. Default one half. It also sets how strongly `Pbr` materials reflect the sky: from none at 0 to fully at one half and above. They reflect only the sky, never other things in the scene, and sprites and `Toon` or `Unlit` shapes reflect nothing.
 - `fog`: `Some(Fog3d { color, density, start_dist, height_falloff })`. `density` is per unit of distance past `start_dist`, so `Fx::ratio(1, 60)` is a haze and `Fx::ratio(1, 8)` is thick. A `height_falloff` above zero thins the fog higher up. Give it the horizon's colour and the far edge of the world disappears.
 - `tonemap`: `Agx` (default) keeps bright colours soft, `Aces` has more contrast, `None` shows colours as you wrote them, which suits `Unlit` and flat looks.
+
+`Agx` and `Aces` also smooth jagged edges and put a glow a few pixels wide around colours brighter than the screen can show. Smoothing softens pixel art sprites slightly. `None` does neither, so use it where every pixel has to stay as drawn. For a wide glow, add the `Bloom` post pass.
 
 ## Terrain
 
@@ -180,7 +182,7 @@ Both go through the recorded inputs, so a replay looks the same way the player d
 
 ## Post effects and the HUD
 
-The 2D parts of the frame still work. Items pushed in `draw` go over the 3D picture, and post passes from `Game::render` apply to it: bloom makes strong `emissive` colours glow, `Grade` sets exposure, contrast and tint, and a pass can be your own WGSL shader. See [Split screen, render targets, shaders and post effects](../build/split-screen-and-shaders.md).
+The 2D parts of the frame still work. Items pushed in `draw` go over the 3D picture, and post passes from `Game::render` apply to it: `Bloom` spreads a wide glow from bright colours, `Grade` sets exposure, contrast and tint, and a pass can be your own WGSL shader. See [Split screen, render targets, shaders and post effects](../build/split-screen-and-shaders.md).
 
 ## Smooth motion
 
@@ -199,7 +201,8 @@ The game ticks at its own rate and the screen may be faster. The renderer blends
 | Cameras | 4 |
 | Bones | 64 per skinned part of a mesh |
 | Morph targets | The 8 strongest per mesh are drawn, of up to 256 |
-| Anti-aliasing | None yet. Edges are cleaner on dense phone screens |
+| Anti-aliasing | Edge smoothing on the finished picture (FXAA), with `Agx` and `Aces`. Things thinner than a pixel can still flicker |
+| Reflections | The sky only |
 | Culling | Things outside the view are still drawn. Leave far items out of the list yourself |
 | Shapes | Round shapes have 24 sides |
 

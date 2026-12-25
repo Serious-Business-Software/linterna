@@ -36,7 +36,8 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 - 3D is new and off by default. It has been drawn on macOS, on the Linux test machines and in a desktop browser. It has not been measured on a phone, on Android or on an older graphics card.
 - One directional light works, with one shadow map for the whole scene. Point and spot lights cast no shadows, and only the first eight are used.
-- There is no anti-aliasing, no smaller texture versions for far surfaces, no reflections of the scene and no culling: every item in the draw list is drawn. See [Limits](../3d/drawing.md#limits).
+- Edges are smoothed on the finished picture, so things thinner than a pixel can still flicker as they move. Shiny materials reflect the sky and nothing else. There is no culling: every item in the draw list is drawn.
+- Glow, smoothing and reflections cannot be turned off one by one. `Tonemap3d::None` turns off glow and smoothing. See [Limits](../3d/drawing.md#limits).
 - `Scene3d::draw` leaves out nodes with a `Billboard` payload.
 - A physics height field runs its rows toward `-z` and a drawn one toward `+z`, so one of them has to be reversed. See [Physics](../3d/physics.md#bodies-shapes-and-joints).
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.

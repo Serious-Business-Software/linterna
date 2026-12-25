@@ -14796,3 +14796,12 @@ First failing test: `crates/render/tests/d3_glow_and_smoothing.rs`.
 Results: `cargo test -p render --features d3 d3_` passed: 35 tests. On 82d860dd the split screen and bright spot tests fail. Captures of `arena_3d` and `tactics_25d` at 2868 by 1320 on an M-series Mac, readback included, took 5.1 and 4.6 ms, against 5.2 and 5.1 ms with 82d860dd and 3.7 and 3.1 ms before it.
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_glow_and_smoothing.rs` (it uses `#![cfg(feature = "d3")]`).
+
+### [R13-4] Version 0.13.0
+Plan: set the workspace version to 0.13.0 (minor: the 3D picture gains features and changes), update `Cargo.lock`, and bring the drawing page, the known gaps and the release notes up to date with R13-1 to R13-3.
+
+Hypothesis: none.
+
+Results: `cargo test -p xtask --locked docs_` passed.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

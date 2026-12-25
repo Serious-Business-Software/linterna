@@ -2,6 +2,13 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
+## 0.13.0 (preview)
+
+- Added: smooth edges in 3D, and a glow of a few pixels around colours brighter than the screen can show. `Tonemap3d::None` has neither.
+- Added: `Pbr` materials reflect the sky, sharper the smoother they are. `ambient_intensity` sets how strongly.
+- Added: model textures have smaller versions for far surfaces, so fine patterns no longer shimmer.
+- Changed: 3D scenes with `Pbr` materials look a little brighter, most of all in shadow. Look at your scene again, and lower `ambient_intensity` if it is too light.
+
 ## 0.12.0 (preview)
 
 - Added: 3D and 2.5D games, off by default behind the `linterna` features `d3`, `skel3d`, `physics3d` and `nav3d`. `Game::draw_3d` draws shapes, `.glb` models, terrain, billboards and lights with a shadow-casting sun, a gradient sky, fog and tone mapping, and the 2D draw list, menus and post passes go over it. It has not been measured on a phone or on Android.
