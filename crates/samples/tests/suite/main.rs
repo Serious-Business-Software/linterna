@@ -8,6 +8,8 @@ mod arena_3d_goals_bot;
 mod arena_3d_physics_netplay;
 #[path = "../arena_3d_run_crossfade.rs"]
 mod arena_3d_run_crossfade;
+#[path = "../arena_3d_skilled_bot.rs"]
+mod arena_3d_skilled_bot;
 #[path = "../arena_3d_skinned_actor.rs"]
 mod arena_3d_skinned_actor;
 #[path = "../bug_dodge_t120.rs"]

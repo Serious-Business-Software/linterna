@@ -14436,3 +14436,16 @@ Checks: red check confirmed `cargo test -p nav3d --test repair_regressions --loc
 Results: `cargo test -p nav3d --locked` (15 passed across all 6 test suites), `cargo test -p agent --locked` (183 passed), `cargo test -p audio --locked` (150 passed), `cargo test -p samples --all-features --locked -- arena_3d` (9 passed), `cargo clippy -p nav3d -p agent -p audio --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Zero `f32`/`f64`/`macro_rules!` in `crates/nav3d/src/`. Non-test `.rs` diff (`added + deleted`) vs `8f451e5b`: 143 lines (`nav3d`: 126, `agent`: 5, `audio`: 12).
 
 Gate flags: none.
+
+### [N3-F2] Add periodic replanning and stall recovery to Arena3dPathBot under goals::Skilled
+Plan: add 18-tick periodic path replanning plus horizontal stall detection (`< 0.3m` displacement over 18 ticks triggering immediate replan and 18-tick deterministic strafe/back-up/jump recovery bursts) and widen `NavSteer3d` waypoint radius to `1.0` in `Arena3dPathBot` (`crates/samples/src/arena_3d.rs`), and add `crates/samples/tests/arena_3d_skilled_bot.rs` (`#![cfg(feature = "d3")]`) wired in `crates/samples/tests/suite/main.rs`.
+
+Files:
+- `crates/samples/src/arena_3d.rs`
+- `crates/samples/tests/{arena_3d_skilled_bot.rs,suite/main.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p samples --all-features --locked -- arena_3d_skilled_bot::` failed (`RED_RC=101`, `average` run 2 stuck at `objectives_mask == 1`) on `fd6934c2`.
+Results: `cargo test -p samples --all-features --locked -- arena_3d` (10 passed), `cargo test -p samples --locked` (58 passed), `cargo clippy -p samples -p app --all-features --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Zero `macro_rules!`. Non-test `.rs` diff (`added + deleted`) vs `fd6934c2`: 58 lines (`crates/samples/src/arena_3d.rs`).
+
+Gate flags: none (new test `crates/samples/tests/arena_3d_skilled_bot.rs` added cleanly to `suite/main.rs`; pass `--allow-protected-edits crates/samples/tests/arena_3d_skilled_bot.rs` if required by step policy).

@@ -1247,6 +1247,11 @@ pub struct Arena3dPathBot {
     steer: linterna::nav3d::NavSteer3d,
     goal_id: u8,
     path: Option<linterna::nav3d::NavPath3d>,
+    last_plan_tick: u32,
+    anchor_pos: Vec3Fx,
+    anchor_tick: u32,
+    recover_until: u32,
+    recover_phase: u8,
 }
 
 #[cfg(feature = "d3")]
@@ -1283,18 +1288,28 @@ impl linterna::goals::Bot<Arena3d> for Arena3dPathBot {
                 cost_scale: Fx::ONE,
             });
         }
+        let feet = Vec3Fx::new(
+            Fx(state.pos_q16[0]),
+            Fx(state.pos_q16[1]).sub_sat(Fx::ratio(6, 5)),
+            Fx(state.pos_q16[2]),
+        );
         Self {
             mesh,
-            steer: NavSteer3d::new(Fx::ratio(3, 4), Fx::from_int(2)),
+            steer: NavSteer3d::new(Fx::ONE, Fx::from_int(2)),
             goal_id: u8::MAX,
             path: None,
+            last_plan_tick: 0,
+            anchor_pos: feet,
+            anchor_tick: state.tick,
+            recover_until: 0,
+            recover_phase: 0,
         }
     }
 
     fn intent(
         &mut self,
         state: &Arena3dState,
-        _tick: u32,
+        tick: u32,
         _rng: &mut Rng,
     ) -> linterna::goals::Intent {
         use linterna::nav3d::{SteeringAgent3d, avoid_neighbors_3d};
@@ -1313,11 +1328,46 @@ impl linterna::goals::Bot<Arena3d> for Arena3dPathBot {
             Fx(state.pos_q16[1]).sub_sat(Fx::ratio(6, 5)),
             Fx(state.pos_q16[2]),
         );
-        if self.goal_id != goal_id || self.path.is_none() {
+        if self.goal_id != goal_id {
+            self.goal_id = goal_id;
+            self.path = None;
+            self.anchor_pos = feet;
+            self.anchor_tick = tick;
+            self.recover_until = 0;
+        }
+        let mut need_replan = self.path.is_none() || tick.saturating_sub(self.last_plan_tick) >= 18;
+        if tick.saturating_sub(self.anchor_tick) >= 18 {
+            let dx = i128::from(feet.x.0) - i128::from(self.anchor_pos.x.0);
+            let dz = i128::from(feet.z.0) - i128::from(self.anchor_pos.z.0);
+            let min_move = i128::from(Fx::ratio(3, 10).0);
+            if dx * dx + dz * dz < min_move * min_move {
+                need_replan = true;
+                self.recover_until = tick.saturating_add(18);
+                self.recover_phase = self.recover_phase.wrapping_add(1);
+            }
+            self.anchor_pos = feet;
+            self.anchor_tick = tick;
+        }
+        if need_replan {
             let max_nodes = self.mesh.polys().len().saturating_mul(2).max(512);
             self.path = self.mesh.find_path(feet, target, max_nodes).ok();
-            self.goal_id = goal_id;
+            self.last_plan_tick = tick;
             self.steer.reset();
+        }
+        if tick < self.recover_until {
+            let (ax, az, btn) = match self.recover_phase & 3 {
+                0 => (1, 0, buttons::INTERACT),
+                1 => (-1, -1, 0),
+                2 => (-1, 0, buttons::INTERACT),
+                _ => (1, -1, 0),
+            };
+            return linterna::goals::Intent {
+                player: linterna::game::PlayerInput {
+                    axis: [ax, az],
+                    buttons: btn,
+                },
+                aim: Some([12_000 * ax as i16, 0]),
+            };
         }
         let ag = SteeringAgent3d {
             pos: feet,
