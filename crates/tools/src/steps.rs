@@ -76,9 +76,36 @@ impl Steps {
 
     /// The step that stores exactly this value, or `None` for a value between steps or outside them.
     pub fn step_of(&self, stored: &Value) -> Result<Option<u32>, NumberError> {
+        let (k, on) = self.find(stored)?;
+        Ok(on.then_some(k))
+    }
+
+    /// Where the slider's knob is for a stored value: its step, or the next one up, or the last one.
+    pub fn position(&self, stored: &Value) -> u32 {
+        self.find(stored).map_or(0, |(k, _)| k.min(self.last))
+    }
+
+    /// The step `by` steps from a stored value, no further than the ends. From between two steps, the
+    /// first is to the step at that end of the gap. `None` when there is none in that direction.
+    pub fn stepped(&self, stored: &Value, by: i32) -> Option<u32> {
+        let (k, on) = self.find(stored).ok()?;
+        let to = i64::from(k) + i64::from(by) - i64::from(!on && by > 0);
+        let last = i64::from(self.last);
+        let to = match by > 0 {
+            true if i64::from(k) + i64::from(on) > last => return None,
+            true => to.min(last),
+            false if k == 0 => return None,
+            false => to.max(0),
+        };
+        u32::try_from(to).ok()
+    }
+
+    /// The first step that stores this value or a higher one, one past the last if there is none, and whether it stores
+    /// this very value.
+    fn find(&self, stored: &Value) -> Result<(u32, bool), NumberError> {
         let key = self.units.read(stored)?.key;
         // Stored values rise with the step number.
-        let (mut low, mut high) = (0, self.last);
+        let (mut low, mut high) = (0, self.last + 1);
         while low < high {
             let middle = (low + high) / 2;
             match self.key(middle) < key {
@@ -86,7 +113,7 @@ impl Steps {
                 false => high = middle,
             }
         }
-        Ok((self.key(low) == key).then_some(low))
+        Ok((low, low <= self.last && self.key(low) == key))
     }
 
     /// The text for a stored value: its step's own text, or six decimals when it is on no step.

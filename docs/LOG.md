@@ -14299,3 +14299,14 @@ Choices: the theme path must be made of plain names, so it can neither leave the
 Results: `cargo test -p tools --locked` (72 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 154 lines.
 
 Gate flags: none.
+
+### [OT-4b] Typed and stepped values
+Plan: `Block::typed` gives the value to store for a typed number, refused outside the block's `min` and `max` with a message the panel can show, and `Steps::stepped` and `Block::stepped` give the next value for an arrow key or a step button (on-demand tools contract, rules 3 to 6). A slider goes along its own steps, and from between two of them to its neighbours. A number block counts from the number shown, not the stored one, so 0.3 plus 0.1 in raw Q16.16 is the stored 0.4. `Steps::position` is where the knob is for a value on no step.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/stepping.rs` (`a_typed_number_is_stored_exactly`), which failed with E0599 on the parent.
+
+Results: `cargo test -p tools --locked` (77 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 93 lines.
+
+Gate flags: none.

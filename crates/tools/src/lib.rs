@@ -12,6 +12,7 @@ mod number;
 mod prefs;
 mod splice;
 mod steps;
+mod typed;
 
 pub use check::check_name;
 pub use decimal::Dec;

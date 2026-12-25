@@ -61,6 +61,10 @@ pub enum NumberError {
     TooManySteps,
     #[error("is too fine: {below} and {above} store the same value")]
     SameValue { below: String, above: String },
+    #[error("must be at least {0}")]
+    TooLow(Dec),
+    #[error("must be at most {0}")]
+    TooHigh(Dec),
     #[error("the value is not one `{0}` can read")]
     Unreadable(Form),
 }
