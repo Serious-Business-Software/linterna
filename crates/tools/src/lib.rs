@@ -24,6 +24,7 @@ pub use check::check_name;
 pub use decimal::Dec;
 pub use disk::{ApplyError, Conflict};
 pub use file::{Block, MAX_BYTES, Tool, ToolError};
+pub use files::replace;
 pub use history::{Edit, History, MAX_HISTORY};
 pub use mailbox::{Report, Status};
 pub use number::{Form, MAX_SCALE, NumberError, Units};

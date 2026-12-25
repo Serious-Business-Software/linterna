@@ -62,6 +62,11 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         file.is_none().then_some(NoTools::NoConfigFile)
     }
 
+    /// Whether the game accepts `config`, with this session's seed, context and packs (rule 8). Nothing changes.
+    pub fn check_config(&self, config: &Value) -> Result<(), SessionError> {
+        self.open(config, self.tool_context()).map(|_| ())
+    }
+
     /// Tries `config` while a control is being dragged: `true` if the game took it with [`Game::retune`], and
     /// `false`, with nothing changed, if it does not retune. An error is the game's reason for refusing the config,
     /// and changes nothing.

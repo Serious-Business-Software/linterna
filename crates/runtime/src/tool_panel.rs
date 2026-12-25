@@ -2,6 +2,7 @@
 //! controls beside the running game, with their own tree and `ui::Host`. Like `Rewind`, it has no window. Desktop only.
 
 mod edits;
+mod file;
 mod input;
 mod keys;
 mod leave;

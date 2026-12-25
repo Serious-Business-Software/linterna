@@ -131,6 +131,18 @@ impl ConfigWatch {
             .filter(|new| !new.as_ref().is_ok_and(|new| same_config::<G>(new, live)))
     }
 
+    /// `None` while the file is unchanged; otherwise its text, or why it does not read, for a tool that is open.
+    pub fn changed_text(&mut self) -> Option<Result<String, String>> {
+        self.changed()?;
+        let path = self.common.config.as_ref()?;
+        Some(std::fs::read_to_string(path).map_err(|e| e.to_string()))
+    }
+
+    /// The game's own window wrote the file, which has this time since: that is no change to report.
+    pub fn wrote(&mut self, stamp: std::time::SystemTime) {
+        self.stamp = Some(stamp);
+    }
+
     fn changed(&mut self) -> Option<()> {
         let stamp = modified(&self.common);
         if stamp.is_none() || stamp == self.stamp {

@@ -14496,3 +14496,14 @@ Conformance: test 9.
 Results: `cargo test -p tools --locked` (110 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 233 lines.
 
 Gate flags: none.
+
+### [OT-5e] Apply writes the config file
+Plan: the write that rules 9 to 12 of the on-demand tools contract leave to the window. `ToolPanel::write_file` reads the config file again, puts the unapplied edits in it, has the game check the result with the session's seed, context and packs, and replaces the file once. A change on disk that the panel had not seen is taken in or asked about first. `tools::replace` writes a temporary file beside the config, syncs it, checks that the file still says what was read, and renames it. It refuses a read-only file, which a rename would replace, keeps the file's mode, and writes through a link rather than over it. `ConfigWatch::wrote` notes the time of that write, so the watch never restarts a game for it, a loaded save with a config of its own included.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_writes.rs` (`apply_writes_the_edit_and_the_watch_sees_nothing_new`), which failed on the parent with E0599.
+
+Results: `cargo test -p tools -p runtime --locked` (632 passed), `cargo clippy -p tools -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 107 lines.
+
+Gate flags: none.

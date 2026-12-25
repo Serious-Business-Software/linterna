@@ -5,6 +5,7 @@ use std::fs::{self, File, Metadata};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{self, Error, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 fn refused(why: impl Into<String>) -> Error {
     Error::new(ErrorKind::InvalidData, why.into())
@@ -83,4 +84,32 @@ pub(crate) fn folder(dir: &Path, parts: &[&str], make: bool) -> io::Result<PathB
 pub(crate) fn token() -> String {
     let hash = RandomState::new().build_hasher().finish();
     format!("{:08x}", hash as u32)
+}
+
+/// Replaces the text of the file at `path`, read as `was`, with `new` in one step that is synced to the disk, and gives the
+/// time the file then has. An error, as when it no longer says `was` or may not be written, leaves it as it is.
+pub fn replace(path: &Path, was: &str, new: &str) -> io::Result<SystemTime> {
+    // Where the path is a link, the file it leads to is replaced and not the link.
+    let path = &fs::canonicalize(path)?;
+    let mode = fs::metadata(path)?.permissions();
+    if mode.readonly() {
+        let why = "the file is read-only";
+        return Err(Error::new(ErrorKind::PermissionDenied, why));
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temp = path.with_file_name(format!("{name}.{}.tmp", token()));
+    let replaced = File::create_new(&temp).and_then(|mut file| {
+        file.write_all(new.as_bytes())?;
+        file.set_permissions(mode)?;
+        file.sync_all()?;
+        let time = file.metadata()?.modified()?;
+        if fs::read(path)? != was.as_bytes() {
+            return Err(refused("the file changed while it was being written"));
+        }
+        fs::rename(&temp, path).map(|()| time)
+    });
+    if replaced.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    replaced
 }
