@@ -14668,3 +14668,14 @@ First failing test: `crates/agent/tests/tool_command.rs` (`a_tool_is_opened_read
 Results: `cargo test -p agent -p app -p tools -p runtime -p samples -p linterna -p web --locked` (1460 passed), `cargo clippy -p agent -p app -p tools -p runtime -p samples -p linterna -p web --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 279 lines.
 
 Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/agent/Cargo.toml --allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/agent/tests/branch_command.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs` (the `tools` dependency; and the counts, 20 to 21 commands and MCP tools and 17 to 18 responses).
+
+### [OT-6c] A tool command's stray field is refused
+Plan: a field that the action does not take did nothing and said nothing, so that `prefs` with a `width` beside it only read the preferences, and a misspelt `window` went unnoticed (on-demand tools contract, rule 18). It is now refused, with the fields the action takes.
+
+Hypothesis: none.
+
+First failing test: `crates/agent/tests/tool_fields.rs` (`a_field_the_action_does_not_take_is_refused_with_the_ones_it_does`), which failed on the parent with E0599.
+
+Results: `cargo test -p agent -p app --locked` (468 passed), `cargo clippy -p agent -p app --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 36 lines.
+
+Gate flags: none.

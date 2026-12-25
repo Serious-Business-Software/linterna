@@ -120,6 +120,8 @@ mod spatial_check_wiring;
 mod step_max_events;
 #[path = "../tool_command.rs"]
 mod tool_command;
+#[path = "../tool_fields.rs"]
+mod tool_fields;
 #[path = "../ui_command_count.rs"]
 mod ui_command_count;
 #[path = "../walk_replay_verify.rs"]

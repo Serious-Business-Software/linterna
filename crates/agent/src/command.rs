@@ -193,7 +193,7 @@ pub enum ToolAction {
     Prefs,
 }
 
-/// The fields of a `tool` command. Each action takes some of them.
+/// The fields of a `tool` command. Each action takes some of them: [`ToolAction::fields`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ToolArgs {
     /// The tool's name: 1 to 48 of a-z, 0-9 and -, starting with a letter. For all actions but `list` and `prefs`.
@@ -217,6 +217,19 @@ pub struct ToolArgs {
     /// The folder the game gives to `Play::tools`, inside the root, which is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir: Option<PathBuf>,
+}
+
+impl ToolAction {
+    /// The fields this action takes, beside `action`.
+    pub fn fields(self) -> &'static [&'static str] {
+        match self {
+            ToolAction::Open => &["name", "tool", "window", "dir"],
+            ToolAction::Result | ToolAction::Close => &["name", "window", "dir"],
+            ToolAction::List => &["game", "dir"],
+            ToolAction::Delete => &["name", "dir"],
+            ToolAction::Prefs => &["prefs", "dir"],
+        }
+    }
 }
 
 /// What a `tool` command answers. Fields that say nothing are left out.

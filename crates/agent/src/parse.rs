@@ -1,7 +1,7 @@
 //! Parsing a raw JSON command, with errors that say what is wrong instead of serde's untagged-enum message.
 
 use crate::spatial3d::{CaptureCamera3d, CapturePassArg};
-use crate::{AgentError, Command, ErrorCode};
+use crate::{AgentError, Command, ErrorCode, ToolAction};
 use game::{Inputs, UiDir};
 use serde::Deserialize;
 use serde_json::Value;
@@ -89,6 +89,9 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
     }
     let command = Command::deserialize(&value)
         .map_err(|e| bad(format!("command {name:?}: {e}"), Vec::new()))?;
+    if let Command::Tool { action, .. } = &command {
+        check_tool_fields(*action, &value)?;
+    }
     Ok(match command {
         Command::Step {
             session,
@@ -115,6 +118,22 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
         }
         other => other,
     })
+}
+
+/// Refuses a field the action does not take, which would otherwise do nothing and say nothing.
+fn check_tool_fields(action: ToolAction, command: &Value) -> Result<(), AgentError> {
+    let fields = action.fields();
+    let known = |key: &str| ["command", "action"].contains(&key) || fields.contains(&key);
+    let given = command.as_object().into_iter().flatten();
+    for (key, value) in given {
+        if !known(key) && !value.is_null() {
+            let action = serde_json::to_value(action).unwrap_or_default();
+            let message =
+                format!("command \"tool\": {key:?} is not a field of the action {action}");
+            return Err(bad(message, fields.iter().map(|f| f.to_string()).collect()));
+        }
+    }
+    Ok(())
 }
 
 fn take_capture_opt<T: for<'de> Deserialize<'de>>(
