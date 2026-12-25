@@ -14287,5 +14287,15 @@ Files:
 
 Checks: red check confirmed `cargo test -p samples --all-features --locked -- arena_3d_goals_bot::` failed (`RED_RC=101`) on `e3df1bdd`.
 Results: `cargo test -p samples --all-features --locked -- arena_3d` (9 passed), `cargo test -p samples --locked` (58 passed), `cargo test -p app --locked` (271 passed), `cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::` (1 passed), `cargo clippy -p samples -p app --all-features --all-targets --locked -- -D warnings`, `cargo check -p samples --no-default-features --lib --bins --locked`, `cargo check -p app --no-default-features --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `e3df1bdd`: 179 lines (`app`: 9, `samples`: 170).
+### [OT-4a] The panel's preferences
+Plan: `Prefs` in `tools` is `<dir>/tools/prefs.json` of the on-demand tools contract (rule 24a), read with the tool file's own field reader, so an unknown field or a bad value is named the same way. `PrefsWatch` reads the file again whenever it is polled and keeps the last good preferences. The contract gives no defaults, so these are chosen: right side, 360 wide, 100 percent text, sliders, no pause. OT-4 is stacked commits because of the 300 line limit: this one, [OT-4b] typed and stepped values, then the panel in `runtime`.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/prefs.rs` (`every_field_is_optional`), which failed with E0432 on the parent.
+
+Choices: the theme path must be made of plain names, so it can neither leave the folder nor mean another file on Windows. A preferences file that is deleted keeps what it last said, as a deleted theme file does.
+
+Results: `cargo test -p tools --locked` (72 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 154 lines.
 
 Gate flags: none.

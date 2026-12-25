@@ -169,20 +169,27 @@ impl<'de> Deserialize<'de> for Tool {
 }
 
 /// The fields of one JSON object, taken by name, so an error can say which one is at fault.
-struct Fields {
+pub(crate) struct Fields {
     block: Option<usize>,
     map: Map<String, Value>,
 }
 
 impl Fields {
-    fn new(block: Option<usize>, field: &str, value: Value) -> Result<Fields, ToolError> {
+    pub(crate) fn new(
+        block: Option<usize>,
+        field: &str,
+        value: Value,
+    ) -> Result<Fields, ToolError> {
         match value {
             Value::Object(map) => Ok(Fields { block, map }),
             _ => Err(ToolError::new(block, field, "is not a JSON object")),
         }
     }
 
-    fn take<T: DeserializeOwned>(&mut self, field: &str) -> Result<Option<T>, ToolError> {
+    pub(crate) fn take<T: DeserializeOwned>(
+        &mut self,
+        field: &str,
+    ) -> Result<Option<T>, ToolError> {
         let value = self.map.remove(field).unwrap_or_default();
         serde_json::from_value(value).map_err(|e| ToolError::new(self.block, field, e))
     }
@@ -193,7 +200,7 @@ impl Fields {
     }
 
     /// Refuses any field not taken.
-    fn end(self) -> Result<(), ToolError> {
+    pub(crate) fn end(self) -> Result<(), ToolError> {
         match self.map.keys().next() {
             Some(field) => Err(ToolError::new(self.block, field, "is an unknown field")),
             None => Ok(()),

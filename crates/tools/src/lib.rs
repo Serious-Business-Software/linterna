@@ -9,6 +9,7 @@ mod disk;
 mod file;
 mod history;
 mod number;
+mod prefs;
 mod splice;
 mod steps;
 
@@ -18,5 +19,6 @@ pub use disk::{ApplyError, Conflict};
 pub use file::{Block, MAX_BYTES, Tool, ToolError};
 pub use history::{Edit, History, MAX_HISTORY};
 pub use number::{Form, MAX_SCALE, NumberError, Units};
+pub use prefs::{NumberStyle, Prefs, PrefsWatch, Side};
 pub use splice::{SpliceError, splice};
 pub use steps::{MAX_STEPS, Steps};
