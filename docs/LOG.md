@@ -14886,3 +14886,14 @@ First failing test: `crates/devtools/tests/ios_motion_text.rs`. On the parent it
 Results: the 103 `devtools` tests pass, 4 of them new, and the `xtask` iOS, bundle and docs tests. `runtime` and `ios_native` pass clippy for `aarch64-apple-ios`, and the starter game links for it. `ios_native`'s sensor code was also run on a Mac, which has no motion sensor: it refuses without the text, and with it loads the framework, makes the manager and finds no sensor. The type encodings of the calls it makes match the ones Core Motion reports. No part of this has run on a phone. A phone must show that samples arrive, that the axes are right in all four orientations, and whether iOS asks the player.
 
 Gate flags: none.
+
+### [PH-5a] What Android's sensors report, as a motion reading
+Plan: PH-5 is two commits to stay under the size limit; this is the plain code, PH-5b listens to the sensors. `runtime::input::AndroidMotion` adds up `SensorEvent`s between frames. Gravity is turned over, because Android reports +9.81 on z for a phone flat on a table facing up. The gyroscope's rate is multiplied by the time between its own events, so a slow frame loses none, and a gap of more than a second is not a turn. A phone with no gravity sensor gets its way down from the accelerometer averaged over a quarter of a second, and the rest is the push. `ScreenTurn::from_display_rotation` gives the turn for `Display.getRotation()`: Android's page says a device turned 90 degrees counter-clockwise reports `ROTATION_90`.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_android_motion.rs`. On the parent it does not compile: there is no `AndroidMotion`, `AndroidSample`, `AndroidSensor` or `ScreenTurn::from_display_rotation`.
+
+Results: its 7 tests pass, one of them a half turn from `ROTATION_90` to `ROTATION_270` with no window size involved.
+
+Gate flags: none.
