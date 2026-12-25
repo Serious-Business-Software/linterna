@@ -8,11 +8,13 @@ A Linterna game on a phone should be able to use what the phone has. Today a gam
 2. **Fingers.** Where up to five fingers are on the screen, each tick.
 3. **Haptics.** A short list of named taps that feel right on each device.
 
+Reviewed once on 2026-12-25 by an adversarial reviewer, who found two blockers and eight major problems; this version answers each one.
+
 It covers iPhone, iPad, Android and a phone's browser. Outside it: the microphone, camera, location, step counter, Apple Pencil pressure and tilt, Core Haptics files, and carrying motion or fingers in online play. Each can be added later without changing what is here.
 
 ## Rules
 
-1. **A game reads only recorded inputs.** Motion and fingers are fields of `Inputs`, whole numbers rounded by the host. `tick` never reads a sensor. A replay, a rewind and a moment link hold them, and a run with them verifies like any other.
+1. **A game reads only recorded inputs.** Motion and fingers are fields of `Inputs`, whole numbers rounded by the host. `tick` never reads a sensor. A replay, and a rewind hold them, and a run with them verifies like any other. A moment link holds them too, but turning changes on nearly every tick, so a link has room for only about eight seconds of play with motion; for longer, share the replay file.
 2. **Old recordings do not change.** Both fields are left out of the JSON when they are empty, so a recording of a game that uses neither is byte for byte what it was. The replay and save versions stay as they are. An older engine that opens a recording with one of the new fields refuses it as an unknown field.
 3. **Nothing runs unless the game asks.** With `Game::MOTION` false, no host starts a sensor or asks for permission. With any other touch mode, `fingers` is empty.
 4. **No sensor is a normal case.** `Inputs::motion` is `None` on a desktop, in a headless run, before the player gives permission, after they refuse, and while the app is in the background. A game must be playable without it, and the documentation says so.
@@ -30,13 +32,14 @@ struct Motion {
     down: [i8; 3],
     /// How far the phone turned since the last tick about each axis, in hundredths of a degree, right-handed.
     turned: [i16; 3],
-    /// How hard the phone is being moved, without gravity, 16 to one g.
-    push: [i8; 3],
+    /// How hard the phone is being moved, in any direction, without gravity, 16 to one g.
+    push: u8,
 }
 ```
 
 - `Inputs::motion: Option<Motion>`, omitted when `None`. `Game::MOTION: bool`, false by default, passed on by `Shell`.
-- `turned` is a sum, not a sample. A host adds up every sensor reading since the last tick and keeps the part too small to report, so slow turning is not lost and aiming does not depend on the frame rate. When one frame runs several ticks the first gets all of it, as with the mouse wheel, and the rest get zero. `down` and `push` repeat.
+- `turned` is a sum, not a sample. A host adds up every sensor reading since the last tick and keeps the part too small to report, so slow turning is not lost and aiming does not depend on the frame rate. It stops at 327.67 degrees either way, and `push` at 15.9 g. When one frame runs several ticks the first gets all of it, as with the mouse wheel, and the rest get zero. `down` and `push` repeat. Turning is thrown away, not saved up, whenever the game is not taking input: a sheet or the console is open, a rewind is being scrubbed, focus is lost, the app comes back, or a session starts. `clear_controls` drops wheel travel for the same reason.
+- `push` is a strength with no direction, because Android, iPhones and browsers do not agree on its sign and no page settles it. It is enough to recognise a shake or a jolt.
 - A host changes a `down` value only when the reading is more than three quarters of a step away from it, so a phone lying still records the same value every tick. Turning slower than half a degree a second counts as still.
 - `Tilt` is a helper a game keeps in its state: it remembers the way the phone was held when play began (`Tilt::center`) and gives a stick position from -1 to 1 on each axis (`Tilt::stick(motion)`), in fixed point, with a dead zone and a range in degrees. `Shake` is a helper that is true on the tick a shake is recognised, then waits. Both derive what a state needs to be saved and hashed.
 
@@ -46,10 +49,10 @@ struct Motion {
 struct Finger { pos: [i16; 2] }      // in screen space, as `Space::Screen` measures it
 ```
 
-- `TouchMode::Fingers`, and `Inputs::fingers: [Option<Finger>; 5]`, omitted when all are `None`. `inputs.fingers` keeps a finger in the same place from landing to lifting, and a new finger takes the first free place.
+- `TouchMode::Fingers` (`TouchMode::is_pointer` is true for it, so the canvas and page-hide rules of the pointer modes apply), and `Inputs::fingers: [Option<Finger>; 5]`, omitted when all are `None`. `inputs.fingers` keeps a finger in the same place from landing to lifting, and a new finger takes the first free place.
 - A finger that lands and lifts between two ticks is present for one tick. A place is empty for at least one tick before a new finger takes it, so a game sees every landing by comparing with the last tick. `Touches` is a helper that does it: `landed`, `held`, `lifted` and how far each finger moved.
-- The first finger is also the pointer, as in `TouchMode::Pointer`, so `Shell` menus and `Game::ui` widgets work. A finger that lands on a widget is not in `fingers`.
-- A canceled touch, focus loss and the background empty every place.
+- The first finger is also the pointer, as in `TouchMode::Pointer`, so `Shell` menus and `Game::ui` widgets work with it, and while it holds a widget it is left out of `fingers` until it lifts. Only the first finger can press a widget. The others always reach the game, so a game with buttons for two thumbs draws them itself and asks `Touches` whether a finger landed inside a rectangle. In this mode the pointer's release waits for the next tick, not the next frame, so a quick tap reaches a widget or the game, never both.
+- A canceled touch, focus loss, the background and an opening sheet or menu empty every place, and a finger already down then stays out until it lifts. `Shell` sends the game one tick with no fingers when play resumes.
 
 ### `game::haptics`
 
@@ -58,16 +61,16 @@ enum Haptic { Select, Light, Medium, Heavy, Soft, Rigid, Success, Warning, Failu
 impl TickCtx { fn haptic(&mut self, haptic: Haptic); }
 ```
 
-- iPhone uses the matching UIKit generator. Android uses `VibrationEffect` predefined effects, and a timed vibration where a device has none. A browser uses `navigator.vibrate` where it exists (Android only). iPads and desktops do nothing. A connected pad gets a short rumble instead of the phone, never both.
+- iPhone uses the matching UIKit generator. Android uses `VibrationEffect` predefined effects from API 29, and a timed vibration on API 26 to 28 (the engine's `minSdk` is 26) and where a device has none. A browser uses `navigator.vibrate` where it exists (Android only). iPads and desktops do nothing. A connected pad gets a short rumble instead of the phone, never both.
 - At most one haptic plays a tick, the last one asked for.
 
 ## Hosts
 
 | Host | Motion | Permission |
 | --- | --- | --- |
-| iPhone, iPad | `CMMotionManager` device motion, read once a frame, in `ios_native` | none asked by the system for this use; the plist carries `NSMotionUsageDescription` when `Game::MOTION` is set |
-| Android | gravity, gyroscope and linear acceleration sensors, in `android_native` through the Java activity; values are negated where Android reports the push of the table and not the pull of gravity | none at 60 Hz |
-| Browser | `deviceorientation` for `down`, because browsers disagree on the sign of `accelerationIncludingGravity`, and `devicemotion` for `turned` and `push` | iPhone browsers ask the player; the player crate asks on the first `touchend`, once a page load, and only on a secure page |
+| iPhone, iPad | `CMMotionManager` device motion in `ios_native`, polled once a frame. `turned` is the change of attitude between two polls, so a slow frame loses nothing | the plist carries `NSMotionUsageDescription`. Its text comes from `motion` under `[package.metadata.linterna]`, because the project builder cannot see the game's constants. The step checks on a device whether iOS asks the player |
+| Android | gravity, gyroscope and linear acceleration sensors, in `android_native` through the Java activity. `down` is the gravity sensor negated, since Android reports the push of the table. A phone with no gyroscope often has no gravity sensor either, so there `down` is the accelerometer smoothed over a quarter of a second and `push` is the rest | none at 60 Hz |
+| Browser | `deviceorientation` for `down`, because browsers disagree on the sign of `accelerationIncludingGravity`, and `devicemotion` for `turned` (`rotationRate`: alpha about x, beta about y, gamma about z, in degrees a second, times the time between events) and `push` | iPhone browsers ask the player; the player crate asks on the first `touchend`, once a page load, and only on a secure page |
 | Desktop | none; in a debug build, holding Alt and moving the mouse tilts, so a game can be tried without a phone | none |
 
 A missing gyroscope leaves `turned` at zero and still gives `down`. A missing accelerometer gives `None`.
@@ -82,19 +85,25 @@ Each is one gated commit of at most 300 changed engine lines, with a test that f
 
 | Step | What |
 | --- | --- |
-| PH-1 | `Motion`, `Inputs::motion`, `Game::MOTION`, `Tilt`, `Shake`; recorded, replayed and dropped by `netplay` |
-| PH-2 | `runtime::input::MotionSampler`: axes for each screen rotation, rounding, the sum of turning; wired into the runner with the desktop stand-in |
-| PH-3 | iPhone and iPad sensor |
-| PH-4 | Android sensor |
-| PH-5 | Browser sensor and permission |
-| PH-6 | `TouchMode::Fingers`, `Finger`, `Touches`, on phones and in the browser |
-| PH-7 | `Haptic` on every host |
-| PH-8 | A sample game that uses all three, the documentation pages and the version |
+| PH-1 | `Motion`, `Finger`, `Inputs::motion`, `Inputs::fingers`, `Game::MOTION`; recorded, copied by `Inputs::clamped`, dropped by `netplay` |
+| PH-2 | `Tilt`, `Shake` |
+| PH-3 | `runtime::input::MotionSampler`: axes for each screen rotation, rounding, the sum of turning and when it is dropped; wired into the runner with the desktop stand-in |
+| PH-4 | iPhone and iPad sensor and the plist text |
+| PH-5 | Android sensor |
+| PH-6 | Browser sensor and permission |
+| PH-7 | `Touches` and the finger places as plain code |
+| PH-8 | `TouchMode::Fingers` in the phone runner, with widgets, sheets and `Shell` |
+| PH-9 | `TouchMode::Fingers` in the browser |
+| PH-10 | `Haptic`, on iPhone and pads |
+| PH-11 | `Haptic` on Android and in the browser, whose player sends no rumble to a device today |
+| PH-12 | A sample game that uses all three, the documentation pages and the version |
 
-PH-1 comes first, PH-2 before PH-3 to PH-5, and PH-6 and PH-7 stand alone.
+PH-1 comes first. PH-3 comes before PH-4 to PH-6, and PH-7 before PH-8 and PH-9. PH-10 needs only `develop`.
+
+PH-1 adds both fields at once because existing tests in `netplay` and `runtime` name every field of `Inputs`, so each new field means editing them. The edit adds the two empty fields and changes no assertion, and the gate needs `--allow-protected-edits` for each file.
 
 ## How it is checked
 
 - `MotionSampler`, `Tilt`, `Shake`, `Touches` and the finger slots are plain code with tests: all four screen rotations, still phones, slow turning, several ticks in a frame, no tick in a frame, and readings that are not numbers.
-- A recorded run with motion and fingers verifies, rewinds, forks and survives a moment link.
-- The iOS and Android code is built for its target. A simulator has no motion sensor, so the sensor itself, its signs and how it feels are checked by the owner on a phone with the sample, which draws an arrow for down. The release notes say what has not been tried on a device.
+- A recorded run with motion and fingers verifies, rewinds, and forks, and a five second one survives a moment link.
+- The iOS and Android code is built for its target. A simulator has no motion sensor, so the sensor itself, its signs and how it feels are checked by the owner on an iPhone and, if there is one, an Android phone, with the sample, which draws an arrow for down and shows the numbers. The release notes say what has not been tried on a device.
