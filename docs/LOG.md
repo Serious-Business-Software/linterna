@@ -14201,3 +14201,16 @@ Rule 17's online match: `runtime` plays none. Online play has its own windows wi
 Results: `cargo test -p runtime --locked` (477 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 88 lines.
 
 Gate flags: none.
+
+### [N3-2a] Add deterministic 3D A* and stair-aware portal funnel pathfinding
+Plan: add `crates/nav3d/src/path.rs` (`NavPath3d`, deterministic 3D A* over polygon centers and `OffMeshLink3d`s with `(f_cost, g_cost, poly_id)` tie-breaking, `max_nodes` budget check, and stair-aware portal funnel string-pulling keeping XZ turning corners and vertical Y inflections); expose `pub mod path;` / `NavPath3d` in `crates/nav3d/src/lib.rs`; add `crates/nav3d/tests/path3d.rs`.
+
+Files:
+- `crates/nav3d/src/{lib.rs,path.rs}`
+- `crates/nav3d/tests/path3d.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p nav3d --test path3d --locked` failed (`RED_RC=101`) on `2130447c`.
+Results: `cargo test -p nav3d --locked` (8 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `2130447c`: 247 lines (`lib.rs`: +2/-0, `path.rs`: +245).
+
+Gate flags: none.
