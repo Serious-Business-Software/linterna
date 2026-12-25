@@ -14774,3 +14774,14 @@ First failing test: `crates/render/tests/d3_texture_mipmaps.rs`.
 Results: `cargo test -p render --features d3 d3_` passed.
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_texture_mipmaps.rs` (it uses `#![cfg(feature = "d3")]`).
+
+### [R13-2] Shiny 3D materials reflect the sky
+Plan: `Pbr` materials reflect the environment's sky, sharper the smoother they are and stronger at a glancing angle. `Toon` and `Unlit` do not change. From Antigravity's 82d860dd. The review took out a second sun highlight, which counted the sun twice and shone through shadows, and tied the reflection to `ambient_intensity`, so 0 means none.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_sky_reflections.rs`.
+
+Results: `cargo test -p render --features d3 d3_` passed. On 82d860dd both tests fail: the floor under a roof read 128 against 39 without a sun, and a ball read 141 with no ambient light.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_sky_reflections.rs` (it uses `#![cfg(feature = "d3")]`).

@@ -104,6 +104,8 @@ mod d3_skin_pipeline_init;
 mod d3_skinned_aov;
 #[path = "../d3_sky_fog_tonemap.rs"]
 mod d3_sky_fog_tonemap;
+#[path = "../d3_sky_reflections.rs"]
+mod d3_sky_reflections;
 #[path = "../d3_split_screen.rs"]
 mod d3_split_screen;
 #[path = "../d3_texture_mipmaps.rs"]

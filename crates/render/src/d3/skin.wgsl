@@ -120,6 +120,25 @@ fn apply_fog(rgb: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let hf = exp(-max(wp.y, 0.0) * max(env.fog_sky[1].y, 0.0));
     return mix(rgb, env.fog_sky[0].rgb, clamp(1.0 - exp(-dens * fd * hf), 0.0, 1.0));
 }
+fn sample_env_sky(dir: vec3<f32>, rough: f32) -> vec3<f32> {
+    if (env.fog_sky[1].w < 0.5) { return env.fog_sky[2].rgb; }
+    let dy = clamp(dir.y, -1.0, 1.0);
+    let band = mix(0.45, 0.95, rough);
+    let sky = select(
+        mix(env.fog_sky[3].rgb, env.fog_sky[4].rgb, smoothstep(0.0, band, -dy)),
+        mix(env.fog_sky[3].rgb, env.fog_sky[2].rgb, smoothstep(0.0, band, dy)),
+        dy >= 0.0,
+    );
+    let avg = (env.fog_sky[2].rgb + env.fog_sky[3].rgb + env.fog_sky[4].rgb) * 0.333333;
+    return mix(sky, avg, rough * rough * 0.72);
+}
+fn eval_ibl_spec(n: vec3<f32>, v: vec3<f32>, f0: vec3<f32>, rough: f32, ao: f32) -> vec3<f32> {
+    let ndv = max(dot(n, v), 0.001);
+    let r = reflect(-v, n);
+    let fres_r = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(clamp(1.0 - ndv, 0.0, 1.0), 5.0);
+    let env_rad = sample_env_sky(r, rough) * min(env.dir_hemi[2].w * 2.0, 1.0);
+    return fres_r * env_rad * (1.0 - rough * 0.45) * mix(ao, 1.0, (1.0 - rough) * 0.35);
+}
 fn shadow_vis(wp: vec3<f32>, n: vec3<f32>, dl: vec3<f32>) -> f32 {
     let sc = env.shadow_vp * vec4<f32>(wp + n * (env.shadow_params.z * (1.25 - max(dot(n, dl), 0.0))), 1.0);
     let suv = vec2<f32>(sc.x * 0.5 + 0.5, 0.5 - sc.y * 0.5); let d = sc.z / sc.w; let ts = env.shadow_params.y * 0.5;
@@ -171,6 +190,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     }
     let hemi = mix(env.dir_hemi[3].rgb, env.dir_hemi[2].rgb, select(n.y * 0.5 + 0.5, select(0.0, 1.0, n.y >= 0.0), toon));
     let rim = select(0.0, select(0.0, 0.12, 1.0 - max(dot(n, v), 0.0) > 0.72), toon);
-    let amb = hemi * env.dir_hemi[2].w * albedo * ao * select(1.0 - metal * 0.5, 1.0, toon);
-    return vec4<f32>(apply_fog(lit + amb + vec3<f32>(rim) * albedo + em, in.world_pos), alpha);
+    let amb = hemi * env.dir_hemi[2].w * albedo * ao * select(1.0 - metal * 0.75, 1.0, toon);
+    let ibl = select(eval_ibl_spec(n, v, f0, rough, ao), vec3<f32>(0.0), toon);
+    return vec4<f32>(apply_fog(lit + amb + ibl + vec3<f32>(rim) * albedo + em, in.world_pos), alpha);
 }
