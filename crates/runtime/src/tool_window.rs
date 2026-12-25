@@ -76,6 +76,18 @@ pub struct ToolWindow<G: Game> {
     frame: WindowFrame,
 }
 
+/// The runner has a frame's text before its keys. The panel tells by a key whose its text is, so the key goes first,
+/// unless a number is being typed and all of it is the panel's.
+fn text_after_keys(events: &mut Vec<HostEvent>) {
+    let key = |event: &HostEvent| matches!(event, HostEvent::Device(D::Key(_, true)));
+    if let Some(last) = events.iter().rposition(key) {
+        let rest = events.split_off(last + 1);
+        let text = |event: &HostEvent| matches!(event, HostEvent::Text(_));
+        let (text, keys): (Vec<_>, Vec<_>) = events.drain(..).partition(text);
+        events.extend(keys.into_iter().chain(text).chain(rest));
+    }
+}
+
 impl<G: Game> ToolWindow<G> {
     /// The tools in `dir`, with `mail` from [`mail::start`].
     pub fn new(dir: &Path, mail: Mail) -> ToolWindow<G> {
@@ -165,8 +177,7 @@ impl<G: Game> ToolWindow<G> {
         let mut seen = events.to_vec();
         let let_go = std::mem::take(&mut self.let_go);
         if let_go {
-            seen.insert(0, lost.clone());
-            self.held = Held::default();
+            seen.push(lost.clone());
         }
         self.track(&seen, viewport);
         if let Some(list) = &mut self.list {
@@ -179,15 +190,23 @@ impl<G: Game> ToolWindow<G> {
                 }
             }
         } else if let Some(open) = &mut self.open {
+            open.panel.text_is_new();
+            let typing = open.panel.is_typing();
+            if !typing {
+                text_after_keys(&mut seen);
+            }
             let frame = open.panel.frame(live, &seen, viewport, &mut now);
             seen = frame.events;
+            if !typing {
+                seen.sort_by_key(|event| !matches!(event, HostEvent::Text(_)));
+            }
             self.frame.retuned |= frame.retuned;
             self.does(live, watch.as_deref_mut(), frame.asks);
         } else {
             // What Discard began goes on without the panel.
             live.advance_rerun(&mut now);
         }
-        if let_go && let Some(i) = seen.iter().position(|event| *event == lost) {
+        if let_go && let Some(i) = seen.iter().rposition(|event| *event == lost) {
             seen.remove(i);
         }
         let escape = HostEvent::Device(D::Key(KeyCode::Escape, true));
@@ -214,6 +233,9 @@ impl<G: Game> ToolWindow<G> {
         let holds = self.panel().is_some_and(|panel| panel.holds(live));
         self.frame.hold = holds || live.rerun().is_some();
         self.frame.events = self.held.pass(seen, self.frame.hold);
+        if let_go {
+            self.held = Held::default();
+        }
         std::mem::take(&mut self.frame)
     }
 

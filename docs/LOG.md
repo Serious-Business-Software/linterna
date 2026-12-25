@@ -14584,3 +14584,14 @@ First failing test: `crates/runtime/tests/tool_window_quit.rs` (`the_close_butto
 Results: `cargo test -p runtime --locked` (558 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 122 lines.
 
 Gate flags: none.
+
+### [OT-5m] Text and keys as the runner has them
+Plan: the panel under the runner's own input (on-demand tools contract, rule 22). The runner puts all of a frame's text before its keys, and the panel's tests had each text after its key. In a real window the first digit after Enter or Space on a number was lost, and so was the first letter a game typed after a number. `ToolWindow` now puts the key first for the panel, and gives the game its events in the usual order. `RunnerInput::begin_frame_with` lets a window take events out of a frame before the game and its UI see them. The console's end of what is held now comes after the frame's other events, as the console opened after them.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_window_text.rs` (`a_number_is_typed_by_keyboard_alone`), which failed on the parent with E0599, and with only the new hook lost the text (`a_number_is_typed_after_a_click`).
+
+Results: `cargo test -p runtime --locked` (561 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 42 lines.
+
+Gate flags: none.

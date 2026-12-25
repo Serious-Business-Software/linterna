@@ -186,6 +186,11 @@ impl<G: Game> ToolPanel<G> {
         self.host.editing()
     }
 
+    /// For a window that has a key's text in the key's own frame: none of the next frame's is from a key of the last.
+    pub(crate) fn text_is_new(&mut self) {
+        self.input.early = false;
+    }
+
     /// Whether the game runs no tick now: it is paused, or its inputs are running again.
     pub fn holds<S: ProfileStore, C: HostClock>(&self, live: &LiveSession<G, S, C>) -> bool {
         self.paused || live.rerun().is_some()

@@ -201,6 +201,12 @@ impl RunnerInput {
 
     /// Delivers the window queue and one drain per adapter, then ingests the ordered batch.
     pub fn begin_frame(&mut self) {
+        self.begin_frame_with(|_| {});
+    }
+
+    /// [`RunnerInput::begin_frame`] with the batch passed through `filter`, which leaves in it what the game and its
+    /// UI may see.
+    pub fn begin_frame_with(&mut self, filter: impl FnOnce(&mut Vec<HostEvent>)) {
         let mut flushed = Vec::new();
         self.text.flush(&mut flushed);
         for event in flushed {
@@ -220,6 +226,7 @@ impl RunnerInput {
         if was_focused && !self.focused {
             self.stop_rumble();
         }
+        filter(&mut events);
         self.live.ingest(&events);
         self.events = events;
     }

@@ -34,7 +34,7 @@ pub(super) struct Input {
     /// The last key that went down was the panel's, so the text it types is too.
     text: bool,
     /// The last key that went down did so before the typing began, so the text it types is not part of the number.
-    early: bool,
+    pub(super) early: bool,
 }
 
 impl Input {
