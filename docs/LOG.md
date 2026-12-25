@@ -14069,3 +14069,15 @@ Checks: red check confirmed `cargo test -p nav3d --offline` failed (`RED_RC=101`
 Results: `cargo test -p nav3d --locked` (1 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `c0fbe36f`: 198 lines (`builder.rs`: +193, `lib.rs`: +5).
 
 Gate flags: `--allow-new-member nav3d`.
+### [OT-2a] The edit history
+Plan: `Edit` and `History` hold rules 6 and 7 and the part of rule 9 that needs no window. A history opens on a tool, the completed config and the parsed file, and keeps four values for each of the tool's pointers: at open, last saved, live, and the file's own. A step is one or more edits, so Revert and Discard are one step each. Values at open are kept apart from the steps, so Revert outlives the 256 kept. `unapplied` is the net change since the last write, `since_open` since the tool opened, and `config` puts the live values into a config.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/history.rs` (`seeded_runs_match_a_model_that_keeps_every_config`), which failed with E0432 on the parent.
+
+Readings where the contract is silent: whether an edit ends where it began is decided by the stored value, so 16 equals 16.0 and "0.5" equals "0.50" in an `fx_text` block; such an edit, being dropped, leaves the redo tail alone; Revert and Discard go back to the exact JSON; Discard is an undoable step, as Revert is. For rule 8, a caller tries a change on a clone of the history and keeps it only if the game accepts the config.
+
+Results: `cargo test -p tools --locked` (42 passed; test 3 runs 4 seeds of 10,000 operations each against the model), `cargo clippy -p tools --all-targets --locked -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 209 lines.
+
+Gate flags: none.

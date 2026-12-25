@@ -99,6 +99,16 @@ impl Block {
         numbers.map_err(|(field, e)| (field, e.to_string()))
     }
 
+    /// Whether two values at this block's pointer are the same one, however each is written: 16 and 16.0, or "0.5" and
+    /// "0.50" in an `fx_text` block.
+    pub(crate) fn same(&self, a: &Value, b: &Value) -> bool {
+        let key = |value| Some(self.units()?.read(value).ok()?.key);
+        match (key(a), key(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => same(a, b),
+        }
+    }
+
     /// Whether the value at this block's pointer is one it can edit.
     fn check_value(&self, value: &Value) -> Result<(), Fault> {
         let misfit = |why: String| Err((self.kind(), why));
