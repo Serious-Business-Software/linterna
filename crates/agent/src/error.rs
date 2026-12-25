@@ -17,6 +17,7 @@ pub enum ErrorCode {
     Io,
     Cancelled,
     Path,
+    NoWindow,
 }
 
 /// A failed command. `valid` lists the choices the caller could have used (empty when none apply).

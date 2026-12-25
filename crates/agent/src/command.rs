@@ -147,6 +147,16 @@ pub enum Command {
         session: String,
         env: Option<UiEnvArgs>,
     },
+    /// Let the user tune a game's values by hand: opens a small panel of sliders, numbers, toggles and choices in
+    /// their running game, live as they drag, and their Done writes the game's config file. Use it when the user wants
+    /// to adjust or try values themselves. `open` a new `tool` as `name`, or a saved one by `name` alone. Then ask for
+    /// the `result` once the user says they are done: its status and the values they changed. `list` the saved tools
+    /// (of one `game`), `close` or `delete` one, and read or change the panel's look with `prefs`.
+    Tool {
+        action: ToolAction,
+        #[serde(flatten)]
+        args: ToolArgs,
+    },
     /// A `step` whose inputs used `{"navigate": dir}` or that caps returned events with `max_events`: made by
     /// `parse_command`, never read or written as JSON. `navigate` has one entry for held inputs or one per tick.
     #[serde(skip)]
@@ -169,6 +179,72 @@ pub enum Command {
         camera_3d: Option<crate::spatial3d::CaptureCamera3d>,
         pass: Option<crate::spatial3d::CapturePassArg>,
     },
+}
+
+/// What a `tool` command does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolAction {
+    Open,
+    List,
+    Result,
+    Close,
+    Delete,
+    Prefs,
+}
+
+/// The fields of a `tool` command. Each action takes some of them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ToolArgs {
+    /// The tool's name: 1 to 48 of a-z, 0-9 and -, starting with a letter. For all actions but `list` and `prefs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// For `open`: a new tool, or a new version of the one saved as `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<tools::Tool>")]
+    pub tool: Option<Value>,
+    /// For `list`: only this game's tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
+    /// For `open`, `result` and `close`: which window, when several are open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+    /// For `prefs`: the fields to change of `side` (left, right), `width` (240 to 640), `text_scale` (100, 125, 150,
+    /// 200), `theme` (a theme file under `dir`), `number_style` (slider, stepper) and `pause_on_open`. Null resets a
+    /// field. Without `prefs` it only reads them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefs: Option<Value>,
+    /// The folder the game gives to `Play::tools`, inside the root, which is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<PathBuf>,
+}
+
+/// What a `tool` command answers. Fields that say nothing are left out.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ToolAnswer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<tools::Status>,
+    /// The values the user changed, at most one entry for each: as it was when the tool opened, and now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<tools::Edit>,
+    /// Whether the game's config file has the edits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub applied: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
+    /// The saved tools, for `list`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<tools::Listed>>,
+    /// All the preferences as they are now, for `prefs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<tools::Prefs>")]
+    pub prefs: Option<Value>,
 }
 
 /// The host the `ui` command lays the widgets out for; every field is optional.
@@ -358,6 +434,11 @@ pub enum Response {
         size: [u32; 2],
         picks: Vec<crate::spatial3d::PixelPick3d>,
         visibility: Vec<crate::spatial3d::TargetVisibility3d>,
+    },
+    /// The answer to `tool`: small, and never the config, the state or the tool itself.
+    Tool {
+        #[serde(flatten)]
+        answer: ToolAnswer,
     },
     /// The answer to `spatial_check`: whether all checks passed and any findings.
     SpatialChecked {

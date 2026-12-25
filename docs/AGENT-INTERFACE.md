@@ -10,7 +10,7 @@ Linterna lets an agent drive any registered game the way a developer would: open
 
 To register the server with Claude Code at user scope, build `linterna` in release and run `claude mcp add --scope user linterna -- <absolute path>/target/release/linterna mcp`. The server's root is then the directory Claude Code starts it in.
 
-Every example below is a REPL line followed by its answer, shown as the library returns it (without the REPL's `"ok": true`). Over MCP, the same example is the tool named by `command`, with the remaining fields as its arguments, and the answer is the tool result's structured content. The examples run in order on one fresh server, and a test (`crates/app/tests/front_end_parity.rs`) runs them through all three front ends and checks that every answer is the same and matches what this page shows. Paths in answers are absolute; this page writes the root as `<root>`.
+Every example below is a REPL line followed by its answer, shown as the library returns it (without the REPL's `"ok": true`). Over MCP, the same example is the tool named by `command`, with the remaining fields as its arguments, and the answer is the tool result's structured content. The examples run in order on one fresh server, and a test (`crates/app/tests/front_end_parity.rs`) runs them through all three front ends and checks that every answer is the same and matches what this page shows. The examples of `tool` that need a running game are run by `crates/app/tests/tool_front_ends.rs`, with a Pong window in the test. Paths in answers are absolute; this page writes the root as `<root>`.
 
 ## Sessions, ticks and hashes
 
@@ -308,6 +308,97 @@ Ends a session and frees it. Its id is never reused.
 {"response": "closed"}
 ```
 
+### tool
+
+Lets the user tune a game by hand. When they want to try values themselves ("let me tune the ball speed"), write a tool: a title, the game and up to 32 controls, each naming one config value by JSON pointer. It opens as a panel in their running game, they drag and see the game change, and their Done writes the config file. You then read what they changed. You never write that file, and no answer holds the config or the tool.
+
+The game must run in a window: a debug desktop build that has `Play::tools(dir)` and `Play::config_file`. `dir` is that same folder, inside the root, and defaults to the root.
+
+| `action` | Fields | What it does |
+|---|---|---|
+| `open` | `name`, `tool`, `window`, `dir` | Asks the window to open a new `tool`, or the one saved as `name` when `tool` is left out. The window saves a new tool once it has opened |
+| `result` | `name`, `window`, `dir` | The tool's `status`, and in `edits` each value the user changed: as it was when the tool opened, and now |
+| `close` | `name`, `window`, `dir` | Asks the window to close the tool. The user is asked first about edits they have not applied |
+| `list` | `game`, `dir` | Names and titles of the saved tools, of every game or of one |
+| `delete` | `name`, `dir` | Removes a saved tool |
+| `prefs` | `prefs`, `dir` | Changes the panel's preferences given (`null` resets one) and answers with all of them. They hold for every tool |
+
+A control is one of `slider`, `number`, `toggle` and `choice`, and that key holds the pointer. A number says with `as` how the config stores it: `int` (45), `fx_raw` (raw Q16.16, where 65536 is 1), `fx_text` ("12") or `float`. `min`, `max` and `step` are strings, in the units shown; `scale` multiplies what is stored to give what is shown. Look at the config (`schema` gives the default) before you choose. Over MCP the input schema has every field.
+
+```json with a window
+{"command": "tool", "action": "open", "name": "ball", "tool": {"title": "Ball", "game": "pong", "blocks": [{"slider": "/ball_speed", "label": "Ball speed", "as": "fx_text", "min": "4", "max": "24", "step": "0.5"}]}}
+```
+
+```json with a window
+{"response": "tool", "name": "ball", "status": "requested", "window": "pong-9f3a61c2"}
+```
+
+`requested` means the window has not answered yet, which takes it a fraction of a second. Ask for the `result` once, after about a second, to see that the tool opened:
+
+```json with a window
+{"command": "tool", "action": "result", "name": "ball"}
+```
+
+```json with a window
+{"response": "tool", "name": "ball", "status": "open", "applied": true, "window": "pong-9f3a61c2"}
+```
+
+Tell the user it is open, and do not poll: tuning takes as long as they like. Ask again when they say they are done:
+
+```json with a window
+{"command": "tool", "action": "result", "name": "ball"}
+```
+
+```json with a window
+{"response": "tool", "name": "ball", "status": "done", "edits": [{"path": "/ball_speed", "old": "12", "new": "12.5"}], "applied": true, "window": "pong-9f3a61c2"}
+```
+
+| `status` | What it means |
+|---|---|
+| `requested` | The window has not answered. If it stays so, the user is being asked about unapplied edits in the tool open before |
+| `open` | The panel is open. `edits` are the changes so far, and `applied` is false while the file lacks some of them |
+| `done` | The user pressed Done, and the file has the edits |
+| `closed` | It closed another way. `edits` are what the file got, if anything, or with the `reason` that the window is gone, what was last heard |
+| `refused` | It did not open, and `reason` says why, such as a pointer the running config lacks. Correct the tool and `open` it again |
+
+The tool stays in the project as `tools/ball.tool.json`, so the next time its name is enough, and the user can press F7 without you:
+
+```json with a window
+{"command": "tool", "action": "open", "name": "ball"}
+```
+
+```json with a window
+{"command": "tool", "action": "close", "name": "ball"}
+```
+
+```json with a window
+{"command": "tool", "action": "list", "game": "pong"}
+```
+
+```json with a window
+{"response": "tool", "tools": [{"name": "ball", "title": "Ball"}]}
+```
+
+```json with a window
+{"command": "tool", "action": "delete", "name": "ball"}
+```
+
+```json with a window
+{"response": "tool", "name": "ball", "deleted": true}
+```
+
+With no window of the game, `open` answers with the error `no_window`, which says how to start one. A new tool is saved all the same, so the user can start the game and press F7. With several windows the error's `valid` names them: pass one as `window`.
+
+`list` and `prefs` need no window:
+
+```json
+{"command": "tool", "action": "prefs", "prefs": {"side": "left", "width": 480}}
+```
+
+```json
+{"response": "tool", "prefs": {"side": "left", "width": 480, "text_scale": 100, "number_style": "slider", "pause_on_open": false}}
+```
+
 ## Debug a run
 
 Headless tests and bots use the library, not the commands: `linterna::game::trace` records a run per tick (state hash, chosen JSON-pointer watches, events), `diff_runs` reports the first divergent tick and the differing paths, and `compare_runs` runs two sessions in lockstep and stops at the first difference with the full state diff. `session_with` starts a session from a config with `--set`-style patches (`/p=json`, `+/list/-=json`, `-/list/3`), so an A/B run needs no source edit. The recipe is in the guide's "Debug a run". The session API itself is `game::session::Session` (`crates/game/src/session.rs`; `linterna::prelude::Session` in a game).
@@ -343,6 +434,7 @@ A failed command returns an error with a `code`, a `message` that names the prob
 | `capture` | The headless GPU could not render the frame |
 | `io` | A file could not be read or written |
 | `path` | A path outside the root, one that cannot be resolved, a `save` path not ending in `.json`, or a `save` over a file that is not a replay |
+| `no_window` | `tool` found no running window of the game to ask. The message says how to start one, whether the tool was saved, and which folder was looked in |
 | `cancelled` | The call was cancelled (see below) |
 
 ## Long calls: progress and cancellation
@@ -357,7 +449,7 @@ A failed command returns an error with a `code`, a `message` that names the prob
 
 ## Files and the root
 
-Every path in a command (`save`, `load`, `verify`, and `capture`'s `dir`) resolves against the root, `--root`, which defaults to the current directory. A path that resolves outside the root, after following `..` and symlinks, is refused with `path`. Captures default to `<root>/.linterna/captures`, created owner-only. `save` writes only `.json` files, never overwrites a file that is not a game replay, and writes through a temporary file and a rename, so a failure never leaves half a file.
+Every path in a command (`save`, `load`, `verify`, and the `dir` of `capture` and `tool`) resolves against the root, `--root`, which defaults to the current directory. A path that resolves outside the root, after following `..` and symlinks, is refused with `path`. Captures default to `<root>/.linterna/captures`, created owner-only. `save` writes only `.json` files, never overwrites a file that is not a game replay, and writes through a temporary file and a rename, so a failure never leaves half a file.
 
 A library engine from `Engine::new` has no root: it trusts its Rust caller's paths. `Engine::with_root` applies the rules above, and both front ends always use it.
 

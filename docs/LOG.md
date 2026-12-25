@@ -14657,3 +14657,14 @@ First failing test: `crates/tools/tests/asking_again.rs` (`an_unknown_field_list
 Results: `cargo test -p tools -p runtime --locked` (682 passed), `cargo clippy -p tools -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 74 lines.
 
 Gate flags: none.
+
+### [OT-6b] The tool command, over MCP, the REPL and the library
+Plan: an agent can now give the user a panel to tune their running game with, and read what they changed (on-demand tools contract, rules 18, 19 and 21; conformance test 10). `tool` has the actions `open`, `list`, `result`, `close`, `delete` and `prefs`, over `tools::Caller` and `Shelf`. `dir` is resolved as every other path is, and the config file is never written. Unix time is read in one function, for this command alone, and tests give their own. An error says what to do next and lists the choices, and a missing window has the code `no_window`. `agent` depends on `tools` outright: nothing for the web, a phone or a shipped game depends on `agent`, and it still checks for wasm32. The guide has a section on it whose examples a test runs through all three front ends with a Pong window that has everything but the window, and a second test plays the whole loop. `docs/superpowers/specs/2026-12-24-on-demand-tools-contract.md` says what this settled.
+
+Hypothesis: none.
+
+First failing test: `crates/agent/tests/tool_command.rs` (`a_tool_is_opened_read_reopened_closed_listed_and_deleted`), which failed on the parent with E0432, and `crates/app/tests/tool_front_ends.rs` (`the_guides_tool_examples_answer_the_same_through_every_front_end`), which has no example to run there.
+
+Results: `cargo test -p agent -p app -p tools -p runtime -p samples -p linterna -p web --locked` (1460 passed), `cargo clippy -p agent -p app -p tools -p runtime -p samples -p linterna -p web --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 279 lines.
+
+Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/agent/Cargo.toml --allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/agent/tests/branch_command.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs` (the `tools` dependency; and the counts, 20 to 21 commands and MCP tools and 17 to 18 responses).

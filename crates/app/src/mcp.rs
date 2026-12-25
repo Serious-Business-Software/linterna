@@ -18,7 +18,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 /// Each command's tool name and the response tag it answers with.
-const TOOLS: [(&str, &str); 20] = [
+const TOOLS: [(&str, &str); 21] = [
     ("games", "games"),
     ("schema", "schema"),
     ("open", "opened"),
@@ -39,6 +39,7 @@ const TOOLS: [(&str, &str); 20] = [
     ("ui", "ui"),
     ("goals", "goals"),
     ("query", "queried"),
+    ("tool", "tool"),
 ];
 
 /// What the server tells a client about itself when it connects, so an agent can start without other docs.
@@ -64,7 +65,8 @@ goals file (by `path` or inline as `goals`) with a game's bots (listed by `games
 table and kept replays, which `load` opens at their `tick`. `query` asks questions of a replay file, such as \
 {\"changed\": \"/scores\"} for every tick a value changed or {\"stuck\": {\"pointer\": \"/pos\", \"seconds\": 5}} \
 for where a value stayed put (also `when`, `events`, `values`, and `probes` for the decision details a game \
-publishes), and answers with ticks and values and a summary. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
+publishes), and answers with ticks and values and a summary. `tool` lets the user \
+tune values by hand: it opens a panel of sliders in their running game and tells you what they changed. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
 
 /// The variant of a tagged-enum schema whose `tag` property is the constant `name`, with the enum's `$defs` added
 /// so its references resolve.
@@ -337,6 +339,7 @@ fn summary(r: &Response) -> String {
             }
         }
         Response::Reproduced { message, .. } => message.lines().collect::<Vec<_>>().join("; "),
+        Response::Tool { answer } => tool_summary(answer),
         Response::Closed => "closed".into(),
         Response::Ui { tick, widgets, .. } => {
             format!("{} widgets at tick {tick}", widgets.lines().count())
@@ -374,6 +377,35 @@ fn summary(r: &Response) -> String {
             findings.len()
         ),
     }
+}
+
+/// A `tool` answer in a line, with the values the user changed.
+fn tool_summary(answer: &agent::ToolAnswer) -> String {
+    if let Some(tools) = &answer.tools {
+        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        return format!("{} saved tools: {}", names.len(), names.join(", "));
+    }
+    let name = answer.name.as_deref().unwrap_or("the preferences");
+    let status = answer.status.and_then(|s| serde_json::to_value(s).ok());
+    let status = match (status.as_ref().and_then(Value::as_str), answer.deleted) {
+        (Some(status), _) => status,
+        (None, true) => "deleted",
+        (None, false) => return name.into(),
+    };
+    let edits = answer.edits.iter();
+    let edits: String = edits
+        .map(|e| format!(", {} from {} to {}", e.path, e.old, e.new))
+        .collect();
+    let applied = if answer.applied && !answer.edits.is_empty() {
+        ", saved"
+    } else {
+        ""
+    };
+    let reason = answer.reason.iter().map(|why| format!(": {why}"));
+    format!(
+        "{name} is {status}{edits}{applied}{}",
+        reason.collect::<String>()
+    )
 }
 
 fn structured(r: &Response) -> Result<Value, AgentError> {

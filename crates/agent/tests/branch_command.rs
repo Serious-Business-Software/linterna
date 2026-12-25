@@ -210,7 +210,7 @@ fn bad_branch_commands_are_refused() {
 #[test]
 fn the_protocol_has_a_branch_command_and_answer() {
     let schema = |s: schemars::Schema| s.as_value()["oneOf"].as_array().map_or(0, Vec::len);
-    assert_eq!(schema(schemars::schema_for!(Command)), 20);
-    assert_eq!(schema(schemars::schema_for!(Response)), 17);
+    assert_eq!(schema(schemars::schema_for!(Command)), 21);
+    assert_eq!(schema(schemars::schema_for!(Response)), 18);
     assert!(agent::parse::COMMAND_NAMES.contains(&"branch"));
 }

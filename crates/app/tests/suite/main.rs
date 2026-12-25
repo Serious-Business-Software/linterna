@@ -234,5 +234,7 @@ mod tactics_preview_ui;
 mod time_ratio;
 #[path = "../tool.rs"]
 mod tool;
+#[path = "../tool_front_ends.rs"]
+mod tool_front_ends;
 #[path = "../view.rs"]
 mod view;

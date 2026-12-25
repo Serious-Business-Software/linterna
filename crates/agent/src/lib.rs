@@ -15,8 +15,8 @@ pub mod spatial3d;
 mod widgets;
 
 pub use command::{
-    BotInfo, Command, GameInfo, GoalsAction, KeptReplay, Response, StepInputs, UiContrast,
-    UiEnvArgs, UiInputKind, UiRejected,
+    BotInfo, Command, GameInfo, GoalsAction, KeptReplay, Response, StepInputs, ToolAction,
+    ToolAnswer, ToolArgs, UiContrast, UiEnvArgs, UiInputKind, UiRejected,
 };
 pub use engine::goals::{AGENT_MAX_RUNS, AGENT_MAX_TICKS, unknown_source};
 pub use engine::walk::{Divergence, walk_replay, walk_replay_probed};

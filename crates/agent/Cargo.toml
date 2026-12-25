@@ -22,6 +22,7 @@ goals = { path = "../goals" }
 locale = { path = "../locale" }
 nav3d = { path = "../nav3d" }
 render = { path = "../render", features = ["d3"] }
+tools = { path = "../tools" }
 ui = { path = "../ui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

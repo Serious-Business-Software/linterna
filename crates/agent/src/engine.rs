@@ -12,6 +12,7 @@ mod branch;
 pub mod goals;
 mod query;
 mod repro;
+mod tool;
 pub mod walk;
 
 use game::DrawList;
@@ -19,6 +20,7 @@ use game::replay::{GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay};
 use render::capture::{Capturer, describe, describe_plan};
 use render::compose::GameFrame;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::files::{CAPTURE_DIR, FileRoot, prepare_capture_dir, write_new, write_replay};
 use crate::overrides::apply_overrides;
@@ -71,6 +73,8 @@ pub struct Engine {
     files: Option<FileRoot>,
     /// The provenance of the goals reports it writes, from the game's type path and the root.
     goals_source: fn(&str, &Path) -> ::goals::report::Source,
+    /// Unix time, for the `tool` command alone.
+    unix_time: Box<dyn Fn() -> Duration + Send>,
 }
 
 impl Engine {
@@ -82,6 +86,7 @@ impl Engine {
             capturer: None,
             files: None,
             goals_source: goals::unknown_source,
+            unix_time: Box::new(tool::unix_time),
         }
     }
 
@@ -98,6 +103,14 @@ impl Engine {
     pub fn with_goals_source(self, source: fn(&str, &Path) -> ::goals::report::Source) -> Engine {
         Engine {
             goals_source: source,
+            ..self
+        }
+    }
+
+    /// The engine with `clock` giving the Unix time that tells the `tool` command which windows are live, for tests.
+    pub fn with_unix_time(self, clock: impl Fn() -> Duration + Send + 'static) -> Engine {
+        Engine {
+            unix_time: Box::new(clock),
             ..self
         }
     }
@@ -194,6 +207,7 @@ impl Engine {
             Command::Ui { session, env } => {
                 crate::widgets::describe(self.session(&session)?, env.as_ref())
             }
+            Command::Tool { action, args } => self.tool(action, args),
             Command::Seek { session, tick } => {
                 self.index_of(&session)?;
                 if tick > MAX_SEEK_TICK {
