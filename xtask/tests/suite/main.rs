@@ -1,5 +1,7 @@
 #[path = "../android_fixture_project.rs"]
 mod android_fixture_project;
+#[path = "../android_target_dir.rs"]
+mod android_target_dir;
 #[path = "../android_videos.rs"]
 mod android_videos;
 #[path = "../aseprite_cels.rs"]

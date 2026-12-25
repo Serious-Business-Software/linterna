@@ -48,7 +48,7 @@ fn a_phone_game_can_be_set_up_from_the_page() {
             "allow=\"accelerometer; gyroscope\"",
             "must be generated again",
             "None of this has been tried on a real phone",
-            "has not even been compiled",
+            "has been compiled and never run",
             "cargo xtask ios samples --xcode",
         ],
     );
@@ -62,7 +62,7 @@ fn the_platform_and_agent_pages_know_the_new_inputs() {
     );
     says(
         "docs/site/platforms/android.md",
-        &["Game::MOTION", "never been compiled"],
+        &["Game::MOTION", "have not been tried on a device"],
     );
     says("docs/site/platforms/web.md", &["Game::MOTION", "https"]);
     says(

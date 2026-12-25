@@ -7,7 +7,7 @@ engine_version: "%%ENGINE_VERSION%%"
 
 This page covers the motion sensors of a phone and its named haptics. For reading several fingers, see [Touch modes](touch-modes.md#fingers).
 
-None of this has been tried on a real phone or tablet. The arithmetic is covered by tests, the iPhone and Android code is compiled, and the browser code has run in a desktop Chrome with made-up events. The Kotlin that listens to Android's sensors and plays its haptics has not even been compiled, because the engine's machines have no Gradle or Kotlin compiler. Try your game on a device before you rely on it: [the sample below](#check-a-real-phone) is made for that.
+None of this has been tried on a real phone or tablet. The arithmetic is covered by tests, the iPhone and Android code is compiled, and the browser code has run in a desktop Chrome with made-up events. The Kotlin that listens to Android's sensors and plays its haptics has been compiled and never run. Try your game on a device before you rely on it: [the sample below](#check-a-real-phone) is made for that.
 
 ## Read the sensors
 

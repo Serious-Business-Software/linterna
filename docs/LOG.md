@@ -15029,3 +15029,16 @@ First failing test: `xtask/tests/docs_phone_input.rs`. On the parent its three t
 Results: `cargo xtask docs check` finds no problem, and it compiles the Rust on the pages. All 651 `xtask` tests pass, 3 of them new, and clippy is clean for the workspace. The inputs on the agent pages were tried in `linterna repl`, which refuses `fingers` with any number of places but five.
 
 Gate flags: none.
+
+### [AT-1] An Android project builds when cargo has another target folder
+Plan: the generated `build-rust.sh` copies the library from `rust/target`, but cargo writes elsewhere when `CARGO_TARGET_DIR` or a cargo config sets a target folder, so the build failed with "No such file or directory". The script now passes `--target-dir`, which wins over both. The iPhone script runs cargo in a clean environment and is left as it is.
+
+This came up while the generated project was built with Gradle for the first time since PH-5b, which settles whether its Kotlin compiles. The pages that said it had never been compiled now say that it has, and that it has never run.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/android_target_dir.rs` runs the generated script with a stand-in for cargo and `CARGO_TARGET_DIR` set. On the parent the script stops because it does not find the library.
+
+Results: the `android` and `docs_` tests of `xtask` pass, clippy is clean for the workspace, and `cargo xtask docs check` finds no problem. The project for `samples` built with Gradle 9.4.1 in debug and release for `arm64-v8a`, with no Kotlin warning. After R8 the release still has `setMotion`, `nativeMotion`, `haptic`, `vibrate` and `onNativeReady`. It has not run on a phone or an emulator.
+
+Gate flags: `--allow-protected-edits xtask/tests/docs_phone_input.rs`, whose sentences about the Kotlin are no longer true.

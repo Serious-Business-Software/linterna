@@ -771,7 +771,7 @@ for abi in \"${ABI_LIST[@]}\"; do
     export \"CARGO_TARGET_${env_triple}_LINKER=$NDK_BIN/${cc_triple}-clang\"
     export RUSTFLAGS=\"-C link-arg=-Wl,-z,max-page-size=16384 ${LINTERNA_RUSTFLAGS:-}\"
 
-    PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --manifest-path \"$MANIFEST\" --target \"$triple\" ${CARGO_ARGS[@]+\"${CARGO_ARGS[@]}\"}
+    PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --manifest-path \"$MANIFEST\" --target-dir \"$SCRIPT_DIR/rust/target\" --target \"$triple\" ${CARGO_ARGS[@]+\"${CARGO_ARGS[@]}\"}
 
     src_so=\"$SCRIPT_DIR/rust/target/$triple/$TARGET_SUBDIR/liblinterna_game.so\"
     out_dir=\"$SCRIPT_DIR/app/src/main/jniLibs/$abi\"

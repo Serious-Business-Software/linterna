@@ -63,7 +63,7 @@ Screenshots are written to `dist/play-store/<Name>/` for phone (`1080x1920`), 7-
 
 ## Motion and haptics
 
-The motion sensors (`Game::MOTION`, `Inputs::motion`) and the named haptics (`ctx.haptic`) live in the generated `MainActivity`. A project generated before they existed still builds, but has no motion and gives a plain vibration for every haptic, so generate it again with `cargo xtask android <package> --gradle`. No new permission is needed. The Kotlin has not been compiled on the engine's machines, which have no Gradle or Kotlin compiler, and nothing has been tried on a device or an emulator. `cargo xtask android samples --run` installs an app to check a phone with.
+The motion sensors (`Game::MOTION`, `Inputs::motion`) and the named haptics (`ctx.haptic`) live in the generated `MainActivity`. A project generated before they existed still builds, but has no motion and gives a plain vibration for every haptic, so generate it again with `cargo xtask android <package> --gradle`. No new permission is needed. The generated project for `samples` has been built with Gradle 9.4.1, debug and release, but the engine's tests only read the Kotlin's text, and nothing has been tried on a device or an emulator. `cargo xtask android samples --run` installs an app to check a phone with.
 
 ## Architecture
 
