@@ -55,6 +55,10 @@ impl<G: Game> ToolWindow<G> {
 
     fn place(&mut self, offer: Offer, mut panel: ToolPanel<G>) {
         panel.set_screen(self.setup);
+        panel.holding(self.pointer, self.viewport, self.down.clone());
+        // The list, and a tool F7 asked for, come too late.
+        (self.list, self.asked.1) = (None, false);
+        self.last = Some(offer.name.clone());
         let report = Report::of(&offer.name, Status::Open, panel.history());
         self.mail.post(match offer.asked {
             true => Post::Answer(Some(report.clone())),
@@ -63,6 +67,7 @@ impl<G: Game> ToolWindow<G> {
         self.open = Some(Open {
             name: offer.name,
             panel,
+            told: Some(report),
         });
     }
 
@@ -116,6 +121,7 @@ impl<G: Game> ToolWindow<G> {
             true => Post::Answer(Some(report)),
             false => Post::Tell(report),
         });
+        self.forget = true;
     }
 
     /// What waited does not happen, and an agent that asked for it hears `why`.
@@ -156,10 +162,39 @@ impl<G: Game> ToolWindow<G> {
                     self.stay("the user kept the open tool");
                     false
                 }
-                (Ask::SaveBefore, _) => false,
+                (Ask::SaveBefore, _) => {
+                    self.save_before(live);
+                    false
+                }
             };
             if leaves {
                 self.leave(live, watch.as_deref());
+            }
+        }
+    }
+
+    /// Saves the game as it was before the edits, as a bug report is saved.
+    fn save_before<S: ProfileStore, C: HostClock>(&mut self, live: &LiveSession<G, S, C>) {
+        let Some(before) = live.before_edits() else {
+            return;
+        };
+        let dir = self.dir.join(crate::bug_report::DEFAULT_DIR);
+        match crate::bug_report::write_any(before, &dir, None) {
+            Ok(folder) => self.note(
+                "Saved the game before the edits",
+                folder.display().to_string(),
+            ),
+            Err(why) => self.note("Not saved", format!("{why:#}")),
+        }
+    }
+
+    /// Reports the open tool, when something about it changed.
+    pub(super) fn tell(&mut self) {
+        if let Some(open) = &mut self.open {
+            let report = Report::of(&open.name, Status::Open, open.panel.history());
+            if open.told.as_ref() != Some(&report) {
+                self.mail.post(Post::Tell(report.clone()));
+                open.told = Some(report);
             }
         }
     }

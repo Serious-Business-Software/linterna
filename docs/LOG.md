@@ -14562,3 +14562,14 @@ First failing test: `crates/runtime/tests/tool_window_agent.rs` (`replacing_a_to
 Results: `cargo test -p runtime --locked` (538 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 297 lines.
 
 Gate flags: none.
+
+### [OT-5k] F7, and what a window reports of its tool
+Plan: the user's side of the tools of a window (on-demand tools contract, rules 14, 16, 22 and 23). F7 opens the tool this window opened last, or the list when there is none, and closes the open one; Shift and F7 give the panel the keyboard and take it back. F7 acts with the next frame, after what was pressed before it, and a repeat does not count. A tool opens knowing where the pointer is and which keys are down. What Discard began goes on after the panel has closed, with the game held until then. Edits are reported as they change, and the game from before them can be saved until the tool closes.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_window_keys.rs` (`f7_lists_the_tools_then_opens_and_closes_the_last_one`), which failed on the parent with E0432.
+
+Results: `cargo test -p runtime --locked` (550 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 193 lines.
+
+Gate flags: none.
