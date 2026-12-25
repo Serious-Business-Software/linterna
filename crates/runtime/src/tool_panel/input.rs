@@ -33,6 +33,8 @@ pub(super) struct Input {
     untouched: bool,
     /// The last key that went down was the panel's, so the text it types is too.
     text: bool,
+    /// The last key that went down did so before the typing began, so the text it types is not part of the number.
+    early: bool,
 }
 
 impl Input {
@@ -124,7 +126,7 @@ impl<G: Game> ToolPanel<G> {
                     mine
                 }
                 DeviceEvent::Key(key, true) => {
-                    (input.text, input.run) = (owned, None);
+                    (input.text, input.early, input.run) = (owned, !typing, None);
                     let keys = if owned {
                         &mut input.hidden
                     } else {
@@ -161,7 +163,7 @@ impl<G: Game> ToolPanel<G> {
             HostEvent::Text(TextEvent::Commit(text)) if typing => {
                 // Enter, Escape and Backspace may come with a control character as their text.
                 let text: String = text.chars().filter(|c| !c.is_control()).collect();
-                if text.is_empty() {
+                if text.is_empty() || input.early {
                     return false;
                 }
                 // A number typed into the field replaces the one shown there; Backspace edits that one.
@@ -194,6 +196,8 @@ impl<G: Game> ToolPanel<G> {
                     }
             )
         );
+        // Text that comes after a press is not from a key before it.
+        self.input.early &= !pressed;
         if typing && pressed {
             // A press anywhere ends the typing, as Enter does.
             self.input.key(KeyCode::Enter);

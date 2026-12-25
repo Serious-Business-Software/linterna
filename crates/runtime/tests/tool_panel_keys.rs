@@ -184,3 +184,38 @@ fn it_follows_the_games_screen() {
     assert_eq!(window.after(16, &[at, left(true), left(false)]).events, []);
     assert_eq!(window.live.config()[2], json!(true));
 }
+
+/// The key that starts the typing is not typed, even when its text comes a frame later.
+#[test]
+fn space_starts_typing_without_a_space() {
+    let mut window = Window::new();
+    window.panel.take_keys(true);
+    window.after(16, &[]);
+    window.tab_to(control(JUMPS));
+    let [down, text, up] = typed(K::Space, " ");
+    window.after(16, &[down, up]);
+    assert_eq!(window.after(16, &[text]).events, []);
+    let shown = window.panel.host().view().edit().unwrap().1;
+    assert_eq!(shown, "3");
+}
+
+/// Rule 9: a value stops moving once the panel asks, or loses its session, though its arrow key is still down.
+#[test]
+fn a_held_arrow_key_ends_when_the_panel_is_left() {
+    for loaded in [false, true] {
+        let mut window = Window::new();
+        window.panel.take_keys(true);
+        window.after(16, &[]);
+        window.tab_to(control(SPEED));
+        window.press(K::ArrowRight);
+        window.after(16, &[key(K::ArrowRight, true)]);
+        let may_close = match loaded {
+            true => window.panel.save_loaded(),
+            false => window.panel.leave(&mut window.live),
+        };
+        assert!(!may_close);
+        let config = window.live.config().clone();
+        (0..5).for_each(|_| _ = window.after(500, &[]));
+        assert_eq!(window.live.config(), &config, "loaded: {loaded}");
+    }
+}

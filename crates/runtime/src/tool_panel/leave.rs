@@ -28,6 +28,7 @@ impl<G: Game> ToolPanel<G> {
         &mut self,
         live: &mut LiveSession<G, S, C>,
     ) -> bool {
+        self.input.run = None;
         self.let_go(live);
         self.leaving = !self.history.unapplied().is_empty();
         !self.leaving
@@ -36,7 +37,7 @@ impl<G: Game> ToolPanel<G> {
     /// A loaded save, with a config of its own, took the session's place. As [`ToolPanel::leave`], but there is no
     /// Cancel, and nothing the panel does reaches the game from now on.
     pub fn save_loaded(&mut self) -> bool {
-        (self.replaced, self.moving) = (true, None);
+        (self.replaced, self.moving, self.input.run) = (true, None, None);
         self.leaving = !self.history.unapplied().is_empty();
         !self.leaving
     }

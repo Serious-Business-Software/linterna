@@ -14410,3 +14410,14 @@ Looked at: the panel rendered headless at 100 and 200 percent text, on the left 
 Results: `cargo test -p runtime --locked` (511 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 16 lines.
 
 Gate flags: none.
+
+### [OT-4k] Two ends of the tool panel's keyboard use
+Plan: found in review. Space on a number starts the typing, and the space it types replaced the number: text of a key that went down before the typing began is now dropped. An arrow key still held when the panel asks about unapplied edits, or when a loaded save takes its session's place, went on changing the value behind the question, and in the loaded save (on-demand tools contract, rules 6 and 9): leaving now ends it.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_keys.rs` (`space_starts_typing_without_a_space`, `a_held_arrow_key_ends_when_the_panel_is_left`); both failed on the parent.
+
+Results: `cargo test -p runtime -p tools --locked` (590 passed), `cargo clippy -p runtime -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 11 lines.
+
+Gate flags: none.
