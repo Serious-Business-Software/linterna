@@ -3,8 +3,11 @@
 //! adjusted ones out with [`TouchControls::resolve`]. None of it is state: a touch becomes an ordinary key press, so a
 //! layout never reaches a tick, a recording or a hash.
 
-use crate::ScreenView;
 use crate::platform::TouchMode;
+use crate::{ScreenView, TickCtx};
+
+/// The event kind a request for the adjusting screen travels as ([`TickCtx::adjust_touch_controls`]).
+pub const ADJUST_TOUCH: &str = "adjust_touch";
 
 /// A control a finger can press. Which ones a game has depends on its [`TouchMode`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -271,5 +274,14 @@ impl TouchLayout {
             ..self.change(control)
         };
         self.set_change(control, change);
+    }
+}
+
+impl TickCtx {
+    /// Asks the host to open the screen where the player adjusts the touch controls, for a button in the game's own
+    /// settings. It is output, like a rumble, and never state. Nothing opens without touch controls on the screen, in a
+    /// replay, headless, or when [`Game::TOUCH_ADJUST`](crate::Game::TOUCH_ADJUST) is false.
+    pub fn adjust_touch_controls(&mut self) {
+        self.emit(ADJUST_TOUCH, 0, 0);
     }
 }

@@ -15107,3 +15107,14 @@ First failing test: `crates/runtime/tests/touch_editor_drawn.rs` (it does not co
 Results: `cargo test -p runtime --test touch_editor_drawn` passed 3 tests. Headless pictures of `Controls`, the same swapped and faded, and `DualControls` were looked at.
 
 Gate flags: none.
+
+### [TC-7] Games say whether their touch controls can be adjusted
+Plan: add `Game::TOUCH_ADJUST`, true by default for `TouchMode::Controls` and false for the other modes, whose games draw their own buttons and opt in once those follow `DrawCtx::touch_controls`. `Shell` forwards it. `TickCtx::adjust_touch_controls` asks the host to open the adjusting screen, as an event like a rumble, so it is output and never state. No runner answers it yet.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/touch_adjust_api.rs` (it does not compile on the parent, E0432: there is no `ADJUST_TOUCH`).
+
+Results: `cargo test -p game --test game_tests` passed 612 tests, 3 of them new.
+
+Gate flags: none.

@@ -242,6 +242,8 @@ mod tilt_and_shake;
 mod time_scale_replay;
 #[path = "../time_scale_ticks.rs"]
 mod time_scale_ticks;
+#[path = "../touch_adjust_api.rs"]
+mod touch_adjust_api;
 #[path = "../touch_controls_layout.rs"]
 mod touch_controls_layout;
 #[path = "../touches.rs"]

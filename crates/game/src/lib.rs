@@ -142,6 +142,11 @@ pub trait Game: Sized {
     const ORIENTATION: platform::Orientation = platform::Orientation::Landscape;
     /// What touches do: on-screen controls pressing keys by default, or the pointer. Sessions never read it.
     const TOUCH: platform::TouchMode = platform::TouchMode::Controls;
+    /// Whether a player may move, resize, fade and swap the on-screen touch controls: true for `TouchMode::Controls`,
+    /// which the engine draws, and false for the other modes. A `DualControls` or `Pinball` game draws its own
+    /// buttons, so it sets this to true once it draws them at [`progress::DrawCtx::touch_controls`]. Sessions, hashing
+    /// and replays never read it.
+    const TOUCH_ADJUST: bool = matches!(Self::TOUCH, platform::TouchMode::Controls);
     /// Whether hosts read the phone's motion sensors into [`Inputs::motion`]: false by default, and then no host
     /// starts a sensor or asks the player for permission. Sessions never read it.
     const MOTION: bool = false;
