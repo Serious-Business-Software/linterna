@@ -80,6 +80,8 @@ mod d3_gpu_skinning_draw;
 mod d3_hud_and_aovs;
 #[path = "../d3_hud_overlay.rs"]
 mod d3_hud_overlay;
+#[path = "../d3_ibl_mipmaps_fxaa.rs"]
+mod d3_ibl_mipmaps_fxaa;
 #[path = "../d3_mesh_aov_capture.rs"]
 mod d3_mesh_aov_capture;
 #[path = "../d3_mesh_aov_gate2_fix.rs"]

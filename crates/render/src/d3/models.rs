@@ -70,29 +70,145 @@ pub struct ModelCache3d {
     entries: HashMap<(usize, u16), Option<CachedModel3d>>,
 }
 
+fn linear_to_srgb_u8(v: f32) -> u8 {
+    let c = v.clamp(0.0, 1.0);
+    let s = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+fn downsample_rgba_2x(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    srgb: bool,
+    is_normal: bool,
+) -> (u32, u32, Vec<u8>) {
+    let nw = (sw / 2).max(1);
+    let nh = (sh / 2).max(1);
+    let mut dst = vec![0u8; (nw * nh * 4) as usize];
+    for y in 0..nh {
+        let sy0 = (y * 2).min(sh - 1);
+        let sy1 = (sy0 + 1).min(sh - 1);
+        for x in 0..nw {
+            let sx0 = (x * 2).min(sw - 1);
+            let sx1 = (sx0 + 1).min(sw - 1);
+            let coords = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
+            let out_i = ((y * nw + x) * 4) as usize;
+            if is_normal {
+                let (mut nx, mut ny, mut nz, mut a_sum) = (0.0f32, 0.0f32, 0.0f32, 0u32);
+                for (cx, cy) in coords {
+                    let i = ((cy * sw + cx) * 4) as usize;
+                    nx += f32::from(src[i]) * (2.0 / 255.0) - 1.0;
+                    ny += f32::from(src[i + 1]) * (2.0 / 255.0) - 1.0;
+                    nz += f32::from(src[i + 2]) * (2.0 / 255.0) - 1.0;
+                    a_sum += u32::from(src[i + 3]);
+                }
+                let len = (nx * nx + ny * ny + nz * nz).sqrt();
+                let (rx, ry, rz) = if len > 1e-5 {
+                    (nx / len, ny / len, nz / len)
+                } else {
+                    (0.0, 0.0, 1.0)
+                };
+                dst[out_i] = ((rx * 0.5 + 0.5) * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+                dst[out_i + 1] = ((ry * 0.5 + 0.5) * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+                dst[out_i + 2] = ((rz * 0.5 + 0.5) * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+                dst[out_i + 3] = ((a_sum + 2) / 4) as u8;
+            } else if srgb {
+                let (mut r, mut g, mut b, mut a_sum) = (0.0f32, 0.0f32, 0.0f32, 0u32);
+                for (cx, cy) in coords {
+                    let i = ((cy * sw + cx) * 4) as usize;
+                    r += srgb_to_linear(src[i]);
+                    g += srgb_to_linear(src[i + 1]);
+                    b += srgb_to_linear(src[i + 2]);
+                    a_sum += u32::from(src[i + 3]);
+                }
+                dst[out_i] = linear_to_srgb_u8(r * 0.25);
+                dst[out_i + 1] = linear_to_srgb_u8(g * 0.25);
+                dst[out_i + 2] = linear_to_srgb_u8(b * 0.25);
+                dst[out_i + 3] = ((a_sum + 2) / 4) as u8;
+            } else {
+                let mut sum = [0u32; 4];
+                for (cx, cy) in coords {
+                    let i = ((cy * sw + cx) * 4) as usize;
+                    for c in 0..4 {
+                        sum[c] += u32::from(src[i + c]);
+                    }
+                }
+                for c in 0..4 {
+                    dst[out_i + c] = ((sum[c] + 2) / 4) as u8;
+                }
+            }
+        }
+    }
+    (nw, nh, dst)
+}
+
 pub fn upload_tex_2d(gpu: &Gpu, w: u32, h: u32, rgba: &[u8], fmt: TextureFormat) -> TextureView {
+    upload_tex_2d_kind(gpu, w, h, rgba, fmt, false)
+}
+
+pub fn upload_tex_2d_kind(
+    gpu: &Gpu,
+    w: u32,
+    h: u32,
+    rgba: &[u8],
+    fmt: TextureFormat,
+    is_normal: bool,
+) -> TextureView {
+    let base_w = w.max(1);
+    let base_h = h.max(1);
+    let expected = (base_w * base_h * 4) as usize;
+    let can_mip = rgba.len() >= expected && (base_w > 1 || base_h > 1);
+    let mip_level_count = if can_mip {
+        base_w.max(base_h).ilog2() + 1
+    } else {
+        1
+    };
     let size = wgpu::Extent3d {
-        width: w.max(1),
-        height: h.max(1),
+        width: base_w,
+        height: base_h,
         depth_or_array_layers: 1,
     };
     let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("d3_model_tex"),
         size,
-        mip_level_count: 1,
+        mip_level_count,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: fmt,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let layout = wgpu::TexelCopyBufferLayout {
-        offset: 0,
-        bytes_per_row: Some(4 * w.max(1)),
-        rows_per_image: Some(h.max(1)),
-    };
-    gpu.queue
-        .write_texture(tex.as_image_copy(), rgba, layout, size);
+    let srgb = matches!(fmt, TextureFormat::Rgba8UnormSrgb);
+    let mut cur_w = base_w;
+    let mut cur_h = base_h;
+    let mut cur_owned: Option<Vec<u8>> = None;
+    for level in 0..mip_level_count {
+        let data = cur_owned.as_deref().unwrap_or(rgba);
+        let mip_size = wgpu::Extent3d {
+            width: cur_w,
+            height: cur_h,
+            depth_or_array_layers: 1,
+        };
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * cur_w),
+            rows_per_image: Some(cur_h),
+        };
+        let mut copy = tex.as_image_copy();
+        copy.mip_level = level;
+        gpu.queue.write_texture(copy, data, layout, mip_size);
+        if level + 1 < mip_level_count {
+            let (nw, nh, next_bytes) = downsample_rgba_2x(data, cur_w, cur_h, srgb, is_normal);
+            cur_w = nw;
+            cur_h = nh;
+            cur_owned = Some(next_bytes);
+        }
+    }
     tex.create_view(&Default::default())
 }
 
@@ -190,6 +306,8 @@ impl ModelPipelines {
             address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 8,
             ..Default::default()
         });
         let default_mat_group = make_mat_group(dev, &mat_layout, [&default_white; 5], &sampler);
@@ -252,10 +370,10 @@ fn gpu_buf(dev: &wgpu::Device, contents: &[u8], usage: Usages) -> Buffer {
 
 fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedModel3d {
     let dev = &gpu.device;
-    let mut tex_views: HashMap<(u32, bool), TextureView> = HashMap::new();
-    let mut tex_for = |idx: Option<u32>, srgb: bool| -> Option<TextureView> {
+    let mut tex_views: HashMap<(u32, bool, bool), TextureView> = HashMap::new();
+    let mut tex_for = |idx: Option<u32>, srgb: bool, is_normal: bool| -> Option<TextureView> {
         let i = idx?;
-        if let Some(v) = tex_views.get(&(i, srgb)) {
+        if let Some(v) = tex_views.get(&(i, srgb, is_normal)) {
             return Some(v.clone());
         }
         let t = m.textures.get(i as usize)?;
@@ -264,22 +382,24 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
         } else {
             TextureFormat::Rgba8Unorm
         };
-        let v = upload_tex_2d(gpu, t.width, t.height, &t.rgba, fmt);
-        tex_views.insert((i, srgb), v.clone());
+        let v = upload_tex_2d_kind(gpu, t.width, t.height, &t.rgba, fmt, is_normal);
+        tex_views.insert((i, srgb, is_normal), v.clone());
         Some(v)
     };
     let materials = m
         .materials
         .iter()
         .map(|mat| {
-            let bc =
-                tex_for(mat.base_color_tex, true).unwrap_or_else(|| pipes.default_white.clone());
-            let nm = tex_for(mat.normal_tex, false).unwrap_or_else(|| pipes.default_normal.clone());
-            let mr = tex_for(mat.metallic_roughness_tex, false)
+            let bc = tex_for(mat.base_color_tex, true, false)
                 .unwrap_or_else(|| pipes.default_white.clone());
-            let ao =
-                tex_for(mat.occlusion_tex, false).unwrap_or_else(|| pipes.default_white.clone());
-            let em = tex_for(mat.emissive_tex, true).unwrap_or_else(|| pipes.default_white.clone());
+            let nm = tex_for(mat.normal_tex, false, true)
+                .unwrap_or_else(|| pipes.default_normal.clone());
+            let mr = tex_for(mat.metallic_roughness_tex, false, false)
+                .unwrap_or_else(|| pipes.default_white.clone());
+            let ao = tex_for(mat.occlusion_tex, false, false)
+                .unwrap_or_else(|| pipes.default_white.clone());
+            let em = tex_for(mat.emissive_tex, true, false)
+                .unwrap_or_else(|| pipes.default_white.clone());
             let bind_group = make_mat_group(
                 dev,
                 &pipes.mat_layout,
