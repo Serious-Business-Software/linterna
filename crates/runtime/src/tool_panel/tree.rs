@@ -9,6 +9,10 @@ use tools::{Block, NumberStyle, Side};
 
 pub const PANEL: WidgetId = WidgetId::of("tool", 0);
 pub const SCROLL: WidgetId = WidgetId::of("tool.scroll", 0);
+pub const UNDO: WidgetId = WidgetId::of("tool.undo", 0);
+pub const REDO: WidgetId = WidgetId::of("tool.redo", 0);
+pub const REVERT: WidgetId = WidgetId::of("tool.revert", 0);
+pub const PAUSE: WidgetId = WidgetId::of("tool.pause", 0);
 
 /// The most bytes a number may be typed with: 36 digits, a sign, a point and some room.
 const TYPED_BYTES: u8 = 48;
@@ -76,11 +80,18 @@ impl<G: Game> ToolPanel<G> {
                     for i in 0..self.tool.blocks.len() {
                         self.block(n, i, columns);
                     }
+                    self.actions(n, columns);
+                    if small {
+                        self.status(n);
+                    }
                 })
                 .padding([4; 4])
                 .gap(16)
                 .width(FILL)
                 .height(FILL);
+                if !small {
+                    self.status(n);
+                }
             })
             .class("panel")
             .padding([8; 4])
@@ -169,5 +180,24 @@ impl<G: Game> ToolPanel<G> {
         })
         .gap(4)
         .width(FILL);
+    }
+
+    fn actions(&self, n: &mut Node, columns: u16) {
+        n.grid(columns, |n| {
+            button(n, UNDO, "Undo", self.history.can_undo());
+            button(n, REDO, "Redo", self.history.can_redo());
+            button(n, REVERT, "Revert", !self.history.since_open().is_empty());
+            let mut pause = n.toggle(PAUSE, "Pause", self.paused);
+            pause.class("small").width(FILL);
+        })
+        .gap(8)
+        .width(FILL);
+    }
+
+    /// What is wrong and what the running game is doing, below the scroll area so that it moves no control.
+    fn status(&self, n: &mut Node) {
+        for wrong in self.wrong.iter().flatten() {
+            text(n, wrong);
+        }
     }
 }

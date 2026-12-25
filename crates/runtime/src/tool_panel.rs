@@ -3,18 +3,24 @@
 
 mod tree;
 
-pub use tree::{PANEL, SCROLL, control, option, stepper};
+pub use tree::{PANEL, PAUSE, REDO, REVERT, SCROLL, UNDO, control, option, stepper};
 
 use crate::config::{ConfigWatch, complete_config};
 use crate::launch::{HostClock, LiveSession, NoTools, ProfileStore};
-use game::{Game, UiState, UiTree};
+use game::{DrawItem, DrawList, Game, UiState, UiTree, View, WorldPos};
 use serde_json::Value;
 use std::marker::PhantomData;
+use std::path::PathBuf;
 use tools::{History, PrefsWatch, Steps, Tool, ToolError};
-use ui::{Theme, UiEnv};
+use ui::{TextScale, Theme, ThemeWatch, UiEnv};
 
 /// Whether windows open tools in this build (rule 24): debug builds do.
 pub const AVAILABLE: bool = cfg!(debug_assertions);
+/// The first draw id of the panel's items. No game UI, overlay, console, profiler, toast or rewind bar uses the block.
+pub const DRAW_ID: u32 = 0x7f60_0000;
+/// The layer of all of the panel's items.
+pub const LAYER: i8 = i8::MAX;
+
 /// Why a tool does not open.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum OpenError {
@@ -38,11 +44,15 @@ pub struct ToolPanel<G: Game> {
     values: Vec<Value>,
     history: History,
     prefs: PrefsWatch,
+    theme: Option<PathBuf>,
     host: ui::Host,
     state: UiState,
     tree: UiTree,
     /// What the game or the block said against a block's last value.
     refused: Vec<Option<String>>,
+    /// What is wrong with the preferences and with the theme.
+    wrong: [Option<String>; 2],
+    paused: bool,
     _game: PhantomData<fn() -> G>,
 }
 
@@ -81,13 +91,26 @@ impl<G: Game> ToolPanel<G> {
             tool,
             base,
             prefs,
+            theme: None,
             host: ui::Host::new(Theme::default(), None, env, 60),
             state: UiState::default(),
             tree: UiTree::default(),
+            wrong: [None, None],
+            paused: false,
             _game: PhantomData,
         };
+        panel.read_prefs();
+        panel.paused = panel.prefs.prefs().pause_on_open;
         panel.refresh();
         Ok(panel)
+    }
+
+    pub fn tool(&self) -> &Tool {
+        &self.tool
+    }
+
+    pub fn history(&self) -> &History {
+        &self.history
     }
 
     /// The panel's widgets as last shown.
@@ -99,6 +122,36 @@ impl<G: Game> ToolPanel<G> {
         &self.host
     }
 
+    /// Reads the preferences and the theme again (rule 24a). What is wrong with them shows in the panel, and the last
+    /// good ones stay.
+    fn read_prefs(&mut self) {
+        if let Some(read) = self.prefs.poll() {
+            self.wrong[0] = read.err().map(|e| format!("prefs.json: {e}"));
+        }
+        let theme = self.prefs.theme();
+        if theme != self.theme {
+            let host = ui::Host::new(Theme::default(), None, self.host.env.clone(), 60);
+            (self.host, self.wrong[1]) = match &theme {
+                Some(path) => {
+                    let (watch, error) = ThemeWatch::new(path, None);
+                    let missing = || (!path.is_file()).then(|| format!("no {}", path.display()));
+                    let error = error.map(|e| e.to_string()).or_else(missing);
+                    (host.watching(watch), error)
+                }
+                None => (host, None),
+            };
+            self.theme = theme;
+        } else if let Some(read) = self.host.poll_theme() {
+            self.wrong[1] = read.err().map(|e| e.to_string());
+        }
+        self.host.env.text_scale = match self.prefs.prefs().text_scale {
+            125 => TextScale::P125,
+            150 => TextScale::P150,
+            200 => TextScale::P200,
+            _ => TextScale::P100,
+        };
+    }
+
     /// Takes the blocks' values from the history, and declares the widgets again.
     fn refresh(&mut self) {
         let config = self.history.config(&self.base).unwrap_or_default();
@@ -107,4 +160,35 @@ impl<G: Game> ToolPanel<G> {
         self.values = values.map(Option::unwrap_or_default).collect();
         self.tree = self.declare();
     }
+
+    /// Appends the panel to `out`, a copy of the frame's list, after everything else (rule 22). Never into a capture.
+    pub fn draw(&mut self, out: &mut DrawList) {
+        let mut own = DrawList::default();
+        self.host.draw(&self.tree, &CAMERA, &mut own);
+        let layer = |item: &DrawItem| match item {
+            DrawItem::Fill { layer, .. } | DrawItem::Text { layer, .. } => *layer,
+            _ => 0,
+        };
+        let mut order: Vec<usize> = (0..own.items().len()).collect();
+        order.sort_by_key(|&i| layer(&own.items()[i].2));
+        for (id, i) in (DRAW_ID..).zip(order) {
+            let mut item = own.items()[i].2.clone();
+            if let DrawItem::Fill { layer, .. } | DrawItem::Text { layer, .. } = &mut item {
+                *layer = LAYER;
+            }
+            match own.clip(i) {
+                Some(clip) => out.push_clipped(id, true, item, clip),
+                None => out.push_in(own.space(i), id, true, item),
+            }
+        }
+    }
 }
+
+/// The panel is placed on the screen only, so any view does.
+const CAMERA: View = View {
+    center: WorldPos {
+        chunk: [0; 2],
+        local: [fixed::Fx::ZERO; 2],
+    },
+    half_height: fixed::Fx::ONE,
+};

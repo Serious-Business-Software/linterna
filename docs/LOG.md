@@ -14323,3 +14323,16 @@ Choice: the widest a slider can be made in the narrowest panel of rule 24a (240)
 Results: `cargo test -p runtime --locked` (479 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings`, `cargo check -p runtime --target wasm32-unknown-unknown --no-default-features --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 297 lines.
 
 Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/runtime/Cargo.toml`.
+
+### [OT-4d] The panel's preferences, actions and drawing
+Plan: the panel reads `prefs.json` and the theme it names (on-demand tools contract, rule 24a), has Undo, Redo, Revert and Pause below the blocks, and `ToolPanel::draw` appends it to a copy of the frame's list (rule 22). The host draws into a list of the panel's own. Its items then go, in the order they drew in, after everything else on layer 127, with their clips and with ids from 0x7f60_0000, a block nothing else uses, so no item of the game changes and no id is shared.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_tree.rs` (`it_draws_after_everything_and_changes_no_item_of_the_game`), which failed with E0432 and E0599 on the parent.
+
+Choices: when the screen, divided by the text size, is under 360 pixels tall, the title and the messages scroll with the blocks, because the blocks would have no room beside them. The panel fits without an overflow warning at 240 to 640 pixels and 100 to 200 percent. The toolkit's own ladder of packed font sizes gives 24 pixel text for 125 percent, where 30 is wanted, for the game's widgets too.
+
+Results: `cargo test -p runtime --locked` (483 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 120 lines.
+
+Gate flags: none.
