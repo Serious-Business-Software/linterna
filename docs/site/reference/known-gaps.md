@@ -32,6 +32,17 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Conflicts are decided by the device clock.
 - The reference server is not part of the repository at this tag, so its behaviour is not documented here.
 
+## 3D
+
+- 3D is new and off by default. It has been drawn on macOS, on the Linux test machines and in a desktop browser. It has not been measured on a phone, on Android or on an older graphics card.
+- One directional light works, with one shadow map for the whole scene. Point and spot lights cast no shadows, and only the first eight are used.
+- There is no anti-aliasing, no smaller texture versions for far surfaces, no reflections of the scene and no culling: every item in the draw list is drawn. See [Limits](../3d/drawing.md#limits).
+- `Scene3d::draw` leaves out nodes with a `Billboard` payload.
+- A physics height field runs its rows toward `-z` and a drawn one toward `+z`, so one of them has to be reversed. See [Physics](../3d/physics.md#bodies-shapes-and-joints).
+- Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
+- There is no 3D editor. A level is JSON or code. There is no 3D particle system: draw small shapes or billboards.
+- `spatial_check` sees boxes around things, not their exact shapes, and its reachability check uses one fixed character size.
+
 ## Online play, packs and mods
 
 - Online play goes through a relay only (no direct links). A player who leaves ends the match after 10 seconds, with no drop-in or rejoin, and there are no game sounds online. Only Pong is wired into `linterna online` and the web page; another game needs one line in each. Players do not authenticate each other, and the relay is trusted to forward bytes faithfully, so play over `wss://` and only through relays you trust. See [Online play](../build/online-play.md).
@@ -45,7 +56,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 ## The agent interface
 
-- The `linterna` program knows only the games compiled into it: `pong` and `lantern`, and with `--previews` also `particles`, `physics-fixture`, `dodge`, `platformer`, `skel_demo` and `tactics`. A new game made with `cargo xtask new` is not listed in `linterna mcp`, `linterna repl` or `linterna game-capture`. There are two ways to open it from an agent: add one `game::<MyGame>(config, description)` entry to the `GAMES` table of `crates/app/src/registry.rs` (and the crate as a dependency of `crates/app`), which means editing the engine, or, for a game in its own repository, build an `app::Catalog` of your games in a small `main` and call `app::tool::main(catalog)`. Tests, `Session` and `linterna::screenshot` need none of that.
+- The `linterna` program knows only the games compiled into it: `pong` and `lantern`, and with `--previews` also `particles`, `physics-fixture`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. A new game made with `cargo xtask new` is not listed in `linterna mcp`, `linterna repl` or `linterna game-capture`. There are two ways to open it from an agent: add one `game::<MyGame>(config, description)` entry to the `GAMES` table of `crates/app/src/registry.rs` (and the crate as a dependency of `crates/app`), which means editing the engine, or, for a game in its own repository, build an `app::Catalog` of your games in a small `main` and call `app::tool::main(catalog)`. Tests, `Session` and `linterna::screenshot` need none of that.
 - Of the games in the `linterna` program only the preview `tactics` declares widgets, so for the others the `ui` command returns an empty list and a `ui` action in `step` is dropped with the reason `no_tree`.
 - The agent cannot play in real time or see a window: it steps whole ticks with inputs it gives, and reads state, hashes and PNG captures. `capture` needs a GPU (a software one is enough) and fails with the `capture` error without one. `play` and `run` are for people and open a window.
 - `step` returns every event the game emitted during the step unless you pass `max_events`.
@@ -56,6 +67,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 ## Making games
 
+- On-demand tools (F7) work only in debug builds on the desktop. See [Tune a running game](../build/tuning-a-running-game.md).
 - `cargo xtask new` makes a single standalone crate. There is no generator and no public example for the web, iOS or agent-catalog layout.
 - `physics`, `scene`, `locale` and `nav` have no guide page at this version.
 - Sound captions are off by default. A caption is localized only when its event names a `caption_key`.

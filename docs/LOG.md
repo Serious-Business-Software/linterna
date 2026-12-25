@@ -14743,3 +14743,14 @@ First failing test: `crates/runtime/tests/achievement_toasts_off.rs`.
 Results: `cargo test -p runtime --locked --test achievement_toasts_off --test progress_toast` passed.
 
 Gate flags: none.
+
+### [R12-3] Documentation for 3D games
+Plan: a `3d` group of documentation pages: a complete first game, drawing, models, physics, scenes, navigation and checking, with the 0.12.0 release notes. The docs checker compiles their samples with the 3D features on.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/docs_3d_features.rs`.
+
+Results: `cargo test -p xtask --locked docs_` passed: 44 tests. All 18 Rust samples of the group also ran as doctests outside the checker, with their assertions.
+
+Gate flags: none.

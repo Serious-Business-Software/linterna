@@ -1,0 +1,105 @@
+---
+title: "Check a 3D game without looking"
+weight: 70
+description: "How an agent or a test sees a 3D scene: headless pictures from any camera, depth, normal, id, collider and navmesh passes, pixel picks, occlusion, and checks for floating, overlapping, badly framed or unreachable things."
+engine_version: "%%ENGINE_VERSION%%"
+---
+
+A 3D scene can be wrong in ways that a single picture hides: a crate floating above the floor, a door behind a pillar, a ledge nobody can reach. This page is for an agent, or a test, that has to find those things with no window open.
+
+## Work in this order
+
+1. **Test the rules** with `Session`, exactly as in 2D (see [Test it](../build/testing.md)). Physics, characters and paths are in the state, so tests need no picture.
+2. **Take a picture** after every change to the look, with `linterna::screenshot` from an example (see [Your first 3D game](first-3d-game.md#take-a-picture-of-it)). Look at it. Step the session to the moments that matter: the start, the middle of play, a crowded scene, the end.
+3. **Move the camera** when something looks off. `capture` can look from anywhere, with no change to the game.
+4. **Ask exact questions** with `inspect_3d` and `spatial_check` in place of judging distances by eye.
+
+Steps 3 and 4 use the agent commands, over the [MCP server or the REPL](../agent/overview.md). A game in its own repository serves them too, through its `cargo xtask`.
+
+## Tell the tools what is where
+
+The tools know what is drawn. Say what is solid, and name the places that matter, in `Game::spatial_3d`:
+
+```rust
+use linterna::d3::{ColliderRole3d, SpatialWorld3d};
+use linterna::fixed::Aabb3;
+use linterna::prelude::*;
+
+fn spatial_3d(player: Vec3Fx, out: &mut SpatialWorld3d) {
+    let ten = Fx::from_int(10);
+    let floor = Aabb3::from_center_half_extents(
+        Vec3Fx::new(Fx::ZERO, Fx::ratio(-1, 2), Fx::ZERO),
+        Vec3Fx::new(ten, Fx::ratio(1, 2), ten),
+    );
+    // Use the draw id of the item each body belongs to.
+    out.push_aabb(2, ColliderRole3d::Static, floor);
+    let body = Aabb3::from_center_half_extents(player, Vec3Fx::splat(Fx::ratio(1, 2)));
+    out.push_aabb(3, ColliderRole3d::Dynamic, body);
+    out.push_landmark("exit", WorldPos3::from_units(Fx::from_int(8), Fx::ZERO, Fx::ZERO), QuatFx::IDENTITY);
+}
+```
+
+`Scene3d::describe_spatial(out)` and `FixedPhysics3d::describe_spatial(out)` fill this in for a scene and for a physics world. It is called only when a tool asks, so it costs nothing in play.
+
+## Pictures from anywhere
+
+`capture` takes `camera_3d` and `pass`, both optional:
+
+```json
+{"command": "capture", "session": "s1", "size": [960, 540], "camera_3d": {"orbit": {"target": [0, 1, 0], "yaw_deg": 45, "pitch_deg": 30, "distance": 12}}, "pass": "colliders"}
+```
+
+| `camera_3d` | View |
+|---|---|
+| `"active"` | The game's own camera |
+| `{"look_at": {"eye": [x, y, z], "target": [x, y, z], "fov_deg": 50}}` | From a place to a place |
+| `{"orbit": {"target": [x, y, z], "yaw_deg": 45, "pitch_deg": 30, "distance": 12}}` | Around a place |
+| `{"frame_ids": [3, 7]}` | Close enough to see these draw ids whole |
+| `{"bookmark": "exit"}` | From a landmark, by name |
+| `"sheet_4up"` | Four views in one picture: the game's camera, top, side and three-quarter. Start here |
+
+| `pass` | Shows |
+|---|---|
+| `color` | The game's picture |
+| `depth`, `normal`, `wireframe` | Distance, which way surfaces face, and the triangles |
+| `id` | One colour per draw id, to see what is what |
+| `colliders` | What is solid, from `spatial_3d`. Compare it with the colour picture |
+| `navmesh` | Where a character can walk |
+
+## Exact questions
+
+`inspect_3d` answers from the drawn frame. `pixels` says what is at each pixel: its draw id, place in the world, depth and normal. `targets` says how much of each draw id can be seen, and what is in front of it:
+
+```json
+{"command": "inspect_3d", "session": "s1", "size": [320, 180], "pixels": [[160, 90]], "targets": [3]}
+```
+
+A `visible_fraction` near zero for the player, with a wall first in `blockers`, is a camera problem you can now name. One call takes up to 64 pixels and 32 targets.
+
+`spatial_check` looks for four kinds of mistake:
+
+```json
+{"command": "spatial_check", "session": "s1", "checks": [{"kind": "grounding"}, {"kind": "intersections"}, {"kind": "framing", "ids": [3]}, {"kind": "reachability", "from_landmark": "spawn", "to_landmark": "exit"}]}
+```
+
+| `kind` | Finds |
+|---|---|
+| `grounding` | Bodies that float above what is under them, or sink into it |
+| `intersections` | Bodies that overlap |
+| `framing` | Draw ids that are outside the view, for a 16:9 picture whatever the game's shape |
+| `reachability` | A landmark that cannot be walked to from another, by a character 1.8 tall and 0.4 in radius that climbs steps of 0.35 |
+
+The answer has `ok` and a list of `findings`, each naming the ids and the distance. A bare `spatial_check` runs grounding and intersections. All the fields are in [MCP tools](../agent/mcp-tools.md#spatial_check).
+
+## When nothing shows
+
+| What you see | Usual reason |
+|---|---|
+| Only the HUD | The `d3` feature is off, or `draw_3d` sets no camera |
+| An empty sky | The camera looks the wrong way: it looks along `-z`, or the scene is nearer than `near` or past `far` |
+| Shapes too large or small by two | A drawn box is one unit across at scale 1. Colliders take half sizes |
+| No shadows | No directional light with `shadows: true`, or `cast_shadows` is off |
+| Blocky shadows | A huge item casts shadows, so the one shadow map is spread thin |
+| Grey, washed-out colour | Fog too thick or too near, or `ambient_intensity` too high |
+| Things that streak across the screen | A draw id was reused for another thing |
+| Only the HUD in a browser | A web crate of your own needs the engine's `web` crate with its `d3` feature. The one `cargo xtask release` writes has it |

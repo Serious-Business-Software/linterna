@@ -1,0 +1,155 @@
+---
+title: "Models and animation"
+weight: 30
+description: "Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use inverse kinematics, morphs, equipment and sockets."
+engine_version: "%%ENGINE_VERSION%%"
+---
+
+Models come in as binary glTF (`.glb`), the format Blender and most tools export. The asset step turns each into a packed file with exact fixed-point data, so animation and colliders are the same on every device.
+
+## Pack a model
+
+List it in the game's `assets.json`, by a name of your own:
+
+```json
+{
+  "models": {
+    "beacon": "art/beacon.glb",
+    "hero": {
+      "path": "art/hero.glb",
+      "events": { "run": [{ "time": "0.12", "name": "step" }] }
+    }
+  }
+}
+```
+
+```sh
+cargo xtask assets <game>
+```
+
+This writes `packed/models/*.l3d` and `src/models.rs`, which has a constant for each model (`BEACON`, `HERO`) and `MODELS`, the pack. Commit them and add `pub mod models;` to `src/lib.rs`. Models go beside the `images` and `sprites` a game already has.
+
+`events` puts a named moment on a clip, in seconds, written as text. `"strict_extensions": true` makes the step fail on a glTF extension it only partly supports, in place of a warning.
+
+What the step reads from a `.glb`:
+
+- Meshes with several materials, PNG textures up to 4096 pixels, vertex normals and tangents (made for you when missing).
+- Skins of up to 64 bones per part, animation clips, and up to 256 morph targets.
+- glTF's forward is `+z`; the engine's is `-z`. Models are turned to face `-z` unless the asset's or scene's extras say `"renderForward": "-Z"`.
+- A node named `socket:<name>` is a socket: a place to attach things.
+- A mesh node whose name ends in `-col`, `-convex`, `-trimesh` or `-trigger` is a collider, not something to draw.
+
+## Draw a model
+
+```rust
+use linterna::prelude::*;
+
+fn beacon(id: u32, mesh: Mesh3dId, pos: WorldPos3, out: &mut DrawList3d) {
+    out.push(
+        id,
+        DrawItem3d::Mesh {
+            pose: Pose3d { pos, rot: QuatFx::IDENTITY },
+            scale: Vec3Fx::ONE,
+            mesh,
+            submesh: None,
+            material_override: None,
+            cast_shadows: true,
+        },
+    );
+}
+```
+
+Pass `models::BEACON` as the mesh. `material_override` draws the whole model in one material, for a hit flash or a ghost.
+
+## Animate a character
+
+Turn on the `skel3d` feature. A `SkeletonData3d` is the rig, read from the packed model once. A `Skeleton3d` is what one character is doing, and belongs in your state: it saves, hashes and replays.
+
+```rust
+use linterna::assets3d::model::ModelAsset3d;
+use linterna::prelude::*;
+use linterna::skel3d::{FiredEvent3d, Skeleton3d, SkeletonData3d};
+
+fn rig(blob: &[u8]) -> Result<SkeletonData3d, ConfigError> {
+    let wrong = |problem: String| ConfigError::Invalid { field: "models".into(), problem };
+    let model = ModelAsset3d::decode_l3d(blob).map_err(|e| wrong(e.to_string()))?;
+    SkeletonData3d::from_model(&model).map_err(|e| wrong(e.to_string()))
+}
+
+fn start(rig: &SkeletonData3d) -> Skeleton3d {
+    let mut hero = Skeleton3d::new();
+    if let Some(idle) = rig.clip_id("idle") {
+        hero.anim.play(0, idle, true);
+    }
+    hero
+}
+
+fn tick(hero: &mut Skeleton3d, rig: &SkeletonData3d, started_running: bool) -> usize {
+    if started_running && let Some(run) = rig.clip_id("run") {
+        // Blend over 10 ticks.
+        hero.anim.crossfade(0, run, 10, true);
+    }
+    let mut events: Vec<FiredEvent3d> = Vec::new();
+    hero.step(rig, 60, &mut events);
+    events.len()
+}
+
+fn draw(hero: &Skeleton3d, rig: &SkeletonData3d, mesh: Mesh3dId, root: Pose3d, out: &mut DrawList3d) {
+    hero.draw(20, root, Vec3Fx::ONE, mesh, rig, out);
+}
+```
+
+The packed bytes are `models::MODELS.blobs[usize::from(models::HERO.index)]`. Decode in `init`, not in `tick`. Call `crossfade` only when the clip changes, since each call starts the clip from its beginning. Hash the character with `hero.hash_into(h)`.
+
+- **Layers.** Each track is a layer. Play an upper-body clip on track 1 and give it a bone mask with `anim.set_track_mask`. `anim.set_layer_blend(track, LayerBlend3d::Additive, weight)` adds a clip on top, for breathing or recoil.
+- **Morphs.** `hero.set_morph(index, weight)` holds a morph target, such as a smile, over what the clip does.
+- **Equipment.** Parts that a model's extras group as `renderEquipment` can be shown or hidden with `set_equipment_group` and `set_equipment_sets`.
+- **Sockets.** `hero.socket_world_pose(rig, root, "hand_r")` gives the place of a socket in the world this tick, for a sword or a muzzle flash.
+
+## Feet on the ground, eyes on a target
+
+Inverse kinematics changes a pose after the clips have made it:
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{LookAtIk3d, Skeleton3d, SkeletonData3d, TwoBoneIk3d};
+
+/// `foot` and `eye` are places in the character's own space, not the world's.
+fn adjust(hero: &mut Skeleton3d, rig: &SkeletonData3d, foot: Vec3Fx, eye: Vec3Fx) {
+    let mut pose = hero.evaluate(rig);
+    if let (Some(upper), Some(lower), Some(effector)) =
+        (rig.bone_id("thigh_l"), rig.bone_id("shin_l"), rig.bone_id("foot_l"))
+    {
+        let knee_points_to = Vec3Fx::new(foot.x, Fx::ratio(1, 2), Fx::from_int(-1));
+        pose.apply_two_bone_ik(
+            rig,
+            &TwoBoneIk3d {
+                upper,
+                lower,
+                effector,
+                target_local: foot,
+                pole_local: knee_points_to,
+                weight: Fx::ONE,
+            },
+        );
+    }
+    if let Some(bone) = rig.bone_id("head") {
+        pose.apply_look_at_ik(
+            rig,
+            &LookAtIk3d {
+                bone,
+                target_local: eye,
+                max_angle: Angle::from_degrees(45),
+                weight: Fx::ratio(3, 5),
+            },
+        );
+    }
+    hero.set_pose_override(Some(pose));
+}
+```
+
+Call it after `step`, which clears the last override. Turn a world place into the character's space with `root.rot.conjugate().rotate(root.pos.delta_to(place))`. Find the ground under a foot with a [physics ray](physics.md#ask-the-world). `arena_3d.rs` in the samples does both.
+
+## No models at all
+
+A game can make its art from [shapes](drawing.md#shapes), terrain, light and fog alone, with no asset step. Animate the parts of a figure by working out each part's `Pose3d` from the tick. That is a good way to start, and often enough to finish.

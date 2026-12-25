@@ -4,10 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The page groups, in the order the site lists them.
-pub const GROUPS: [&str; 8] = [
+pub const GROUPS: [&str; 9] = [
     "start",
     "concepts",
     "build",
+    "3d",
     "agent",
     "platforms",
     "cloud",

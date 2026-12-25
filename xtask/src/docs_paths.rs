@@ -100,8 +100,8 @@ fn probe(tree: &Path, lines: &[String]) -> std::path::PathBuf {
     std::fs::create_dir(&dir).unwrap();
     std::fs::create_dir(dir.join("src")).unwrap();
     let manifest = format!(
-        "[package]\nname = \"docs_paths\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\nlinterna = {{ path = {:?} }}\n\n[workspace]\n",
-        tree.join("crates/linterna").display().to_string()
+        "[package]\nname = \"docs_paths\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\n{}\n\n[workspace]\n",
+        crate::docs_blocks::linterna_dependency(tree)
     );
     std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
     std::fs::write(dir.join("src/lib.rs"), lines.join("\n") + "\n").unwrap();

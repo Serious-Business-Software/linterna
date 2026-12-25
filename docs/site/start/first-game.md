@@ -27,6 +27,8 @@ Keys for player one: WASD to move, J or Shift for Action, Space for Start, Backs
 
 `crates/samples/src/dodge.rs` and `crates/samples/src/platformer.rs` are complete games of about 200 lines each, so reading one is a quick way to see a whole game.
 
+For a game in 3D, read this page first and then [Your first 3D game](../3d/first-3d-game.md): the starter and the commands are the same.
+
 ## Start a game
 
 Make a new game from the starter. This creates `crates/coin_rush`, which becomes part of this workspace, and runs its tests without a window or a sound device (`--no-default-features` leaves out the window code, so it builds quickly):

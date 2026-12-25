@@ -1,7 +1,7 @@
 ---
 title: "The rest of the engine"
 weight: 250
-description: "A map of the engine crates a game reaches through linterna (world, physics, scene, locale, game, nav, ai, ui, audio, skel and more), what each added in the latest version, and the fixed-point numbers."
+description: "A map of the engine crates a game reaches through linterna (world, physics, scene, locale, game, nav, ai, ui, audio, skel, the 3D modules and more), what each added in the latest version, and the fixed-point numbers."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -21,10 +21,17 @@ This page is an overview of what else the engine holds. Everything is reachable 
 | `linterna::audio` | The audio player, event-to-sound config, captions, streaming and effects (the `audio` feature, on by default) |
 | `linterna::skel` | Skeletal animation: skeletons, bones and tracks (the `skel` feature, on by default) |
 | `linterna::goals` | Bots and the goals runner that measure and tune a game (the `goals` feature, on by default) |
+| `linterna::d3` | What a 3D game draws with: cameras, shapes, materials, lights, terrain (the renderer needs the `d3` feature, off by default) |
+| `linterna::scene3d` | 3D levels as named nodes, from JSON or code (the `d3` feature) |
+| `linterna::assets3d` | Packed 3D models: meshes, materials, sockets, colliders, clips (the `d3` feature) |
+| `linterna::skel3d` | 3D skeletal animation, blending and inverse kinematics (the `skel3d` feature) |
+| `linterna::physics3d` | 3D rigid bodies, joints, casts and a character controller (the `physics3d` feature) |
+| `linterna::geom3d` | The convex shapes, triangle meshes and height fields that 3D physics uses (the `physics3d` or `nav3d` feature) |
+| `linterna::nav3d` | 3D navigation meshes, paths and steering (the `nav3d` feature) |
 | `mods` | Sandboxed mods that run inside a game (the `mods` feature, off by default, which adds the `mods` module to the facade) |
 | `linterna::runtime` | The window runner (the `window` feature, on by default), and on Android the native glue (`runtime::android_native`) |
 
-Several of these have a page of their own: [Tile maps](tile-maps.md), [Isometric and hex maps](iso-and-hex-maps.md), [Menus and panels](menus-and-panels.md), [AI in a game](ai-in-a-game.md), [Sound](sound.md), [Particles](particles.md), [Saves](saves.md), [Skeletal animation](skeletal-animation.md), [Normal maps and shadows](normal-maps-and-shadows.md), [Screen readers](screen-readers.md), [Procedural levels from room templates](room-templates.md), [Design by goals](design-by-goals.md) and [Mods and content packs](mods-and-content-packs.md). The Android glue is in [Android](../platforms/android.md). Online play (`netplay` and `netplay_native`) is not re-exported by `linterna`; see [Online play](online-play.md) for how a game reaches it. Several other additions have a page too, for the console and profiler ([Profiling and the console](profiling-and-console.md)), rewind and moments ([Moments and rewind](moments-and-rewind.md)), turning a bug report into a test ([Bug report to test](bug-report-to-test.md)) and asking questions of a replay ([Replay queries](replay-queries.md)); these live in `game` as `moment`, `probe`, `profile`, `query`, `regression`, `repro` and `state_diff`.
+The 3D modules have their own group of pages, [Make a 3D game](../3d/_index.md). Several of the others have a page of their own: [Tile maps](tile-maps.md), [Isometric and hex maps](iso-and-hex-maps.md), [Menus and panels](menus-and-panels.md), [AI in a game](ai-in-a-game.md), [Sound](sound.md), [Particles](particles.md), [Saves](saves.md), [Skeletal animation](skeletal-animation.md), [Normal maps and shadows](normal-maps-and-shadows.md), [Screen readers](screen-readers.md), [Procedural levels from room templates](room-templates.md), [Design by goals](design-by-goals.md) and [Mods and content packs](mods-and-content-packs.md). The Android glue is in [Android](../platforms/android.md). Online play (`netplay` and `netplay_native`) is not re-exported by `linterna`; see [Online play](online-play.md) for how a game reaches it. Several other additions have a page too, for the console and profiler ([Profiling and the console](profiling-and-console.md)), rewind and moments ([Moments and rewind](moments-and-rewind.md)), turning a bug report into a test ([Bug report to test](bug-report-to-test.md)) and asking questions of a replay ([Replay queries](replay-queries.md)); these live in `game` as `moment`, `probe`, `profile`, `query`, `regression`, `repro` and `state_diff`.
 
 The others, `physics`, `locale` and `nav`, have no guide page in these docs at %%ENGINE_VERSION%%; their public items are documented in the crates' source under `crates/`, and each crate's `tests` folder shows real use.
 

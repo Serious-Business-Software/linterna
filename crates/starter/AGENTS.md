@@ -7,3 +7,4 @@
 - Emit an event with `ctx.emit("destroy", id, value)` for everything you might later ask "did it happen, and when" about (`spawn`, `destroy`, `hit`, `pickup`). `Trace::first_event` finds the tick.
 - Put your autopilot in `src/bot.rs` as a struct with `impl Bot<Game>` (or a `FnMut(&State) -> Inputs`), so tests and A/B runs share it.
 - To vary a config or a level for an A/B run, pass patches to `session_with` (`"/speed=3"`, `"+/crates/-={...}"`, `"-/crates/0"`) instead of editing files.
+- Making it 3D: add `"d3"` to the `linterna` features in `Cargo.toml` (and `"physics3d"`, `"skel3d"` or `"nav3d"` as needed), then implement `Game::draw_3d`. The engine's `docs/site/3d/first-3d-game.md` is a complete game to start from, and `docs/site/3d/checking.md` says how to check a scene without a window. After a change to how the game looks, draw a PNG with `linterna::screenshot::save_png` in an example and look at it.

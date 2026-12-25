@@ -104,6 +104,21 @@ fn run_sh(b: &Block, root: &Path, report: &mut BlockReport) {
     }
 }
 
+/// The optional 3D features the pages show, on top of the defaults.
+const DOCS_FEATURES: [&str; 4] = ["d3", "skel3d", "physics3d", "nav3d"];
+
+/// The manifest line for `tree`'s `linterna` with the 3D features it has; a tree older than 3D has none.
+pub fn linterna_dependency(tree: &Path) -> String {
+    let dir = tree.join("crates/linterna");
+    let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
+    let has = |f: &str| manifest.lines().any(|l| l.starts_with(&format!("{f} = [")));
+    let features: Vec<&str> = DOCS_FEATURES.into_iter().filter(|f| has(f)).collect();
+    format!(
+        "linterna = {{ path = {:?}, features = {features:?} }}",
+        dir.display().to_string()
+    )
+}
+
 /// Compiles every block as a `no_run` doc-test of a scratch crate that depends on the checkout's `linterna`.
 fn compile(blocks: &[Block], root: &Path, report: &mut BlockReport) {
     if blocks.is_empty() {
@@ -113,10 +128,13 @@ fn compile(blocks: &[Block], root: &Path, report: &mut BlockReport) {
     // `create_dir` fails if the path exists, so a planted folder is never reused.
     std::fs::create_dir(&dir).unwrap();
     std::fs::create_dir(dir.join("src")).unwrap();
-    let linterna = root.join("crates/linterna");
+    // A whole game derives its state's and config's traits, as a new game's own manifest lets it.
+    let whole = blocks.iter().any(|b| b.code.contains("schemars::"));
+    let derives = "serde = { version = \"1\", features = [\"derive\"] }\nschemars = \"1\"\n";
     let manifest = format!(
-        "[package]\nname = \"docs_check\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\nlinterna = {{ path = {:?} }}\n\n[workspace]\n",
-        linterna.display().to_string()
+        "[package]\nname = \"docs_check\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\n{}\n{}\n[workspace]\n",
+        linterna_dependency(root),
+        if whole { derives } else { "" }
     );
     std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
     let mut lib = String::new();

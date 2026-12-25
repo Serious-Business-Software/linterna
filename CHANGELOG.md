@@ -2,6 +2,20 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
+## 0.12.0 (preview)
+
+- Added: 3D and 2.5D games, off by default behind the `linterna` features `d3`, `skel3d`, `physics3d` and `nav3d`. `Game::draw_3d` draws shapes, `.glb` models, terrain, billboards and lights with a shadow-casting sun, a gradient sky, fog and tone mapping, and the 2D draw list, menus and post passes go over it. It has not been measured on a phone or on Android.
+- Added: `cargo xtask assets` packs `.glb` models listed under `models` in `assets.json`, with their materials, skins, clips, morphs, sockets and colliders.
+- Added: 3D skeletal animation (`skel3d`) with layers, crossfades, events, two-bone and look-at inverse kinematics, morphs and equipment.
+- Added: deterministic 3D physics (`physics3d`) with joints, sensors, ray and shape casts and a character controller, and 3D navigation meshes (`nav3d`) with links, paths over several floors and crowd steering.
+- Added: `scene3d`, 3D levels as JSON with prefabs, landmarks and camera bookmarks, or blocked out in code.
+- Added: `ctx.emit_at_3d` for sounds heard from the 3D camera.
+- Added: the agent commands `inspect_3d` and `spatial_check`, and `camera_3d` and `pass` for `capture`. `arena_3d` and `tactics_25d` are preview games.
+- Added: on-demand tools. F7 in a debug desktop build opens a panel that changes the game's config while it runs, and Done writes the config file. An agent makes and opens one with the `tool` command. The `platformer` sample has one for its jump.
+- Added: `Game::ACHIEVEMENT_TOASTS`. A game that shows its achievements in its own way turns the engine's small toast off.
+- Added: a group of documentation pages on 3D, with a complete first game.
+- Fixed: the browser build that `cargo xtask release` writes has the 3D renderer when the game takes `linterna` with a 3D feature.
+
 ## 0.11.0 (preview)
 
 - Added: video playback (preview). A game lists Ogg Theora clips in `assets.json`, plays them from its update with `VideoCmd`, and draws them in the world or on screen, with their sound and captions, without affecting determinism. Desktop and the web (`cargo xtask web video_demo`) play them, and builds for macOS, the web, iOS and Android package them. Only the desktop demo has been watched and heard; the web, iOS and Android builds have not. See the guide's Video section and the `video_demo` sample.

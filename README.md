@@ -1,6 +1,6 @@
 # Linterna
 
-A 2D game engine in Rust where every game replays exactly, so tests and AI agents can play it.
+A 2D and 3D game engine in Rust where every game replays exactly, so tests and AI agents can play it.
 
 The same config, seed and inputs produce the same game, tick for tick, on every machine, as long as the game follows the [determinism rules](docs/GUIDE.md#the-determinism-rules): game state and logic are integer and fixed-point only, with no floats, no unordered iteration and no clocks inside a tick. The engine's own systems (physics, navigation, AI, tile worlds) follow them. A game is a plain Rust type you can run in a window, in a test without a window, in the browser or on a phone, and drive from an AI agent over MCP. Linterna is dual-licensed under MIT or Apache-2.0.
 
@@ -55,6 +55,15 @@ cargo run -p app --bin linterna -- game-verify run.json
 A test (`crates/app/tests/front_end_parity.rs`) runs those examples through the MCP server, the REPL and the Rust library and checks that all three give the same answers.
 
 **Screenshots and clips without a window.** `linterna::screenshot` draws a session to a PNG through the same renderer the window uses, and `linterna::clip` turns a replay into an animated GIF.
+
+## 3D
+
+A 3D game is the same `Game` with one more draw method, so replays, tests, saves and the agent interface work unchanged. Turn on the `d3`, `skel3d`, `physics3d` and `nav3d` features for lit shapes and `.glb` models, skeletal animation with inverse kinematics, deterministic rigid bodies and characters, and navigation over several floors. An agent can look at a scene from any camera and ask what floats, overlaps or cannot be reached. 3D is new in 0.12 and a preview. Start with [Your first 3D game](docs/site/3d/first-3d-game.md), or play a sample:
+
+```sh
+cargo run -p samples --features d3 --bin arena_3d       # first person, with physics and an animated character
+cargo run -p samples --features d3 --bin tactics_25d    # sprites on a stepped 3D board
+```
 
 ## What else is in the box
 

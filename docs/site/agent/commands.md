@@ -1,11 +1,11 @@
 ---
 title: "The commands"
 weight: 20
-description: "Every agent command with its JSON request and answer: games, schema, open, step, state, hash, capture, fork, seek, save, load, verify, query, repro, ui, goals, branch, tool and close, run in order on one fresh server."
+description: "Every agent command with its JSON request and answer: games, schema, open, step, state, hash, capture, inspect_3d, spatial_check, fork, seek, save, load, verify, query, repro, ui, goals, branch, tool and close, run in order on one fresh server."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page lists 19 agent commands in the order a session uses them, each with a request and the answer the program gives. The examples run in order on one fresh server with the Pong game (see [The agent interface](overview.md) for the front ends and the REPL line protocol); the hashes shown are the real ones. Parameters of every MCP tool are in [MCP tools](mcp-tools.md), and the failure codes in [Errors](errors.md). The commands that work on a saved replay or a bug report (`query`, `repro` and `branch`) are explained in full on [Asking questions of a replay](../build/replay-queries.md) and [From a bug report to a failing test](../build/bug-report-to-test.md); this page shows each once.
+This page lists 21 agent commands in the order a session uses them, each with a request and the answer the program gives. The examples run in order on one fresh server with the Pong game (see [The agent interface](overview.md) for the front ends and the REPL line protocol); the hashes shown are the real ones. Parameters of every MCP tool are in [MCP tools](mcp-tools.md), and the failure codes in [Errors](errors.md). The commands that work on a saved replay or a bug report (`query`, `repro` and `branch`) are explained in full on [Asking questions of a replay](../build/replay-queries.md) and [From a bug report to a failing test](../build/bug-report-to-test.md); this page shows each once.
 
 ## games
 
@@ -83,7 +83,7 @@ The session's tick and hash, without changing anything.
 
 ## capture
 
-Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file.
+Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file. In a 3D game, the optional `camera_3d` looks from another place and `pass` draws depth, normals, ids, colliders or the navigation mesh: see [Pictures from anywhere](../3d/checking.md#pictures-from-anywhere).
 
 Capture needs a GPU (any Metal, Vulkan or DirectX device, or a software one); without one the command fails with the `capture` error. Only games registered with the program can be opened here; any other game takes the same screenshot from its own tests or examples with `linterna::screenshot` (see [Screenshots without a window](../build/screenshots.md)).
 
@@ -97,6 +97,32 @@ A game in its own repository can serve these same commands over its own catalog:
 {"response": "captured", "path": "<root>/.linterna/captures/s1-t600.png", "size": [640, 360],
  "description": "14 draw items; id 1: x 496.75..497.25, y 518.00..521.00; id 2: x 526.75..527.25, y 508.24..511.24; ..."}
 ```
+
+## inspect_3d
+
+Queries exact pixel picks (`draw_id`, `world_pos`, `depth`, `normal`) and per-target visibility (`bbox`, `projected_pixels`, `visible_pixels`, `visible_fraction`, and ranked `blockers`) on the current frame (`size` defaults to `[320, 180]`, optional `camera_3d` overrides the camera). When called on a pure-2D session with no 3D content, it returns `has_3d: false` with `hit: null` picks and an empty `visibility` list.
+
+```json
+{"command": "inspect_3d", "session": "s1", "pixels": [[160, 90]], "targets": [1]}
+```
+
+```json
+{"response": "inspected_3d", "tick": 600, "has_3d": false, "size": [320, 180], "picks": [{"pixel": [160, 90], "hit": null}], "visibility": []}
+```
+
+## spatial_check
+
+Evaluates automated 3D spatial rules (`"grounding"`, `"intersections"`, `"framing"`, `"reachability"`; defaults to grounding and intersections when `checks` is empty or omitted). Like `verify`, `spatial_check` keeps its own `ok` field in REPL JSON answers so a failing check answers `{"ok": false, "response": "spatial_checked", ...}` with no `error`. When called on a pure-2D session with no 3D content, it returns `has_3d: false`, `ok: true`, and `findings: []`.
+
+```json
+{"command": "spatial_check", "session": "s1"}
+```
+
+```json
+{"response": "spatial_checked", "tick": 600, "has_3d": false, "ok": true, "findings": []}
+```
+
+How to use both on a real 3D game: [Check a 3D game without looking](../3d/checking.md).
 
 ## fork
 

@@ -15,7 +15,7 @@ Linterna lets an agent drive a registered game the way a developer would: open i
 | REPL | `linterna repl --root <dir>`: one JSON command per stdin line, one JSON answer per stdout line | The command as JSON, `{"command": "hash", "session": "s1"}`. The answer is the response with `"ok": true` added, or `{"ok": false, "error": {...}}`. `verify` keeps its own `ok`, so a replay that diverges answers `"ok": false` with no `error`. |
 | Rust library | `agent::Engine::with_root(registry, root)`, then `engine.execute(cmd, &progress)` | An `agent::Command`; `agent::parse_command` turns the JSON form into one. |
 
-There are 18 commands. A session's own: `open`, `step`, `seek`, `state`, `capture`, `hash`, `fork`, `save`, `close` and `ui`. Starting points: `games` and `schema`. Work on saved runs and reports: `load`, `verify`, `query` (questions about a replay), `repro` (a bug report to a regression test) and `branch` (rewind, change and compare a replay). And `goals`, design by goals with a game's bots.
+There are 21 commands. A session's own: `open`, `step`, `seek`, `state`, `capture`, `hash`, `fork`, `save`, `close`, `ui`, and for 3D games `inspect_3d` and `spatial_check`. Starting points: `games` and `schema`. Work on saved runs and reports: `load`, `verify`, `query` (questions about a replay), `repro` (a bug report to a regression test) and `branch` (rewind, change and compare a replay). `goals` is design by goals with a game's bots, and `tool` opens a tuning panel in a running game.
 
 ## Build the program
 
@@ -45,7 +45,7 @@ For another MCP client, give it the same command in that client's configuration.
 
 `--root` is the one directory the server may read and write: replays and captures go there, and every path in a command is resolved against it (see [Files and the root](operations.md#files-and-the-root)). It must exist, and it defaults to the directory the client starts the server in, so pass it explicitly. `--previews` also lists the in-development games.
 
-The games the program knows are the ones compiled into it. The `linterna` binary built as above has `pong` and `lantern`, and with `--previews` also `particles`, `physics-fixture`, `dodge`, `platformer`, `skel_demo` and `tactics`. The `games` answer also lists each game's goal bots (`pong-tracker` for Pong, `lantern-pathfinder` for Lantern). A game of your own is not in that list; see [Known gaps](../reference/known-gaps.md).
+The games the program knows are the ones compiled into it. The `linterna` binary built as above has `pong` and `lantern`, and with `--previews` also `particles`, `physics-fixture`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. The `games` answer also lists each game's goal bots (`pong-tracker` for Pong, `lantern-pathfinder` for Lantern). A game of your own is not in that list; see [Known gaps](../reference/known-gaps.md).
 
 ## The REPL protocol
 

@@ -1,0 +1,206 @@
+---
+title: "Draw in 3D"
+weight: 20
+description: "The whole 3D drawing API: units and axes, cameras, shapes, materials, lights, sky, fog, tone mapping, terrain, billboards, transparency, post effects, how motion is smoothed, and the limits."
+engine_version: "%%ENGINE_VERSION%%"
+---
+
+`Game::draw_3d` fills a `DrawList3d` from the state, the way `draw` fills a `DrawList` in 2D. It needs the `d3` feature (see [Your first 3D game](first-3d-game.md)). Everything here is in `linterna::d3`, and the most used types are in the prelude too.
+
+## Units and axes
+
+- `+y` is up, `+x` is right, and a camera with no rotation looks along `-z`.
+- Lengths are `Fx`. A place is a `WorldPos3`, an offset is a `Vec3Fx`, a rotation is a `QuatFx` and an angle is an `Angle`.
+- `WorldPos3::from_units(x, y, z)` makes a place, `pos.offset(v)` moves it and `a.delta_to(b)` gives the offset from `a` to `b`. A `WorldPos3` keeps a chunk and an offset in it, so a world can be far larger than the 32767 units one `Fx` holds.
+- `QuatFx::from_axis_angle(axis, angle)` and `QuatFx::look_rotation(forward, up)` make rotations. `a.mul(b)` applies `b`, then `a`.
+
+## Cameras
+
+```rust
+use linterna::prelude::*;
+
+fn camera(player: WorldPos3) -> Camera3d {
+    Camera3d::look_at(
+        player.offset(Vec3Fx::new(Fx::ZERO, Fx::from_int(4), Fx::from_int(8))),
+        player,
+        Vec3Fx::Y,
+        Projection3d::Perspective {
+            fov_y: Angle::from_degrees(55),
+            near: Fx::ratio(1, 10),
+            far: Fx::from_int(200),
+        },
+    )
+}
+
+fn draw_3d(player: WorldPos3, out: &mut DrawList3d) {
+    out.set_camera(camera(player));
+}
+```
+
+- `Projection3d::Orthographic { half_height, near, far }` gives a flat, isometric look.
+- `fov_y` is the vertical field of view. A portrait screen sees less to the sides, so use a wider one there.
+- `out.add_camera(camera)` adds another, up to four in all, for split screen or a minimap. Set its `viewport`, such as `Viewport::LEFT_HALF`.
+- Cameras are blended between ticks like everything else, so a cut to another view takes one tick.
+
+## Shapes
+
+`DrawItem3d::Primitive` draws a shape with no model file. Every shape is one unit across and centred on its pose; `scale` makes it any size.
+
+| `Primitive3d` | At scale 1 |
+|---|---|
+| `Box` | 1 by 1 by 1 |
+| `Sphere` | Diameter 1 |
+| `Cylinder` | Diameter 1, height 1, along y |
+| `Cone` | Base diameter 1, height 1, point up |
+| `Capsule { half_height, radius }` | Its own size, along y. The same numbers as a physics capsule |
+| `Ramp` | 1 by 1 by 1, with the high side at `-z` |
+| `Plane` | 1 by 1, flat at y = 0, facing up |
+
+A lot can be made from these. The whole of a game's art can be shapes with good colours, light and fog.
+
+```rust
+use linterna::prelude::*;
+
+fn pillar(id: u32, pos: WorldPos3, out: &mut DrawList3d) {
+    out.push(
+        id,
+        DrawItem3d::Primitive {
+            pose: Pose3d { pos, rot: QuatFx::IDENTITY },
+            scale: Vec3Fx::new(Fx::ONE, Fx::from_int(4), Fx::ONE),
+            shape: Primitive3d::Cylinder,
+            material: Material3d { roughness: 220, ..Material3d::pbr(Color::Rgba(Rgba::rgb(190, 180, 165))) },
+            cast_shadows: true,
+        },
+    );
+}
+```
+
+## Materials
+
+`Material3d::pbr(color)` is a plain lit surface. Change its fields for the rest:
+
+| Field | What it does |
+|---|---|
+| `shading` | `Pbr` for physically based light, `Toon` for three bands of light and a bright rim, `Unlit` for the plain colour with fog |
+| `base_color` | The surface's colour |
+| `metallic` | 0 (default) to 255. Metal takes its colour into its highlights |
+| `roughness` | 0 (mirror sharp) to 255 (chalk). Default 180 |
+| `emissive`, `emissive_strength` | Light the surface gives off, added after lighting. It does not light other things; add a light for that |
+| `alpha_mode` | `Opaque`, `Mask { cutoff }` for holes with hard edges, `Blend` for see-through |
+| `double_sided` | Draws the back of each face too |
+
+`Blend` items are drawn after the opaque ones, sorted back to front by their centres. Large ones that cross each other can show in the wrong order, so keep them small or apart.
+
+## Lights
+
+```rust
+use linterna::d3::Light3dKind;
+use linterna::prelude::*;
+
+fn lights(lamp: WorldPos3, out: &mut DrawList3d) {
+    let warm = Color::Rgba(Rgba::rgb(255, 226, 190));
+    out.push(
+        1,
+        DrawItem3d::Light {
+            kind: Light3dKind::Directional {
+                direction: Vec3Fx::new(Fx::ratio(-1, 2), Fx::from_int(-1), Fx::ratio(-1, 3)),
+            },
+            color: warm,
+            intensity: Fx::from_int(3),
+            shadows: true,
+        },
+    );
+    out.push(
+        2,
+        DrawItem3d::Light {
+            kind: Light3dKind::Point { pos: lamp, range: Fx::from_int(6) },
+            color: warm,
+            intensity: Fx::from_int(4),
+            shadows: false,
+        },
+    );
+}
+```
+
+- One directional light works: the first one pushed. `direction` is the way the light travels, so a sun overhead points down.
+- Only that light casts shadows. One shadow map covers every item with `cast_shadows: true`, so turn it off on huge ground and far scenery to keep the rest sharp.
+- The first eight `Point` and `Spot` lights are used. Push the ones that matter first, for instance sorted by distance to the player.
+- With no lights at all, the scene gets a soft default light, so shapes are never black while you start out.
+
+## Sky, fog and tone
+
+`out.set_environment(Environment3d { .. })` sets what surrounds the scene:
+
+- `sky`: `Sky3d::Solid(color)`, or `Sky3d::Gradient { zenith, horizon, nadir }`. The gradient lights the scene softly too.
+- `ambient_intensity`: how strong that soft light is. Default one half.
+- `fog`: `Some(Fog3d { color, density, start_dist, height_falloff })`. `density` is per unit of distance past `start_dist`, so `Fx::ratio(1, 60)` is a haze and `Fx::ratio(1, 8)` is thick. A `height_falloff` above zero thins the fog higher up. Give it the horizon's colour and the far edge of the world disappears.
+- `tonemap`: `Agx` (default) keeps bright colours soft, `Aces` has more contrast, `None` shows colours as you wrote them, which suits `Unlit` and flat looks.
+
+## Terrain
+
+`DrawItem3d::TileExtrusion` raises a grid of cells to whole steps, for tactics boards and voxel-like ground. `DrawItem3d::HeightField` is a smooth surface through a grid of heights:
+
+```rust
+use linterna::d3::HeightFieldSpec;
+use linterna::prelude::*;
+
+fn hills(heights: &[Fx], revision: u64, out: &mut DrawList3d) {
+    out.push(
+        10,
+        DrawItem3d::HeightField {
+            spec: HeightFieldSpec {
+                revision,
+                origin: WorldPos3::ORIGIN,
+                cols: 64,
+                rows: 64,
+                cell_size: Fx::ONE,
+                heights: heights.to_vec(),
+                material: Material3d::pbr(Color::Rgba(Rgba::rgb(110, 140, 90))),
+            },
+            cast_shadows: false,
+        },
+    );
+}
+```
+
+The mesh is kept between frames by the item's id and `revision`. Raise `revision` when the heights change, and only then: the same number shows the old ground, and a new one every tick builds the mesh every tick. Terrain does not use a material's `emissive`.
+
+## 2D sprites in a 3D world
+
+`DrawItem3d::Billboard` stands a sprite from your atlas in the scene, for a 2.5D game. `mode` is `Spherical` (always faces the camera), `CylindricalY` (turns around its upright axis, right for characters and trees) or `Fixed(rotation)`. `size` is in world units. `AlphaMode3d::Mask { cutoff: 128 }` gives sprites correct depth and shadows with sharp edges. `crates/samples/src/tactics_25d.rs` is a whole game made this way.
+
+## Pointers and looking around
+
+`Game::pointer_3d` says what a mouse or finger means in 3D:
+
+- `Some(PointerMode3d::ViewPlane { viewport })`: the pointer's place on the screen. Turn it into a ray in `tick` with `camera.view_plane_ray(mouse.pos, max_distance)`, which gives the ray's origin and direction to test against the world.
+- `Some(PointerMode3d::LockedLook)`: the pointer is captured and turns the view, for a first-person game. Keep a `LookTracker` in the state and call `step` once a tick: it returns the change in yaw and pitch from the mouse and the right stick together.
+
+Both go through the recorded inputs, so a replay looks the same way the player did.
+
+## Post effects and the HUD
+
+The 2D parts of the frame still work. Items pushed in `draw` go over the 3D picture, and post passes from `Game::render` apply to it: bloom makes strong `emissive` colours glow, `Grade` sets exposure, contrast and tint, and a pass can be your own WGSL shader. See [Split screen, render targets, shaders and post effects](../build/split-screen-and-shaders.md).
+
+## Smooth motion
+
+The game ticks at its own rate and the screen may be faster. The renderer blends the place, turn and size of every item, and the place of every light and camera, between the last two ticks. It finds an item's last place by its id and kind:
+
+- Give a thing the same id every tick.
+- Never reuse an id for another thing in the next tick, or the new one slides in from the old one's place.
+- For a jump that should not slide, such as a teleport, use `out.push_snapped(id, item)` in that tick.
+
+## Limits
+
+| | |
+|---|---|
+| Directional lights | 1, with one shadow map |
+| Point and spot lights | 8 per frame, no shadows |
+| Cameras | 4 |
+| Bones | 64 per skinned part of a mesh |
+| Morph targets | The 8 strongest per mesh are drawn, of up to 256 |
+| Anti-aliasing | None yet. Edges are cleaner on dense phone screens |
+| Culling | Things outside the view are still drawn. Leave far items out of the list yourself |
+| Shapes | Round shapes have 24 sides |
+
+Every item is one draw call, or two when it casts a shadow. Build a big static thing as one model, a `HeightField` or a `TileExtrusion` in place of hundreds of boxes, and turn off `cast_shadows` where nobody would notice.

@@ -38,6 +38,8 @@ mod bundle_videos;
 mod clip_command;
 #[path = "../d3_is_opt_in.rs"]
 mod d3_is_opt_in;
+#[path = "../docs_3d_features.rs"]
+mod docs_3d_features;
 #[path = "../docs_blocks.rs"]
 mod docs_blocks;
 #[path = "../docs_cache.rs"]
