@@ -14094,3 +14094,16 @@ The rest of the crate's `i128` arithmetic was read through and no other operatio
 Results: `cargo test -p tools --locked` (46 passed), `number_limits` also in a release build, `cargo clippy -p tools --all-targets --locked -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 10 lines.
 
 Gate flags: none.
+
+### [OT-2b] Splicing values into JSON text
+Plan: `splice` holds rules 10 and 11. The text is parsed once to know it is JSON; each edit then walks its pointer through the text, letting `serde_json`'s stream reader say where each key and value ends, so there is no second JSON grammar to keep right. A value found is replaced in place. A missing key is inserted after the last member of its nearest parent, copying that member's line break, indent and colon; a missing parent goes in whole from the completed config with the edit's value in it. `SpliceError` names the pointer that cannot be written.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/splicing.rs` (`a_splice_changes_one_value_and_no_other_byte`), which failed with E0432 on the parent.
+
+Readings where the contract is silent: an added key only ever inserts bytes, so the comma that follows its last sibling is the one change to that line; a new object is spread over lines when its siblings are and stays on one line when they do not; in an empty object, which has no siblings, the key takes a line of its own if the file has more than one line or the object is the whole file, with the file's first indent as the unit; of duplicate keys the last is replaced; a pointer into a `null` or another value that is no object or array is refused, since adding there would replace a value nobody edited.
+
+Results: `cargo test -p tools --locked` (55 passed; test 4 splices 12,000 values and adds over 3,000 keys in 3,000 seeded documents, whose writer notes each value's bytes so the expected text needs no parser), `cargo clippy -p tools --all-targets --locked -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 222 lines.
+
+Gate flags: none.
