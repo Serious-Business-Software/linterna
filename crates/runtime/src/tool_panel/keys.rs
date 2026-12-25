@@ -25,6 +25,7 @@ impl<G: Game> ToolPanel<G> {
     /// the keyboard back. The game sees the keys it holds let go and none pressed meanwhile.
     pub fn take_keys(&mut self, panel: bool) {
         self.input.keys = panel;
+        self.input.run.take_if(|_| !panel);
         let first = self.tree.focus_order().first().copied();
         if let (true, None, Some(id)) = (panel, self.tree.focus(), first) {
             self.input.action = Some(UiAction::Focus(id));

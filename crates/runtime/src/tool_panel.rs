@@ -93,6 +93,8 @@ pub struct ToolPanel<G: Game> {
     leaving: bool,
     closing: bool,
     replaced: bool,
+    /// Done closed it, with nothing left unapplied.
+    done: bool,
     asks: Vec<Ask>,
     input: Input,
     /// The time of the last frame, and when the preferences are read next.
@@ -149,6 +151,7 @@ impl<G: Game> ToolPanel<G> {
             leaving: false,
             closing: false,
             replaced: false,
+            done: false,
             asks: Vec::new(),
             input: Input::default(),
             last: None,
@@ -176,6 +179,21 @@ impl<G: Game> ToolPanel<G> {
 
     pub fn host(&self) -> &ui::Host {
         &self.host
+    }
+
+    /// Whether a number is being typed, so that the keyboard is the panel's.
+    pub fn is_typing(&self) -> bool {
+        self.host.editing()
+    }
+
+    /// Whether the game runs no tick now: it is paused, or its inputs are running again.
+    pub fn holds<S: ProfileStore, C: HostClock>(&self, live: &LiveSession<G, S, C>) -> bool {
+        self.paused || live.rerun().is_some()
+    }
+
+    /// Whether the game took an edit since this or the last frame's [`PanelFrame::retuned`] was read.
+    pub(crate) fn take_retuned(&mut self) -> bool {
+        std::mem::take(&mut self.retuned)
     }
 
     /// Takes a frame's host events and puts finished edits into effect, before the frame's ticks and once the events of
@@ -209,8 +227,8 @@ impl<G: Game> ToolPanel<G> {
         self.host.advance(&self.tree, passed.as_millis() as u32);
         PanelFrame {
             events: game,
-            hold: self.paused || live.rerun().is_some(),
-            retuned: std::mem::take(&mut self.retuned),
+            hold: self.holds(live),
+            retuned: self.take_retuned(),
             asks: std::mem::take(&mut self.asks),
         }
     }

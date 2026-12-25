@@ -14518,3 +14518,14 @@ First failing test: `crates/runtime/tests/overlay_keeps_the_game.rs` (`an_open_p
 Results: `cargo test -p game -p runtime -p web --locked` (1287 passed), `cargo clippy -p game -p runtime -p web --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 31 lines.
 
 Gate flags: none.
+
+### [OT-5g] What a tool panel still has going when it ends
+Plan: the same kind of fault as OT-4k, found while connecting the window (on-demand tools contract, rules 6 and 9). Apply, Done and Discard pressed with an arrow key or a finger still on a slider left its value out: Done then closed on a game with a value that was in no file and no question. They now end the edit first. Giving the keyboard back ends a held arrow key, and leaving ends the typing of a number, which is no edit before Enter. For the window, `ToolPanel::is_done`, `is_typing` and `holds` say how it closed, whether it has the keyboard and whether the game runs.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_ends.rs` (`done_with_an_arrow_key_still_held_applies_its_value`), which failed on the parent with E0599. Without the new methods Done asks to close there instead of to apply.
+
+Results: `cargo test -p runtime --locked` (524 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 52 lines.
+
+Gate flags: none.

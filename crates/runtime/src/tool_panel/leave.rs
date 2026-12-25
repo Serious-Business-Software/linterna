@@ -28,18 +28,31 @@ impl<G: Game> ToolPanel<G> {
         &mut self,
         live: &mut LiveSession<G, S, C>,
     ) -> bool {
-        self.input.run = None;
+        self.end_input();
         self.let_go(live);
         self.leaving = !self.history.unapplied().is_empty();
+        self.done &= !self.leaving;
         !self.leaving
     }
 
     /// A loaded save, with a config of its own, took the session's place. As [`ToolPanel::leave`], but there is no
     /// Cancel, and nothing the panel does reaches the game from now on.
     pub fn save_loaded(&mut self) -> bool {
-        (self.replaced, self.moving, self.input.run) = (true, None, None);
+        self.end_input();
+        (self.replaced, self.moving) = (true, None);
         self.leaving = !self.history.unapplied().is_empty();
         !self.leaving
+    }
+
+    /// Whether Done closed the panel, and not one of the other ways out.
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
+
+    /// Ends a held arrow key and the typing of a number, which is no edit before Enter.
+    fn end_input(&mut self) {
+        (self.input.run, self.input.typing) = (None, false);
+        self.host.blur();
     }
 
     /// `text`, the config file as it is now, with the unapplied edits in it. No other byte changes.
@@ -54,7 +67,7 @@ impl<G: Game> ToolPanel<G> {
         self.says = match written {
             Ok(file) => {
                 self.history.applied(file);
-                self.leaving &= !closing;
+                (self.leaving, self.done) = (self.leaving && !closing, closing);
                 return closing;
             }
             Err(why) => Some(format!("Not applied: {why}")),
@@ -90,10 +103,18 @@ impl<G: Game> ToolPanel<G> {
         live: &mut LiveSession<G, S, C>,
         id: WidgetId,
     ) {
+        if [APPLY, DONE, DISCARD].contains(&id) {
+            // What is still held is an edit too.
+            self.input.run = None;
+            self.let_go(live);
+        }
         match id {
             APPLY => self.asks.push(Ask::Apply),
             SAVE_BEFORE => self.asks.push(Ask::SaveBefore),
-            DONE if self.history.unapplied().is_empty() => self.asks.push(Ask::Close),
+            DONE if self.history.unapplied().is_empty() => {
+                self.done = true;
+                self.asks.push(Ask::Close);
+            }
             DONE => {
                 self.closing = true;
                 self.asks.push(Ask::Apply);
