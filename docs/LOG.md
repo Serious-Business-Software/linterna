@@ -14721,3 +14721,14 @@ Hypothesis: none.
 Results: `cargo test -p samples --features d3,window --test samples_tests --locked`, `cargo clippy -p samples --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. On the parent each of the two files alone fails: one with a panic, one with a compiler error that has a code. Counted non-test source: 0 lines.
 
 Gate flags: none.
+
+### [R12-1] The browser build of a 3D game has the 3D renderer
+Plan: the web crate that `cargo xtask release` writes for a game takes `web` with its `d3` feature when the game's own `linterna` dependency, or its `web_features`, turn on a 3D feature. Before, a 3D game built for the browser drew only its 2D layer.
+
+Hypothesis: none.
+
+First failing test: `crates/build_web/tests/wrapper_3d.rs`.
+
+Results: `cargo test -p build_web --locked` passed. A small 3D game built with `cargo xtask release` drew its 3D world in a real browser with no console errors.
+
+Gate flags: none.

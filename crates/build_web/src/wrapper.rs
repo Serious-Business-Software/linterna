@@ -60,13 +60,16 @@ pub fn write(game: &GameInfo, rust: &Path, page: &Path) -> Result<()> {
     let sounds = rust_path(game, "web_sounds")?.map_or(String::new(), |path| {
         format!(".sounds(|backend| {ident}::{path}().player(backend))")
     });
-    let (engine, source) = engine(game)?;
+    let (engine, source, draws_3d) = engine(game)?;
     fs::create_dir_all(rust.join("src"))?;
-    let web = engine_dependency(
+    let mut web = engine_dependency(
         "web",
         source.as_deref(),
         &relative(rust, &engine.join("../web"))?,
     )?;
+    if draws_3d {
+        web = web.replace(" }", ", features = [\"d3\"] }");
+    }
     let depend = format!(
         "{} = {{ path = {:?}, default-features = false{} }}",
         game.package,
@@ -145,8 +148,9 @@ fn rust_path<'a>(game: &'a GameInfo, key: &str) -> Result<Option<&'a str>> {
     Ok(path)
 }
 
-/// The folder of the `linterna` crate the game uses, and where cargo took it from (`None` for a path).
-fn engine(game: &GameInfo) -> Result<(PathBuf, Option<String>)> {
+/// The folder of the `linterna` crate the game uses, where cargo took it from (`None` for a path), and whether the
+/// game draws in 3D, which the player needs a feature for.
+fn engine(game: &GameInfo) -> Result<(PathBuf, Option<String>, bool)> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .current_dir(&game.root)
         .args(["metadata", "--format-version", "1"])
@@ -167,10 +171,29 @@ fn engine(game: &GameInfo) -> Result<(PathBuf, Option<String>)> {
     let dir = manifest
         .and_then(Path::parent)
         .context("linterna has no folder")?;
+    let own = packages.and_then(|all| all.iter().find(|p| p["name"] == game.package.as_str()));
     Ok((
         dir.to_path_buf(),
         linterna["source"].as_str().map(String::from),
+        own.is_some_and(|own| draws_3d(own, game)),
     ))
+}
+
+/// Whether the package takes `linterna` with a 3D feature, itself or through one of its `web_features`.
+fn draws_3d(package: &Value, game: &GameInfo) -> bool {
+    let has = |list: &Value, names: &[&str]| {
+        let list = list.as_array().into_iter().flatten();
+        list.filter_map(Value::as_str).any(|f| names.contains(&f))
+    };
+    let depends = package["dependencies"].as_array().into_iter().flatten();
+    let web = game.setting("web_features").and_then(Value::as_array);
+    depends
+        .filter(|d| d["name"] == "linterna" && d["kind"].is_null())
+        .any(|d| has(&d["features"], &["d3", "skel3d"]))
+        || web.into_iter().flatten().any(|name| {
+            let list = &package["features"][name.as_str().unwrap_or_default()];
+            has(list, &["linterna/d3", "linterna/skel3d"])
+        })
 }
 
 /// The manifest line for the engine's crate `name`, from the same place as the game's own engine: `source` as `cargo
