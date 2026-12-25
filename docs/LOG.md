@@ -14860,3 +14860,16 @@ First failing test: `crates/runtime/tests/input_motion_sampler.rs`. On the paren
 Results: every `runtime` test binary passed, 583 tests, 12 of them new, and clippy is clean for the workspace. The tests cover the sampler and the stand-in as plain code. The few lines in the runner that call them have no test of their own, because the runner needs a window.
 
 Gate flags: none.
+
+### [PH-4a] What Core Motion reports, as a motion reading
+Plan: PH-4 is two commits to stay under the size limit; this is the plain code, PH-4b reads the sensor. `runtime::input::AppleMotion` turns a `CMDeviceMotion` (`AppleSample`) into a `MotionReading`. Turning is the change of attitude between two samples about the phone's own axes, so a slow frame loses none; a sample already read gives nothing, and nothing is reported across a stop or a gap of more than a second, where the attitude may be measured from a new start. `ScreenTurn::from_interface_orientation` gives the turn for a `UIInterfaceOrientation`: UIKit's header sets `LandscapeRight` (3) equal to the device's `LandscapeLeft`, home button on the right, which is a phone turned to the left.
+
+Apple's pages give no sign for gravity or the attitude, so they were read from Core Motion itself on a Mac, by making attitudes and printing what `CMDeviceMotion` says for them. Flat facing up gives gravity (0, 0, -1), a quarter turn about x gives (0, -1, 0), a turn about y lowers the right side for a positive angle, and `multiplyByInverseOfAttitude:` gives the inverse of the first times the second. So gravity points down, turns are right-handed, and the quaternion takes the phone's axes to fixed ones. That the sensor itself follows the same axes needs a phone.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_apple_motion.rs`. On the parent it does not compile: there is no `AppleMotion`, `AppleSample` or `ScreenTurn::from_interface_orientation`.
+
+Results: its 7 tests pass, one of them a half turn from `LandscapeRight` to `LandscapeLeft` with the window size unchanged.
+
+Gate flags: none.

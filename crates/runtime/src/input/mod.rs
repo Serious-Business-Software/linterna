@@ -3,6 +3,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod desktop;
 
+mod apple_motion;
 mod frame;
 mod gestures;
 mod hid_keys;
@@ -24,6 +25,7 @@ mod touch;
 mod touch_pad;
 mod touch_pointer;
 
+pub use apple_motion::*;
 pub use frame::*;
 pub use gestures::*;
 pub use hid_keys::*;
