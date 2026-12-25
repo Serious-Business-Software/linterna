@@ -14373,3 +14373,16 @@ Contract problem and the reading chosen: rule 22 says every key press reaches th
 Results: `cargo test -p runtime --locked` (502 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 192 lines.
 
 Gate flags: none.
+
+### [OT-4h] Apply, leaving and changes on disk in the panel
+Plan: the panel's half of rules 9, 10 and 12 of the on-demand tools contract. `PanelFrame::asks` tells the window what the user asked for: `Apply`, `Close` or `Stay`. `ToolPanel::leave` asks about unapplied edits with Apply, Discard and Cancel in place of the blocks, naming each change, and `ToolPanel::save_loaded` does so without Cancel once a loaded save took the session's place, after which nothing reaches the game. `ToolPanel::file_changed` takes in a changed config file, or shows the pointer and both values with Keep mine and Take theirs. The panel opens no window and reads and writes no config file after it opens: `ToolPanel::file_text` gives the text to write and `ToolPanel::applied` takes the outcome, so what is left for OT-5 is the file and the window.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_leave.rs` (`leaving_with_unapplied_edits_asks_first`), which failed on the parent with E0432 and E0599.
+
+Choices: a file the game refuses, or a Discard to a value of the file it refuses, changes nothing and says why. An Apply that fails leaves the panel open.
+
+Results: `cargo test -p runtime --locked` (508 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 290 lines.
+
+Gate flags: none.

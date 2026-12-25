@@ -14,6 +14,10 @@ pub const UNDO: WidgetId = WidgetId::of("tool.undo", 0);
 pub const REDO: WidgetId = WidgetId::of("tool.redo", 0);
 pub const REVERT: WidgetId = WidgetId::of("tool.revert", 0);
 pub const RESTART: WidgetId = WidgetId::of("tool.restart", 0);
+pub const APPLY: WidgetId = WidgetId::of("tool.apply", 0);
+pub const DONE: WidgetId = WidgetId::of("tool.done", 0);
+pub const DISCARD: WidgetId = WidgetId::of("tool.discard", 0);
+pub const CANCEL: WidgetId = WidgetId::of("tool.cancel", 0);
 pub const PAUSE: WidgetId = WidgetId::of("tool.pause", 0);
 
 /// The most bytes a number may be typed with: 36 digits, a sign, a point and some room.
@@ -35,6 +39,11 @@ pub fn stepper(i: usize) -> [WidgetId; 2] {
 /// The button of option `k` of block `i`.
 pub fn option(i: usize, k: usize) -> WidgetId {
     WidgetId::of("tool.option", (i * 64 + k) as u32)
+}
+
+/// Keep mine and Take theirs, for the conflict at block `i`.
+pub fn answers(i: usize) -> [WidgetId; 2] {
+    [0, 1].map(|k| WidgetId::of("tool.answer", i as u32 * 2 + k))
 }
 
 fn button(n: &mut Node, id: WidgetId, text: &str, enabled: bool) {
@@ -82,10 +91,14 @@ impl<G: Game> ToolPanel<G> {
                     if small {
                         self.title(n);
                     }
-                    for i in 0..self.tool.blocks.len() {
-                        self.block(n, i, columns);
+                    if self.leaving {
+                        self.question(n, columns);
+                    } else {
+                        for i in 0..self.tool.blocks.len() {
+                            self.block(n, i, columns);
+                        }
+                        self.actions(n, columns);
                     }
-                    self.actions(n, columns);
                     if small {
                         self.status(n, live);
                     }
@@ -112,13 +125,7 @@ impl<G: Game> ToolPanel<G> {
     }
 
     fn block(&self, n: &mut Node, i: usize, columns: u16) {
-        let (block, value) = (&self.tool.blocks[i], &self.values[i]);
-        let label = match block {
-            Block::Slider { label, .. }
-            | Block::Number { label, .. }
-            | Block::Toggle { label, .. }
-            | Block::Choice { label, .. } => label.as_deref().unwrap_or(block.pointer()),
-        };
+        let (block, value, label) = (&self.tool.blocks[i], &self.values[i], self.label(i));
         n.column(|n| {
             match (block, &self.steps[i]) {
                 (Block::Toggle { .. }, _) => {
@@ -129,9 +136,7 @@ impl<G: Game> ToolPanel<G> {
                     text(n, label);
                     n.grid(columns, |n| {
                         for (k, choice) in options.iter().enumerate() {
-                            let name = choice.as_str().map(str::to_string);
-                            let name = name.unwrap_or_else(|| choice.to_string());
-                            let mut button = n.button(option(i, k), name);
+                            let mut button = n.button(option(i, k), self.shown(i, choice));
                             button.class("small").width(FILL).selected(choice == value);
                         }
                     })
@@ -139,7 +144,6 @@ impl<G: Game> ToolPanel<G> {
                     .width(FILL);
                 }
                 (Block::Slider { unit, .. }, Some(steps)) if self.sliders() => {
-                    let shown = steps.show(value).unwrap_or_default();
                     let unit = unit
                         .as_ref()
                         .map_or(String::new(), |unit| format!(" {unit}"));
@@ -150,21 +154,16 @@ impl<G: Game> ToolPanel<G> {
                         step: Fx::ONE,
                     };
                     let at = whole(steps.position(value));
-                    let label = format!("{label}: {shown}{unit}");
+                    let label = format!("{label}: {}{unit}", self.shown(i, value));
                     let mut slider = n.slider(control(i), label, at, range);
                     slider.class("small").width(FILL);
                 }
-                (Block::Slider { unit, .. } | Block::Number { unit, .. }, steps) => {
+                (Block::Slider { unit, .. } | Block::Number { unit, .. }, _) => {
                     let unit = unit
                         .as_ref()
                         .map_or(String::new(), |unit| format!(" ({unit})"));
                     text(n, &format!("{label}{unit}"));
-                    let shown = match steps {
-                        Some(steps) => steps.show(value),
-                        None => block.units().map_or(Ok(String::new()), |u| u.show(value)),
-                    };
-                    let shown = shown.unwrap_or_default();
-                    let mut field = n.text_field(control(i), &shown, TYPED_BYTES);
+                    let mut field = n.text_field(control(i), &self.shown(i, value), TYPED_BYTES);
                     field.class("small").width(FILL).a11y_name(label);
                     let has_step = !matches!(block, Block::Number { step: None, .. });
                     n.row(|n| {
@@ -185,10 +184,83 @@ impl<G: Game> ToolPanel<G> {
         })
         .gap(4)
         .width(FILL);
+        self.conflict(n, i);
+    }
+
+    fn label(&self, i: usize) -> &str {
+        match &self.tool.blocks[i] {
+            Block::Slider { label, .. }
+            | Block::Number { label, .. }
+            | Block::Toggle { label, .. }
+            | Block::Choice { label, .. } => label,
+        }
+        .as_deref()
+        .unwrap_or(self.tool.blocks[i].pointer())
+    }
+
+    /// The text of one of block `i`'s values, as the config stores it.
+    fn shown(&self, i: usize, value: &Value) -> String {
+        let number = match &self.steps[i] {
+            Some(steps) => steps.show(value).ok(),
+            None => self.tool.blocks[i].units().and_then(|u| u.show(value).ok()),
+        };
+        let text = number.or_else(|| value.as_str().map(str::to_string));
+        text.unwrap_or_else(|| value.to_string())
+    }
+
+    /// The question of a change on disk to block `i`'s value, where it has an unapplied edit (rule 12).
+    fn conflict(&self, n: &mut Node, i: usize) {
+        let path = self.tool.blocks[i].pointer();
+        let conflicts = self.history.conflicts();
+        let Some(conflict) = conflicts.iter().find(|c| c.path == path) else {
+            return;
+        };
+        let [mine, theirs] = [&conflict.mine, &conflict.theirs].map(|v| self.shown(i, v));
+        n.column(|n| {
+            text(
+                n,
+                &format!("{path} is now {theirs} in the config file, and {mine} here."),
+            );
+            button(n, answers(i)[0], &format!("Keep mine: {mine}"), true);
+            button(n, answers(i)[1], &format!("Take theirs: {theirs}"), true);
+        })
+        .class("dialog")
+        .padding([8; 4])
+        .gap(8)
+        .width(FILL);
+    }
+
+    /// The question before unapplied edits are dropped (rule 9).
+    fn question(&self, n: &mut Node, columns: u16) {
+        text(n, "Apply these changes to the config file?");
+        for edit in self.history.unapplied() {
+            let i = (self.tool.blocks.iter()).position(|b| b.pointer() == edit.path);
+            let i = i.unwrap_or_default();
+            let [old, new] = [&edit.old, &edit.new].map(|v| self.shown(i, v));
+            text(n, &format!("{}: {old} to {new}", self.label(i)));
+            self.conflict(n, i);
+        }
+        n.grid(columns, |n| {
+            button(n, DONE, "Apply", self.history.conflicts().is_empty());
+            button(n, DISCARD, "Discard", true);
+            if !self.replaced {
+                button(n, CANCEL, "Cancel", true);
+            }
+        })
+        .gap(8)
+        .width(FILL);
     }
 
     fn actions(&self, n: &mut Node, columns: u16) {
+        let clear = self.history.conflicts().is_empty();
         n.grid(columns, |n| {
+            button(
+                n,
+                APPLY,
+                "Apply",
+                clear && !self.history.unapplied().is_empty(),
+            );
+            button(n, DONE, "Done", clear);
             button(n, UNDO, "Undo", self.history.can_undo());
             button(n, REDO, "Redo", self.history.can_redo());
             button(n, REVERT, "Revert", !self.history.since_open().is_empty());
@@ -202,7 +274,7 @@ impl<G: Game> ToolPanel<G> {
     /// What is wrong and what the running game is doing, below the scroll area so that it moves no control.
     fn status<S: ProfileStore, C: HostClock>(&self, n: &mut Node, live: &LiveSession<G, S, C>) {
         if self.input.keys {
-            text(n, "Keys are here. Esc: back to the game");
+            text(n, "Esc: keys to the game");
         }
         for says in self.wrong.iter().chain([&self.says]).flatten() {
             text(n, says);

@@ -4,10 +4,15 @@
 mod edits;
 mod input;
 mod keys;
+mod leave;
 mod tree;
 
 pub use edits::TRY_LIMIT;
-pub use tree::{PANEL, PAUSE, REDO, RESTART, REVERT, SCROLL, UNDO, control, option, stepper};
+pub use leave::Ask;
+pub use tree::{
+    APPLY, CANCEL, DISCARD, DONE, PANEL, PAUSE, REDO, RESTART, REVERT, SCROLL, UNDO, answers,
+    control, option, stepper,
+};
 
 use crate::config::{ConfigWatch, complete_config};
 use crate::input::HostEvent;
@@ -51,6 +56,8 @@ pub struct PanelFrame {
     pub hold: bool,
     /// The game took an edit into its state, so an open rewind bar closes.
     pub retuned: bool,
+    /// What the window has to do, in this order.
+    pub asks: Vec<Ask>,
 }
 
 /// How often the preferences and the theme are read again.
@@ -81,6 +88,11 @@ pub struct ToolPanel<G: Game> {
     slow: bool,
     retuned: bool,
     paused: bool,
+    /// The panel asks about its unapplied edits, closes once they are applied, or lost its session to a loaded save.
+    leaving: bool,
+    closing: bool,
+    replaced: bool,
+    asks: Vec<Ask>,
     input: Input,
     /// The time of the last frame, and when the preferences are read next.
     last: Option<Duration>,
@@ -133,6 +145,10 @@ impl<G: Game> ToolPanel<G> {
             slow: false,
             retuned: false,
             paused: false,
+            leaving: false,
+            closing: false,
+            replaced: false,
+            asks: Vec::new(),
             input: Input::default(),
             last: None,
             poll: Duration::ZERO,
@@ -194,6 +210,7 @@ impl<G: Game> ToolPanel<G> {
             events: game,
             hold: self.paused || live.rerun().is_some(),
             retuned: std::mem::take(&mut self.retuned),
+            asks: std::mem::take(&mut self.asks),
         }
     }
 
@@ -209,7 +226,14 @@ impl<G: Game> ToolPanel<G> {
             (self.host, self.wrong[1]) = match &theme {
                 Some(path) => {
                     let (watch, error) = ThemeWatch::new(path, None);
-                    let missing = || (!path.is_file()).then(|| format!("no {}", path.display()));
+                    let missing = || {
+                        (!path.is_file()).then(|| {
+                            format!(
+                                "no theme file {}",
+                                self.prefs.prefs().theme.as_deref().unwrap_or_default()
+                            )
+                        })
+                    };
                     let error = error.map(|e| e.to_string()).or_else(missing);
                     (host.watching(watch), error)
                 }

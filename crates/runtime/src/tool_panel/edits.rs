@@ -52,13 +52,14 @@ impl<G: Game> ToolPanel<G> {
                     Err(why) => self.refused[i] = Some(why.to_string()),
                 }
             }
-            UiEvent::Activated(UNDO) => self.step(live, History::undo),
-            UiEvent::Activated(REDO) => self.step(live, History::redo),
-            UiEvent::Activated(REVERT) => self.step(live, History::revert),
+            UiEvent::Activated(UNDO) => _ = self.step(live, History::undo),
+            UiEvent::Activated(REDO) => _ = self.step(live, History::redo),
+            UiEvent::Activated(REVERT) => _ = self.step(live, History::revert),
             UiEvent::Activated(RESTART) => {
                 self.says = live.restart().err().map(|e| e.to_string());
             }
             UiEvent::Activated(id) => {
+                self.answer(live, id);
                 for i in blocks {
                     let by = [-1, 1][usize::from(stepper(i)[1] == id)];
                     if stepper(i).contains(&id) {
@@ -183,28 +184,33 @@ impl<G: Game> ToolPanel<G> {
         self.refused[i] = refused;
     }
 
-    /// Goes along the history, as undo does.
-    fn step<S: ProfileStore, C: HostClock>(
+    /// Goes along the history, as undo does. `false` when the game refuses where that leads.
+    pub(super) fn step<S: ProfileStore, C: HostClock>(
         &mut self,
         live: &mut LiveSession<G, S, C>,
         change: impl FnOnce(&mut History) -> Vec<Edit>,
-    ) {
+    ) -> bool {
         let mut history = self.history.clone();
-        if !change(&mut history).is_empty()
-            && let Err(why) = self.put(live, history)
-        {
-            self.says = Some(why);
+        if change(&mut history).is_empty() {
+            return true;
         }
+        let put = self.put(live, history);
+        let done = put.is_ok();
+        self.says = put.err().or(self.says.take());
+        done
     }
 
     /// Puts `history`'s config into effect and keeps `history`, or gives the game's reason with nothing changed.
-    fn put<S: ProfileStore, C: HostClock>(
+    pub(super) fn put<S: ProfileStore, C: HostClock>(
         &mut self,
         live: &mut LiveSession<G, S, C>,
         history: History,
     ) -> Result<(), String> {
         let config = history.config(&self.base).unwrap_or_default();
-        let done = live.edit_config(config).map_err(|e| e.to_string())?;
+        let done = match self.replaced {
+            true => LiveEdit::Unchanged,
+            false => live.edit_config(config).map_err(|e| e.to_string())?,
+        };
         self.retuned |= done == LiveEdit::Retuned;
         self.says = match done {
             LiveEdit::Restarted(why) => Some(format!("Restarted: {why}")),
