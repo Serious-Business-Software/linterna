@@ -1,6 +1,6 @@
-//! Phone: a check of what a phone can feel, on one screen. Tilting rolls a ball onto stars, and nine buttons play the
-//! nine haptics. The raw sensor numbers are on the screen, so that a wrong axis shows on a real phone. Without a sensor
-//! a finger or the arrow keys roll the ball.
+//! Phone: a check of what a phone can feel, on one screen. Tilting rolls a ball onto stars, shaking throws sparks, each
+//! of up to five fingers leaves a trail, and nine buttons play the nine haptics. The raw sensor numbers are on the
+//! screen, so that a wrong axis shows on a real phone. Without a sensor a finger or the arrow keys roll the ball.
 
 use linterna::game::{FillShape, Rgba};
 use linterna::prelude::*;
@@ -27,6 +27,11 @@ pub const fn haptic_button(i: usize) -> WidgetId {
     WidgetId::of("phone.haptic", i as u32)
 }
 
+/// How many places a finger's trail holds.
+pub const TRAIL: usize = 24;
+/// How many ticks the sparks of a shake fly.
+pub const BURST: u16 = 45;
+
 /// Where the ball can be, left, top, right and bottom, in screen space.
 const FIELD: [i32; 4] = [40, 170, 1240, 480];
 const BALL: i32 = 22;
@@ -35,6 +40,14 @@ const STAR_ID: u32 = 3;
 const STAR: i32 = 14;
 /// Pixels a tick with the stick full over.
 const SPEED: i32 = 8;
+
+const COLORS: [Rgba; 5] = [
+    Rgba::rgb(255, 122, 89),
+    Rgba::rgb(255, 209, 102),
+    Rgba::rgb(76, 201, 164),
+    Rgba::rgb(94, 160, 255),
+    Rgba::rgb(214, 130, 255),
+];
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PhoneConfig {}
@@ -46,8 +59,14 @@ pub struct PhoneState {
     ball: WorldPos,
     pub star: [i16; 2],
     pub stars: u32,
+    pub shakes: u32,
+    /// Ticks left of the sparks.
+    burst: u16,
     tilt: Tilt,
+    shake: Shake,
     touches: Touches,
+    /// Where each finger has been, newest last.
+    trails: [Vec<[i16; 2]>; 5],
     /// This tick's reading, and since the middle was taken the turning summed up and the hardest push.
     motion: Option<Motion>,
     turned: [i32; 3],
@@ -96,6 +115,17 @@ impl PhoneState {
             });
         }
     }
+
+    fn follow_fingers(&mut self) {
+        for (place, trail) in self.trails.iter_mut().enumerate() {
+            let finger = self.touches.held().find(|t| t.place == place);
+            // A lifted finger's trail fades from its old end.
+            if trail.len() == TRAIL || finger.is_none() && !trail.is_empty() {
+                trail.remove(0);
+            }
+            trail.extend(finger.map(|t| t.pos));
+        }
+    }
 }
 
 pub struct Phone;
@@ -113,8 +143,12 @@ impl Game for Phone {
             ball: WorldPos::from_units(Fx::from_int(640), Fx::from_int(325)),
             star: [900, 260],
             stars: 0,
+            shakes: 0,
+            burst: 0,
             tilt: Tilt::default(),
+            shake: Shake::default(),
             touches: Touches::default(),
+            trails: Default::default(),
             motion: None,
             turned: [0; 3],
             hardest: 0,
@@ -124,11 +158,17 @@ impl Game for Phone {
 
     fn tick(state: &mut PhoneState, inputs: &Inputs, ctx: &mut TickCtx) {
         state.touches.tick(&inputs.fingers);
+        state.follow_fingers();
         state.motion = inputs.motion;
         if let Some(motion) = inputs.motion {
             let sum = |i: usize| state.turned[i].saturating_add(motion.turned[i].into());
             state.turned = std::array::from_fn(sum);
             state.hardest = state.hardest.max(motion.push);
+        }
+        state.burst = state.burst.saturating_sub(1);
+        if state.shake.step(inputs.motion) {
+            state.shakes += 1;
+            state.burst = BURST;
         }
         if let Some(UiEvent::Activated(id)) = ui_tick::<Phone>(state, inputs, ctx, |s| &mut s.ui) {
             if id == CENTER {
@@ -146,9 +186,11 @@ impl Game for Phone {
     fn hash(state: &PhoneState, h: &mut StateHasher) {
         h.write(&state.ball);
         h.write(&state.star);
-        h.write(&state.stars);
+        h.write(&(state.stars, state.shakes, state.burst));
         h.write(&state.tilt);
+        h.write(&state.shake);
         h.write(&state.touches);
+        h.write(&state.trails);
         h.write(&state.motion.map(|m| (m.down, m.turned, m.push)));
         h.write(&(state.turned, state.hardest));
         state.ui.hash_into(h);
@@ -173,11 +215,50 @@ impl Game for Phone {
             STAR_ID,
             state.star.map(i32::from),
             [STAR; 2],
-            Rgba::rgb(255, 209, 102),
+            COLORS[1],
             round,
         );
         let ball = state.ball();
         fill(out, 4, ball, [BALL; 2], Rgba::rgb(238, 240, 250), round);
+        if state.burst > 0 {
+            let out_by = i32::from(BURST - state.burst + 1) * 6;
+            // Twelve ways out, on a circle of 100.
+            let ways = [[100, 0], [87, 50], [50, 87], [0, 100], [-50, 87], [-87, 50]];
+            for (i, [x, y]) in ways
+                .into_iter()
+                .flat_map(|[x, y]| [[x, y], [-x, -y]])
+                .enumerate()
+            {
+                let at = [ball[0] + x * out_by / 100, ball[1] + y * out_by / 100];
+                fill(out, 10 + i as u32, at, [9; 2], COLORS[i % 5], round);
+            }
+        }
+        for (place, trail) in state.trails.iter().enumerate() {
+            let color = COLORS[place];
+            for (i, at) in trail.iter().enumerate() {
+                let age = (TRAIL - trail.len() + i + 1) as i32;
+                let id = 100 * (place as u32 + 1) + i as u32;
+                let faint = Rgba {
+                    a: (age * 6) as u8,
+                    ..color
+                };
+                fill(out, id, at.map(i32::from), [8 + age; 2], faint, round);
+            }
+        }
+        for touch in state.touches.held() {
+            let [x, y] = touch.pos.map(i32::from);
+            let id = 700 + 2 * touch.place as u32;
+            fill(out, id, [x, y], [56; 2], COLORS[touch.place], round);
+            // Above the finger, which hides what is under it, or below it where the numbers of the sensors are.
+            let beside = if y < 270 { 100 } else { -100 };
+            let number = DrawItem::Number {
+                pos: WorldPos::from_units(Fx::from_int(x), Fx::from_int(y + beside)),
+                value: touch.place as u32,
+                digit_height: Fx::from_int(44),
+                color: Color::White,
+            };
+            out.push_in(Space::Screen, id + 1, false, number);
+        }
     }
 
     fn background(_: &PhoneState) -> Option<Color> {
@@ -217,6 +298,7 @@ impl Game for Phone {
         ui.screen(WidgetId::of("phone.score", 0), score, |n| {
             n.column(|n| {
                 n.label(format!("Stars {}", state.stars));
+                n.label(format!("Shakes {}", state.shakes));
                 n.label("Axes: x right, y up, z to you").class("small");
                 n.label("Upright is down 0, -64, 0").class("small");
             });

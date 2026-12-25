@@ -14995,3 +14995,14 @@ First failing test: `crates/linterna/tests/prelude_phone.rs` and `crates/samples
 Results: the 8 new `samples` tests pass, played from recorded inputs with motion, without it and with fingers, and so does the new `linterna` one. Clippy is clean for both crates. The app's binary links for `aarch64-apple-ios` and its library for `aarch64-linux-android`, and the generated Xcode project has the landscape orientations and the motion text. It has not been put on a phone.
 
 Gate flags: none.
+
+### [PH-12a2] Fingers and sparks in the phone sample
+Plan: `samples::phone` draws each of up to five fingers in its place's colour with a trail of the last 24 ticks, which fades when the finger lifts. The place's number stands above the finger, or below it near the top, because a finger hides what is under it. A shake throws sparks from the ball and is counted.
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/phone_fingers.rs`. On the parent it does not compile: `samples::phone` has no `BURST`, `TRAIL` or `shakes`.
+
+Results: all 81 `samples` tests pass, 3 of them new. The sample was drawn headless at 1280 by 720 with five fingers and a shake, and in an earlier draft at the size of an iPhone in landscape with its insets, and the pictures were looked at: every number can be read and nothing covers the buttons.
+
+Gate flags: none.
