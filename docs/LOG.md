@@ -14120,3 +14120,18 @@ Readings where the contract is silent: each pointer is judged by itself, so one 
 Results: `cargo test -p tools --locked` (68 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 151 lines.
 
 Gate flags: none.
+
+### [N3-1b] Add portal/stair linking, OffMeshLink3d wiring, hash_into, and serde to `nav3d`
+Plan: add `crates/nav3d/src/portals.rs` implementing deterministic shared-edge and `max_step` stair portal linking with left/right portal orientation (`push_oriented_edge`, `link_poly_portals`, `shared_edge_or_step`); wire `add_off_mesh_link`, `with_off_mesh_links`, `hash_into`, and `Serialize`/`Deserialize` (`serde`) onto `NavMesh3d` in `crates/nav3d/src/builder.rs`; add `crates/nav3d/tests/portals_and_links.rs`.
+
+Files:
+- `Cargo.lock`
+- `crates/nav3d/Cargo.toml`
+- `crates/nav3d/src/{builder.rs,lib.rs,portals.rs}`
+- `crates/nav3d/tests/portals_and_links.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p nav3d --locked` failed (`RED_RC=101`) on `ec6b41a1`.
+Results: `cargo test -p nav3d --locked` (3 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `ec6b41a1`: 202 lines (`builder.rs`: +100/-7, `lib.rs`: +1/-0, `portals.rs`: +94).
+
+Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/nav3d/Cargo.toml`.

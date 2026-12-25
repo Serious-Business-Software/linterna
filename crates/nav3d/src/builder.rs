@@ -1,22 +1,31 @@
 use fixed::{Angle, Fx, Ray3, Vec3Fx, isqrt_u128};
+use game::StateHasher;
 use game::d3::SpatialWorld3d;
 use geom3d::TriMesh3;
 use geom3d::tri::closest_on_triangle;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NavAgent3d {
+    #[serde(with = "game::serde_fx")]
     pub radius: Fx,
+    #[serde(with = "game::serde_fx")]
     pub height: Fx,
+    #[serde(with = "angle_serde")]
     pub max_slope: Angle,
+    #[serde(with = "game::serde_fx")]
     pub max_step: Fx,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OffMeshLink3d {
+    #[serde(with = "game::serde_vec3")]
     pub start: Vec3Fx,
+    #[serde(with = "game::serde_vec3")]
     pub end: Vec3Fx,
     pub bidirectional: bool,
+    #[serde(with = "game::serde_fx")]
     pub cost_scale: Fx,
 }
 
@@ -36,24 +45,29 @@ pub enum Nav3dError {
     NodeBudgetExceeded,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NavEdge3d {
     pub to: u32,
+    #[serde(with = "game::serde_vec3")]
     pub portal_a: Vec3Fx,
+    #[serde(with = "game::serde_vec3")]
     pub portal_b: Vec3Fx,
     pub cost_q16: i64,
     pub link_idx: Option<usize>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NavPoly3d {
+    #[serde(with = "tri_serde")]
     pub verts: [Vec3Fx; 3],
+    #[serde(with = "game::serde_vec3")]
     pub center: Vec3Fx,
+    #[serde(with = "game::serde_vec3")]
     pub normal: Vec3Fx,
     pub neighbors: Vec<NavEdge3d>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NavMesh3d {
     agent: NavAgent3d,
     polys: Vec<NavPoly3d>,
@@ -116,11 +130,51 @@ impl NavMesh3d {
         if polys.is_empty() {
             return Err(Nav3dError::NoWalkableSurfaces);
         }
+        crate::portals::link_poly_portals(&mut polys, agent.max_step);
         Ok(Self {
             agent: *agent,
             polys,
-            links: links.to_vec(),
-        })
+            links: Vec::new(),
+        }
+        .with_off_mesh_links(links))
+    }
+
+    pub fn add_off_mesh_link(&mut self, link: OffMeshLink3d) {
+        let li = self.links.len();
+        self.links.push(link);
+        let ext = self.agent.height.max(Fx::ONE);
+        let (Some((a, pa)), Some((b, pb))) = (
+            self.closest_poly(link.start, ext),
+            self.closest_poly(link.end, ext),
+        ) else {
+            return;
+        };
+        if a == b {
+            return;
+        }
+        let scale = link.cost_scale.max(Fx::ratio(1, 8));
+        let cost = i64::from(pa.sub_sat(pb).length().mul_sat(scale).0).max(1);
+        for (u, v, s, e) in [(a, b, link.start, link.end), (b, a, link.end, link.start)]
+            .into_iter()
+            .take(1 + usize::from(link.bidirectional))
+        {
+            crate::portals::push_oriented_edge(
+                &mut self.polys,
+                u as usize,
+                v as usize,
+                s,
+                e,
+                cost,
+                Some(li),
+            );
+        }
+    }
+
+    pub fn with_off_mesh_links(mut self, links: &[OffMeshLink3d]) -> Self {
+        for &l in links {
+            self.add_off_mesh_link(l);
+        }
+        self
     }
 
     pub fn closest_poly(&self, p: Vec3Fx, vertical_extents: Fx) -> Option<(u32, Vec3Fx)> {
@@ -150,6 +204,45 @@ impl NavMesh3d {
         for p in &self.polys {
             out.push_nav_tri(p.verts, true);
         }
+    }
+
+    pub fn hash_into(&self, h: &mut StateHasher) {
+        [self.agent.radius, self.agent.height, self.agent.max_step]
+            .into_iter()
+            .for_each(|v| h.write_fx(v));
+        h.write_u32(self.agent.max_slope.bits());
+        h.write_u32(self.polys.len() as u32);
+        for p in &self.polys {
+            for v in p.verts {
+                [v.x, v.y, v.z].into_iter().for_each(|c| h.write_fx(c));
+            }
+            h.write_u32(p.neighbors.len() as u32);
+            p.neighbors.iter().for_each(|e| {
+                h.write_u32(e.to);
+                h.write_u32(e.cost_q16 as u32);
+            });
+        }
+    }
+}
+
+mod angle_serde {
+    use super::*;
+    pub fn serialize<S: Serializer>(a: &Angle, s: S) -> Result<S::Ok, S::Error> {
+        a.bits().serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Angle, D::Error> {
+        u32::deserialize(d).map(Angle::from_bits)
+    }
+}
+
+mod tri_serde {
+    use super::*;
+    pub fn serialize<S: Serializer>(v: &[Vec3Fx; 3], s: S) -> Result<S::Ok, S::Error> {
+        v.map(|p| [p.x.0, p.y.0, p.z.0]).serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[Vec3Fx; 3], D::Error> {
+        let raw = <[[i32; 3]; 3]>::deserialize(d)?;
+        Ok(raw.map(|r| Vec3Fx::new(Fx(r[0]), Fx(r[1]), Fx(r[2]))))
     }
 }
 
