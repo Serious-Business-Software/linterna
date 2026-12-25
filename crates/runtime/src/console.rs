@@ -745,7 +745,7 @@ fn cap_line(line: &str, max_chars: usize) -> String {
     format!("{}...", &line[..end])
 }
 
-fn fit_end(font: &FontSize, line: &str, max: i32) -> String {
+pub(crate) fn fit_end(font: &FontSize, line: &str, max: i32) -> String {
     if ceil_px(game::text::measure(font, line)) <= max {
         return line.to_string();
     }

@@ -14540,3 +14540,14 @@ First failing test: `crates/runtime/tests/tool_window_mail.rs` (`a_request_comes
 Results: `cargo test -p runtime --locked` (529 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 184 lines.
 
 Gate flags: none.
+
+### [OT-5i] The list of tools, and input while a tool holds the game
+Plan: two parts of the window's side (on-demand tools contract, rules 14, 22 and 23). `ToolList` is the list F7 opens before the window has opened a tool: up, down and Enter, or a click, with the pointer over it and those keys kept from the game. `Held` is for the frames in which a tool pauses the game or its inputs run again: a press made then would otherwise reach the game with the next tick, though it was over long before. The game gets the releases it is owed, and once it runs, the presses that are still held.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_window_input.rs` (`a_game_that_is_held_gets_no_press_until_it_runs`), which failed on the parent with E0432.
+
+Results: `cargo test -p runtime --locked` (534 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 296 lines.
+
+Gate flags: none.
