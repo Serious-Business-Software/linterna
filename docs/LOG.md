@@ -15096,3 +15096,14 @@ First failing test: `crates/runtime/tests/touch_editor.rs` (it does not compile 
 Results: `cargo test -p runtime --test touch_editor` passed 6 tests.
 
 Gate flags: none.
+
+### [TC-6] The adjusting screen is drawn
+Plan: draw the adjusting screen: a shade over the game, a see-through disc with a name on every control the mode has, the chosen one in yellow with its size, and the panel. The words come from a game's own strings under `linterna.touch.`, or are English, and shrink to fit their button. The panel's rows are 44 points high on the smallest phone the screen supports.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/touch_editor_drawn.rs` (it does not compile on the parent, E0599: `TouchEditor` has no `draw`).
+
+Results: `cargo test -p runtime --test touch_editor_drawn` passed 3 tests. Headless pictures of `Controls`, the same swapped and faded, and `DualControls` were looked at.
+
+Gate flags: none.

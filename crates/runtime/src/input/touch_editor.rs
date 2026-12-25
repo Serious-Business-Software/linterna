@@ -8,6 +8,8 @@ use game::{Screen, ScreenView};
 
 use super::{ContactId, TouchPhase};
 
+mod draw;
+
 /// How far the panel reaches to each side, on a screen that is wide enough.
 const PANEL_HALF: i32 = 300;
 const ROWS: i32 = 4;
