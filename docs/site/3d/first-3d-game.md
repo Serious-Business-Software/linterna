@@ -2,10 +2,10 @@
 title: "Your first 3D game"
 weight: 10
 description: "A complete 3D game in one file: the features to turn on, the state in fixed point, a camera, a sun with shadows, lit shapes, a HUD, a headless test and a picture without a window."
-engine_version: "%ENGINE_VERSION%"
+engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page makes a small 3D game from nothing: a ball rolls over a floor and picks up glowing orbs. The code is complete, and every line of it is compiled against %ENGINE_VERSION%.
+This page makes a small 3D game from nothing: a ball rolls over a floor and picks up glowing orbs. The code is complete, and every line of it is compiled against %%ENGINE_VERSION%%.
 
 ## Set it up
 

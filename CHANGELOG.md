@@ -11,7 +11,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: `scene3d`, 3D levels as JSON with prefabs, landmarks and camera bookmarks, or blocked out in code.
 - Added: `ctx.emit_at_3d` for sounds heard from the 3D camera.
 - Added: the agent commands `inspect_3d` and `spatial_check`, and `camera_3d` and `pass` for `capture`. `arena_3d` and `tactics_25d` are preview games.
-- Added: on-demand tools. F7 in a debug desktop build opens a panel that changes the game's config while it runs, and Done writes the config file. An agent makes and opens one with the `tool` command. The `platformer` sample has one for its jump.
+- Added: on-demand tools. F7 in a debug desktop build opens a panel that changes the game's config while it runs, and Done writes the config file. An agent makes and opens one with the `tool` command. The `platformer` sample has one for its jump. A game that uses F7 itself sets `Game::TOOLS_KEY` to false.
 - Added: `Game::ACHIEVEMENT_TOASTS`. A game that shows its achievements in its own way turns the engine's small toast off.
 - Added: a group of documentation pages on 3D, with a complete first game.
 - Fixed: the browser build that `cargo xtask release` writes has the 3D renderer when the game takes `linterna` with a 3D feature.

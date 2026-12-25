@@ -46,14 +46,14 @@ fn spatial_3d(player: Vec3Fx, out: &mut SpatialWorld3d) {
 `capture` takes `camera_3d` and `pass`, both optional:
 
 ```json
-{"command": "capture", "session": "s1", "size": [960, 540], "camera_3d": {"orbit": {"target": [0, 1, 0], "yaw_deg": 45, "pitch_deg": 30, "distance": 12}}, "pass": "colliders"}
+{"command": "capture", "session": "s1", "size": [960, 540], "camera_3d": {"orbit": {"target": [0, 1, 0], "yaw_deg": 45, "pitch_deg": -30, "distance": 12}}, "pass": "colliders"}
 ```
 
 | `camera_3d` | View |
 |---|---|
 | `"active"` | The game's own camera |
 | `{"look_at": {"eye": [x, y, z], "target": [x, y, z], "fov_deg": 50}}` | From a place to a place |
-| `{"orbit": {"target": [x, y, z], "yaw_deg": 45, "pitch_deg": 30, "distance": 12}}` | Around a place |
+| `{"orbit": {"target": [x, y, z], "yaw_deg": 45, "pitch_deg": -30, "distance": 12}}` | Around a place. A negative pitch looks down on it, a positive one up from below |
 | `{"frame_ids": [3, 7]}` | Close enough to see these draw ids whole |
 | `{"bookmark": "exit"}` | From a landmark, by name |
 | `"sheet_4up"` | Four views in one picture: the game's camera, top, side and three-quarter. Start here |

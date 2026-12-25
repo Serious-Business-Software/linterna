@@ -41,6 +41,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - A physics height field runs its rows toward `-z` and a drawn one toward `+z`, so one of them has to be reversed. See [Physics](../3d/physics.md#bodies-shapes-and-joints).
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
 - There is no 3D editor. A level is JSON or code. There is no 3D particle system: draw small shapes or billboards.
+- An agent's `capture` leaves out a game's own post shaders and prints a line that says so. `linterna::screenshot::Screenshots::for_game` draws them.
 - `spatial_check` sees boxes around things, not their exact shapes, and its reachability check uses one fixed character size.
 
 ## Online play, packs and mods
@@ -67,7 +68,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 ## Making games
 
-- On-demand tools (F7) work only in debug builds on the desktop. See [Tune a running game](../build/tuning-a-running-game.md).
+- On-demand tools (F7) work only in debug builds on the desktop, and have been tested without a window, not yet by a person in a real one. Quitting with Cmd+Q drops changes you have not applied, without asking. See [Tune a running game](../build/tuning-a-running-game.md).
 - `cargo xtask new` makes a single standalone crate. There is no generator and no public example for the web, iOS or agent-catalog layout.
 - `physics`, `scene`, `locale` and `nav` have no guide page at this version.
 - Sound captions are off by default. A caption is localized only when its event names a `caption_key`.

@@ -14754,3 +14754,12 @@ First failing test: `xtask/tests/docs_3d_features.rs`.
 Results: `cargo test -p xtask --locked docs_` passed: 44 tests. All 18 Rust samples of the group also ran as doctests outside the checker, with their assertions.
 
 Gate flags: none.
+
+### [R12-4] Version 0.12.0
+Plan: set the workspace version to 0.12.0 (minor: 3D and on-demand tools are new), update `Cargo.lock` and regenerate the command pages. With it, the last corrections to the pages: the orbit camera in `3d/checking.md` looks down (a negative pitch) and the page says what the sign means, the version placeholders in `3d/first-3d-game.md` have two percent signs on each side, and the notes and known gaps say what `capture` and on-demand tools leave open.
+
+Hypothesis: none.
+
+Results: captures of `arena_3d` with a pitch of 40 and of -40 showed the underside of the floor and the room from above. A trial `docs snapshot` of these pages into a copy of the website passed with no problems.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
