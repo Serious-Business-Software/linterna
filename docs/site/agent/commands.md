@@ -1,11 +1,11 @@
 ---
 title: "The commands"
 weight: 20
-description: "Every agent command with its JSON request and answer: games, schema, open, step, state, hash, capture, fork, seek, save, load, verify, query, repro, ui, goals, branch and close, run in order on one fresh server."
+description: "Every agent command with its JSON request and answer: games, schema, open, step, state, hash, capture, fork, seek, save, load, verify, query, repro, ui, goals, branch, tool and close, run in order on one fresh server."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page lists the 18 agent commands in the order a session uses them, each with a request and the answer the program gives. The examples run in order on one fresh server with the Pong game (see [The agent interface](overview.md) for the front ends and the REPL line protocol); the hashes shown are the real ones. Parameters of every MCP tool are in [MCP tools](mcp-tools.md), and the failure codes in [Errors](errors.md). The commands that work on a saved replay or a bug report (`query`, `repro` and `branch`) are explained in full on [Asking questions of a replay](../build/replay-queries.md) and [From a bug report to a failing test](../build/bug-report-to-test.md); this page shows each once.
+This page lists 19 agent commands in the order a session uses them, each with a request and the answer the program gives. The examples run in order on one fresh server with the Pong game (see [The agent interface](overview.md) for the front ends and the REPL line protocol); the hashes shown are the real ones. Parameters of every MCP tool are in [MCP tools](mcp-tools.md), and the failure codes in [Errors](errors.md). The commands that work on a saved replay or a bug report (`query`, `repro` and `branch`) are explained in full on [Asking questions of a replay](../build/replay-queries.md) and [From a bug report to a failing test](../build/bug-report-to-test.md); this page shows each once.
 
 ## games
 
@@ -250,6 +250,43 @@ Rewind, change, branch: re-runs a replay beside a changed copy of it and reports
 ```json
 {"response": "branched", "game": "pong", "at": 0, "until": 120, "base_diverged": null, "first_divergence": {"tick": 46, "what": "state"}, "base_hash": "7641d119d2e21ea8", "branch_hash": "36a3dfea5fdbb543", "diffs": [{"tick": 0, "diff": {"changes": [{"pointer": "/params/ball_speed", "base": 786432, "branch": 917504}, {"pointer": "/speed", "base": 786432, "branch": 917504}], "count": 2, "truncated": false}}, {"tick": 46, "diff": {"changes": [{"pointer": "/ball/0", "base": 11701, "branch": 13651}, {"pointer": "/ball/1", "base": 5904, "branch": 6888}, {"pointer": "/ball_y_ring/0", "base": 5904, "branch": 6888}], "count": 3, "truncated": false}}], "session": null}
 ```
+
+## tool
+
+Lets the user tune a game by hand while they play it (see [Tune a running game](../build/tuning-a-running-game.md)). You write a tool: a title, the game and up to 32 controls, each naming one config value by JSON pointer. It opens as a panel in their window, they drag and see the game change, and their Done writes the config file. You then read what they changed. You never write that file, and no answer holds the config or the tool.
+
+The game must run in a window: a debug desktop build that has `Play::tools(dir)` and `Play::config_file`. `dir` is that same folder, inside the root, and defaults to the root.
+
+| `action` | Fields | What it does |
+|---|---|---|
+| `open` | `name`, `tool`, `window`, `dir` | Asks the window to open a new `tool`, or the one saved as `name` when `tool` is left out. The window saves a new tool once it has opened |
+| `result` | `name`, `window`, `dir` | The tool's `status`, and in `edits` each value the user changed: as it was when the tool opened, and now |
+| `close` | `name`, `window`, `dir` | Asks the window to close the tool. The user is asked first about edits they have not applied |
+| `list` | `game`, `dir` | Names and titles of the saved tools, of every game or of one |
+| `delete` | `name`, `dir` | Removes a saved tool |
+| `prefs` | `prefs`, `dir` | Changes the panel's preferences given (`null` resets one) and answers with all of them. They hold for every tool |
+
+A control is one of `slider`, `number`, `toggle` and `choice`, and that key holds the pointer. A number says with `as` how the config stores it: `int` (45), `fx_raw` (raw Q16.16, where 65536 is 1), `fx_text` ("12") or `float`. `min`, `max` and `step` are strings, in the units shown; `scale` multiplies what is stored to give what is shown. Look at the config (`schema` gives the default) before you choose. This one needs a window, so it is not part of the run above:
+
+```json
+{"command": "tool", "action": "open", "name": "ball", "tool": {"title": "Ball", "game": "pong", "blocks": [{"slider": "/ball_speed", "label": "Ball speed", "as": "fx_text", "min": "4", "max": "24", "step": "0.5"}]}}
+```
+
+```json
+{"response": "tool", "name": "ball", "status": "requested", "window": "pong-9f3a61c2"}
+```
+
+Ask for the `result` once, after about a second, to see that it says `open` and not `refused`, whose `reason` says what to correct. Then tell the user and do not poll: tuning takes as long as they like. When they say they are done:
+
+```json
+{"command": "tool", "action": "result", "name": "ball"}
+```
+
+```json
+{"response": "tool", "name": "ball", "status": "done", "edits": [{"path": "/ball_speed", "old": "12", "new": "12.5"}], "applied": true, "window": "pong-9f3a61c2"}
+```
+
+`status` is `requested` (the window has not answered, or the user is being asked about edits in the tool open before), `open`, `done`, `closed` (it closed another way, and `edits` are what the file got) or `refused`. `applied` is false while the file lacks some of the edits. The tool stays in the project as `tools/ball.tool.json`, so next time `open` needs only its name. With no window of the game the error is `no_window`, and a new tool is saved all the same. With several, `valid` names them: pass one as `window`.
 
 ## close
 

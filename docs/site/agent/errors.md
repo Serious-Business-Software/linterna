@@ -26,6 +26,7 @@ This page lists what a failed agent command returns and every error code. An err
 | `capture` | The headless GPU could not render the frame |
 | `io` | A file could not be read or written, a `repro` could not write its test, or a `goals` folder holds a different report |
 | `path` | A path outside the root (`valid` lists the root), one that cannot be resolved, a `save` path not ending in `.json`, or a `save` over a file that is not a replay. This covers every path in a command: `load`, `verify`, `query`, `branch`, `repro` (the report and its `tests` folder) and `goals` |
+| `no_window` | `tool` found no running window of the game to ask. The message says how to start one, whether the tool was saved, and which folder was looked in |
 | `cancelled` | The call was cancelled (see below) |
 
 ## Errors of query, branch, repro and goals

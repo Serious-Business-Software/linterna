@@ -9,7 +9,7 @@ This page is generated from the running server's tool list, so it matches this v
 
 ## What the server tells a client
 
-Linterna runs deterministic games headlessly. Call `games` to list them and `schema` for a game's config and its default. `open` starts a session (ids s1, s2, ...) at tick 0. `step` advances it: `inputs` is one {"players": [...]} object held for every tick, or an array of them, one per tick; `players` lists one to four players (the rest are idle), each with optional `axis` [x, y] (each -1..=1, default [0, 0]) and `buttons` (default 0), an optional `mouse` object (`pos`, `buttons`, `wheel`), and an optional `aim` array of four slots, each null or [x, y] in -32767..=32767 with positive right and up (a stick aim; [0, 0] records as null). `state` reads the state, whole or at a JSON pointer such as /paddle_y/0; `hash` gives the tick and state hash; `capture` renders a PNG and returns its path. `fork` copies a session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), `save` writes its replay (pass `compact: true` for compact single-line JSON instead of pretty-printed JSON), `load` opens a replay and `verify` re-runs one and reports the first tick that differs. `branch` re-runs a replay (a `path` or an open `session`) beside a copy with its config changed by `sets` and/or its inputs replaced from tick `at`, and reports the first tick they differ and diffs of named state; a config change needs `watch`, `ignore` or `ignore_initial` to be judged by its effects, since games keep their tuning in their state. `repro` turns a bug report (a report folder or its bundle.json) into a regression test in a tests folder: it checks the report reproduces bit for bit, then writes a test that pins its hash, or with `expect` (a query such as "/alive == true") one that asserts it at the report tick and fails until the bug is fixed. `close` ends a session. `ui` lists a session's widgets (role, id, rectangle, text, value, flags); an inputs object drives them with an optional `ui` action such as {"activate": "menu.play"} (a widget named by key or key#index) or {"navigate": "down"}, `step` answers list any dropped action in `ui_rejected`, and an optional `max_events` caps returned events (omitted extras are counted in `events_omitted`). `goals` evaluates or tunes a goals file (by `path` or inline as `goals`) with a game's bots (listed by `games`) and answers with the report's goal table and kept replays, which `load` opens at their `tick`. `query` asks questions of a replay file, such as {"changed": "/scores"} for every tick a value changed or {"stuck": {"pointer": "/pos", "seconds": 5}} for where a value stayed put (also `when`, `events`, `values`, and `probes` for the decision details a game publishes), and answers with ticks and values and a summary. Every path resolves inside the server's root. Errors name the problem and list the valid choices.
+Linterna runs deterministic games headlessly. Call `games` to list them and `schema` for a game's config and its default. `open` starts a session (ids s1, s2, ...) at tick 0. `step` advances it: `inputs` is one {"players": [...]} object held for every tick, or an array of them, one per tick; `players` lists one to four players (the rest are idle), each with optional `axis` [x, y] (each -1..=1, default [0, 0]) and `buttons` (default 0), an optional `mouse` object (`pos`, `buttons`, `wheel`), and an optional `aim` array of four slots, each null or [x, y] in -32767..=32767 with positive right and up (a stick aim; [0, 0] records as null). `state` reads the state, whole or at a JSON pointer such as /paddle_y/0; `hash` gives the tick and state hash; `capture` renders a PNG and returns its path. `fork` copies a session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), `save` writes its replay (pass `compact: true` for compact single-line JSON instead of pretty-printed JSON), `load` opens a replay and `verify` re-runs one and reports the first tick that differs. `branch` re-runs a replay (a `path` or an open `session`) beside a copy with its config changed by `sets` and/or its inputs replaced from tick `at`, and reports the first tick they differ and diffs of named state; a config change needs `watch`, `ignore` or `ignore_initial` to be judged by its effects, since games keep their tuning in their state. `repro` turns a bug report (a report folder or its bundle.json) into a regression test in a tests folder: it checks the report reproduces bit for bit, then writes a test that pins its hash, or with `expect` (a query such as "/alive == true") one that asserts it at the report tick and fails until the bug is fixed. `close` ends a session. `ui` lists a session's widgets (role, id, rectangle, text, value, flags); an inputs object drives them with an optional `ui` action such as {"activate": "menu.play"} (a widget named by key or key#index) or {"navigate": "down"}, `step` answers list any dropped action in `ui_rejected`, and an optional `max_events` caps returned events (omitted extras are counted in `events_omitted`). `goals` evaluates or tunes a goals file (by `path` or inline as `goals`) with a game's bots (listed by `games`) and answers with the report's goal table and kept replays, which `load` opens at their `tick`. `query` asks questions of a replay file, such as {"changed": "/scores"} for every tick a value changed or {"stuck": {"pointer": "/pos", "seconds": 5}} for where a value stayed put (also `when`, `events`, `values`, and `probes` for the decision details a game publishes), and answers with ticks and values and a summary. `tool` lets the user tune values by hand: it opens a panel of sliders in their running game and tells you what they changed. Every path resolves inside the server's root. Errors name the problem and list the valid choices.
 
 ## games
 
@@ -71,9 +71,32 @@ Render a session's frame to a PNG and describe what was drawn.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
+| `camera_3d` | CaptureCamera3d or null | no | Optional 3D camera override (active, bookmark, look_at, orbit, frame_ids, or sheet_4up for a 2x2 multi-view contact sheet). Omit or pass null for the session's active camera. |
 | `dir` | string or null | no |  |
+| `pass` | CapturePassArg or null | no | Optional 3D diagnostic pass (color, depth, normal, id, wireframe, colliders, or navmesh). Omit or pass null for color. |
 | `session` | string | yes |  |
 | `size` | array | yes |  |
+
+## inspect_3d
+
+Inspect 3D pixels (hit draw id, world position, depth, normal) and target visibility/occlusion.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `camera_3d` | CaptureCamera3d or null | no |  |
+| `pixels` | array | no |  |
+| `session` | string | yes |  |
+| `size` | array or null | no |  |
+| `targets` | array | no |  |
+
+## spatial_check
+
+Verify 3D grounding, intersections, framing, and landmark reachability checks.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `checks` | array | no |  |
+| `session` | string | yes |  |
 
 ## hash
 
@@ -184,3 +207,17 @@ Ask questions of a recorded replay: re-run it from tick 0, checking every tick's
 | `path` | string | yes |  |
 | `questions` | array | yes |  |
 | `to` | integer or null | no |  |
+
+## tool
+
+Let the user tune a game's values by hand: opens a small panel of sliders, numbers, toggles and choices in their running game, live as they drag, and their Done writes the game's config file. Use it when the user wants to adjust or try values themselves. `open` a new `tool` as `name`, or a saved one by `name` alone. Then ask for the `result` once the user says they are done: its status and the values they changed. `list` the saved tools (of one `game`), `close` or `delete` one, and read or change the panel's look with `prefs`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `action` | ToolAction | yes |  |
+| `dir` | string or null | no | The folder the game gives to `Play::tools`, inside the root, which is the default. |
+| `game` | string or null | no | For `list`: only this game's tools. |
+| `name` | string or null | no | The tool's name: 1 to 48 of a-z, 0-9 and -, starting with a letter. For all actions but `list` and `prefs`. |
+| `prefs` | any | no | For `prefs`: the fields to change of `side` (left, right), `width` (240 to 640), `text_scale` (100, 125, 150, 200), `theme` (a theme file under `dir`), `number_style` (slider, stepper) and `pause_on_open`. Null resets a field. Without `prefs` it only reads them. |
+| `tool` | Tool or null | no | For `open`: a new tool, or a new version of the one saved as `name`. |
+| `window` | string or null | no | For `open`, `result` and `close`: which window, when several are open. |

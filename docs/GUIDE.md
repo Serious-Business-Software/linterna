@@ -83,7 +83,23 @@ Without it (the default returns `false`) the engine plays the recorded inputs ag
 - A session that was retuned holds no replay from tick 0, since its inputs were played on more than one config. Restart it to record one.
 - Inputs are not run again, and the game restarts at tick 0 instead, after a loaded save, a retune or a direct state edit, in a game with host services, and past 36,000 ticks (ten minutes at 60 a second).
 
-The panel that edits a running game this way is still being built; `LiveSession::edit_config` in `linterna::runtime::launch` is what it calls. It will open with F7, and a game that uses F7 itself sets `const TOOLS_KEY: bool = false;`.
+On-demand tools edit a running game this way: small panels of sliders, numbers, toggles and choices that change the config while you play. A game has them once it says where its config file and its tools are:
+
+```rust
+linterna::play::<CoinRush>(Config::default())
+    .config_file(concat!(env!("CARGO_MANIFEST_DIR"), "/coin_rush.json"))
+    .tools(env!("CARGO_MANIFEST_DIR"))
+    .run()
+```
+
+An agent writes a tool and opens it in your window (see [tool](AGENT-INTERFACE.md#tool)), and it stays in the project as `tools/<name>.tool.json`. To see one, run `cargo run -p samples --bin platformer`, press F7 and then Enter.
+
+- F7 lists the game's tools, then opens and closes the last one. On a Mac whose top row is media keys, press fn and F7. A game that uses F7 itself sets `const TOOLS_KEY: bool = false;`.
+- Drag a slider and the game changes as you drag. Undo, Redo and Revert step back and forth, and Pause stops the game.
+- Apply writes your changes to the config file, and Done writes them and closes the tool. Only the values you changed are touched. Closing with changes you have not applied asks first: Apply, Discard or Cancel.
+- Shift and F7 give the panel the keyboard, and again (or Escape) gives it back.
+- Tools exist only in debug builds on a desktop. Elsewhere `tools` does nothing. `config_file` does work in a release build, so a game that should ship with its built-in values sets it only when `cfg!(debug_assertions)` is true, as the platformer sample does.
+- Commit `tools/*.tool.json`, and ignore `.linterna/` and `tools/prefs.json`, which is how you like the panel.
 
 ## Keys, buttons and Escape
 
@@ -103,7 +119,7 @@ A game never sees keys. Each tick it gets `inputs.players[p]` for four players: 
 
 Players three and four have the gamepad column only. The stick deadzone is 0.25. Left Shift is both Action and Run for player one, so a game that uses both should rebind one. In a `bind` or `bindings` source, keys use winit's `KeyCode` names: `KeyA` to `KeyZ`, `Digit0` to `Digit9`, `ArrowUp`, `Space`, `Enter`, `Escape`, `Backspace`, `Tab`, `ShiftLeft`, `ControlLeft`, `AltLeft` (and their `Right` forms), `Slash`, `Period`, `Comma`, `Semicolon`, `Quote`, `BracketLeft`, `BracketRight`, `Minus`, `Equal`, `Backquote`, `Backslash`, `Numpad0` to `Numpad9`, `NumpadEnter` and `F1` to `F12`. Mouse buttons are `mouse:Left`, `mouse:Right` and `mouse:Middle`; gamepad buttons are `pad:South`, `East`, `West`, `North`, `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`, `LeftBumper`, `RightBumper`, `LeftTrigger`, `RightTrigger`, `Start`, `Select`, `LeftThumb` and `RightThumb`.
 
-Three keys belong to the window: F3 shows and hides the debug overlay (see [The debug overlay](#the-debug-overlay)), F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
+Four keys belong to the window: F3 shows and hides the debug overlay (see [The debug overlay](#the-debug-overlay)), F7 opens the game's tools where it has them (see [Tuning a running game](#tuning-a-running-game)), F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
 
 ```rust
 impl Game for CoinRush {
