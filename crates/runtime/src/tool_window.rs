@@ -202,7 +202,8 @@ impl<G: Game> ToolWindow<G> {
             }
             self.frame.retuned |= frame.retuned;
             self.does(live, watch.as_deref_mut(), frame.asks);
-        } else {
+        }
+        if self.open.is_none() {
             // What Discard began goes on without the panel.
             live.advance_rerun(&mut now);
         }

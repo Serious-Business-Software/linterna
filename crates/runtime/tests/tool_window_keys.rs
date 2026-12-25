@@ -260,3 +260,26 @@ fn the_game_before_the_edits_can_be_saved_until_the_tool_closes() {
     rig.click(DONE);
     assert!(rig.live.before_edits().is_none());
 }
+
+/// What Discard began goes on behind the list too, or the game would be held until it closes.
+#[test]
+fn the_list_does_not_stop_a_re_run() {
+    let mut rig = rig::<false>();
+    (0..400).for_each(|_| _ = rig.live.step(&game::Inputs::default()));
+    f7(&mut rig);
+    rig.frame(&[key(KeyCode::Enter, true)]);
+    rig.settle();
+    rig.click(stepper(JUMPS)[1]);
+    f7(&mut rig);
+    rig.shelf().delete("jump").unwrap();
+    rig.slow = Duration::from_millis(5);
+    rig.click(DISCARD);
+    // The first finds that the last tool is gone, the second lists the others.
+    f7(&mut rig);
+    f7(&mut rig);
+    assert!(rig.window.list().is_some());
+    assert!(rig.live.rerun().is_some());
+    (0..400).for_each(|_| _ = rig.frame(&[]));
+    assert!(rig.window.list().is_some());
+    assert!(rig.live.rerun().is_none());
+}

@@ -14626,3 +14626,14 @@ Hypothesis: none.
 Results: `cargo test -p agent -p samples -p web -p game -p tools -p app -p linterna -p ui --locked` (1704 passed), the same with `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all -- --check`, and `cargo check` of `runtime` with no features, for wasm32 and for iOS, and in release all passed on the parent. Counted non-test source: 0 lines.
 
 Gate flags: `--no-test-reason "docs only: the on-demand tools contract"`.
+
+### [OT-5q] A re-run goes on behind the list of tools
+Plan: found in review. After Discard, a game that does not retune runs its inputs again without the panel, but not while F7's list was open, so the game was held until the list closed (on-demand tools contract, rule 15). It now goes on whenever no tool is open.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_window_keys.rs` (`the_list_does_not_stop_a_re_run`), which failed on the parent.
+
+Results: `cargo test -p runtime -p tools -p linterna -p game -p web -p app --locked` (1802 passed), the same with `cargo clippy --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Counted non-test source: 3 lines.
+
+Gate flags: none.
