@@ -1,5 +1,5 @@
 //! Touches as the pointer (M-31), for games that set `Game::TOUCH` to `TouchMode::Pointer` or
-//! `TouchMode::PointerAndPinch`.
+//! `TouchMode::PointerAndPinch` or `TouchMode::Fingers`.
 //!
 //! The first finger down moves the pointer and holds the left mouse button until it lifts, so a game that reads the
 //! mouse plays the same with a finger, and recordings and replays see ordinary mouse input. Other fingers are
@@ -7,8 +7,12 @@
 //! the mouse wheel by moving apart or together. Cancellation and focus loss report `PointerLeft` before the button
 //! release so screen-space games can cancel the gesture. A finger that lands and lifts between two frames still
 //! presses: its release waits for the next frame, because the button is sampled once a frame.
+//!
+//! With `TouchMode::Fingers` the pointer also keeps every finger's place, and each press and release waits for a tick
+//! to have had the one before, so that a tick can tell whether a press was a widget's or the game's.
 
-use super::{ContactId, DeviceEvent, MouseButton, TouchPhase};
+use super::{ContactId, DeviceEvent, FingerPlaces, MouseButton, TouchPhase};
+use game::Finger;
 
 /// How much further apart (or closer) two fingers move for each wheel notch: three notches are about a doubling.
 const PINCH_STEP: f32 = 1.25;
@@ -35,6 +39,14 @@ pub struct TouchPointer {
     scale: f32,
     /// Events not yet reported, in order.
     queue: Vec<DeviceEvent>,
+    /// Every finger's place, only for `TouchMode::Fingers`.
+    fingers: Option<FingerPlaces>,
+    /// Presses queued and presses reported, so far.
+    presses: u32,
+    reported: u32,
+    /// Whether the button is held in what was reported, and whether it changed since the last tick.
+    held: bool,
+    changed: bool,
 }
 
 impl TouchPointer {
@@ -43,6 +55,37 @@ impl TouchPointer {
         TouchPointer {
             pinching: true,
             ..TouchPointer::default()
+        }
+    }
+
+    /// A pointer that keeps every finger's place too (`TouchMode::Fingers`).
+    pub fn with_fingers() -> TouchPointer {
+        TouchPointer {
+            fingers: Some(FingerPlaces::default()),
+            ..TouchPointer::default()
+        }
+    }
+
+    /// The fingers for one tick, once the UI has had its press: `widget` says a widget holds the pointer. None in any
+    /// other touch mode. `to_screen` turns window pixels into screen space.
+    pub fn take_fingers(
+        &mut self,
+        widget: bool,
+        to_screen: impl Fn([f32; 2]) -> [i16; 2],
+    ) -> [Option<Finger>; 5] {
+        self.changed = false;
+        let reported = self.reported;
+        self.fingers.as_mut().map_or([None; 5], |places| {
+            places.take_after(reported, widget, to_screen)
+        })
+    }
+
+    /// As [`TouchPointer::take_fingers`] for a tick whose input the game does not get: every finger that is down stays
+    /// out until it lifts.
+    pub fn drop_fingers(&mut self) {
+        self.changed = false;
+        if let Some(places) = self.fingers.as_mut() {
+            places.clear();
         }
     }
 
@@ -66,6 +109,7 @@ impl TouchPointer {
         match phase {
             TouchPhase::Start if self.finger.is_none() => {
                 self.finger = Some(id);
+                self.presses += 1;
                 self.queue.push(DeviceEvent::Pointer(px));
                 self.queue
                     .push(DeviceEvent::MouseButton(MouseButton::Left, true));
@@ -79,6 +123,15 @@ impl TouchPointer {
             }
             TouchPhase::Cancel if self.finger == Some(id) => self.cancel(),
             _ => {}
+        }
+        if self.fingers.is_some() && phase == TouchPhase::Cancel {
+            // The device took the touches away, so none of them is the game's any more.
+            self.release_all();
+        } else if let Some(places) = self.fingers.as_mut() {
+            places.contact(id, phase, px);
+            if phase == TouchPhase::Start && self.finger == Some(id) {
+                places.point(id, self.presses);
+            }
         }
     }
 
@@ -175,6 +228,16 @@ impl TouchPointer {
         if self.finger.is_some() {
             self.cancel();
         }
+        if let Some(places) = self.fingers.as_mut() {
+            places.clear();
+            // Presses that no frame has reported are forgotten.
+            self.queue.clear();
+            self.reported = self.presses;
+            self.changed = false;
+            if self.held {
+                self.cancel();
+            }
+        }
     }
 
     fn cancel(&mut self) {
@@ -189,15 +252,18 @@ impl TouchPointer {
     }
 
     /// Moves this frame's events to `out`. A release that follows a press reported in the same call, and everything
-    /// after it, waits for the next call.
+    /// after it, waits for the next call. With [`TouchPointer::with_fingers`] it waits for the next tick, and so does a
+    /// press that follows a release.
     pub fn drain(&mut self, out: &mut Vec<DeviceEvent>) {
-        let mut pressed = false;
+        let by_tick = self.fingers.is_some();
+        let mut changed = by_tick && self.changed;
         let mut split = self.queue.len();
         for (i, event) in self.queue.iter().enumerate() {
             match event {
-                DeviceEvent::MouseButton(MouseButton::Left, true) => pressed = true,
-                DeviceEvent::MouseButton(MouseButton::Left, false) if pressed => {
-                    // The pointer move or cancellation just before the release goes with it.
+                DeviceEvent::MouseButton(MouseButton::Left, down)
+                    if changed && (by_tick || !down) =>
+                {
+                    // The pointer move or cancellation just before it goes with it.
                     split = if i > 0
                         && matches!(
                             self.queue[i - 1],
@@ -209,9 +275,15 @@ impl TouchPointer {
                     };
                     break;
                 }
+                DeviceEvent::MouseButton(MouseButton::Left, down) => {
+                    changed = by_tick || *down;
+                    self.reported += u32::from(*down);
+                    self.held = *down;
+                }
                 _ => {}
             }
         }
+        self.changed = changed;
         out.extend(self.queue.drain(..split));
     }
 }

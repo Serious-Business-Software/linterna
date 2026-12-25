@@ -14932,3 +14932,16 @@ First failing test: `crates/game/tests/touches.rs` and `crates/runtime/tests/inp
 Results: the 621 `game` tests pass, 6 of them new, and the example in the documentation. `runtime`'s unit tests and its 44 input test files pass, 185 tests, 11 of them new. The rest of `runtime`'s tests were not run again, because the disk is nearly full and nothing they reach has changed. Clippy is clean for the workspace, and for `runtime` on wasm.
 
 Gate flags: none.
+
+### [PH-8] Every finger on a phone, with widgets, sheets and menus
+Plan: `TouchMode::Fingers` in the phone runner. `TouchPointer::with_fingers` is the pointer of `TouchMode::Pointer` that also keeps every finger's place, so both runners need only a line to feed it and a line to take a tick's fingers. The first finger is the pointer too. In this mode a press and the release after it, and the next press after that, each wait for a tick to have had the one before, not a frame. So a tick always knows whether the press it has is a widget's, and `RunnerUi::fingers` leaves that finger out until it lifts. A tap reaches the widget or the game, never both. The other fingers never press a widget. A canceled touch, focus loss, the background, the console and a rewind empty every place and forget a tap that no tick has had. So does a service's sheet, for as long as it is up. A finger still down stays out until it lifts. `Shell` cannot tell the runner about its own menus, so it remembers the places held when a menu closed into the game and hides each until that place is empty. The replay kept for the game inside has the hidden fingers left out as well.
+
+Old recordings: what `Shell` hides is hashed and serialized only while there is something hidden, which needs `Inputs::fingers`, so no older recording changes. The other touch modes release as they did.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_fingers.rs` and `crates/game/tests/shell_fingers.rs`. On the parent neither compiles: there is no `TouchMode::Fingers`.
+
+Results: all of `runtime`'s tests pass, 621 with 13 new. The 625 `game` tests pass, 4 of them new, with the 7 in the documentation, and so do the 169 `web` tests. Clippy is clean for the workspace, and for `runtime` on iOS, Android and wasm. The new tests play the parts of the runner that touches go through, not a window. Nothing has run on a phone. A phone must show that five fingers arrive together, and that system gestures cancel them.
+
+Gate flags: none.

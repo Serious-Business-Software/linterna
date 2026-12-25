@@ -78,6 +78,19 @@ pub struct Shell<G: Game> {
     /// The game's clips, so the menus can pause and stop them.
     #[serde(skip)]
     clips: video::Clips,
+    /// A bit for each place in `Inputs::fingers` held since a menu closed, which the game does not see until it lifts.
+    #[serde(skip_serializing_if = "no_places")]
+    hidden: u8,
+}
+
+fn no_places(places: &u8) -> bool {
+    *places == 0
+}
+
+/// A bit for each place with a finger in it.
+fn held_places(inputs: &Inputs) -> u8 {
+    let bit = |place: usize| u8::from(inputs.fingers[place].is_some()) << place;
+    (0..inputs.fingers.len()).map(bit).sum()
 }
 
 impl<G: Game> Clone for Shell<G> {
@@ -99,6 +112,7 @@ impl<G: Game> Clone for Shell<G> {
             run_inputs: self.run_inputs.clone(),
             history: self.history.clone(),
             clips: self.clips.clone(),
+            hidden: self.hidden,
         }
     }
 }
@@ -229,6 +243,7 @@ impl<G: Game> Shell<G> {
             run_inputs: InputLog::default(),
             history,
             clips: video::Clips::default(),
+            hidden: 0,
         }
     }
 
@@ -411,10 +426,14 @@ impl<G: Game> Game for Shell<G> {
             }
             ShellPhase::Playing => {
                 heard = true;
-                let inputs = Inputs {
+                let mut inputs = Inputs {
                     signal: state.mail.deliver(inputs.signal),
                     ..*inputs
                 };
+                state.hidden &= held_places(&inputs);
+                for (place, finger) in inputs.fingers.iter_mut().enumerate() {
+                    *finger = finger.filter(|_| state.hidden & (1 << place) == 0);
+                }
                 ctx.at_seed_tick(state.run_seed, state.inner_tick, |ctx| {
                     G::tick(&mut state.inner, &inputs, ctx)
                 });
@@ -453,6 +472,11 @@ impl<G: Game> Game for Shell<G> {
         if !heard {
             state.mail.hold(inputs.signal);
         }
+        if state.phase != ShellPhase::Playing {
+            state.hidden = 0;
+        } else if was != ShellPhase::Playing {
+            state.hidden = held_places(inputs);
+        }
         state.clips.follow(was, state.phase, ctx);
         state.previous = *inputs;
         state.history.push(*inputs);
@@ -482,6 +506,10 @@ impl<G: Game> Game for Shell<G> {
             state.previous.mouse.unwrap_or_default().buttons & mouse_buttons::LEFT,
         ));
         state.mail.hash_into(h);
+        // Only when there is one, so older recordings keep their hashes.
+        if state.hidden != 0 {
+            h.write_u32(u32::from(state.hidden));
+        }
         G::hash(&state.inner, h);
     }
 

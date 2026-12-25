@@ -200,6 +200,8 @@ mod session_edit;
 mod session_resume;
 #[path = "../shell_content.rs"]
 mod shell_content;
+#[path = "../shell_fingers.rs"]
+mod shell_fingers;
 #[path = "../shell_phases.rs"]
 mod shell_phases;
 #[path = "../shell_save_json.rs"]

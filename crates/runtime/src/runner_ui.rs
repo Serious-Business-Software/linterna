@@ -3,10 +3,10 @@
 
 mod sheet;
 
-use crate::input::{Capture, HostEvent};
+use crate::input::{Capture, HostEvent, TouchPointer};
 use crate::launch::{HostClock, LiveSession, ProfileStore};
 use crate::ui_feed::UiFeed;
-use game::{DrawList, Game, Inputs, UiTree, WidgetId};
+use game::{DrawList, Finger, Game, Inputs, UiTree, WidgetId, mouse_buttons};
 use std::collections::{BTreeMap, BTreeSet};
 use ui::a11y::{A11yAction, A11yNode, A11yTree, AnnouncementSpec, LiveEntry};
 
@@ -29,6 +29,8 @@ pub struct RunnerUi {
     sheet: Option<sheet::Shown>,
     /// A sheet opened or closed and the player still holds the button that did it.
     settling: bool,
+    /// Whether a widget has the pointer's press, as of the last tick.
+    pressed: bool,
 }
 
 impl RunnerUi {
@@ -43,6 +45,7 @@ impl RunnerUi {
             logged_errors: BTreeSet::new(),
             sheet: None,
             settling: false,
+            pressed: false,
         }
     }
 
@@ -113,6 +116,16 @@ impl RunnerUi {
         }
     }
 
+    /// The fingers on the screen for the tick this UI has just had, or none while a sheet has the player's input. The
+    /// finger that is the pointer is left out while a widget has it.
+    pub fn fingers(&self, pointer: &mut TouchPointer) -> [Option<Finger>; 5] {
+        if self.sheet.is_some() || self.settling {
+            pointer.drop_fingers();
+            return [None; 5];
+        }
+        pointer.take_fingers(self.pressed, |px| self.feed.screen_units(px))
+    }
+
     /// Builds the semantic accessibility tree for `state` and logs any new locale format errors once.
     pub fn a11y_tree<G: Game>(&mut self, state: &G::State, live: &[LiveEntry]) -> A11yTree {
         let tree = self.tree_of::<G>(state);
@@ -180,8 +193,14 @@ impl RunnerUi {
         } else {
             fed.pointer
         };
-        self.host
-            .resolve(&tree, &view, pointer, &fed.touches, &fed.text, inputs)
+        let left = |inputs: &Inputs| {
+            let held = inputs.mouse.map_or(0, |mouse| mouse.buttons);
+            held & mouse_buttons::LEFT != 0
+        };
+        let held = left(inputs);
+        let cues = (self.host).resolve(&tree, &view, pointer, &fed.touches, &fed.text, inputs);
+        self.pressed = held && !left(inputs);
+        cues
     }
 
     /// Moves presentation on by `dt_ms` for the state about to be drawn, and returns the capture to send to the

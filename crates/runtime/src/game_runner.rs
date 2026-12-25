@@ -439,6 +439,7 @@ impl<G: Game> GameRunner<G> {
         self.read_motion(elapsed_ns, clear_inputs || hold);
         self.ui.ingest(self.input.frame_events(), viewport);
         if clear_inputs {
+            self.pointer.drop_fingers();
             self.ui.clear_pointer();
         }
         // The UI reads text from the frame's events; what the shared state keeps for a captured field is not needed.
@@ -489,6 +490,7 @@ impl<G: Game> GameRunner<G> {
             }
             live.motion = self.motion.take();
             let cues = self.ui.tick_live(&mut self.live, &mut live);
+            live.fingers = self.ui.fingers(&mut self.pointer);
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
                 let started = Instant::now();
@@ -1766,7 +1768,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                         self.touch.contact(t.id, phase, px);
                         self.pointer.contact(t.id, phase, px);
                     }
-                    TouchMode::Pointer | TouchMode::PointerAndPinch => {
+                    TouchMode::Pointer | TouchMode::PointerAndPinch | TouchMode::Fingers => {
                         if let Some(gfx) = self.gfx.as_ref() {
                             self.pointer.set_scale(gfx.window.scale_factor() as f32);
                         }
@@ -2142,15 +2144,17 @@ fn play_configured<G: Game>(
         input,
         pointer: match G::TOUCH {
             TouchMode::PointerAndPinch => TouchPointer::with_pinch(),
+            TouchMode::Fingers => TouchPointer::with_fingers(),
             _ => TouchPointer::default(),
         },
         touch: {
             let mut touch = match G::TOUCH {
                 TouchMode::DualControls => TouchPad::dual([1280, 720]),
                 TouchMode::Pinball => TouchPad::pinball([720, 1280]),
-                TouchMode::Controls | TouchMode::Pointer | TouchMode::PointerAndPinch => {
-                    TouchPad::new([1280, 720])
-                }
+                TouchMode::Controls
+                | TouchMode::Pointer
+                | TouchMode::PointerAndPinch
+                | TouchMode::Fingers => TouchPad::new([1280, 720]),
             };
             if mobile && !G::TOUCH.is_pointer() {
                 touch.show();

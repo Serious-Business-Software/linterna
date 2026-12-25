@@ -13,6 +13,8 @@ struct Down {
     seen: bool,
     /// It lifted before any tick had it, so it stays for one.
     lifted: bool,
+    /// For a finger that is also the pointer: which of the pointer's presses is its own, counted from 1.
+    press: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -59,8 +61,17 @@ impl FingerPlaces {
                     px,
                     seen: false,
                     lifted: false,
+                    press: None,
                 });
             }
+        }
+    }
+
+    /// Says that finger `id`, which has just landed, is the pointer too, with its press number `press`.
+    pub(super) fn point(&mut self, id: ContactId, press: u32) {
+        let fingers = self.places.iter_mut().filter_map(|p| p.finger.as_mut());
+        for finger in fingers.filter(|f| f.id == id && !f.lifted) {
+            finger.press = Some(press);
         }
     }
 
@@ -72,8 +83,26 @@ impl FingerPlaces {
 
     /// One tick's fingers. `to_screen` turns window pixels into screen space.
     pub fn take(&mut self, to_screen: impl Fn([f32; 2]) -> [i16; 2]) -> [Option<Finger>; 5] {
+        self.take_after(0, false, to_screen)
+    }
+
+    /// As [`FingerPlaces::take`], when the pointer has reported `presses` presses. A finger whose own press is still to
+    /// come waits for it, and the one whose press was the last is left out until it lifts if a `widget` has it.
+    pub(super) fn take_after(
+        &mut self,
+        presses: u32,
+        widget: bool,
+        to_screen: impl Fn([f32; 2]) -> [i16; 2],
+    ) -> [Option<Finger>; 5] {
         self.places.each_mut().map(|place| {
+            let press = place.finger.as_ref().and_then(|finger| finger.press);
+            if widget && press == Some(presses) {
+                place.empty();
+            }
             if std::mem::take(&mut place.left) {
+                return None;
+            }
+            if press.is_some_and(|press| press > presses) {
                 return None;
             }
             let finger = place.finger.as_mut()?;

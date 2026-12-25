@@ -146,6 +146,15 @@ impl UiFeed {
         }
     }
 
+    /// A drawable pixel in whole virtual screen pixels, as `Inputs::fingers` has them.
+    pub(crate) fn screen_units(&self, px: [f32; 2]) -> [i16; 2] {
+        let pos = self.project(px).unwrap_or_default();
+        [pos.x, pos.y].map(|v| {
+            let units = v.raw() >> 16;
+            units.clamp(i16::MIN.into(), i16::MAX.into()) as i16
+        })
+    }
+
     /// A drawable pixel in Q16 virtual screen pixels through the letterbox, floored to a raw unit; a pixel in the
     /// bars lands outside the virtual screen.
     pub(crate) fn project(&self, px: [f32; 2]) -> Option<Vec2Fx> {

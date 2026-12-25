@@ -104,12 +104,19 @@ pub enum TouchMode {
     /// pointer between them, for maps and boards that zoom. A second finger ends the first one's press, so a game
     /// where a thumb may rest on the screen should use `Pointer`.
     PointerAndPinch,
+    /// As [`TouchMode::Pointer`], and every finger, up to five, is in [`Inputs::fingers`](crate::Inputs::fingers), for
+    /// games played with two thumbs. The first finger is in both, except while it holds a widget. The others never
+    /// press a widget: a game draws its own buttons for them and asks [`Touches`](crate::touches::Touches).
+    Fingers,
 }
 
 impl TouchMode {
     /// Whether a finger is the mouse pointer in this mode and no controls are drawn or pressed.
     pub const fn is_pointer(self) -> bool {
-        matches!(self, TouchMode::Pointer | TouchMode::PointerAndPinch)
+        matches!(
+            self,
+            TouchMode::Pointer | TouchMode::PointerAndPinch | TouchMode::Fingers
+        )
     }
 }
 
