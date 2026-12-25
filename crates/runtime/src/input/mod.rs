@@ -28,6 +28,7 @@ mod text;
 mod touch;
 mod touch_pad;
 mod touch_pointer;
+mod touch_saved;
 
 pub use android_haptics::*;
 pub use android_motion::*;
@@ -54,3 +55,4 @@ pub use text::*;
 pub use touch::*;
 pub use touch_pad::*;
 pub use touch_pointer::*;
+pub use touch_saved::*;

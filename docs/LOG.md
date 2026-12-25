@@ -15074,3 +15074,14 @@ First failing test: `crates/runtime/tests/input_touch_pad_adjusted.rs`: on the p
 Results: `cargo test -p runtime --test input_touch_pad_adjusted` passed 5 tests. One compares the pad with a copy of the fixed rules at every ninth pixel of four screens with bars, for all three pads. The older pad tests pass unchanged, 15.
 
 Gate flags: none.
+
+### [TC-4] A touch layout is saved as a document of its own
+Plan: write a `TouchLayout` as a small JSON document and read it back, keeping every part that can be read, and a `TouchStore` for where a host keeps it, with `TouchFile` (`touch.json` in the game's data folder) as the first. It is not part of the `ControlsSettings` document: that one is shared by every game of a site and drops what it does not understand when it is saved, so an older engine would delete the layout and a layout could delete a key binding. No runner uses it yet.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_touch_saved.rs` (it does not compile on the parent, E0432: there is no `TouchFile`).
+
+Results: `cargo test -p runtime --test input_touch_saved` passed 7 tests.
+
+Gate flags: none.
