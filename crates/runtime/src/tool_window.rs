@@ -58,6 +58,12 @@ pub struct ToolWindow<G: Game> {
     /// F7 presses since the last frame, each with whether Shift was down, and whether Shift is.
     keys: Vec<bool>,
     shift: bool,
+    /// Escape, where no tool takes it, closes the window.
+    escape_quits: bool,
+    /// The window's close button, or that Escape, was pressed.
+    quit: bool,
+    /// The console opened, and gets the releases of what is held.
+    let_go: bool,
     /// The number of the last [`Post::Load`] or [`Post::List`], and whether its letter is still wanted.
     asked: (u32, bool),
     /// A closed tool's [`LiveSession::before_edits`] goes once nothing runs again.
@@ -82,6 +88,9 @@ impl<G: Game> ToolWindow<G> {
             next: None,
             keys: Vec::new(),
             shift: false,
+            escape_quits: false,
+            quit: false,
+            let_go: false,
             asked: (0, false),
             forget: false,
             held: Held::default(),
@@ -103,6 +112,28 @@ impl<G: Game> ToolWindow<G> {
 
     pub fn list(&self) -> Option<&ToolList> {
         self.list.as_ref()
+    }
+
+    /// Whether a tool or the list is up. A locked pointer is then released, and the window leaves Escape to
+    /// [`ToolWindow::frame`], which sees whether it was meant for them.
+    pub fn is_open(&self) -> bool {
+        self.open.is_some() || self.list.is_some()
+    }
+
+    /// Whether key presses are for the tools, so that no other key of the engine takes them.
+    pub fn has_keys(&self) -> bool {
+        let panel = self.panel();
+        self.list.is_some() || panel.is_some_and(|panel| panel.has_keys() || panel.is_typing())
+    }
+
+    /// Whether Escape would now close the window, as no text of the game's is being typed.
+    pub fn set_escape_quits(&mut self, quits: bool) {
+        self.escape_quits = quits;
+    }
+
+    /// Lets go of all that is held, as the console has opened and takes its release.
+    pub fn let_go(&mut self) {
+        self.let_go = true;
     }
 
     /// Whether Shift is held, from the window's modifier state.
@@ -130,8 +161,14 @@ impl<G: Game> ToolWindow<G> {
         viewport: [u32; 2],
         mut now: impl FnMut() -> Duration,
     ) -> WindowFrame {
-        self.track(events, viewport);
+        let lost = HostEvent::Device(D::Focus(false));
         let mut seen = events.to_vec();
+        let let_go = std::mem::take(&mut self.let_go);
+        if let_go {
+            seen.insert(0, lost.clone());
+            self.held = Held::default();
+        }
+        self.track(&seen, viewport);
         if let Some(list) = &mut self.list {
             let (events, pick) = list.route(seen, viewport);
             seen = events;
@@ -142,7 +179,7 @@ impl<G: Game> ToolWindow<G> {
                 }
             }
         } else if let Some(open) = &mut self.open {
-            let frame = open.panel.frame(live, events, viewport, &mut now);
+            let frame = open.panel.frame(live, &seen, viewport, &mut now);
             seen = frame.events;
             self.frame.retuned |= frame.retuned;
             self.does(live, watch.as_deref_mut(), frame.asks);
@@ -150,7 +187,18 @@ impl<G: Game> ToolWindow<G> {
             // What Discard began goes on without the panel.
             live.advance_rerun(&mut now);
         }
+        if let_go && let Some(i) = seen.iter().position(|event| *event == lost) {
+            seen.remove(i);
+        }
+        let escape = HostEvent::Device(D::Key(KeyCode::Escape, true));
+        if self.escape_quits && seen.contains(&escape) {
+            seen.retain(|event| *event != escape);
+            self.quit = true;
+        }
         let watch = watch.as_deref();
+        if std::mem::take(&mut self.quit) {
+            self.want(live, watch, Next::Quit);
+        }
         for shift in std::mem::take(&mut self.keys) {
             self.pressed(live, watch, shift);
         }

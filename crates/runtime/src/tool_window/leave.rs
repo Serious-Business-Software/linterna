@@ -5,7 +5,7 @@ use super::{Open, ToolWindow};
 use crate::config::ConfigWatch;
 use crate::launch::{HostClock, LiveSession, ProfileStore};
 use crate::tool_panel::{Ask, OpenError, ToolPanel};
-use game::Game;
+use game::{DrawList, Game, ScreenSetup};
 use tools::{PrefsWatch, Report, Status, Tool};
 
 /// A tool to open. `asked` when an agent waits to hear of it.
@@ -19,6 +19,7 @@ pub(super) struct Offer {
 pub(super) enum Next {
     Close { asked: bool },
     Open(Offer),
+    Quit,
 }
 
 impl<G: Game> ToolWindow<G> {
@@ -99,12 +100,14 @@ impl<G: Game> ToolWindow<G> {
         }
         let next = self.next.take().unwrap_or(Next::Close { asked: false });
         self.close(matches!(next, Next::Close { asked: true }));
-        if let Next::Open(offer) = next {
+        match next {
+            Next::Close { .. } => {}
+            Next::Quit => self.frame.quit = true,
             // Closing the other may have changed the config it opens on.
-            match self.panel_for(live, watch, &offer.tool) {
+            Next::Open(offer) => match self.panel_for(live, watch, &offer.tool) {
                 Ok(panel) => self.place(offer, panel),
                 Err(why) => self.refuse(&offer, &why.to_string()),
-            }
+            },
         }
     }
 
@@ -122,6 +125,65 @@ impl<G: Game> ToolWindow<G> {
             false => Post::Tell(report),
         });
         self.forget = true;
+    }
+
+    /// The window's close button. `true` when it may close at once; otherwise a later frame has
+    /// [`super::WindowFrame::quit`].
+    pub fn ask_quit(&mut self) -> bool {
+        self.quit = self.open.is_some();
+        !self.quit
+    }
+
+    /// The window is closing, and with it what is open: unapplied edits are dropped.
+    pub fn finish(mut self) {
+        self.stay("the window closed");
+        self.close(false);
+        self.mail.end();
+    }
+
+    /// A loaded save took the session's place, with a config of its own.
+    pub fn save_loaded<S: ProfileStore, C: HostClock>(
+        &mut self,
+        live: &mut LiveSession<G, S, C>,
+        watch: Option<&ConfigWatch>,
+    ) {
+        if let Some(open) = &mut self.open
+            && open.panel.save_loaded()
+        {
+            self.leave(live, watch);
+        }
+    }
+
+    /// Takes in a change to the config file in place of the restart it would make (rule 12). `false` with no tool
+    /// open.
+    pub fn poll_file<S: ProfileStore, C: HostClock>(
+        &mut self,
+        live: &mut LiveSession<G, S, C>,
+        watch: &mut ConfigWatch,
+    ) -> bool {
+        let panel = self.open.as_mut().map(|open| &mut open.panel);
+        panel.map(|panel| panel.poll_file(live, watch)).is_some()
+    }
+
+    /// Appends what is open to `out`, a copy of the frame's list, after everything else (rule 22). Never into a
+    /// capture.
+    pub fn draw(&mut self, out: &mut DrawList) {
+        if let Some(open) = &mut self.open {
+            open.panel.draw(out);
+        } else if let Some(list) = &self.list {
+            list.draw(out);
+        }
+    }
+
+    /// Follows the window's screen, as it is placed on the drawable.
+    pub fn set_screen(&mut self, setup: ScreenSetup) {
+        self.setup = setup;
+        if let Some(open) = &mut self.open {
+            open.panel.set_screen(setup);
+        }
+        if let Some(list) = &mut self.list {
+            list.set_screen(setup);
+        }
     }
 
     /// What waited does not happen, and an agent that asked for it hears `why`.

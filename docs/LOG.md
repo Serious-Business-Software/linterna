@@ -14573,3 +14573,14 @@ First failing test: `crates/runtime/tests/tool_window_keys.rs` (`f7_lists_the_to
 Results: `cargo test -p runtime --locked` (550 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 193 lines.
 
 Gate flags: none.
+
+### [OT-5l] Closing the window, a loaded save and the console with a tool open
+Plan: the rest of what a window does with an open tool, still without a window (on-demand tools contract, rules 9, 12 and 22). The close button, and Escape where no tool takes it and it would quit, wait for the answer about unapplied edits; with nothing open the window closes at once. A loaded save closes the tool after offering them. The panel takes changes to the config file in place of the restart. When the console opens it gets the releases of what is held, so a drag ends there and a key kept for the game is dropped. A window that ends tells the agent and drops the edits.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_window_quit.rs` (`the_close_button_waits_for_unapplied_edits_only`), which failed on the parent with E0599.
+
+Results: `cargo test -p runtime --locked` (558 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 122 lines.
+
+Gate flags: none.
