@@ -14763,3 +14763,14 @@ Hypothesis: none.
 Results: captures of `arena_3d` with a pitch of 40 and of -40 showed the underside of the floor and the room from above. A trial `docs snapshot` of these pages into a copy of the website passed with no problems.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [R13-1] Model textures have smaller versions for far surfaces
+Plan: a model's textures get a full chain of half-size versions when they are uploaded, sampled with blending between sizes and 8 times anisotropy. Colour is averaged in linear light, normals are kept at length one, and a texture whose alpha is used weighs each texel by its alpha. From Antigravity's 82d860dd. The review added the alpha weights: clear texels had tinted the edges of cut-outs.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_texture_mipmaps.rs`.
+
+Results: `cargo test -p render --features d3 d3_` passed.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_texture_mipmaps.rs` (it uses `#![cfg(feature = "d3")]`).

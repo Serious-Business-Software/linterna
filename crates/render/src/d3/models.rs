@@ -70,29 +70,131 @@ pub struct ModelCache3d {
     entries: HashMap<(usize, u16), Option<CachedModel3d>>,
 }
 
+fn linear_to_srgb_u8(v: f32) -> u8 {
+    let c = v.clamp(0.0, 1.0);
+    let s = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+/// How a texture's texels are averaged into its smaller versions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum MipKind {
+    /// Colour, averaged in linear light.
+    Color,
+    /// Colour whose alpha is used, so clear texels do not tint the edges.
+    CutOut,
+    /// Plain numbers, such as roughness.
+    Linear,
+    /// Directions, kept at length one.
+    Normal,
+}
+
+/// The next smaller version of a texture: each texel is the average of a 2 by 2 block.
+fn half_size(src: &[u8], w: u32, h: u32, kind: MipKind) -> (u32, u32, Vec<u8>) {
+    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+    let mut dst = Vec::with_capacity((nw * nh * 4) as usize);
+    let byte = |v: f32| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+    for y in 0..nh {
+        for x in 0..nw {
+            let block = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| {
+                let (cx, cy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                let i = ((cy * w + cx) * 4) as usize;
+                [src[i], src[i + 1], src[i + 2], src[i + 3]]
+            });
+            let alpha: u32 = block.iter().map(|t| u32::from(t[3])).sum();
+            let mean = |c: usize| {
+                let sum: u32 = block.iter().map(|t| u32::from(t[c])).sum();
+                ((sum + 2) / 4) as u8
+            };
+            let rgb = match kind {
+                MipKind::Linear => [0, 1, 2].map(mean),
+                MipKind::Normal => {
+                    let n = [0, 1, 2].map(|c| {
+                        let sum: f32 = block.iter().map(|t| f32::from(t[c])).sum();
+                        sum / 510.0 - 1.0
+                    });
+                    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                    if len > 1e-5 {
+                        n.map(|v| byte(v / len * 0.5 + 0.5))
+                    } else {
+                        [128, 128, 255]
+                    }
+                }
+                MipKind::Color | MipKind::CutOut => {
+                    let weigh = kind == MipKind::CutOut && alpha > 0;
+                    [0, 1, 2].map(|c| {
+                        let part = |t: &[u8; 4]| {
+                            let share = if weigh {
+                                f32::from(t[3]) / alpha as f32
+                            } else {
+                                0.25
+                            };
+                            srgb_to_linear(t[c]) * share
+                        };
+                        linear_to_srgb_u8(block.iter().map(part).sum())
+                    })
+                }
+            };
+            dst.extend_from_slice(&[rgb[0], rgb[1], rgb[2], mean(3)]);
+        }
+    }
+    (nw, nh, dst)
+}
+
 pub fn upload_tex_2d(gpu: &Gpu, w: u32, h: u32, rgba: &[u8], fmt: TextureFormat) -> TextureView {
+    upload_mipped(gpu, [w, h], rgba, fmt, MipKind::Linear)
+}
+
+fn upload_mipped(
+    gpu: &Gpu,
+    [w, h]: [u32; 2],
+    rgba: &[u8],
+    fmt: TextureFormat,
+    kind: MipKind,
+) -> TextureView {
+    let (base_w, base_h) = (w.max(1), h.max(1));
+    let mip_level_count = base_w.max(base_h).ilog2() + 1;
     let size = wgpu::Extent3d {
-        width: w.max(1),
-        height: h.max(1),
+        width: base_w,
+        height: base_h,
         depth_or_array_layers: 1,
     };
     let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("d3_model_tex"),
         size,
-        mip_level_count: 1,
+        mip_level_count,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: fmt,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let layout = wgpu::TexelCopyBufferLayout {
-        offset: 0,
-        bytes_per_row: Some(4 * w.max(1)),
-        rows_per_image: Some(h.max(1)),
-    };
-    gpu.queue
-        .write_texture(tex.as_image_copy(), rgba, layout, size);
+    let (mut cur_w, mut cur_h) = (base_w, base_h);
+    let mut cur_owned: Option<Vec<u8>> = None;
+    for level in 0..mip_level_count {
+        let data = cur_owned.as_deref().unwrap_or(rgba);
+        let mip_size = wgpu::Extent3d {
+            width: cur_w,
+            height: cur_h,
+            depth_or_array_layers: 1,
+        };
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * cur_w),
+            rows_per_image: Some(cur_h),
+        };
+        let mut copy = tex.as_image_copy();
+        copy.mip_level = level;
+        gpu.queue.write_texture(copy, data, layout, mip_size);
+        if level + 1 < mip_level_count {
+            let (nw, nh, next) = half_size(data, cur_w, cur_h, kind);
+            (cur_w, cur_h, cur_owned) = (nw, nh, Some(next));
+        }
+    }
     tex.create_view(&Default::default())
 }
 
@@ -190,6 +292,8 @@ impl ModelPipelines {
             address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 8,
             ..Default::default()
         });
         let default_mat_group = make_mat_group(dev, &mat_layout, [&default_white; 5], &sampler);
@@ -252,34 +356,41 @@ fn gpu_buf(dev: &wgpu::Device, contents: &[u8], usage: Usages) -> Buffer {
 
 fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedModel3d {
     let dev = &gpu.device;
-    let mut tex_views: HashMap<(u32, bool), TextureView> = HashMap::new();
-    let mut tex_for = |idx: Option<u32>, srgb: bool| -> Option<TextureView> {
+    let mut tex_views: HashMap<(u32, MipKind), TextureView> = HashMap::new();
+    let mut tex_for = |idx: Option<u32>, kind: MipKind| -> Option<TextureView> {
         let i = idx?;
-        if let Some(v) = tex_views.get(&(i, srgb)) {
+        if let Some(v) = tex_views.get(&(i, kind)) {
             return Some(v.clone());
         }
         let t = m.textures.get(i as usize)?;
-        let fmt = if srgb {
+        let fmt = if matches!(kind, MipKind::Color | MipKind::CutOut) {
             TextureFormat::Rgba8UnormSrgb
         } else {
             TextureFormat::Rgba8Unorm
         };
-        let v = upload_tex_2d(gpu, t.width, t.height, &t.rgba, fmt);
-        tex_views.insert((i, srgb), v.clone());
+        let v = upload_mipped(gpu, [t.width, t.height], &t.rgba, fmt, kind);
+        tex_views.insert((i, kind), v.clone());
         Some(v)
     };
     let materials = m
         .materials
         .iter()
         .map(|mat| {
-            let bc =
-                tex_for(mat.base_color_tex, true).unwrap_or_else(|| pipes.default_white.clone());
-            let nm = tex_for(mat.normal_tex, false).unwrap_or_else(|| pipes.default_normal.clone());
-            let mr = tex_for(mat.metallic_roughness_tex, false)
+            let base_kind = if mat.alpha_mode == AlphaMode3d::Opaque {
+                MipKind::Color
+            } else {
+                MipKind::CutOut
+            };
+            let bc = tex_for(mat.base_color_tex, base_kind)
                 .unwrap_or_else(|| pipes.default_white.clone());
-            let ao =
-                tex_for(mat.occlusion_tex, false).unwrap_or_else(|| pipes.default_white.clone());
-            let em = tex_for(mat.emissive_tex, true).unwrap_or_else(|| pipes.default_white.clone());
+            let nm = tex_for(mat.normal_tex, MipKind::Normal)
+                .unwrap_or_else(|| pipes.default_normal.clone());
+            let mr = tex_for(mat.metallic_roughness_tex, MipKind::Linear)
+                .unwrap_or_else(|| pipes.default_white.clone());
+            let ao = tex_for(mat.occlusion_tex, MipKind::Linear)
+                .unwrap_or_else(|| pipes.default_white.clone());
+            let em = tex_for(mat.emissive_tex, MipKind::Color)
+                .unwrap_or_else(|| pipes.default_white.clone());
             let bind_group = make_mat_group(
                 dev,
                 &pipes.mat_layout,
