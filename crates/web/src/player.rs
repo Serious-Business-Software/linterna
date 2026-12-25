@@ -13,7 +13,7 @@ use crate::text::{FieldListeners, FieldQueue};
 use crate::touch::CanvasTouch;
 use audio::{AudioBackend, AudioPlayer};
 use game::d3::{DrawList3d, PointerMode3d};
-use game::platform::Platform;
+use game::platform::{Platform, TouchMode};
 use game::progress::{DrawCtx, Record};
 use game::{DrawList, Game};
 use render::plan::{listener_camera_in, pointer_camera};
@@ -274,7 +274,8 @@ impl<G: Game> Player<G> {
             }
         }
         if let Some(touch) = self.touch.as_ref() {
-            if suppress_controls {
+            // No tick takes the fingers of a paused page, and what was tapped then must not play afterwards.
+            if suppress_controls || (G::TOUCH == TouchMode::Fingers && crate::paused()) {
                 touch.cancel();
                 self.look_touch = None;
             }
@@ -669,6 +670,9 @@ impl<G: Game> Player<G> {
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
             inputs.motion = self.motion.take();
             let cues = self.ui.tick_live(&mut self.live, &mut inputs);
+            if let Some(touch) = self.touch.as_ref() {
+                inputs.fingers = touch.fingers(&self.ui);
+            }
             let tick = self.live.session().tick_index();
             let Some(inputs) = self.moment.input(tick, inputs) else {
                 break;

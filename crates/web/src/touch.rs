@@ -8,6 +8,7 @@ use runtime::input::{
     CanvasMetrics, ContactId, DeviceEvent, HostEvent, TouchCapture, TouchPhase, TouchPointer,
     TouchReport,
 };
+use runtime::runner_ui::RunnerUi;
 
 /// One changed browser touch: its DOM identifier and client (page) position in CSS pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +84,22 @@ impl TouchQueue {
         };
         queue.set_metrics(metrics);
         queue
+    }
+
+    /// As [`TouchQueue::pointer`] for a game that sets `TouchMode::Fingers`: every finger is in [`TouchQueue::fingers`]
+    /// too, and the pointer's presses and releases wait for ticks.
+    pub fn with_fingers(metrics: CanvasMetrics) -> Self {
+        Self {
+            pointer: Some(TouchPointer::with_fingers()),
+            ..Self::new(metrics)
+        }
+    }
+
+    /// The fingers for the tick `ui` has just had ([`RunnerUi::fingers`]), none in any other touch mode.
+    pub fn fingers(&mut self, ui: &RunnerUi) -> [Option<game::Finger>; 5] {
+        self.pointer
+            .as_mut()
+            .map_or([None; 5], |pointer| ui.fingers(pointer))
     }
 
     /// Hands the events a capture produced to the pointer, or queues them as touch events.

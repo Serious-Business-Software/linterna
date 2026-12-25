@@ -88,6 +88,8 @@ mod web_aria_mirror_diff_and_live;
 mod web_audio_unlock;
 #[path = "../web_build_resolves_like_desktop.rs"]
 mod web_build_resolves_like_desktop;
+#[path = "../web_fingers.rs"]
+mod web_fingers;
 #[path = "../web_game_entry_a11y.rs"]
 mod web_game_entry_a11y;
 #[path = "../web_game_entry_theme.rs"]

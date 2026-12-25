@@ -3,8 +3,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use game::Finger;
 use game::platform::TouchMode;
 use runtime::input::{CanvasMetrics, ContactId, HostEvent};
+use runtime::runner_ui::RunnerUi;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::closure::Closure;
@@ -55,6 +57,7 @@ impl CanvasTouch {
         let queue = match mode {
             TouchMode::Pointer => TouchQueue::pointer(metrics(canvas)),
             TouchMode::PointerAndPinch => TouchQueue::pinch(metrics(canvas)),
+            TouchMode::Fingers => TouchQueue::with_fingers(metrics(canvas)),
             _ => TouchQueue::new(metrics(canvas)),
         };
         if mode.is_pointer() {
@@ -105,6 +108,11 @@ impl CanvasTouch {
     /// Moves the queued host events into `out` in delivery order.
     pub fn drain(&self, out: &mut Vec<HostEvent>) {
         self.queue.borrow_mut().drain(out);
+    }
+
+    /// The fingers for the tick `ui` has just had.
+    pub fn fingers(&self, ui: &RunnerUi) -> [Option<Finger>; 5] {
+        self.queue.borrow_mut().fingers(ui)
     }
 
     /// Cancels every live contact, for example when the page is hidden.

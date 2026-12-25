@@ -14945,3 +14945,14 @@ First failing test: `crates/runtime/tests/input_fingers.rs` and `crates/game/tes
 Results: all of `runtime`'s tests pass, 621 with 13 new. The 625 `game` tests pass, 4 of them new, with the 7 in the documentation, and so do the 169 `web` tests. Clippy is clean for the workspace, and for `runtime` on iOS, Android and wasm. The new tests play the parts of the runner that touches go through, not a window. Nothing has run on a phone. A phone must show that five fingers arrive together, and that system gestures cancel them.
 
 Gate flags: none.
+
+### [PH-9] Every finger in a phone's browser
+Plan: `TouchMode::Fingers` in the browser player, on the pointer that PH-8 made. `TouchQueue::with_fingers` feeds it the canvas's touches, and the player takes each tick's fingers right after the UI has had the tick, as the phone runner does. The canvas takes `touch-action: none` and a hidden page cancels every touch, because `TouchMode::is_pointer` is true for this mode. A paused page (`set_paused`) lets go of every finger too: presses wait for a tick in this mode, so taps on a paused page would otherwise all play once it goes on. The other touch modes do as they did there.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_fingers.rs`. On the parent it does not compile: there is no `TouchQueue::with_fingers`.
+
+Results: the 174 `web` tests pass, 5 of them new. Clippy is clean for the workspace, and for `web` on wasm except for the needless `return` in `player.rs` that was there before. A throwaway game was also played in headless Chrome with made-up touch events on its canvas: two fingers at once, a move, a lift, a tap on a widget, a tap beside it, a second finger on the widget, a cancel, a hidden page and taps while paused all gave the right fingers, clicks and UI actions. The pause has no test in the suite, only that run. No part of this has run on a phone.
+
+Gate flags: none.
