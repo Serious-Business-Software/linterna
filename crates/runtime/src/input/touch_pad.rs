@@ -11,7 +11,7 @@
 use fixed::{Fx, Vec2Fx, WorldPos};
 use game::platform::TouchMode;
 use game::touch_controls::{TouchControl, TouchControls, TouchLayout, TouchSpot};
-use game::{Color, DrawItem, DrawList, FillShape, Rgba, Space};
+use game::{Color, DrawItem, DrawList, FillShape, Rgba, Screen, ScreenView, Space};
 
 use super::{ContactId, DeviceEvent, KeyCode, TouchPhase};
 
@@ -188,8 +188,28 @@ impl TouchPad {
             PadLayout::Dual => TouchMode::DualControls,
             PadLayout::Pinball => TouchMode::Pinball,
         };
-        let view = self.screen.place(self.viewport).view;
-        TouchControls::resolve(mode, self.screen.screen.size, view, &self.adjusted)
+        TouchControls::resolve(mode, self.screen.screen.size, self.view(), &self.adjusted)
+    }
+
+    pub(super) fn screen(&self) -> Screen {
+        self.screen.screen
+    }
+
+    /// What the drawable shows of the screen.
+    pub(super) fn view(&self) -> ScreenView {
+        self.screen.place(self.viewport).view
+    }
+
+    /// Whether finger `id` holds the button that opens the adjusting screen: Start, or Pause where there is one.
+    pub(super) fn opens_adjusting(&self, id: ContactId) -> bool {
+        let key = match self.layout {
+            PadLayout::Classic => START,
+            PadLayout::Dual | PadLayout::Pinball => PAUSE,
+        };
+        let held = |(finger, role): &(ContactId, Role)| {
+            *finger == id && matches!(role, Role::Button(k) if *k == key)
+        };
+        self.contacts.iter().any(held)
     }
 
     /// Lifts every finger, for example when the app is sent to the background.
@@ -414,7 +434,7 @@ impl TouchPad {
     }
 
     /// Drawable pixels to virtual screen units. Points in the bars land outside the screen.
-    fn to_screen(&self, px: [f32; 2]) -> [f32; 2] {
+    pub(super) fn to_screen(&self, px: [f32; 2]) -> [f32; 2] {
         let [left, top, width, height] = self.screen.place(self.viewport).rect.map(|n| n as f32);
         let [fw, fh] = self.screen.screen.size.map(f32::from);
         if width <= 0. || height <= 0. {

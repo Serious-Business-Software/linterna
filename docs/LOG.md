@@ -15118,3 +15118,14 @@ First failing test: `crates/game/tests/touch_adjust_api.rs` (it does not compile
 Results: `cargo test -p game --test game_tests` passed 612 tests, 3 of them new.
 
 Gate flags: none.
+
+### [TC-8] The pad, the saved layout and the adjusting screen together
+Plan: add `TouchDesk`, what a host needs for the touch controls: it feeds the pad, reads the saved layout, opens the adjusting screen when Start (`Controls`) or Pause (`DualControls`, `Pinball`) is held alone for two seconds or the game asks, and saves on Done and when the app leaves the foreground. `holds_off` tells the host when the game must get no input. A finger that was down when the screen opened or closed does nothing until it lifts. No runner uses it yet.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/touch_desk.rs` (it does not compile on the parent, E0432: there is no `TouchDesk`).
+
+Results: `cargo test -p runtime --test touch_desk` passed 10 tests.
+
+Gate flags: none.
