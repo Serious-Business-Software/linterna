@@ -151,6 +151,7 @@ A join code is the only key to a room: anyone with it can join until the match s
 - A match ends when another member's link has been down for 10 seconds, so a player who leaves ends it for the others. There is no drop-in, rejoin or spectator.
 - There are no game sounds online yet.
 - Online play does not carry content packs: a match runs without them.
+- Online play does not carry a phone's motion or fingers: `Inputs::motion` is `None` and `Inputs::fingers` is empty in a match.
 - The relay carries no game state and keeps nothing after a room expires, but its host machine sees every join code, display name, game name and relayed byte.
 
 Next, [The relay protocol and the Cloudflare adapter](../cloud/netplay-relay.md) describes the protocol a relay speaks, and [Testing](testing.md) covers the determinism tests that `sync_test` belongs beside.

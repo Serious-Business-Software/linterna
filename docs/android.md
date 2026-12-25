@@ -61,8 +61,12 @@ cargo xtask screenshots <package> --play-store
 
 Screenshots are written to `dist/play-store/<Name>/` for phone (`1080x1920`), 7-inch tablet (`1200x1920`), and 10-inch tablet (`1600x2560`).
 
+## Motion and haptics
+
+The motion sensors (`Game::MOTION`, `Inputs::motion`) and the named haptics (`ctx.haptic`) live in the generated `MainActivity`. A project generated before they existed still builds, but has no motion and gives a plain vibration for every haptic, so generate it again with `cargo xtask android <package> --gradle`. No new permission is needed. The Kotlin has not been compiled on the engine's machines, which have no Gradle or Kotlin compiler, and nothing has been tried on a device or an emulator. `cargo xtask android samples --run` installs an app to check a phone with.
+
 ## Architecture
 
-- `crates/android_native`: the Android native bridge crate (`#![cfg(target_os = "android")]`, `#![deny(unsafe_op_in_unsafe_fn)]`) handling `GameActivity` bootstrap, logcat output & panic hook, app-private `internal_data_dir()`, JNI callbacks (`WindowInsetsCompat` display cutouts, audio route/focus events, gamepad snapshots), haptics (`vibrate`), and JVM time zone offset.
+- `crates/android_native`: the Android native bridge crate (`#![cfg(target_os = "android")]`, `#![deny(unsafe_op_in_unsafe_fn)]`) handling `GameActivity` bootstrap, logcat output & panic hook, app-private `internal_data_dir()`, JNI callbacks (`WindowInsetsCompat` display cutouts, audio route/focus events, gamepad snapshots), haptics (`vibrate` and `haptic`), motion sensors, and JVM time zone offset.
 - `crates/runtime`: tears down the `wgpu::Surface` in `suspended()` before Android destroys the `ANativeWindow` and recreates it in `resumed()` while preserving `LiveSession` state; maps Android Back to Escape; routes gamepads, audio session events, haptics, and cutout insets.
 - `crates/devtools`: `android` and `android_gradle` generate the `GameActivity` Gradle project (`minSdk = 26`, `targetSdk = 36`, R8 minification, adaptive icons) and run Gradle + `adb`.

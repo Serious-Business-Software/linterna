@@ -78,17 +78,20 @@ This draws the game's scenes headlessly, with no emulator, at the sizes Google P
 The window, rendering and input are the same runner as on iOS, with these differences in the details:
 
 - **Rendering.** The game draws through wgpu, which uses Vulkan on Android. When the device reports less than the usual limits, the engine falls back to WebGL2-level limits, and the render plan uses its `Reduced` quality (hard shadows only). When the app goes to the background Android destroys the window, so the engine drops its graphics and builds them again on return while the game's state is kept.
-- **Touch.** The same four [touch modes](../build/touch-modes.md) as on iOS.
+- **Touch.** The same [touch modes](../build/touch-modes.md) as on iOS.
 - **Back.** The Back button or gesture is sent as Escape. The shell treats it as Back.
 - **Safe area.** The display cutout and system bars are read each frame, so `Platform::safe_area` and `DrawCtx::screen` move the HUD clear of them, as on iOS.
 - **Background and return.** The app steps one last tick with `buttons::BACKGROUNDED`, and the first tick after it comes back carries `buttons::RESUMED`, as on iOS.
 - **Audio.** Sound goes through the same audio player as the other platforms. The engine follows audio focus and route events (a headset unplugged pauses sound) through the same session policy as iOS.
-- **Gamepads and haptics.** Pads are polled from Android's input and reported as ordinary pads, and a rumble for player one that no pad takes becomes a phone vibration.
+- **Gamepads and haptics.** Pads are polled from Android's input and reported as ordinary pads, and a rumble for player one that no pad takes becomes a phone vibration. The engine cannot rumble a pad that is connected to the phone, so the phone vibrates there too. `ctx.haptic` plays one of Android's built-in effects from Android 10 (API 29), and a timed vibration on Android 8 and 9 and where the phone says it has no such effect.
+- **Motion.** For a game with `Game::MOTION` the generated activity listens to the gravity, linear acceleration and gyroscope sensors while it is in front, or to the accelerometer where the phone lacks one of the first two. No permission is needed. See [Tilt, shake and haptics](../build/motion-and-haptics.md).
+- **Projects from an earlier engine.** Motion and named haptics live in the generated `MainActivity`. A project generated before they existed still builds and runs, but has no motion and gives a plain vibration for every haptic. Generate it again with `cargo xtask android <package> --gradle`.
 - **Saves.** `linterna::data_dir("<Name>")` is the app's private internal storage.
 - **Screen readers.** TalkBack support is built in through AccessKit, and a release build with R8 needs a keep rule. See [Screen readers](../build/screen-readers.md).
 
 ## What is not done or not checked
 
+- The Kotlin for motion and named haptics has never been compiled: the engine's machines have no Gradle or Kotlin compiler, so its tests only read the generated text. Motion, haptics and `TouchMode::Fingers` have not been tried on a device or an emulator.
 - No real device was used in the engine's checks. Emulator behaviour of the graphics driver, audio focus, gamepads, haptics, cutouts and TalkBack are untested on hardware.
 - There is no Play Console upload, signing-by-Google setup, privacy form or listing automation. The generated project has a placeholder launcher icon that you replace.
 - The browser, a Windows build and a Linux build are separate; see [Run in the browser](web.md) for the web.

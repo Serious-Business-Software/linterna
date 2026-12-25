@@ -15006,3 +15006,26 @@ First failing test: `crates/samples/tests/phone_fingers.rs`. On the parent it do
 Results: all 81 `samples` tests pass, 3 of them new. The sample was drawn headless at 1280 by 720 with five fingers and a shake, and in an earlier draft at the size of an iPhone in landscape with its insets, and the pictures were looked at: every number can be read and nothing covers the buttons.
 
 Gate flags: none.
+
+### [PH-12b] Documentation for motion, fingers and haptics
+
+Plan: a new page, "Tilt, shake and haptics", says how a game reads the sensors, steers with `Tilt`, spots a shake and plays the nine haptics, what an iPhone, an Android phone and a web page need for it, how to check a real phone with `samples::phone`, and the limits. "Touch modes" gains `Fingers`. The pages on portrait games, iPhone and iPad, Android, the browser, known gaps, moment links, online play, launch profiles, replays and the agent's inputs, and the guides in `docs/`, say what changed. They say plainly that nothing has been tried on a real device and that the Kotlin has not been compiled. The version, the changelog and the release notes are left for the release.
+
+What the pages have to say, as a checklist:
+
+- A game sets `const MOTION: bool = true` and reads `Inputs::motion`, which is `None` on a desktop, in a headless run, before permission, after a refusal, in the background and online. A game must be playable without it. `Capabilities::motion` and `haptic_patterns` stay false.
+- `Tilt` and `Shake` live in the state and are hashed. Holding Alt and moving the mouse tilts in a debug build on a desktop.
+- A game sets `const TOUCH: TouchMode = TouchMode::Fingers` and reads `Inputs::fingers`, with `Touches`. Only the first finger presses widgets, and while it holds one it is not in `fingers`.
+- `ctx.haptic` has nine kinds. The last one asked for in a tick plays, for player one. A pad gets a short rumble instead of the phone, except a pad connected to a phone, which the engine cannot rumble.
+- iPhone: `motion = "why"` under `[package.metadata.linterna]` becomes `NSMotionUsageDescription`. Without it there is no motion. An older Xcode project must be generated again. Whether iOS asks the player is not settled by Apple's pages. iPads have no haptics.
+- Android: a project generated before PH-5b has no motion, and one from before PH-11 gives a plain vibration for every haptic. No new permission. Predefined effects from API 29, timed vibration on API 26 to 28 and where the phone lacks the effect.
+- Browser: motion needs https or localhost, and `allow="accelerometer; gyroscope"` in another site's frame. The phone vibrates only in Chrome and its relatives on Android, after a touch, and never in another site's frame. `ctx.rumble` reaches pads and phones in the browser since PH-11, which changes existing games and belongs in the release notes. A paused page lets go of every finger.
+- Limits: nothing has run on a phone. The Kotlin has never been compiled, and the UIKit haptic calls have been compiled and never run. A moment link carries about eight seconds of play with motion. An older engine refuses a recording with either field. A rumble and a haptic in one tick are both sent. A paused Android game in split screen repeats the last way down and push. Firefox and Chrome may not agree on the rotation axes. `Shake`'s threshold is a first guess.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/docs_phone_input.rs`. On the parent its three tests fail: the page does not exist, the platform pages do not name `Game::MOTION`, and `Fingers` is in neither table of touch modes. The last one reads the modes from `TouchMode` itself, so a mode added later needs its rows.
+
+Results: `cargo xtask docs check` finds no problem, and it compiles the Rust on the pages. All 651 `xtask` tests pass, 3 of them new, and clippy is clean for the workspace. The inputs on the agent pages were tried in `linterna repl`, which refuses `fingers` with any number of places but five.
+
+Gate flags: none.

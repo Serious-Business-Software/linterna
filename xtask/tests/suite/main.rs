@@ -52,6 +52,8 @@ mod docs_commands;
 mod docs_paths;
 #[path = "../docs_paths_fragment.rs"]
 mod docs_paths_fragment;
+#[path = "../docs_phone_input.rs"]
+mod docs_phone_input;
 #[path = "../docs_quick.rs"]
 mod docs_quick;
 #[path = "../docs_reference.rs"]

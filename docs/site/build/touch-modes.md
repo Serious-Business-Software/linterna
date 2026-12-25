@@ -1,11 +1,11 @@
 ---
 title: "Touch modes"
 weight: 310
-description: "Choose what fingers do with const TOUCH: TouchMode (Controls, DualControls, Pinball, Pointer or PointerAndPinch), what each mode presses on iPhone, iPad and Android, and what the browser does."
+description: "Choose what fingers do with const TOUCH: TouchMode (Controls, DualControls, Pinball, Pointer, PointerAndPinch or Fingers), what each mode presses on iPhone, iPad and Android, and what the browser does."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page covers what touches on the screen do in a game on a phone or tablet. A game picks one of five modes with `const TOUCH: TouchMode` on `Game` (the type is in the prelude). The default is `TouchMode::Controls`. Like `ORIENTATION` and `SCREEN`, the choice never reaches a tick or a hash: touch becomes ordinary key presses or mouse input before the game sees it, so recordings and replays hold the same inputs as on a desktop.
+This page covers what touches on the screen do in a game on a phone or tablet. A game picks one of six modes with `const TOUCH: TouchMode` on `Game` (the type is in the prelude). The default is `TouchMode::Controls`. Like `ORIENTATION` and `SCREEN`, the choice never reaches a tick or a hash: touch becomes ordinary key presses or mouse input before the game sees it, so recordings and replays hold the same inputs as on a desktop.
 
 ```rust,fragment
 impl Game for MyGame {
@@ -21,6 +21,7 @@ impl Game for MyGame {
 | `Pinball` | two flippers (J, K), Launch (Space), Nudge (W) and Pause (P) | your game | a portrait pinball table |
 | `Pointer` | the mouse pointer and the left button | nothing | cards, boards, drag and drop |
 | `PointerAndPinch` | as `Pointer`, and two fingers turn the mouse wheel | nothing | maps and boards that zoom |
+| `Fingers` | as `Pointer`, and every finger is in `Inputs::fingers` | your game | two thumbs, and anything played with several fingers |
 
 The keys are the default key bindings of player one, so a game that reads `Inputs` buttons and axes works unchanged. These are the keys the engine presses whatever the game's bindings say, so a game that rebinds them away from the defaults loses touch control.
 
@@ -85,6 +86,40 @@ if let Some(mouse) = inputs.mouse {
 
 On a Mac, a trackpad pinch turns the wheel at about the same rate in every game, whatever its touch mode, which makes a pinch easy to try without a phone. In a desktop browser it does not reach the game.
 
+## Fingers
+
+The first finger works as in `Pointer`, and up to five fingers are in `inputs.fingers`, an array of `Option<Finger>`. A finger keeps its place in the array from landing to lifting, and `pos` is in screen space, whatever `Game::mouse_space` says. `Touches` compares each tick with the last and says which fingers landed, are held or lifted.
+
+```rust
+use linterna::prelude::*;
+
+#[derive(Clone, Default, serde::Serialize)]
+struct State {
+    touches: Touches,
+    jumps: u32,
+    aim: [i16; 2],
+}
+
+fn tick(state: &mut State, inputs: &Inputs) {
+    state.touches.tick(&inputs.fingers);
+    // A button the game draws itself, 200 by 150 with its top left corner at (1040, 540).
+    if state.touches.landed().any(|t| t.is_in([1040, 540], [200, 150])) {
+        state.jumps += 1;
+    }
+    // A thumb that landed on the left half aims by how far it has moved since.
+    if let Some(thumb) = state.touches.held().find(|t| t.start[0] < 640) {
+        state.aim = thumb.travel();
+    }
+}
+```
+
+- Only the first finger presses widgets, and while it holds one it is not in `fingers`. Draw your own buttons for the others, as above.
+- Keep `Touches` in the state and hash it with `h.write(&state.touches)`.
+- When the system takes a touch away, as for a swipe from the edge, the finger lifts. A paused browser page lets go of every finger.
+- A mouse is not a finger: on a desktop `fingers` is empty, so read the mouse or the keys as well.
+- Online play does not carry fingers.
+- It has not been tried on a real phone or tablet. `samples::phone` draws each finger with its place's number, to check one (see [Tilt, shake and haptics](motion-and-haptics.md#check-a-real-phone)).
+
 ## Where each mode works
 
 | | iPhone and iPad | Android | Browser |
@@ -94,15 +129,16 @@ On a Mac, a trackpad pinch turns the wheel at about the same rate in every game,
 | `Pinball` | yes | yes | no controls |
 | `Pointer` | yes | yes | yes |
 | `PointerAndPinch` | yes | yes | yes |
+| `Fingers` | yes | yes | yes |
 
 The iPhone, iPad and Android apps share one runner, so they behave the same (see [Linterna on iPhone and iPad](../platforms/ios.md) and [Linterna on Android](../platforms/android.md)). Android is a preview.
 
-The browser player does not draw or press on-screen controls for `Controls`, `DualControls` or `Pinball`. A game in those modes has no touch controls in a phone's browser, so a game meant for the browser on phones should use `Pointer` or `PointerAndPinch`, or draw its own tap targets as UI widgets, which take touches. In those two modes the browser canvas also takes `touch-action: none`, so fast taps and drags never zoom or scroll the page, and the browser's own mouse events that follow a touch are dropped so a tap is never counted twice. See [Run in the browser](../platforms/web.md).
+The browser player does not draw or press on-screen controls for `Controls`, `DualControls` or `Pinball`. A game in those modes has no touch controls in a phone's browser, so a game meant for the browser on phones should use `Pointer`, `PointerAndPinch` or `Fingers`, or draw its own tap targets as UI widgets, which take touches. In those three modes the browser canvas also takes `touch-action: none`, so fast taps and drags never zoom or scroll the page, and the browser's own mouse events that follow a touch are dropped so a tap is never counted twice. See [Run in the browser](../platforms/web.md).
 
 ## Limits
 
-- Touch is sampled once a frame (about 16 ms), so a tap that lifts within one frame is only guaranteed in `Pointer` and `PointerAndPinch` modes, where its release is held back a frame. A key that a touch control presses and releases inside one frame can be missed.
+- Touch is sampled once a frame (about 16 ms), so a tap that lifts within one frame is only guaranteed in `Pointer`, `PointerAndPinch` and `Fingers` modes, where its release is held back a frame. A key that a touch control presses and releases inside one frame can be missed.
 - Only one stick works at a time, and only the left half can start it.
-- The layouts above are fixed. You cannot move the `Controls` circles or the `DualControls` and `Pinball` zones; you can only choose a mode, or leave controls out and read touches yourself as UI widgets.
+- The layouts above are fixed. You cannot move the `Controls` circles or the `DualControls` and `Pinball` zones; you can only choose a mode, or leave controls out and take touches as UI widgets or with `Fingers`.
 - Pinball needs the 720 by 1280 portrait screen (see [Portrait games and phones](portrait-and-phones.md)).
 - A game cannot change its touch mode while it runs.

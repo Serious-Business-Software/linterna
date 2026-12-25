@@ -89,6 +89,8 @@ An inputs object can also carry these optional fields, all left out of a replay 
 
 - `mouse`: `pos` (a world position as `{"chunk": [x, y], "local": [x, y]}`, where `local` is raw fixed-point), `buttons` (1 left, 2 right, 4 middle) and `wheel` (a signed integer delta).
 - `aim`: an array of four slots, one per player, each `null` or `[x, y]` in -32767..=32767 with positive right and up, as a stick would give it. `[0, 0]` is recorded as `null`.
+- `motion`: how a phone is held and moved, for a game that reads it: `down` (three numbers, 64 to one g, `[0, -64, 0]` when upright), `turned` (hundredths of a degree about each axis since the last tick) and `push` (0 to 255, 16 to one g). Any of the three may be left out. See [Tilt, shake and haptics](../build/motion-and-haptics.md).
+- `fingers`: an array of exactly five places, each `null` or `{"pos": [x, y]}` in screen space, for a game that takes several fingers. A finger keeps its place until it lifts.
 - `ui`: one action for a game that declares widgets (see `ui` on [The commands](commands.md#ui)).
 
 An unknown field name is a `bad_inputs` error naming it. Replays always store all four players, each with both `axis` and `buttons`.
