@@ -33,10 +33,12 @@ impl Steps {
         let e = min.e.min(max.e).min(step.e);
         let at = |field, n: Num| n.at(e).ok_or((field, NumberError::TooManyDigits));
         let (min, max, step) = (at("min", min)?, at("max", max)?, at("step", step)?);
-        let last = match (max - min) / step {
-            0 => return Err(("step", NumberError::StepTooLarge)),
-            n if n > MAX_STEPS.into() => return Err(("step", NumberError::TooManySteps)),
-            n => n as u32,
+        // Each bound fits, but the range between them may not.
+        let count = max.checked_sub(min).map(|range| range / step);
+        let last = match count.and_then(|n| u32::try_from(n).ok()) {
+            Some(0) => return Err(("step", NumberError::StepTooLarge)),
+            Some(n) if n <= MAX_STEPS => n,
+            _ => return Err(("step", NumberError::TooManySteps)),
         };
         let steps = Steps {
             units,

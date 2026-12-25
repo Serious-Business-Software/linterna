@@ -14081,3 +14081,16 @@ Readings where the contract is silent: whether an edit ends where it began is de
 Results: `cargo test -p tools --locked` (42 passed; test 3 runs 4 seeds of 10,000 operations each against the model), `cargo clippy -p tools --all-targets --locked -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 209 lines.
 
 Gate flags: none.
+
+### [OT-1e] A slider's range that overflows is refused
+Plan: `Steps::new` subtracted `min` from `max` unchecked. Each bound can fit an `i128` at the step's resolution while the range between them does not, which panicked in debug builds and wrapped to a negative step count in release builds, past the 10,000 step limit. The subtraction is now checked and the count goes through `u32::try_from`; either failing is `TooManySteps`, on `step`.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/number_limits.rs` (`a_range_too_wide_for_its_step_has_too_many_steps`), which failed on the parent with "attempt to subtract with overflow". Two forms reach it at scale 1,000,000: `int` with bounds of 100000000000000000000 either side of 0 and step 0.000000000000000001, and `float` with bounds of 9000000000000000000000 and step 0.0000000000000001.
+
+The rest of the crate's `i128` arithmetic was read through and no other operation can overflow. `min + step * k` never passes `max`, since `k` is at most the range divided by the step. `shown` multiplies at most 20 digits by a scale of at most 7. `Num`'s ordering lines up numbers of at most 36 digits. Parsing, `Num::at` and `Units::units` were already checked, and every step lies between bounds that passed. The new tests also run each form at three scales over every pair of bounds from a list around each limit, and over the extreme JSON numbers.
+
+Results: `cargo test -p tools --locked` (46 passed), `number_limits` also in a release build, `cargo clippy -p tools --all-targets --locked -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 10 lines.
+
+Gate flags: none.
