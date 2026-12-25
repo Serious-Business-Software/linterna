@@ -20,6 +20,7 @@ fixed = { path = "../fixed" }
 game = { path = "../game" }
 goals = { path = "../goals" }
 locale = { path = "../locale" }
+nav3d = { path = "../nav3d" }
 render = { path = "../render", features = ["d3"] }
 ui = { path = "../ui" }
 serde = { version = "1", features = ["derive"] }

@@ -30,12 +30,14 @@ pub use world;
 pub use assets3d;
 #[cfg(feature = "audio")]
 pub use audio;
-#[cfg(feature = "physics3d")]
+#[cfg(any(feature = "physics3d", feature = "nav3d"))]
 pub use geom3d;
 #[cfg(feature = "goals")]
 pub use goals;
 #[cfg(feature = "mods")]
 pub use mods;
+#[cfg(feature = "nav3d")]
+pub use nav3d;
 #[cfg(feature = "physics3d")]
 pub use physics3d;
 #[cfg(feature = "window")]

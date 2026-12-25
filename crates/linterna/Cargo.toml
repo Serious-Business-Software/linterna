@@ -44,6 +44,8 @@ d3 = ["runtime?/d3", "dep:scene3d", "dep:assets3d"]
 skel3d = ["d3", "dep:skel3d", "scene3d/skel3d"]
 # Opt-in headless deterministic 3D rigid-body physics (`linterna::physics3d`, `linterna::geom3d`).
 physics3d = ["dep:physics3d", "dep:geom3d"]
+# Deterministic 3D navigation meshes, pathfinding and crowd steering (`linterna::nav3d`).
+nav3d = ["dep:nav3d", "dep:geom3d"]
 
 [dependencies]
 fixed = { path = "../fixed" }
@@ -72,6 +74,7 @@ skel3d = { path = "../skel3d", optional = true }
 assets3d = { path = "../assets3d", optional = true }
 geom3d = { path = "../geom3d", optional = true }
 physics3d = { path = "../physics3d", optional = true }
+nav3d = { path = "../nav3d", optional = true }
 anyhow = "1"
 serde_json = { version = "1", optional = true }
 

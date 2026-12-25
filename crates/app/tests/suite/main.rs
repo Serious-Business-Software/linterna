@@ -224,6 +224,8 @@ mod sim_thread_inputs;
 mod skel_bench_runs;
 #[path = "../skel_demo_agent.rs"]
 mod skel_demo_agent;
+#[path = "../spatial_check_reachability.rs"]
+mod spatial_check_reachability;
 #[path = "../stats.rs"]
 mod stats;
 #[path = "../tactics_preview_ui.rs"]

@@ -14227,3 +14227,18 @@ Checks: red check confirmed `cargo test -p nav3d --test steering3d --locked` fai
 Results: `cargo test -p nav3d --locked` (11 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `a31dc08b`: 276 lines (`lib.rs`: +2/-0, `steering.rs`: +274).
 
 Gate flags: none.
+
+### [N3-3] Wire `nav3d` into `agent` `spatial_check` reachability and `linterna` facade
+Plan: add `nav3d` dependency to `crates/agent/Cargo.toml` and implement live `SpatialRule3d::Reachability` pathfinding + nearest-reachable witness reporting in `crates/agent/src/spatial3d/check.rs` via `NavMesh3d::from_spatial`; expose opt-in `nav3d = ["dep:nav3d", "dep:geom3d"]` in `crates/linterna/Cargo.toml` and re-export `nav3d`/`geom3d` in `crates/linterna/src/lib.rs`; add `crates/app/tests/spatial_check_reachability.rs` wired in `crates/app/tests/suite/main.rs`.
+
+Files:
+- `Cargo.lock`
+- `crates/agent/{Cargo.toml,src/spatial3d/check.rs}`
+- `crates/app/tests/{spatial_check_reachability.rs,suite/main.rs}`
+- `crates/linterna/{Cargo.toml,src/lib.rs}`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p app --test app_tests --locked -- spatial_check_reachability::` failed (`RED_RC=101`) on `c130e260`.
+Results: `cargo test -p agent --locked` (183 passed), `cargo test -p linterna --features nav3d --lib --locked`, `cargo check -p linterna --no-default-features --locked`, `cargo test -p app --test app_tests --locked -- spatial_check_reachability::` (1 passed), `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::` (1 passed), `cargo clippy -p agent -p linterna -p app --all-targets --locked -- -D warnings`, `cargo clippy -p linterna --features nav3d --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `c130e260`: 112 lines (`agent/src/spatial3d/check.rs`: +93/-15, `linterna/src/lib.rs`: +3/-1).
+
+Gate flags: none.

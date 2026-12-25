@@ -2,11 +2,12 @@
 
 use super::{CaptureCamera3d, resolve_camera, to_fx};
 use crate::{AgentError, registry::DynSession};
-use fixed::{Aabb3, Frustum3, Fx, Sat, Vec3Fx, WorldPos3};
+use fixed::{Aabb3, Angle, Frustum3, Fx, Sat, Vec3Fx, WorldPos3};
 use game::d3::{ColliderRole3d, DrawItem3d, DrawList3d, Projection3d, SpatialWorld3d};
+use nav3d::{Nav3dError, NavAgent3d, NavMesh3d};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -212,6 +213,94 @@ fn check_framing(
     Ok(())
 }
 
+fn nearest_reachable(mesh: &NavMesh3d, from: Vec3Fx, to: Vec3Fx) -> Option<Vec3Fx> {
+    let ext = mesh.agent().height.max(Fx::ONE);
+    let (sp, s_pt) = mesh.closest_poly(from, ext)?;
+    let polys = mesh.polys();
+    let mut seen = vec![false; polys.len()];
+    let mut q = VecDeque::from([sp]);
+    seen[sp as usize] = true;
+    let mut best = s_pt;
+    let mut best_d2 = s_pt.sub_sat(to).length_sq_raw();
+    while let Some(u) = q.pop_front() {
+        for c in [polys[u as usize].center]
+            .into_iter()
+            .chain(polys[u as usize].verts)
+        {
+            let d2 = c.sub_sat(to).length_sq_raw();
+            if d2 < best_d2 {
+                best_d2 = d2;
+                best = c;
+            }
+        }
+        for e in &polys[u as usize].neighbors {
+            if !seen[e.to as usize] {
+                seen[e.to as usize] = true;
+                q.push_back(e.to);
+            }
+        }
+    }
+    Some(best)
+}
+
+fn check_reachability(
+    sp: &SpatialWorld3d,
+    nav: &mut Option<Result<NavMesh3d, Nav3dError>>,
+    from_landmark: &str,
+    to_landmark: &str,
+    out: &mut Vec<SpatialFinding3d>,
+) {
+    let find_lm = |name: &str| {
+        sp.landmarks
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| delta_vec(WorldPos3::ORIGIN, l.pos))
+    };
+    let (a, b) = (find_lm(from_landmark), find_lm(to_landmark));
+    for (name, hit) in [(from_landmark, a), (to_landmark, b)] {
+        if hit.is_none() {
+            let msg = format!("unknown landmark {name:?}");
+            out.push(fnd(
+                "reachability",
+                Vec::new(),
+                "missing_landmark".into(),
+                msg,
+            ));
+        }
+    }
+    let (Some(from_pos), Some(to_pos)) = (a, b) else {
+        return;
+    };
+    let agent = NavAgent3d {
+        radius: Fx::ratio(2, 5),
+        height: Fx::ratio(18, 10),
+        max_slope: Angle::from_degrees(45),
+        max_step: Fx::ratio(35, 100),
+    };
+    let mesh = match nav.get_or_insert_with(|| NavMesh3d::from_spatial(sp, &agent)) {
+        Ok(m) => m,
+        Err(e) => {
+            let msg = format!("{from_landmark} -> {to_landmark}: {e}");
+            out.push(fnd("reachability", Vec::new(), "no_navmesh".into(), msg));
+            return;
+        }
+    };
+    let max_nodes = mesh.polys().len().saturating_mul(2).max(512);
+    if let Err(err) = mesh.find_path(from_pos, to_pos, max_nodes) {
+        let witness = nearest_reachable(mesh, from_pos, to_pos);
+        let msg = match witness {
+            Some(w) => format!(
+                "{from_landmark} -> {to_landmark}: {err}; nearest reachable ({}, {}, {})",
+                fmt4(w.x),
+                fmt4(w.y),
+                fmt4(w.z)
+            ),
+            None => format!("{from_landmark} -> {to_landmark}: {err}"),
+        };
+        out.push(fnd("reachability", Vec::new(), "unreachable".into(), msg));
+    }
+}
+
 pub fn check_session_3d(
     s: &dyn DynSession,
     checks: &[SpatialRule3d],
@@ -221,6 +310,7 @@ pub fn check_session_3d(
     s.spatial_3d(&mut sp);
     let has_3d = !d3.items().is_empty() || !d3.cameras().is_empty() || !sp.bodies.is_empty();
     let mut out = Vec::new();
+    let mut nav = None;
     if has_3d {
         let bounds: Vec<_> = sp
             .bodies
@@ -250,19 +340,7 @@ pub fn check_session_3d(
                 SpatialRule3d::Reachability {
                     from_landmark,
                     to_landmark,
-                } => {
-                    for name in [from_landmark, to_landmark] {
-                        if !sp.landmarks.iter().any(|l| l.name == *name) {
-                            let msg = format!("unknown landmark {name:?}");
-                            out.push(fnd(
-                                "reachability",
-                                Vec::new(),
-                                "missing_landmark".into(),
-                                msg,
-                            ));
-                        }
-                    }
-                }
+                } => check_reachability(&sp, &mut nav, from_landmark, to_landmark, &mut out),
             }
         }
     }
