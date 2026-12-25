@@ -14529,3 +14529,14 @@ First failing test: `crates/runtime/tests/tool_panel_ends.rs` (`done_with_an_arr
 Results: `cargo test -p runtime --locked` (524 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 52 lines.
 
 Gate flags: none.
+
+### [OT-5h] The tools thread of a window
+Plan: reading and writing the tool files and the mailbox off the frame thread (on-demand tools contract, rule 20). `runtime::tool_window::mail` runs one thread for a window with tools. The frame posts what a tool did and takes at most one letter at a time: a saved tool or the list it asked for, or an agent's request, of which no second one comes before the first is answered. `Mailman::turn` is one round of the thread with the time passed in, for tests.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_window_mail.rs` (`a_request_comes_as_one_letter_and_its_answer_goes_back`), which failed on the parent with E0433.
+
+Results: `cargo test -p runtime --locked` (529 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 184 lines.
+
+Gate flags: none.
