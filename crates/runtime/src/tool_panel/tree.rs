@@ -18,6 +18,7 @@ pub const APPLY: WidgetId = WidgetId::of("tool.apply", 0);
 pub const DONE: WidgetId = WidgetId::of("tool.done", 0);
 pub const DISCARD: WidgetId = WidgetId::of("tool.discard", 0);
 pub const CANCEL: WidgetId = WidgetId::of("tool.cancel", 0);
+pub const SAVE_BEFORE: WidgetId = WidgetId::of("tool.before", 0);
 pub const PAUSE: WidgetId = WidgetId::of("tool.pause", 0);
 
 /// The most bytes a number may be typed with: 36 digits, a sign, a point and some room.
@@ -103,6 +104,12 @@ impl<G: Game> ToolPanel<G> {
                                 self.block(n, i, columns);
                             }
                             self.actions(n, columns);
+                            if live
+                                .before_edits()
+                                .is_some_and(|before| !before.is_resumed())
+                            {
+                                button(n, SAVE_BEFORE, "Save replay from before", true);
+                            }
                         }
                         if small {
                             self.status(n, live);

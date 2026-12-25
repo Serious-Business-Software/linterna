@@ -10,8 +10,8 @@ mod tree;
 pub use edits::TRY_LIMIT;
 pub use leave::Ask;
 pub use tree::{
-    APPLY, CANCEL, DISCARD, DONE, PANEL, PAUSE, REDO, RESTART, REVERT, SCROLL, UNDO, answers,
-    control, option, stepper,
+    APPLY, CANCEL, DISCARD, DONE, PANEL, PAUSE, REDO, RESTART, REVERT, SAVE_BEFORE, SCROLL, UNDO,
+    answers, control, option, stepper,
 };
 
 use crate::config::{ConfigWatch, complete_config};

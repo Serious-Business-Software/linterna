@@ -1,7 +1,7 @@
 //! Apply, leaving with unapplied edits, and changes to the config file (rules 9 to 12). The panel asks and keeps the
 //! history; its window reads and writes the file.
 
-use super::{APPLY, CANCEL, DISCARD, DONE, ToolPanel};
+use super::{APPLY, CANCEL, DISCARD, DONE, SAVE_BEFORE, ToolPanel};
 use crate::launch::{HostClock, LiveSession, ProfileStore};
 use game::{Game, WidgetId};
 use serde_json::Value;
@@ -15,6 +15,8 @@ pub enum Ask {
     Apply,
     /// Close the panel, and go on with what [`ToolPanel::leave`] was asked for.
     Close,
+    /// Save the replay of [`LiveSession::before_edits`].
+    SaveBefore,
     /// Cancel: the panel stays open, and what [`ToolPanel::leave`] was asked for is off.
     Stay,
 }
@@ -89,6 +91,7 @@ impl<G: Game> ToolPanel<G> {
     ) {
         match id {
             APPLY => self.asks.push(Ask::Apply),
+            SAVE_BEFORE => self.asks.push(Ask::SaveBefore),
             DONE if self.history.unapplied().is_empty() => self.asks.push(Ask::Close),
             DONE => {
                 self.closing = true;

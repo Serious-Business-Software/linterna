@@ -14397,3 +14397,16 @@ First failing test: `crates/runtime/tests/tool_panel_steady.rs` (`controls_are_a
 Results: `cargo test -p runtime --locked` (509 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 48 lines.
 
 Gate flags: none.
+
+### [OT-4j] The replay from before the edits, from the tool panel
+Plan: while the session from before the first live edit has a replay, the panel has "Save replay from before", which asks the window for it with `Ask::SaveBefore` (on-demand tools contract, rule 16).
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_says.rs` (`the_replay_from_before_the_edits_can_be_saved`), which failed on the parent with E0432.
+
+Looked at: the panel rendered headless at 100 and 200 percent text, on the left and right, with a refused value, a re-run in progress, a conflict, the leaving question and the keyboard in the panel.
+
+Results: `cargo test -p runtime --locked` (511 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 16 lines.
+
+Gate flags: none.
