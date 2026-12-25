@@ -25,6 +25,7 @@ pub mod services;
 pub mod settings;
 pub mod text;
 pub mod touch;
+pub mod touch_controls;
 pub mod video;
 
 use game::{Event, Inputs, buttons};

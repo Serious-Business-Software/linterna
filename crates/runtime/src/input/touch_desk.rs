@@ -154,6 +154,11 @@ impl TouchDesk {
         has_pad(self.mode).then(|| self.pad.controls())
     }
 
+    /// A finger at drawable pixel `px` would be on a control that is on the screen.
+    pub fn is_on_control(&self, px: [f32; 2]) -> bool {
+        has_pad(self.mode) && self.pad.is_shown() && self.pad.is_on_control(px)
+    }
+
     /// The controls have moved since the last call, so a game that draws its own must be drawn again.
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)

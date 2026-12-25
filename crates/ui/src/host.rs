@@ -7,6 +7,7 @@ use crate::{
     Layout, Resolver, Strings, TextEvent, Theme, ThemeError, ThemeWatch, UiCue, UiEnv, UiPointer,
     UiTouch, UiView, UiWarning, draw, layout,
 };
+use fixed::Vec2Fx;
 use game::widget::UiTree;
 use game::{DrawList, Inputs, View};
 use locale::Catalog;
@@ -143,6 +144,15 @@ impl Host {
         );
         warnings.extend(strings.warnings());
         (laid, warnings)
+    }
+
+    /// Whether a finger that lands at `at` (Q16 virtual pixels) is the widgets' and not a touch control's: it is on a
+    /// widget or its touch area, or the widgets have the whole screen, with a modal up or the navigation captured.
+    pub fn takes_touch(&self, tree: &UiTree, camera: &View, at: Vec2Fx) -> bool {
+        !tree.is_empty()
+            && (tree.captures_navigation()
+                || tree.scope().is_some()
+                || self.layout(tree, camera).0.hit(at, true).is_some())
     }
 
     /// Resolves one due tick (Fixed rule 10) against the tree of the pre-tick state, filling `inputs.ui` and

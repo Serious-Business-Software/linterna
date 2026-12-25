@@ -173,6 +173,15 @@ impl RunnerUi {
         }
     }
 
+    /// Whether a finger that lands at drawable pixel `px` is the widgets' ([`ui::Host::takes_touch`]).
+    pub fn takes_touch<G: Game>(&self, state: &G::State, px: [f32; 2]) -> bool {
+        let at = self.feed.project(px);
+        at.is_some_and(|at| {
+            let tree = self.tree_of::<G>(state);
+            self.host.takes_touch(&tree, &G::view(state), at)
+        })
+    }
+
     /// Cancels active UI presses, drags, hover, touches, queued text, text editing, and pointer
     /// buttons/wheel without firing release actions, and suppresses pointer hover until the next
     /// frame's `ingest` (for example while the developer console is open).

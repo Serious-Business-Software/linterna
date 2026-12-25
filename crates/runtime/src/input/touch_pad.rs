@@ -191,6 +191,14 @@ impl TouchPad {
         TouchControls::resolve(mode, self.screen.screen.size, self.view(), &self.adjusted)
     }
 
+    /// Drawable pixel `px` is on one of the controls.
+    pub(super) fn is_on_control(&self, px: [f32; 2]) -> bool {
+        let at = self.to_screen(px);
+        let controls = self.controls();
+        let mut spots = TouchControl::ALL.iter().filter_map(|c| controls.spot(*c));
+        spots.any(|spot| covers(spot, at))
+    }
+
     pub(super) fn screen(&self) -> Screen {
         self.screen.screen
     }

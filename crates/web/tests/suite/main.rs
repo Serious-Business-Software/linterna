@@ -70,6 +70,8 @@ mod status;
 mod teatime_web;
 #[path = "../touch_capture.rs"]
 mod touch_capture;
+#[path = "../touch_controls_web.rs"]
+mod touch_controls_web;
 #[path = "../touch_pinch_web.rs"]
 mod touch_pinch_web;
 #[path = "../touch_pointer_web.rs"]

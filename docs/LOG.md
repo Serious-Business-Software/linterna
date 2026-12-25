@@ -15142,3 +15142,14 @@ First failing test: `crates/runtime/tests/touch_desk_play.rs` (it does not compi
 Results: `cargo test -p runtime` passed with 4 new tests. `cargo check -p runtime --target aarch64-apple-ios` is clean, and `cargo build -p runtime --target aarch64-linux-android` works. `cargo test -p xtask --locked docs_` passed 44 tests. The runner itself was not run on a phone or in a simulator.
 
 Gate flags: none.
+
+### [TC-10] Whose a finger is in the browser
+Plan: add `web::touch_controls`: a finger that lands on a widget is the widget's until it lifts, and every finger is while a modal is up or the widgets have the navigation (`ui::Host::takes_touch`). Any other finger goes to the touch controls, except that in a 3D game with a locked look only one that lands on a control does. The layout is kept in the page's storage as `linterna.touch.<game>`. The browser player does not use it yet.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/touch_controls_web.rs` (it does not compile on the parent, E0432: there is no `web::touch_controls`).
+
+Results: `cargo test -p web --test web_tests touch_controls` passed 7 tests, all new. Clippy is clean on `ui`, `runtime` and `web`.
+
+Gate flags: none.
