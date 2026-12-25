@@ -14921,3 +14921,14 @@ First failing test: `crates/web/tests/web_motion.rs`. On the parent it does not 
 Results: the 169 `web` tests pass, 8 of them new. Clippy is clean for `web` on the desktop, and for wasm except for a needless `return` in `player.rs` that was there before. A throwaway game with `Game::MOTION` was also played in headless Chrome with made-up events, three ways: Chrome as it is, with a stand-in for an iPhone's `requestPermission` that fails, then says yes, and with no `requestPermission` or `screen.orientation`. In all three the way down, the turning, the push, both landscape turns, the background and the return reached `Inputs::motion`, and nothing did before the yes. No part of this has run on a phone. A phone must show that Safari asks, and that the real axes and rates match the W3C page: MDN warns that Firefox and Chrome do not agree on them.
 
 Gate flags: none.
+
+### [PH-7] Which place a finger takes, and what a game asks about it
+Plan: `runtime::input::FingerPlaces` gives each finger its place in `Inputs::fingers`, as plain code for the phone runner (PH-8) and the browser (PH-9). A finger keeps its place, and a new one takes the first free place. One that lands and lifts between two ticks is present for one tick. A place is empty for a tick before another finger takes it, so a finger that lands right after another lifts takes the next place instead, and waits a tick only when all the others are held. A sixth finger is ignored until it lands again. Canceling a touch, or emptying every place, leaves a finger still down out until it lifts. `game::touches::Touches` is the helper a game keeps in its state: `landed`, `held` and `lifted` fingers, how far each moved since the last tick and since it landed, and whether it is inside a rectangle. Nothing uses either yet, so no game changes.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/touches.rs` and `crates/runtime/tests/input_finger_places.rs`. On the parent neither compiles: there is no `game::touches` and no `FingerPlaces`.
+
+Results: the 621 `game` tests pass, 6 of them new, and the example in the documentation. `runtime`'s unit tests and its 44 input test files pass, 185 tests, 11 of them new. The rest of `runtime`'s tests were not run again, because the disk is nearly full and nothing they reach has changed. Clippy is clean for the workspace, and for `runtime` on wasm.
+
+Gate flags: none.

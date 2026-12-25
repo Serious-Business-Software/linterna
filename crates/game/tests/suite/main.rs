@@ -238,6 +238,8 @@ mod tilt_and_shake;
 mod time_scale_replay;
 #[path = "../time_scale_ticks.rs"]
 mod time_scale_ticks;
+#[path = "../touches.rs"]
+mod touches;
 #[path = "../transformed_items.rs"]
 mod transformed_items;
 #[path = "../tree_check_follows_the_role_table.rs"]

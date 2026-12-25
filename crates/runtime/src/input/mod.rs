@@ -5,6 +5,7 @@ pub mod desktop;
 
 mod android_motion;
 mod apple_motion;
+mod finger_places;
 mod frame;
 mod gestures;
 mod hid_keys;
@@ -28,6 +29,7 @@ mod touch_pointer;
 
 pub use android_motion::*;
 pub use apple_motion::*;
+pub use finger_places::*;
 pub use frame::*;
 pub use gestures::*;
 pub use hid_keys::*;

@@ -45,6 +45,7 @@ pub mod state_hash;
 pub mod store;
 pub mod text;
 pub mod time_scale;
+pub mod touches;
 pub mod trace;
 pub mod transition;
 pub mod ui;
