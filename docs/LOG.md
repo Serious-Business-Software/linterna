@@ -14606,3 +14606,14 @@ First failing test: `crates/linterna/tests/play_tools.rs` (`the_folder_is_used_i
 Results: `cargo test -p runtime -p linterna -p app --locked` (917 passed), `cargo clippy -p runtime -p linterna -p app --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 202 lines.
 
 Gate flags: none.
+
+### [OT-5o] Tools open within a frame
+Plan: a tool full of long sliders took up to half a second to open in a debug build, on the frame thread, because each of up to 10,000 steps a slider was tried twice for two that store the same value (on-demand tools contract, rules 4 and 20). Steps more than two of the form's smallest differences long cannot, within the fifteen digits every `f64` keeps, so those are no longer tried. Steps shorter than that still are, about 2 ms a slider.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/steps_are_quick.rs` (`a_tool_full_of_long_sliders_is_as_quick_as_one_that_tries_its_steps`), which failed on the parent at 72 ms against 2.3 ms.
+
+Results: `cargo test -p tools -p runtime --locked` (677 passed), `cargo clippy -p tools -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 8 lines.
+
+Gate flags: none.

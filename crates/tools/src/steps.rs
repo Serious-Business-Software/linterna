@@ -6,6 +6,8 @@ use serde_json::Value;
 
 /// The most steps a slider may have.
 pub const MAX_STEPS: u32 = 10_000;
+/// The first whole number of more than the fifteen digits every `f64` keeps.
+const DIGITS: i128 = 1_000_000_000_000_000;
 
 /// A slider's steps, numbered from 0 at `min`. The step number, not the value, is the slider's position.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +49,12 @@ impl Steps {
             e,
             last,
         };
+        // Steps over two of the smallest differences long store different values however they round, and so do fifteen
+        // digits in a `float`. Trying thousands of them would hold up the frame a tool opens in.
+        let ends = [steps.stored(0), steps.stored(last)];
+        if ends[1] - ends[0] > 2 * i128::from(last) && ends.iter().all(|v| v.abs() < DIGITS) {
+            return Ok(steps);
+        }
         let mut below = steps.key(0);
         for k in 1..=last {
             let above = steps.key(k);
