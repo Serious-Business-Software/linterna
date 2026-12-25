@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use game::platform::TouchMode;
 use runtime::input::{CanvasMetrics, ContactId, HostEvent};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
@@ -47,16 +48,16 @@ pub struct CanvasTouch {
 }
 
 impl CanvasTouch {
-    /// Attaches one touch path to `canvas`, with no compatibility mouse fallback. With `pointer` (the game sets
-    /// `TouchMode::Pointer`) the first finger drives the pointer instead, and the canvas takes `touch-action: none`
+    /// Attaches one touch path to `canvas`, with no compatibility mouse fallback. In a pointer `mode`
+    /// ([`TouchMode::is_pointer`]) the first finger drives the pointer instead, and the canvas takes `touch-action: none`
     /// so fast taps and drags never zoom or scroll the page.
-    pub fn attach(canvas: &HtmlCanvasElement, pointer: bool) -> Result<Self, JsValue> {
-        let queue = if pointer {
-            TouchQueue::pointer(metrics(canvas))
-        } else {
-            TouchQueue::new(metrics(canvas))
+    pub fn attach(canvas: &HtmlCanvasElement, mode: TouchMode) -> Result<Self, JsValue> {
+        let queue = match mode {
+            TouchMode::Pointer => TouchQueue::pointer(metrics(canvas)),
+            TouchMode::PointerAndPinch => TouchQueue::pinch(metrics(canvas)),
+            _ => TouchQueue::new(metrics(canvas)),
         };
-        if pointer {
+        if mode.is_pointer() {
             canvas.style().set_property("touch-action", "none")?;
         }
         let queue = Rc::new(RefCell::new(queue));

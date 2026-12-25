@@ -200,6 +200,10 @@ pub fn window_input(event: &WindowEvent) -> Option<WindowInput> {
                 WindowInput::WheelPixels([position.x, position.y])
             }
         }),
+        // A trackpad pinch turns the wheel at about the rate of two fingers on a touch screen.
+        WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => {
+            Some(WindowInput::WheelLines(*delta as f32 * 3.0))
+        }
         WindowEvent::Focused(focused) => Some(WindowInput::Focus(*focused)),
         WindowEvent::Resized(size) => Some(WindowInput::Viewport([size.width, size.height])),
         _ => None,

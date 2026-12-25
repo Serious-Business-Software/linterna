@@ -16,7 +16,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Cloud saves do not run in the web player. Where they do run, the HTTP backend keeps its device token in the game's own save store (the reserved slot `linterna-cloud-auth`), not in the system keychain.
 - Saves have no screenshot thumbnails.
 
-- The browser player has on-screen touch controls for no touch mode. Only `TouchMode::Pointer` works there (a finger acts as the mouse); the other modes press nothing in a browser. See [Touch modes](../build/touch-modes.md). It does not tell a game when the tab goes to the background or comes back.
+- The browser player has on-screen touch controls for no touch mode. Only `TouchMode::Pointer` and `TouchMode::PointerAndPinch` work there (a finger acts as the mouse); the other modes press nothing in a browser. See [Touch modes](../build/touch-modes.md). It does not tell a game when the tab goes to the background or comes back.
 - Screen reader support is new and untested with live assistive technology on every platform: the checks are automated tree snapshots and replay tests, and the live per-platform checks in the engine's accessibility checklist are manual. The `Shell`'s own title, pause and settings menus declare no widgets, so a screen reader cannot read them. See [Screen readers](../build/screen-readers.md).
 - Android is a preview and the least tested platform: the record shows a check on an emulator only, not on a real device or with TalkBack. See [Android](../platforms/android.md).
 - Nothing in the engine lays out for the iPhone Duo.
@@ -49,7 +49,8 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 - Online play goes through a relay only (no direct links). A player who leaves ends the match after 10 seconds, with no drop-in or rejoin, and there are no game sounds online. Only Pong is wired into `linterna online` and the web page; another game needs one line in each. Players do not authenticate each other, and the relay is trusted to forward bytes faithfully, so play over `wss://` and only through relays you trust. See [Online play](../build/online-play.md).
 - Content packs and mods work in sessions, replays, saves, `Shell`, replay queries and tests, but no host loads them yet: the window, the web player, the phone apps and `linterna mcp` have no pack folder, picker or `packs` argument. `linterna pack` only builds and inspects packs. Online play does not carry content, and moment links refuse content. See [Mods and content packs](../build/mods-and-content-packs.md).
-- A `TouchMode::Pointer` game ignores extra fingers while the first is down.
+- A game cannot read every finger on the screen itself. `TouchMode::Pointer` ignores all but the first, and `TouchMode::PointerAndPinch` uses two for zooming only: turning or moving both fingers together does nothing.
+- The engine reads no motion sensor yet (tilt or gyroscope), and a phone's rumble is a single tap with no patterns.
 - Rewind (F6) exists only in debug builds, or in a web build with the `rewind` feature.
 
 ## Assets and reloading

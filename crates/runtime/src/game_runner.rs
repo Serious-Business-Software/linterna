@@ -213,7 +213,7 @@ struct GameRunner<G: Game> {
     input: RunnerInput,
     /// On-screen controls, shown on iOS from the start and elsewhere after the first touch (F-141).
     touch: TouchPad,
-    /// The first finger as the pointer, for games whose `Game::TOUCH` is `TouchMode::Pointer` (M-31).
+    /// The first finger as the pointer, for games whose `Game::TOUCH` makes a finger the pointer (M-31).
     pointer: TouchPointer,
     /// The current draw list with the touch controls or the debug overlay added, rebuilt each frame they are shown.
     overlay: DrawList,
@@ -1667,7 +1667,12 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                         self.touch.contact(t.id, phase, px);
                         self.pointer.contact(t.id, phase, px);
                     }
-                    TouchMode::Pointer => self.pointer.contact(t.id, phase, px),
+                    TouchMode::Pointer | TouchMode::PointerAndPinch => {
+                        if let Some(gfx) = self.gfx.as_ref() {
+                            self.pointer.set_scale(gfx.window.scale_factor() as f32);
+                        }
+                        self.pointer.contact(t.id, phase, px);
+                    }
                 }
                 self.platform.last_input = InputKind::Touch;
                 #[cfg(feature = "audio")]
@@ -2036,19 +2041,19 @@ fn play_configured<G: Game>(
         #[cfg(not(target_arch = "wasm32"))]
         desktop,
         input,
-        pointer: TouchPointer::default(),
+        pointer: match G::TOUCH {
+            TouchMode::PointerAndPinch => TouchPointer::with_pinch(),
+            _ => TouchPointer::default(),
+        },
         touch: {
             let mut touch = match G::TOUCH {
                 TouchMode::DualControls => TouchPad::dual([1280, 720]),
                 TouchMode::Pinball => TouchPad::pinball([720, 1280]),
-                TouchMode::Controls | TouchMode::Pointer => TouchPad::new([1280, 720]),
+                TouchMode::Controls | TouchMode::Pointer | TouchMode::PointerAndPinch => {
+                    TouchPad::new([1280, 720])
+                }
             };
-            if mobile
-                && matches!(
-                    G::TOUCH,
-                    TouchMode::Controls | TouchMode::DualControls | TouchMode::Pinball
-                )
-            {
+            if mobile && !G::TOUCH.is_pointer() {
                 touch.show();
             }
             touch

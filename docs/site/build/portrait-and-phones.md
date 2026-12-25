@@ -22,7 +22,7 @@ Make every tap target at least 44 points (`Screen::PORTRAIT.points(44)`, 100 vir
 
 A desktop window for a portrait game opens tall (405 by 720 logical pixels, the screen scaled to fit the landscape window size). `game-capture` captures a portrait game at 720 by 1280 unless given another `--size`, and so does the F9 bug report screenshot. The `Screenshots` helper (`linterna::screenshot`) draws at the size you pass it, placing the game's screen in the image as a window of that size would. In tests, `Screenshots::set_device(insets, phone)` captures as a phone with insets (in drawable pixels: left, top, right, bottom). The agent interface's `capture` command also takes an explicit `size`.
 
-A portrait game that is played by tapping and dragging sets `const TOUCH: TouchMode = TouchMode::Pointer`, and a portrait pinball table uses `TouchMode::Pinball`, whose touch zones are fixed positions on this 720 by 1280 screen. See [Touch modes](touch-modes.md). To read the screen to a blind player, see [Screen readers](screen-readers.md).
+A portrait game that is played by tapping and dragging sets `const TOUCH: TouchMode = TouchMode::Pointer` (or `TouchMode::PointerAndPinch`, to zoom with two fingers), and a portrait pinball table uses `TouchMode::Pinball`, whose touch zones are fixed positions on this 720 by 1280 screen. See [Touch modes](touch-modes.md). To read the screen to a blind player, see [Screen readers](screen-readers.md).
 
 Limits at this version: the title and pause menus of `Shell` (see [A title screen](title-screen.md)) only lay out on the landscape screen, so a portrait game cannot be played inside a `Shell`. Build the game's own menus with widgets instead, as the sample does.
 

@@ -100,6 +100,17 @@ pub enum TouchMode {
     /// The first finger down is the pointer, holding the left mouse button, for games played by tapping and
     /// dragging what is under the finger. No controls are drawn.
     Pointer,
+    /// As [`TouchMode::Pointer`], and two fingers moving apart or together turn the mouse wheel up or down with the
+    /// pointer between them, for maps and boards that zoom. A second finger ends the first one's press, so a game
+    /// where a thumb may rest on the screen should use `Pointer`.
+    PointerAndPinch,
+}
+
+impl TouchMode {
+    /// Whether a finger is the mouse pointer in this mode and no controls are drawn or pressed.
+    pub const fn is_pointer(self) -> bool {
+        matches!(self, TouchMode::Pointer | TouchMode::PointerAndPinch)
+    }
 }
 
 /// The safe part of the world view (M-30): how far from the view's centre, in whole world units, the screen reaches

@@ -52,7 +52,7 @@ pub struct TouchQueue {
     capture: TouchCapture,
     pending: Vec<HostEvent>,
     touched: bool,
-    /// For a game whose `Game::TOUCH` is `TouchMode::Pointer`: the first finger as the pointer, in place of touch events.
+    /// For a game whose `Game::TOUCH` makes a finger the pointer: that pointer, in place of touch events.
     pointer: Option<TouchPointer>,
 }
 
@@ -75,6 +75,16 @@ impl TouchQueue {
         }
     }
 
+    /// As [`TouchQueue::pointer`] for a game that sets `TouchMode::PointerAndPinch`: two fingers turn the wheel.
+    pub fn pinch(metrics: CanvasMetrics) -> Self {
+        let mut queue = Self {
+            pointer: Some(TouchPointer::with_pinch()),
+            ..Self::new(metrics)
+        };
+        queue.set_metrics(metrics);
+        queue
+    }
+
     /// Hands the events a capture produced to the pointer, or queues them as touch events.
     fn deliver(&mut self, events: Vec<DeviceEvent>) {
         let Some(pointer) = self.pointer.as_mut() else {
@@ -92,6 +102,9 @@ impl TouchQueue {
     /// Updates the CSS and drawable canvas sizes, for example after a resize.
     pub fn set_metrics(&mut self, metrics: CanvasMetrics) {
         self.capture.set_metrics(metrics);
+        if let Some(pointer) = self.pointer.as_mut() {
+            pointer.set_scale(metrics.drawable[0] as f32 / metrics.css[0]);
+        }
     }
 
     /// Appends the events for one browser touch event batch.

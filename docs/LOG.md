@@ -14805,3 +14805,14 @@ Hypothesis: none.
 Results: `cargo test -p xtask --locked docs_` passed.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [MB-1] Two fingers turn the mouse wheel
+Plan: a new touch mode, `TouchMode::PointerAndPinch`, for games that zoom: one finger is the pointer as in `Pointer`, and two fingers moving apart or together turn the wheel. A trackpad pinch turns it too. From Antigravity's uncommitted change to its 0.11.0 checkout. The review made it a mode of its own, because it had changed every `Pointer` and `DualControls` game: a second thumb ended a steering drag, and a stick held with a button counted as a pinch. It also measures the pinch in points in place of pixels, gives every notch of a fast pinch and not only one, and gives the same number of notches back when the fingers return.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_touch_pinch.rs`.
+
+Results: `cargo test -p runtime --test input_touch_pinch` passed 8 tests and `cargo test -p web touch_` passed 13. The tests of `TouchMode::Pointer` pass unchanged. It has not been tried on a phone.
+
+Gate flags: none.
