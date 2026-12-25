@@ -29,6 +29,11 @@ pub(super) struct Input {
 }
 
 impl Input {
+    /// Whether a button or a finger that went down on the panel is still down.
+    pub fn pressing(&self) -> bool {
+        !self.buttons.is_empty() || !self.touches.is_empty()
+    }
+
     fn give(&mut self, event: &HostEvent) {
         self.feed.ingest(std::slice::from_ref(event), self.typing);
     }
@@ -189,7 +194,7 @@ impl<G: Game> ToolPanel<G> {
     /// Resolves what the panel was given and acts on it.
     pub(super) fn resolve<S: ProfileStore, C: HostClock>(
         &mut self,
-        _: &mut LiveSession<G, S, C>,
+        live: &mut LiveSession<G, S, C>,
         game: &mut Vec<HostEvent>,
     ) {
         let mut fed = self.input.feed.take_tick();
@@ -207,9 +212,12 @@ impl<G: Game> ToolPanel<G> {
             let mut ctx = TickCtx::new(0, 0);
             let done = self.state.apply(&self.tree, Some(action), &mut ctx);
             if let Some(event) = done {
-                self.act(event);
+                self.act(live, event);
             }
-            self.refresh();
+            self.refresh(live);
+        }
+        if !self.input.pressing() {
+            self.let_go(live);
         }
         let typing = self.host.editing();
         if typing && !self.input.typing {

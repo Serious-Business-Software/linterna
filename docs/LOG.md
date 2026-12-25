@@ -14349,3 +14349,14 @@ Choices: the first text typed into a number replaces it, since the toolkit's fie
 Results: `cargo test -p runtime --locked` (489 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 287 lines.
 
 Gate flags: none.
+
+### [OT-4f] Edits from the panel on the running game
+Plan: what the panel's widgets do becomes edits (on-demand tools contract, rules 6 to 8 and 14 to 16). A slider's value is tried on the game at most once a frame while it is dragged and is one edit when it is let go. An edit changes a copy of the history, which is kept only once `LiveSession::edit_config` accepts its config. A refused value, or a drag back to where it began, gives the game back the config it had, and the reason shows under the block. The panel steps a re-run once a frame, shows its progress with "Restart instead", says why a game restarted, and shows "Live edit" with Restart while the session is one that went on from an edit.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_edits.rs` (`each_kind_of_block_edits_its_value`), which failed on the parent with E0432 and E0609.
+
+Results: `cargo test -p runtime --locked` (496 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 298 lines.
+
+Gate flags: none.

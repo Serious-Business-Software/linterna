@@ -1,6 +1,7 @@
 //! The panel's widgets: the title, the tool's blocks and the actions in one scroll area, and what the game is doing.
 
 use super::ToolPanel;
+use crate::launch::{HostClock, LiveSession, ProfileStore};
 use fixed::Fx;
 use game::widget::{Anchor, Axis, Node, Place, Size, SliderRange};
 use game::{Game, UiTree, WidgetId};
@@ -12,6 +13,7 @@ pub const SCROLL: WidgetId = WidgetId::of("tool.scroll", 0);
 pub const UNDO: WidgetId = WidgetId::of("tool.undo", 0);
 pub const REDO: WidgetId = WidgetId::of("tool.redo", 0);
 pub const REVERT: WidgetId = WidgetId::of("tool.revert", 0);
+pub const RESTART: WidgetId = WidgetId::of("tool.restart", 0);
 pub const PAUSE: WidgetId = WidgetId::of("tool.pause", 0);
 
 /// The most bytes a number may be typed with: 36 digits, a sign, a point and some room.
@@ -55,7 +57,10 @@ impl<G: Game> ToolPanel<G> {
         self.prefs.prefs().number_style == NumberStyle::Slider && self.width() >= SLIDER_WIDTH
     }
 
-    pub(super) fn declare(&self) -> UiTree {
+    pub(super) fn declare<S: ProfileStore, C: HostClock>(
+        &self,
+        live: &LiveSession<G, S, C>,
+    ) -> UiTree {
         let mut tree = UiTree::default();
         tree.begin(&self.state);
         let anchor = match self.prefs.prefs().side {
@@ -82,7 +87,7 @@ impl<G: Game> ToolPanel<G> {
                     }
                     self.actions(n, columns);
                     if small {
-                        self.status(n);
+                        self.status(n, live);
                     }
                 })
                 .padding([4; 4])
@@ -90,7 +95,7 @@ impl<G: Game> ToolPanel<G> {
                 .width(FILL)
                 .height(FILL);
                 if !small {
-                    self.status(n);
+                    self.status(n, live);
                 }
             })
             .class("panel")
@@ -195,9 +200,18 @@ impl<G: Game> ToolPanel<G> {
     }
 
     /// What is wrong and what the running game is doing, below the scroll area so that it moves no control.
-    fn status(&self, n: &mut Node) {
-        for wrong in self.wrong.iter().flatten() {
-            text(n, wrong);
+    fn status<S: ProfileStore, C: HostClock>(&self, n: &mut Node, live: &LiveSession<G, S, C>) {
+        for says in self.wrong.iter().chain([&self.says]).flatten() {
+            text(n, says);
+        }
+        if let Some([done, all]) = live.rerun() {
+            text(n, &format!("Running again: {done} of {all} ticks"));
+            let share = i64::from(done) * 65536 / i64::from(all.max(1));
+            n.progress(Fx(share as i32)).width(FILL);
+            button(n, RESTART, "Restart instead", true);
+        } else if live.before_edits().is_some() && live.session().is_resumed() {
+            text(n, "Live edit");
+            button(n, RESTART, "Restart", true);
         }
     }
 }

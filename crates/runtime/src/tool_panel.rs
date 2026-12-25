@@ -1,15 +1,17 @@
 //! The panel of an on-demand tool (contract `docs/superpowers/specs/2026-12-24-on-demand-tools-contract.md`): the tool's
 //! controls beside the running game, with their own tree and `ui::Host`. Like `Rewind`, it has no window. Desktop only.
 
+mod edits;
 mod input;
 mod tree;
 
-pub use tree::{PANEL, PAUSE, REDO, REVERT, SCROLL, UNDO, control, option, stepper};
+pub use edits::TRY_LIMIT;
+pub use tree::{PANEL, PAUSE, REDO, RESTART, REVERT, SCROLL, UNDO, control, option, stepper};
 
 use crate::config::{ConfigWatch, complete_config};
 use crate::input::HostEvent;
 use crate::launch::{HostClock, LiveSession, NoTools, ProfileStore};
-use game::widget::UiEvent;
+use edits::Moving;
 use game::{DrawItem, DrawList, Game, UiState, UiTree, View, WorldPos};
 use input::Input;
 use serde_json::Value;
@@ -44,8 +46,10 @@ pub enum OpenError {
 pub struct PanelFrame {
     /// The frame's events as the game and its UI may see them (rule 22).
     pub events: Vec<HostEvent>,
-    /// The game runs no tick this frame.
+    /// The game runs no tick this frame: it is paused, or its inputs are running again.
     pub hold: bool,
+    /// The game took an edit into its state, so an open rewind bar closes.
+    pub retuned: bool,
 }
 
 /// How often the preferences and the theme are read again.
@@ -69,6 +73,12 @@ pub struct ToolPanel<G: Game> {
     refused: Vec<Option<String>>,
     /// What is wrong with the preferences and with the theme.
     wrong: [Option<String>; 2],
+    /// What came of the last change, when that belongs to no block.
+    says: Option<String>,
+    moving: Option<Moving>,
+    /// A try took too long, so the game gets a value only when its drag ends.
+    slow: bool,
+    retuned: bool,
     paused: bool,
     input: Input,
     /// The time of the last frame, and when the preferences are read next.
@@ -117,6 +127,10 @@ impl<G: Game> ToolPanel<G> {
             state: UiState::default(),
             tree: UiTree::default(),
             wrong: [None, None],
+            says: None,
+            moving: None,
+            slow: false,
+            retuned: false,
             paused: false,
             input: Input::default(),
             last: None,
@@ -125,7 +139,7 @@ impl<G: Game> ToolPanel<G> {
         };
         panel.read_prefs();
         panel.paused = panel.prefs.prefs().pause_on_open;
-        panel.refresh();
+        panel.refresh(live);
         Ok(panel)
     }
 
@@ -146,7 +160,9 @@ impl<G: Game> ToolPanel<G> {
         &self.host
     }
 
-    /// Takes a frame's host events, before the frame's ticks. `now` is a clock that only goes forward.
+    /// Takes a frame's host events and puts finished edits into effect, before the frame's ticks and once the events of
+    /// the last tick are read. `now` is a clock that only goes forward. The window asks [`LiveSession::take_cycled`]
+    /// after it: a re-run or a restart may have put another session in the live one's place.
     pub fn frame<S: ProfileStore, C: HostClock>(
         &mut self,
         live: &mut LiveSession<G, S, C>,
@@ -158,9 +174,9 @@ impl<G: Game> ToolPanel<G> {
         let passed = time.saturating_sub(self.last.replace(time).unwrap_or(time));
         if time >= self.poll {
             self.read_prefs();
-            self.refresh();
             self.poll = time + POLL;
         }
+        self.refresh(live);
         self.input.feed.set_viewport(viewport);
         let mut game = Vec::new();
         for event in events {
@@ -169,16 +185,14 @@ impl<G: Game> ToolPanel<G> {
             }
         }
         self.resolve(live, &mut game);
+        self.try_moving(live, &mut now);
+        live.advance_rerun(now);
+        self.refresh(live);
         self.host.advance(&self.tree, passed.as_millis() as u32);
         PanelFrame {
             events: game,
-            hold: self.paused,
-        }
-    }
-
-    fn act(&mut self, event: UiEvent) {
-        if let UiEvent::Changed { id: PAUSE, .. } = event {
-            self.paused = !self.paused;
+            hold: self.paused || live.rerun().is_some(),
+            retuned: std::mem::take(&mut self.retuned),
         }
     }
 
@@ -212,13 +226,16 @@ impl<G: Game> ToolPanel<G> {
         };
     }
 
-    /// Takes the blocks' values from the history, and declares the widgets again.
-    fn refresh(&mut self) {
+    /// Takes the blocks' values from the history and the control being moved, and declares the widgets again.
+    fn refresh<S: ProfileStore, C: HostClock>(&mut self, live: &LiveSession<G, S, C>) {
         let config = self.history.config(&self.base).unwrap_or_default();
         let value = |block: &tools::Block| config.pointer(block.pointer()).cloned();
         let values = self.tool.blocks.iter().map(value);
         self.values = values.map(Option::unwrap_or_default).collect();
-        self.tree = self.declare();
+        if let Some(moving) = &self.moving {
+            self.values[moving.block] = moving.value.clone();
+        }
+        self.tree = self.declare(live);
     }
 
     /// Appends the panel to `out`, a copy of the frame's list, after everything else (rule 22). Never into a capture.
