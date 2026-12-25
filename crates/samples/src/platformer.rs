@@ -105,6 +105,18 @@ fn check(config: &PlatformerConfig) -> Result<Vec2Fx, ConfigError> {
     Ok(start)
 }
 
+/// The platformer in a window. A debug build plays with the values in `platformer.json`, beside this crate's
+/// `Cargo.toml`, and F7 opens the tools in `tools/`, whose Done writes that file. An optimized build has neither.
+#[cfg(feature = "window")]
+pub fn play() -> linterna::Play<Platformer> {
+    let play = linterna::play::<Platformer>(PlatformerConfig::default()).seed(1);
+    if !cfg!(debug_assertions) {
+        return play;
+    }
+    play.config_file(concat!(env!("CARGO_MANIFEST_DIR"), "/platformer.json"))
+        .tools(env!("CARGO_MANIFEST_DIR"))
+}
+
 pub struct Platformer;
 
 impl Game for Platformer {

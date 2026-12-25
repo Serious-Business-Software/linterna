@@ -1,9 +1,9 @@
-//! Run with A and D or the left stick, jump with J, Shift or South. Collect the three coins.
+//! Run with A and D or the left stick, jump with J, Shift or South. Collect the three coins. In a debug build F7 opens
+//! the jump tool, which tunes the running game and writes `crates/samples/platformer.json`.
 
 #[cfg(feature = "window")]
 fn main() -> anyhow::Result<()> {
-    use samples::platformer::{Platformer, PlatformerConfig};
-    linterna::run::<Platformer>(PlatformerConfig::default(), 1)
+    samples::platformer::play().run()
 }
 
 #[cfg(not(feature = "window"))]

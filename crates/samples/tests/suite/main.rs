@@ -28,6 +28,10 @@ mod garden;
 mod platformer;
 #[path = "../platformer_retune.rs"]
 mod platformer_retune;
+#[path = "../platformer_tool_ranges.rs"]
+mod platformer_tool_ranges;
+#[path = "../platformer_tools.rs"]
+mod platformer_tools;
 #[path = "../portrait_ui_matches_goldens.rs"]
 mod portrait_ui_matches_goldens;
 #[path = "../repro_from_bug_reports.rs"]

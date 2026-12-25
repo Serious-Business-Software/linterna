@@ -14690,3 +14690,14 @@ First failing test: `crates/samples/tests/platformer_retune.rs` (`new_tuning_kee
 Results: `cargo test -p samples --locked` (62 passed), `cargo clippy -p samples --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 52 lines.
 
 Gate flags: none.
+
+### [OT-7b] The platformer has a jump tool
+Plan: `cargo run -p samples --bin platformer` and F7 now give the owner a panel to tune the jump with, with no setup (on-demand tools contract, all rules; conformance test 11). `samples::platformer::play` sets the config file and the tools folder by the crate's own path, so it works from any folder, and an agent at the root of the repository says `"dir": "crates/samples"`. The config file is `platformer.json` itself, which `linterna` embeds: a value tuned and kept there fails `platformer_json_matches_the_default` and the pinned hash in `fixture_hashes_without_ui`, loudly, until the default follows it, and `git checkout` takes it back. An optimized build sets neither and plays the built-in config, as before. The saved tool has jump speed, gravity, fastest fall and run speed. At each end of each slider a jump stays on the screen and the gap can be crossed, and nothing passes through a solid at any ends together. The default gravity, raw 1310, lies between two steps, so it shows as 0.01999 until it is moved. `tools/prefs.json` is ignored by git: it is one user's own, and the tools beside it are the project's. The tests turn everything but the window by hand, in a folder of their own.
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/platformer_tools.rs` (`one_loop_from_the_agents_request_to_its_answer`) and `crates/samples/tests/platformer_tool_ranges.rs`, which do not compile on the parent, without `play` and the tool file.
+
+Results: `cargo test -p samples -p app --locked` (350 passed), `cargo clippy -p samples -p app --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 18 lines.
+
+Gate flags: none.

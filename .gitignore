@@ -3,3 +3,6 @@
 
 # Captures from linterna repl and mcp (the default capture directory under the root)
 .linterna/
+
+# How one user likes the panel of on-demand tools (the tools beside it are the project's)
+**/tools/prefs.json
