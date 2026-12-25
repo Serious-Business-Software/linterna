@@ -94,6 +94,8 @@ mod web_game_entry_a11y;
 mod web_game_entry_theme;
 #[path = "../web_launch_entry.rs"]
 mod web_launch_entry;
+#[path = "../web_motion.rs"]
+mod web_motion;
 #[path = "../web_pad_resync.rs"]
 mod web_pad_resync;
 #[path = "../web_pad_snapshots.rs"]

@@ -23,7 +23,7 @@ use runtime::config::{Common, SNAPSHOT_EVERY, load_config, session_at};
 use runtime::game_runner::{apply_shell_settings, frame_tick_budget};
 use runtime::gfx::Gfx;
 use runtime::input::{
-    DefaultResolver, DeviceEvent, HostEvent, InputBackend, LiveInput, TouchPhase,
+    DefaultResolver, DeviceEvent, HostEvent, InputBackend, LiveInput, MotionSampler, TouchPhase,
 };
 use runtime::launch::{LaunchDriver, LiveSession, SeedPolicy};
 use runtime::overlay::OverlayMeter;
@@ -208,6 +208,9 @@ struct Player<G: Game> {
     host: WebInput,
     gamepads: Option<WebGamepads>,
     touch: Option<CanvasTouch>,
+    motion: MotionSampler,
+    /// The page's motion events: only for a game with `Game::MOTION` that is being played, not a moment.
+    motion_sensor: Option<crate::motion::MotionSensor>,
     _text: Option<FieldListeners>,
     text_queue: FieldQueue,
     use_shell_bindings: bool,
@@ -322,6 +325,22 @@ impl<G: Game> Player<G> {
         }
     }
 
+    /// Reads the page's motion events for a frame: none in the background, no turning while input is `dropped`.
+    fn read_motion(&mut self, dropped: bool) {
+        let Some(sensor) = self.motion_sensor.as_ref() else {
+            return;
+        };
+        if self.background_since.is_some() {
+            sensor.rest();
+            self.motion.stop();
+            return;
+        }
+        sensor.read(&mut self.motion);
+        if dropped {
+            self.motion.drop_turning();
+        }
+    }
+
     /// Places the game's screen in a drawable of `size` with the page's insets, when either changed: the composer,
     /// the input and the UI take the setup, and the platform's safe area and the screen's view come from it.
     fn place_screen(&mut self, size: [u32; 2]) {
@@ -410,6 +429,7 @@ impl<G: Game> Player<G> {
             &mut self.curr_3d,
         );
         self.look_touch = None;
+        self.motion.drop_turning();
         self.plans = Plans::new::<G>(self.live.session().state());
         if let Some(video) = self.video.as_mut() {
             video.restart(self.audio.as_mut(), self.captions.as_mut());
@@ -519,6 +539,9 @@ impl<G: Game> Player<G> {
             self.live.backgrounded();
             self.background_since.get_or_insert_with(Instant::now);
         } else if let Some(since) = self.background_since.take() {
+            if let Some(sensor) = self.motion_sensor.as_ref() {
+                sensor.rest();
+            }
             self.live.foregrounded(since.elapsed().as_secs());
         }
     }
@@ -610,6 +633,7 @@ impl<G: Game> Player<G> {
         } else {
             0
         };
+        self.read_motion(clear_inputs || ns == 0 || self.dev.console.is_open());
         if let Some(captions) = self.captions.as_mut() {
             match crate::captions_on() {
                 true => captions.advance(ns),
@@ -643,6 +667,7 @@ impl<G: Game> Player<G> {
             let mut inputs = self
                 .input
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
+            inputs.motion = self.motion.take();
             let cues = self.ui.tick_live(&mut self.live, &mut inputs);
             let tick = self.live.session().tick_index();
             let Some(inputs) = self.moment.input(tick, inputs) else {
@@ -1368,6 +1393,9 @@ fn run_with<G: Game + 'static>(
     }
     let mut env = ui::UiEnv::headless();
     env.locale = browser_locale();
+    let motion_sensor = (G::MOTION && !moment.is_playback())
+        .then(crate::motion::MotionSensor::start)
+        .flatten();
     let player = Player {
         captions,
         caption_buf: runtime::captions::CaptionBuffer::default(),
@@ -1387,6 +1415,8 @@ fn run_with<G: Game + 'static>(
         host: WebInput::new(),
         gamepads: WebGamepads::new().ok(),
         touch,
+        motion: MotionSampler::default(),
+        motion_sensor,
         _text: text,
         text_queue,
         use_shell_bindings,

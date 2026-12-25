@@ -14908,3 +14908,16 @@ First failing test: `crates/devtools/tests/android_motion.rs`. On the parent thr
 Results: the 107 `devtools` and 597 `runtime` tests pass, and clippy is clean for the workspace. `runtime` and `android_native` pass clippy for `aarch64-linux-android`, and the library of the generated project for the starter game links for it. The Kotlin has not been compiled: there is no Gradle or Kotlin compiler on this machine, so its tests read the text only. Nothing has run on a phone or an emulator. A phone must show that events arrive, that the axes are right in all four orientations, and that a half turn is seen. In split screen a paused game that keeps its window repeats the last way down and push, because winit does not report the pause.
 
 Gate flags: none.
+
+### [PH-6] The motion sensors in a phone's browser
+Plan: `web::motion::WebMotion` adds up the page's motion events between frames. The way down comes from `deviceorientation`'s beta and gamma, by the W3C page's order of turns (z, then x, then y); alpha does not move it. The turning is `devicemotion`'s `rotationRate` (alpha about x, beta about y, gamma about z, in degrees a second) times the time between events, and the push is the size of its `acceleration`. The screen's turn is `screen.orientation.angle`, or `window.orientation` in an older browser, read every frame, so a half turn is seen although no window size changes. Nothing listens unless the game sets `Game::MOTION`, is played rather than watched from a moment link, and its page is secure. In the background there is no motion. The way down is kept for the return, because a browser reports the angles only when they change.
+
+Permission: a browser with `requestPermission` is asked once at the start and then on each lifted finger until it answers. The contract says only the first `touchend`. The call at the start is for Chrome, which now has `requestPermission` too: without it a game there would have no motion until the first touch, although nobody needs to be asked. By the W3C page a call with no touch gives the answer where there already is one, and otherwise fails without asking, so the player still sees one question. If the page itself starts the game from a tap, the question may come then. A game in another site's frame also needs `allow="accelerometer; gyroscope"` on the frame.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_motion.rs`. On the parent it does not compile: there is no `web::motion`.
+
+Results: the 169 `web` tests pass, 8 of them new. Clippy is clean for `web` on the desktop, and for wasm except for a needless `return` in `player.rs` that was there before. A throwaway game with `Game::MOTION` was also played in headless Chrome with made-up events, three ways: Chrome as it is, with a stand-in for an iPhone's `requestPermission` that fails, then says yes, and with no `requestPermission` or `screen.orientation`. In all three the way down, the turning, the push, both landscape turns, the background and the return reached `Inputs::motion`, and nothing did before the yes. No part of this has run on a phone. A phone must show that Safari asks, and that the real axes and rates match the W3C page: MDN warns that Firefox and Chrome do not agree on them.
+
+Gate flags: none.
