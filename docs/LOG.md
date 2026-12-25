@@ -14470,3 +14470,16 @@ First failing test: `crates/tools/tests/mailbox_windows.rs` (`a_window_renews_it
 Results: `cargo test -p tools --locked` (88 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 167 lines.
 
 Gate flags: none.
+
+### [OT-5c] A window takes requests for tools
+Plan: the window's end of the mailbox (on-demand tools contract, rules 18 to 20). `Window::turn` takes the oldest request and gives it with the tool read and checked; `Window::answer` writes the result, saves a new tool that opened, and only then removes the request. A request is at most 1 KiB, names a tool and one of `open`, `open_new` and `close`, and is dropped when it is anything else. No link is followed, and a turn looks at 64 requests at most, so a flood stops no renewal.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/mailbox_requests.rs` (`a_saved_tool_opens_and_its_result_is_there_before_the_request_goes`), which failed on the parent with E0432.
+
+Choices: the contract has the window rename the waiting tool file into place. It saves the tool it read and opened instead, and removes the waiting file, so a file changed after it was read is never saved unchecked. `open_new` says that a tool waits beside the request, so one whose file is missing is refused rather than opening the saved tool of that name.
+
+Results: `cargo test -p tools --locked` (96 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 265 lines.
+
+Gate flags: none.

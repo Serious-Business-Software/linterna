@@ -2,27 +2,111 @@
 //! process may write there, so a file is believed only as far as it can be checked.
 //!
 //! - `<window>.json`: a window that lives, for which game, renewed each second.
+//! - `<window>.<token>.request.json` and `<window>.<token>.tool.json`: a request, and the new tool it may bring.
+//! - `<window>.<tool>.result.json`: what became of a tool in that window.
 
 use crate::files;
+use crate::history::{Edit, History};
 use crate::shelf::ToolsError;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// How often a window renews its file, and how long one that does not counts as live.
 pub(crate) const RENEW: Duration = Duration::from_secs(1);
 const LIVE: Duration = Duration::from_secs(5);
-/// The most bytes of a window's file.
+/// The most bytes of a request or a window's file, and of a result.
 const SMALL: usize = 1024;
+const RESULT: usize = 256 * 1024;
 /// The most files looked at in one go.
 const FILES: usize = 10_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// The window has not answered yet.
+    Requested,
+    Open,
+    /// Closed with Done, which applies.
+    Done,
+    Closed,
+    /// It did not open, for the reason given.
+    Refused,
+}
+
+/// What a window says of a tool.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Report {
+    pub tool: String,
+    pub status: Status,
+    /// At most one for each pointer: its value when the tool opened, and now.
+    #[serde(default)]
+    pub edits: Vec<Edit>,
+    /// Whether the config file has the edits.
+    #[serde(default)]
+    pub applied: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The last request the window took, which it fills in itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+}
+
+impl Report {
+    pub fn of(tool: &str, status: Status, history: &History) -> Report {
+        Report {
+            tool: tool.into(),
+            status,
+            edits: history.since_open(),
+            applied: history.unapplied().is_empty(),
+            reason: None,
+            request: None,
+        }
+    }
+
+    pub fn refused(tool: &str, why: &str) -> Report {
+        Report {
+            tool: tool.into(),
+            status: Status::Refused,
+            edits: Vec::new(),
+            applied: false,
+            reason: Some(why.into()),
+            request: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Action {
+    /// Open the saved tool, or the one waiting beside the request.
+    Open,
+    OpenNew,
+    Close,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Request {
+    pub tool: String,
+    pub action: Action,
+}
 
 #[derive(Serialize, Deserialize)]
 struct Beat {
     game: String,
     /// When it was last renewed, in milliseconds of Unix time.
     renewed: u64,
+}
+
+pub(crate) const REQUEST: &str = "request";
+pub(crate) const TOOL: &str = "tool";
+pub(crate) const RESULTS: &str = "result";
+
+/// The name of one of `window`'s files.
+pub(crate) fn file(window: &str, part: &str, kind: &str) -> String {
+    format!("{window}.{part}.{kind}.json")
 }
 
 /// The mailbox of one tools folder.
@@ -47,7 +131,7 @@ impl Mailbox {
         written.map_err(|e| ToolsError::file(file, e))
     }
 
-    fn text(&self, file: &str, limit: usize) -> io::Result<String> {
+    pub fn text(&self, file: &str, limit: usize) -> io::Result<String> {
         files::read(&self.folder(false)?.join(file), limit)
     }
 
@@ -55,10 +139,23 @@ impl Mailbox {
         serde_json::from_str(&self.text(file, limit).ok()?).ok()
     }
 
+    pub fn request(&self, file: &str) -> Option<Request> {
+        self.json(file, SMALL)
+    }
+
+    pub fn report(&self, window: &str, tool: &str) -> Option<Report> {
+        self.json(&file(window, tool, RESULTS), RESULT)
+    }
+
     pub fn remove(&self, file: &str) {
         if let Ok(folder) = self.folder(false) {
             let _ = std::fs::remove_file(folder.join(file));
         }
+    }
+
+    pub fn has(&self, file: &str) -> bool {
+        self.folder(false)
+            .is_ok_and(|folder| folder.join(file).exists())
     }
 
     /// The names of the mailbox's files, up to a number no honest use comes near.
@@ -72,6 +169,19 @@ impl Mailbox {
         Ok(files
             .filter_map(|entry| entry.file_name().into_string().ok())
             .collect())
+    }
+
+    /// The windows' requests, the oldest first, then by name.
+    pub fn requests(&self, window: &str) -> Result<Vec<String>, ToolsError> {
+        let mut found = self.files()?;
+        found.retain(|file| part(file, window, REQUEST).is_some());
+        found.sort_by_cached_key(|file| (self.time(file), file.clone()));
+        Ok(found)
+    }
+
+    pub fn time(&self, file: &str) -> Option<SystemTime> {
+        let path = self.folder(false).ok()?.join(file);
+        std::fs::symlink_metadata(path).ok()?.modified().ok()
     }
 
     pub fn beat(&self, window: &str, game: &str, now: Duration) -> Result<(), ToolsError> {
@@ -105,4 +215,13 @@ impl Mailbox {
         }
         Ok(())
     }
+}
+
+/// The middle part of a file of `window` and `kind`: a request's token or a tool's name.
+pub(crate) fn part<'a>(file: &'a str, window: &str, kind: &str) -> Option<&'a str> {
+    let mut parts = file.split('.');
+    let [w, part, k, "json"] = [parts.next()?, parts.next()?, parts.next()?, parts.next()?] else {
+        return None;
+    };
+    (w == window && k == kind && parts.next().is_none()).then_some(part)
 }
