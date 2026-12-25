@@ -14214,3 +14214,16 @@ Checks: red check confirmed `cargo test -p nav3d --test path3d --locked` failed 
 Results: `cargo test -p nav3d --locked` (8 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `2130447c`: 247 lines (`lib.rs`: +2/-0, `path.rs`: +245).
 
 Gate flags: none.
+
+### [N3-2b] Add 3D path-following and local-avoidance crowd steering
+Plan: add `crates/nav3d/src/steering.rs` (`SteeringAgent3d`, `NavSteer3d`, `follow_path_3d`, `avoid_neighbors_3d`, `avoid_neighbors_with_window`, `steer_crowd_3d`) with deterministic XZ static + predictive CPA local avoidance, vertical clearance windowing across stacked floors, zero vertical launch, max-speed clamping, and waypoint cursor advancement; export via `crates/nav3d/src/lib.rs`; add `crates/nav3d/tests/steering3d.rs`.
+
+Files:
+- `crates/nav3d/src/{lib.rs,steering.rs}`
+- `crates/nav3d/tests/steering3d.rs`
+- `docs/LOG.md`
+
+Checks: red check confirmed `cargo test -p nav3d --test steering3d --locked` failed (`RED_RC=101`) on `a31dc08b`.
+Results: `cargo test -p nav3d --locked` (11 passed), `cargo clippy -p nav3d --all-targets -- -D warnings`, `cargo check -p nav3d --target wasm32-unknown-unknown --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `a31dc08b`: 276 lines (`lib.rs`: +2/-0, `steering.rs`: +274).
+
+Gate flags: none.
