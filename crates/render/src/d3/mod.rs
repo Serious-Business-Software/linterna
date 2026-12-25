@@ -12,9 +12,7 @@ pub use skin::*;
 
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
-use game::d3::{
-    AlphaMode3d, BillboardMode, DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d, Tonemap3d,
-};
+use game::d3::{AlphaMode3d, BillboardMode, DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d};
 use game::render::Quality;
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
 use render_core::game_frame::GameFrame;
@@ -188,13 +186,13 @@ impl Renderer3d {
         for (i, f3d) in frames.iter().enumerate() {
             self.render_one(gpu, size, frame.curr_3d, f3d, s_res, i == 0);
         }
-        let (_, _, _, tm_group) = self.hdr.as_ref().expect("just ensured");
+        self.ensure_tonemap_views(gpu, &frames);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = crate::light::begin(&mut enc, target, LoadOp::Load, "d3_tonemap");
             pass.set_pipeline(&self.tonemap_pipe);
-            pass.set_bind_group(0, tm_group, &[]);
-            for f3d in &frames {
+            for (f3d, (_, group)) in frames.iter().zip(&self.tonemap_views) {
+                pass.set_bind_group(0, group, &[]);
                 set_vp(&mut pass, f3d.viewport_px);
                 pass.draw(0..3, 0..1);
             }
@@ -566,11 +564,6 @@ fn pack_lights_env(
         u.fog_sky[1][0] = fx(fog.start_dist);
         u.fog_sky[1][1] = fx(fog.height_falloff);
     }
-    u.fog_sky[1][2] = match f3d.env.0.tonemap {
-        Tonemap3d::Agx => 0.0,
-        Tonemap3d::Aces => 1.0,
-        Tonemap3d::None => 2.0,
-    };
     let mut dir_shadows = false;
     for (_, _, item) in curr_3d.items() {
         if let DrawItem3d::Light {

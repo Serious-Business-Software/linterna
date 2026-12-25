@@ -14785,3 +14785,14 @@ First failing test: `crates/render/tests/d3_sky_reflections.rs`.
 Results: `cargo test -p render --features d3 d3_` passed. On 82d860dd both tests fail: the floor under a roof read 128 against 39 without a sun, and a ball read 141 with no ambient light.
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_sky_reflections.rs` (it uses `#![cfg(feature = "d3")]`).
+
+### [R13-3] Smooth edges and a glow around very bright colours in 3D
+Plan: the tone map pass smooths edges (FXAA) and gives colours brighter than the screen can show a glow of a few pixels. `Tonemap3d::None` does neither. From Antigravity's 82d860dd. The review gave each camera its own part of the picture, so one player's glow no longer reaches the next view in split screen, capped the glow so a very bright spot leaves no dots around it, looks for edges on an even brightness scale, and runs the tone map at most twice a pixel in place of up to nine times.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_glow_and_smoothing.rs`.
+
+Results: `cargo test -p render --features d3 d3_` passed: 35 tests. On 82d860dd the split screen and bright spot tests fail. Captures of `arena_3d` and `tactics_25d` at 2868 by 1320 on an M-series Mac, readback included, took 5.1 and 4.6 ms, against 5.2 and 5.1 ms with 82d860dd and 3.7 and 3.1 ms before it.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_glow_and_smoothing.rs` (it uses `#![cfg(feature = "d3")]`).

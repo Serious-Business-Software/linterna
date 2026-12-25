@@ -2,7 +2,8 @@
 
 use crate::gpu::Gpu;
 use fixed::Fx;
-use game::d3::Primitive3d;
+use game::d3::{Primitive3d, Tonemap3d};
+use render_core::frame3d::Frame3d;
 use render_core::mesh3d_gen::{GeneratedMesh3d, Vertex3d, generate_primitive_mesh};
 use std::collections::{BTreeSet, HashMap};
 use std::mem::size_of;
@@ -61,11 +62,15 @@ pub struct GpuMesh3d {
     pub edge_buffer: Buffer,
     pub edge_count: u32,
 }
+/// What `tonemap.wgsl` reads for one camera: the first and last pixel of its view, then the tone map.
+type TonemapView = [f32; 8];
+
 pub struct Renderer3d {
     pub color_format: TextureFormat,
     pub hdr_format: TextureFormat,
     pub(super) depth: Option<([u32; 2], Texture, TextureView)>,
-    pub(super) hdr: Option<([u32; 2], Texture, TextureView, BindGroup)>,
+    pub(super) hdr: Option<([u32; 2], Texture, TextureView)>,
+    pub(super) tonemap_views: Vec<(TonemapView, BindGroup)>,
     pub(super) shadow: Option<(u32, Texture, TextureView, BindGroup)>,
     pub(super) primitives: HashMap<Primitive3d, GpuMesh3d>,
     pub(super) atlases: HashMap<usize, (BindGroup, [u32; 2])>,
@@ -283,6 +288,7 @@ impl Renderer3d {
             hdr_format,
             depth: None,
             hdr: None,
+            tonemap_views: Vec::new(),
             shadow: None,
             primitives,
             atlases: HashMap::new(),
@@ -432,22 +438,54 @@ impl Renderer3d {
             view_formats: &[],
         });
         let view = tex.create_view(&Default::default());
-        let entries = [
-            Bge {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            },
-            Bge {
-                binding: 1,
-                resource: self.lights_buf.as_entire_binding(),
-            },
-        ];
-        let bg = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("d3_tm_bg"),
-            layout: &self.tonemap_pipe.get_bind_group_layout(0),
-            entries: &entries,
-        });
-        self.hdr = Some((sz, tex, view, bg));
+        self.hdr = Some((sz, tex, view));
+        self.tonemap_views.clear();
+    }
+
+    /// One bind group for each camera, with its part of the HDR picture and its tone map. They are kept while
+    /// neither changes.
+    pub(super) fn ensure_tonemap_views(&mut self, gpu: &Gpu, frames: &[Frame3d]) {
+        let wanted: Vec<TonemapView> = frames
+            .iter()
+            .map(|f| {
+                let [x, y, w, h] = f.viewport_px.map(|v| v as f32);
+                let mode = match f.env.0.tonemap {
+                    Tonemap3d::Agx => 0.0,
+                    Tonemap3d::Aces => 1.0,
+                    Tonemap3d::None => 2.0,
+                };
+                [x, y, x + w - 1.0, y + h - 1.0, mode, 0.0, 0.0, 0.0]
+            })
+            .collect();
+        if self.tonemap_views.iter().map(|v| &v.0).eq(&wanted) {
+            return;
+        }
+        let hdr = &self.hdr.as_ref().expect("the HDR picture is made first").2;
+        let layout = self.tonemap_pipe.get_bind_group_layout(0);
+        let make = |view: TonemapView| {
+            let buf = gpu.device.create_buffer_init(&BufferInitDescriptor {
+                label: Some("d3_tm_view"),
+                contents: bytemuck::bytes_of(&view),
+                usage: Usages::UNIFORM,
+            });
+            let entries = [
+                Bge {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(hdr),
+                },
+                Bge {
+                    binding: 1,
+                    resource: buf.as_entire_binding(),
+                },
+            ];
+            let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("d3_tm_bg"),
+                layout: &layout,
+                entries: &entries,
+            });
+            (view, group)
+        };
+        self.tonemap_views = wanted.into_iter().map(make).collect();
     }
     pub fn ensure_shadow(&mut self, gpu: &Gpu, res: u32) {
         if self.shadow.as_ref().is_some_and(|s| s.0 == res) {
