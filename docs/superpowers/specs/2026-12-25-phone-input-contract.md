@@ -8,7 +8,7 @@ A Linterna game on a phone should be able to use what the phone has. Today a gam
 2. **Fingers.** Where up to five fingers are on the screen, each tick.
 3. **Haptics.** A short list of named taps that feel right on each device.
 
-Reviewed once on 2026-12-25 by an adversarial reviewer, who found two blockers and eight major problems; this version answers each one.
+Reviewed once on 2026-12-25 by an adversarial reviewer, who found two blockers and eight major problems; this version answers each one, and the second review approved it.
 
 It covers iPhone, iPad, Android and a phone's browser. Outside it: the microphone, camera, location, step counter, Apple Pencil pressure and tilt, Core Haptics files, and carrying motion or fingers in online play. Each can be added later without changing what is here.
 
@@ -52,7 +52,7 @@ struct Finger { pos: [i16; 2] }      // in screen space, as `Space::Screen` meas
 - `TouchMode::Fingers` (`TouchMode::is_pointer` is true for it, so the canvas and page-hide rules of the pointer modes apply), and `Inputs::fingers: [Option<Finger>; 5]`, omitted when all are `None`. `inputs.fingers` keeps a finger in the same place from landing to lifting, and a new finger takes the first free place.
 - A finger that lands and lifts between two ticks is present for one tick. A place is empty for at least one tick before a new finger takes it, so a game sees every landing by comparing with the last tick. `Touches` is a helper that does it: `landed`, `held`, `lifted` and how far each finger moved.
 - The first finger is also the pointer, as in `TouchMode::Pointer`, so `Shell` menus and `Game::ui` widgets work with it, and while it holds a widget it is left out of `fingers` until it lifts. Only the first finger can press a widget. The others always reach the game, so a game with buttons for two thumbs draws them itself and asks `Touches` whether a finger landed inside a rectangle. In this mode the pointer's release waits for the next tick, not the next frame, so a quick tap reaches a widget or the game, never both.
-- A canceled touch, focus loss, the background and an opening sheet or menu empty every place, and a finger already down then stays out until it lifts. `Shell` sends the game one tick with no fingers when play resumes.
+- A canceled touch, focus loss, the background and an opening sheet or menu empty every place, and a finger already down then stays out until it lifts. The host cannot see `Shell`'s own menus, so `Shell` keeps the places that were held when its menu closed and hides each from the game until it lifts. That mask is hashed only when it is not empty, so old recordings keep their hashes.
 
 ### `game::haptics`
 
