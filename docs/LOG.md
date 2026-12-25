@@ -15042,3 +15042,13 @@ First failing test: `xtask/tests/android_target_dir.rs` runs the generated scrip
 Results: the `android` and `docs_` tests of `xtask` pass, clippy is clean for the workspace, and `cargo xtask docs check` finds no problem. The project for `samples` built with Gradle 9.4.1 in debug and release for `arm64-v8a`, with no Kotlin warning. After R8 the release still has `setMotion`, `nativeMotion`, `haptic`, `vibrate` and `onNativeReady`. It has not run on a phone or an emulator.
 
 Gate flags: `--allow-protected-edits xtask/tests/docs_phone_input.rs`, whose sentences about the Kotlin are no longer true.
+### [TC-1] Where the touch controls are
+Plan: put each touch mode's default spots in one module of the `game` crate, `touch_controls`, with a `TouchLayout` that holds what a player changed (moves, sizes, opacity, swapped sides) and `TouchControls::resolve`, which works out where every control is on a given screen. `DrawCtx` gains `touch`, and `DrawCtx::touch_controls` gives a game that draws its own buttons their spots, at the defaults when the host has none. The first step of `docs/superpowers/plans/2026-12-25-adjustable-touch-controls.md`. Nothing uses a changed layout yet.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/touch_controls_layout.rs` (it does not compile on the parent, E0432: there is no `game::touch_controls`).
+
+Results: `cargo test -p game --test game_tests` passed 609 tests, 6 of them new. The controls are drawing only: no state, recording or hash reads them.
+
+Gate flags: none.

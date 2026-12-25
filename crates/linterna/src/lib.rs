@@ -292,6 +292,7 @@ pub mod prelude {
     };
     pub use game::session::Session;
     pub use game::text::{DEFAULT_FONT, FontAsset, FontId};
+    pub use game::touch_controls::{TouchControl, TouchControls, TouchSpot};
     pub use game::touches::{Touch, Touches};
     pub use game::transition::ScreenTransition;
     pub use game::video::{CaptionCue, ClipMeta, Playhead, VideoBus, VideoCmd, VideoId, VideoSet};

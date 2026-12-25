@@ -239,6 +239,9 @@ pub struct DrawCtx<'a> {
     /// The state tick the frame is drawn for: the number `Session::tick_index` returns after the step, the
     /// same number `GameFrame.tick` carries. 0 before any step and in [`DrawCtx::plain`].
     pub tick: u32,
+    /// Where the touch controls are on this device, when the runner has any; a game that draws its own buttons reads
+    /// [`DrawCtx::touch_controls`], which is never empty.
+    pub touch: Option<crate::touch_controls::TouchControls>,
 }
 
 impl DrawCtx<'_> {
@@ -251,7 +254,18 @@ impl DrawCtx<'_> {
             screen: None,
             services: None,
             tick: 0,
+            touch: None,
         }
+    }
+
+    /// Where `G`'s touch controls are, for a game that draws its own buttons (`TouchMode::DualControls` or
+    /// `Pinball`): as the player set them on a phone, and at their default spots anywhere else.
+    pub fn touch_controls<G: crate::Game>(&self) -> crate::touch_controls::TouchControls {
+        self.touch.unwrap_or_else(|| {
+            let view = self.screen.unwrap_or(G::SCREEN.frame_view());
+            let layout = crate::touch_controls::TouchLayout::default();
+            crate::touch_controls::TouchControls::resolve(G::TOUCH, G::SCREEN.size, view, &layout)
+        })
     }
 
     /// What a [`TextRef::Service`](crate::widget::TextRef::Service) shows here; empty for any other text, which only
