@@ -149,7 +149,6 @@ impl Window {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_folder_that_may_not_be_written_leaves_the_edits_unapplied() {
     use std::fs::{Permissions, set_permissions};

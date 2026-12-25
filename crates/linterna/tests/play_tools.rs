@@ -54,8 +54,9 @@ fn a_game_has_no_tools_unless_it_asks_for_them() {
     let dir = folder("play_tools_none");
     let with_file = play().config_file(dir.join("config.json"));
     assert_eq!(with_file.tools_dir(), None);
-    let options = linterna::runtime::game_runner::PlayOptions::default();
-    assert_eq!(options.tools, None);
+    with_file.session().unwrap();
+    let made = |name| dir.join(name).exists();
+    assert!(!made("tools") && !made(".linterna"));
 }
 
 #[test]

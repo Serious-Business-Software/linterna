@@ -67,7 +67,6 @@ fn a_tool_over_the_size_limit_is_refused_unread() {
     assert!(error.contains("over 16384 bytes"), "{error}");
 }
 
-#[cfg(unix)]
 #[test]
 fn links_are_not_followed() {
     use std::os::unix::fs::symlink;
@@ -122,7 +121,6 @@ fn preferences_merge_the_fields_given() {
     assert_eq!(dir.text("tools/prefs.json"), text);
 }
 
-#[cfg(unix)]
 #[test]
 fn watched_preferences_are_a_plain_file_too() {
     let (dir, out) = (Dir::new(), Dir::new());

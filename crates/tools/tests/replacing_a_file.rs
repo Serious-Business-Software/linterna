@@ -28,7 +28,6 @@ fn a_file_changed_since_it_was_read_stays() {
     assert_eq!(dir.names(""), ["config.json"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_file_that_may_not_be_written_stays() {
     use std::fs::{Permissions, set_permissions};
@@ -53,7 +52,6 @@ fn a_file_that_may_not_be_written_stays() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_linked_file_stays_a_link_and_keeps_its_mode() {
     use std::os::unix::fs::PermissionsExt;

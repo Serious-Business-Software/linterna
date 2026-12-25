@@ -42,6 +42,8 @@ mod play_shader_dir;
 mod play_store;
 #[path = "../play_store_screenshots.rs"]
 mod play_store_screenshots;
+#[path = "../play_tools.rs"]
+mod play_tools;
 #[path = "../play_ui_host.rs"]
 mod play_ui_host;
 #[path = "../prelude_render_extras.rs"]

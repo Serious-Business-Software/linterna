@@ -132,7 +132,6 @@ fn what_is_no_request_is_dropped() {
     rig.put("c", r#"{"tool": "x", "action": "format"}"#);
     rig.put("d", r#"{"tool": "x", "action": "open", "path": "/etc"}"#);
     rig.put("e", &" ".repeat(100_000));
-    #[cfg(unix)]
     std::os::unix::fs::symlink(out.path("r"), rig.0.path(&rig.file("f", "request"))).unwrap();
     assert_eq!((rig.turn(), rig.left()), (None, 0));
     assert_eq!(out.names(""), ["r"]);

@@ -93,7 +93,6 @@ fn a_games_name_makes_no_path() {
     assert_ne!(window.name(), start(&dir, 0).name());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_linked_mailbox_is_refused() {
     let (dir, out) = (Dir::new(), Dir::new());

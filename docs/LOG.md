@@ -14637,3 +14637,12 @@ First failing test: `crates/runtime/tests/tool_window_keys.rs` (`the_list_does_n
 Results: `cargo test -p runtime -p tools -p linterna -p game -p web -p app --locked` (1802 passed), the same with `cargo clippy --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Counted non-test source: 3 lines.
 
 Gate flags: none.
+
+### [OT-5r] The tests of OT-5 as the gate wants them
+Plan: gate g-2240 passed every test and refused how three things in the test files were written. `crates/linterna/tests/play_tools.rs` was not listed in `tests/suite/main.rs`, so it had never run, and it did not compile; it is listed now, and checks that a game without `Play::tools` makes no tools folder or mailbox. `#[cfg(unix)]` is not allowed in new test files, so the tests of links and file modes in `tools` and `runtime` run without it. They need a Unix system, as the gate does.
+
+Hypothesis: none.
+
+Results: `cargo test -p linterna --test linterna_tests` with the gate's features (87 passed), `cargo test -p tools -p runtime --locked` (678 passed), `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 0 lines.
+
+Gate flags: none.

@@ -228,7 +228,6 @@ fn hostile_requests_are_dropped() {
     put("e", &" ".repeat(100_000));
     assert!(window.turn(at(10)).unwrap().is_none());
     assert_eq!(dir.names(LIVE).len(), 1, "{:?}", dir.names(LIVE));
-    #[cfg(unix)]
     {
         let out = Dir::new();
         out.write("r", r#"{"tool": "x", "action": "close"}"#);
@@ -250,7 +249,6 @@ fn hostile_requests_are_dropped() {
     assert_eq!(found.unwrap().tool, "speed");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_linked_mailbox_is_refused() {
     let (dir, out) = (Dir::new(), Dir::new());
