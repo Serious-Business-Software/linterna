@@ -2,7 +2,7 @@
 
 use crate::launch::LaunchContext;
 use crate::session::{Session, SessionError};
-use crate::{Event, EventPositions, Game, Inputs};
+use crate::{Event, EventPositions, EventPositions3d, Game, Inputs};
 use content::{ContentLibrary, ContentManifest};
 use fixed::StateHash;
 use schemars::JsonSchema;
@@ -28,6 +28,9 @@ pub struct GameReplay {
     /// Optional presentation positions keyed by the zero-based input tick.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub event_positions: BTreeMap<u32, EventPositions>,
+    /// Optional 3D presentation positions keyed by the zero-based input tick.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub event_positions_3d: BTreeMap<u32, EventPositions3d>,
     /// The launch context the session started with (version 2 only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<LaunchContext>,

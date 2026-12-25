@@ -12,6 +12,8 @@ mod control_validate;
 mod counter_conformance;
 #[path = "../desync_report.rs"]
 mod desync_report;
+#[path = "../event_positions_3d_rollback.rs"]
+mod event_positions_3d_rollback;
 #[path = "../fingerprint.rs"]
 mod fingerprint;
 #[path = "../links.rs"]

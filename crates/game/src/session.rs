@@ -10,7 +10,8 @@ use crate::replay::{
 };
 use crate::widget::Rejection;
 use crate::{
-    ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiAction, UiTree,
+    ConfigError, Event, EventPositions, EventPositions3d, Game, Inputs, StateHasher, TickCtx,
+    UiAction, UiTree,
 };
 use content::{ContentLibrary, ContentSet, Limits, Mismatch};
 use fixed::StateHash;
@@ -558,6 +559,13 @@ impl<G: Game> Session<G> {
         self.current_events().map_or(&EMPTY, |tick| &tick.positions)
     }
 
+    /// 3D positions attached to the events returned by `events()`.
+    pub fn event_positions_3d(&self) -> &EventPositions3d {
+        static EMPTY: EventPositions3d = EventPositions3d::new();
+        self.current_events()
+            .map_or(&EMPTY, |tick| &tick.positions_3d)
+    }
+
     fn current_events(&self) -> Option<&TickEvents> {
         if !self.recorded {
             return Some(&self.last);
@@ -673,6 +681,13 @@ impl<G: Game> Session<G> {
                 .enumerate()
                 .filter(|(_, tick)| !tick.positions.is_empty())
                 .map(|(index, tick)| (index as u32, tick.positions.clone()))
+                .collect(),
+            event_positions_3d: self
+                .events_log
+                .iter()
+                .enumerate()
+                .filter(|(_, tick)| !tick.positions_3d.is_empty())
+                .map(|(index, tick)| (index as u32, tick.positions_3d.clone()))
                 .collect(),
             launch: self.launch.clone(),
             content,

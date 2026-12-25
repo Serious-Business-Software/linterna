@@ -7,7 +7,7 @@ use fixed::StateHash;
 use game::launch::LaunchContext;
 use game::replay::GameReplay;
 use game::session::{Session, SessionError, prepare_inputs};
-use game::{Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiAction};
+use game::{Event, EventPositions, EventPositions3d, Game, Inputs, StateHasher, TickCtx, UiAction};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -42,6 +42,7 @@ pub struct TickEventsAt {
     pub tick: u32,
     pub events: Vec<Event>,
     pub positions: EventPositions,
+    pub positions_3d: EventPositions3d,
     pub confirmed: bool,
 }
 
@@ -54,6 +55,7 @@ struct RingEntry<S> {
     hash: StateHash,
     events: Vec<Event>,
     positions: EventPositions,
+    positions_3d: EventPositions3d,
 }
 
 /// The rollback core for one game: confirmed history plus a speculative ring. Pure and I/O-free.
@@ -74,7 +76,7 @@ pub struct Timeline<G: Game> {
     ring: VecDeque<RingEntry<G::State>>,
     confirmed_inputs: Vec<Inputs>,
     confirmed_hashes: Vec<StateHash>,
-    confirmed_events: Vec<(Vec<Event>, EventPositions)>,
+    confirmed_events: Vec<(Vec<Event>, EventPositions, EventPositions3d)>,
     confirmed_ui: BTreeMap<(u32, usize), UiAction>,
     last_events: Vec<TickEventsAt>,
     pending_confirmed_events: Vec<TickEventsAt>,
@@ -481,6 +483,7 @@ impl<G: Game> Timeline<G> {
                 entry.hash,
                 entry.events,
                 entry.positions,
+                entry.positions_3d,
             );
         }
     }
@@ -540,6 +543,7 @@ impl<G: Game> Timeline<G> {
         let hash = hash_state::<G>(&self.state);
         let events = ctx.events().to_vec();
         let positions = ctx.event_positions().clone();
+        let positions_3d = ctx.event_positions_3d().clone();
         if is_rerun {
             self.stats.ticks_rerun += 1;
         } else {
@@ -550,6 +554,7 @@ impl<G: Game> Timeline<G> {
             tick,
             events: events.clone(),
             positions: positions.clone(),
+            positions_3d: positions_3d.clone(),
             confirmed: confirm_now,
         });
         if let Some(before) = state_before {
@@ -562,9 +567,19 @@ impl<G: Game> Timeline<G> {
                 hash,
                 events,
                 positions,
+                positions_3d,
             });
         } else {
-            self.commit_confirmed(tick, slots, present, prepared, hash, events, positions);
+            self.commit_confirmed(
+                tick,
+                slots,
+                present,
+                prepared,
+                hash,
+                events,
+                positions,
+                positions_3d,
+            );
         }
     }
 
@@ -578,6 +593,7 @@ impl<G: Game> Timeline<G> {
         hash: StateHash,
         events: Vec<Event>,
         positions: EventPositions,
+        positions_3d: EventPositions3d,
     ) {
         self.confirmed_inputs.push(merged);
         self.confirmed_hashes.push(hash);
@@ -585,9 +601,11 @@ impl<G: Game> Timeline<G> {
             tick,
             events: events.clone(),
             positions: positions.clone(),
+            positions_3d: positions_3d.clone(),
             confirmed: true,
         });
-        self.confirmed_events.push((events, positions));
+        self.confirmed_events
+            .push((events, positions, positions_3d));
         for (slot, input) in slots.iter().enumerate() {
             if (present & (1 << slot)) != 0
                 && let Some(action) = input.ui

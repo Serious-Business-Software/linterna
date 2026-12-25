@@ -86,6 +86,8 @@ struct ReplayRun {
     _events: serde::de::IgnoredAny,
     #[serde(default, rename = "event_positions")]
     _event_positions: Option<serde::de::IgnoredAny>,
+    #[serde(default, rename = "event_positions_3d")]
+    _event_positions_3d: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     launch: Option<Box<RawValue>>,
     #[serde(default)]
@@ -108,6 +110,7 @@ impl ReplayRun {
             hashes: Vec::new(),
             events: Vec::new(),
             event_positions: Default::default(),
+            event_positions_3d: Default::default(),
             launch,
             content: None,
         };

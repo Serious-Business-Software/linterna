@@ -4,7 +4,7 @@ use crate::start::{DEFAULT_CHECKSUM_EVERY, MAX_PREDICTION, PROTOCOL_VERSION};
 use crate::{Fingerprint, InputScript, MatchStart, PeerId, Roster, Timeline, merge};
 use fixed::StateHash;
 use game::session::Session;
-use game::{Event, EventPositions, Game};
+use game::{Event, EventPositions, EventPositions3d, Game};
 
 /// Why [`sync_test`] failed (rollback netcode rule 8).
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
@@ -86,12 +86,17 @@ pub fn sync_test_detailed<G: Game>(
     let mut plain = Session::<G>::from_json(config.clone(), seed, u32::MAX)
         .map_err(|e| SyncDetail::Setup(e.to_string()))?;
     let mut plain_hashes: Vec<StateHash> = Vec::with_capacity(ticks as usize);
-    let mut plain_events: Vec<(Vec<Event>, EventPositions)> = Vec::with_capacity(ticks as usize);
+    let mut plain_events: Vec<(Vec<Event>, EventPositions, EventPositions3d)> =
+        Vec::with_capacity(ticks as usize);
     for tick in 0..ticks {
         let slots = script.slots_at(tick);
         let (merged, _) = merge(&slots, 0b1111);
         plain_hashes.push(plain.step(&merged));
-        plain_events.push((plain.events().to_vec(), plain.event_positions().clone()));
+        plain_events.push((
+            plain.events().to_vec(),
+            plain.event_positions().clone(),
+            plain.event_positions_3d().clone(),
+        ));
     }
 
     let host = PeerId(1);
@@ -110,7 +115,7 @@ pub fn sync_test_detailed<G: Game>(
         protocol: PROTOCOL_VERSION,
     };
     let mut tl = Timeline::<G>::new(&start, 0).map_err(|e| SyncDetail::Setup(e.to_string()))?;
-    let mut confirmed_events: Vec<(u32, Vec<Event>, EventPositions)> =
+    let mut confirmed_events: Vec<(u32, Vec<Event>, EventPositions, EventPositions3d)> =
         Vec::with_capacity(ticks as usize);
 
     if depth == 0 {
@@ -162,7 +167,7 @@ pub fn sync_test_detailed<G: Game>(
                 actual: actual_hash,
             });
         }
-        let Some((t, evs, pos)) = confirmed_events.get(idx) else {
+        let Some((t, evs, pos, pos3)) = confirmed_events.get(idx) else {
             return Err(SyncDetail::EventsDiverged {
                 tick,
                 event_index: 0,
@@ -176,9 +181,14 @@ pub fn sync_test_detailed<G: Game>(
                 slot_or_id: plain_events[idx].0.first().map(|e| e.id),
             });
         }
-        if let Some((event_index, slot_or_id)) =
-            first_event_diff(&plain_events[idx].0, &plain_events[idx].1, evs, pos)
-        {
+        if let Some((event_index, slot_or_id)) = first_event_diff(
+            &plain_events[idx].0,
+            &plain_events[idx].1,
+            &plain_events[idx].2,
+            evs,
+            pos,
+            pos3,
+        ) {
             return Err(SyncDetail::EventsDiverged {
                 tick,
                 event_index,
@@ -192,8 +202,10 @@ pub fn sync_test_detailed<G: Game>(
 fn first_event_diff(
     expected_evs: &[Event],
     expected_pos: &EventPositions,
+    expected_pos3: &EventPositions3d,
     actual_evs: &[Event],
     actual_pos: &EventPositions,
+    actual_pos3: &EventPositions3d,
 ) -> Option<(usize, Option<u32>)> {
     let common = expected_evs.len().min(actual_evs.len());
     for i in 0..common {
@@ -216,14 +228,22 @@ fn first_event_diff(
         }
         return Some((0, expected_evs.first().map(|e| e.id)));
     }
+    if expected_pos3 != actual_pos3 {
+        for (i, ev) in expected_evs.iter().enumerate() {
+            if expected_pos3.get(&i) != actual_pos3.get(&i) {
+                return Some((i, Some(ev.id)));
+            }
+        }
+        return Some((0, expected_evs.first().map(|e| e.id)));
+    }
     None
 }
 
 fn drain_confirmed<G: Game>(
     tl: &mut Timeline<G>,
-    out: &mut Vec<(u32, Vec<Event>, EventPositions)>,
+    out: &mut Vec<(u32, Vec<Event>, EventPositions, EventPositions3d)>,
 ) {
     for ev in tl.take_confirmed_events() {
-        out.push((ev.tick, ev.events, ev.positions));
+        out.push((ev.tick, ev.events, ev.positions, ev.positions_3d));
     }
 }

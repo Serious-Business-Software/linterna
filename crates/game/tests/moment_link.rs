@@ -111,6 +111,7 @@ fn run_json_round_trips_and_reads_full_replays() {
         hashes: vec!["0000000000000000".into(); 500],
         events: vec![Vec::new(); 500],
         event_positions: Default::default(),
+        event_positions_3d: Default::default(),
         launch: None,
         content: None,
     };

@@ -20,6 +20,8 @@ mod goals_file_goals;
 mod goals_file_types;
 #[path = "../heat_maps.rs"]
 mod heat_maps;
+#[path = "../heat_maps_3d.rs"]
+mod heat_maps_3d;
 #[path = "../jobs_cap.rs"]
 mod jobs_cap;
 #[path = "../kept_replays.rs"]

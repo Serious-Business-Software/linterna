@@ -61,6 +61,7 @@ impl BugBundle {
         replay.hashes.truncate(kept);
         replay.events.truncate(kept);
         replay.event_positions.retain(|t, _| *t < tick);
+        replay.event_positions_3d.retain(|t, _| *t < tick);
         Ok(BugBundle {
             version: BUNDLE_VERSION,
             game: G::NAME.to_string(),

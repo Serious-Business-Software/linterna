@@ -2,9 +2,9 @@
 
 use crate::probe::ProbeLog;
 use crate::profile::{ScopeRecorder, ScopeRecorderInner, run_attached, run_scope};
-use crate::{EventPosition, EventPositions};
+use crate::{EventPosition, EventPosition3d, EventPositions, EventPositions3d};
 use content::ContentSet;
-use fixed::{Fx, StateHash, WorldPos, mix32};
+use fixed::{Fx, StateHash, WorldPos, WorldPos3, mix32};
 
 /// A notable thing that happened during a tick: what (`kind`), who or where (`id`) and a number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub struct Event {
 pub(crate) struct TickEvents {
     pub events: Vec<Event>,
     pub positions: EventPositions,
+    pub positions_3d: EventPositions3d,
 }
 
 /// One tick's random numbers (see [`TickCtx::randomness`]).
@@ -127,6 +128,12 @@ impl TickCtx {
                     .into_iter()
                     .map(|(i, position)| (offset + i, position)),
             );
+            self.output.positions_3d.extend(
+                output
+                    .positions_3d
+                    .into_iter()
+                    .map(|(i, position)| (offset + i, position)),
+            );
         }
     }
 
@@ -220,12 +227,27 @@ impl TickCtx {
         }
     }
 
+    /// Emits an event with a 3D world position for presentation, such as 3D positional audio.
+    pub fn emit_at_3d(&mut self, kind: &'static str, id: u32, value: i32, position: WorldPos3) {
+        let index = self.output.events.len();
+        self.emit(kind, id, value);
+        if self.output.events.len() > index {
+            self.output
+                .positions_3d
+                .insert(index, EventPosition3d(position.rebase()));
+        }
+    }
+
     pub fn events(&self) -> &[Event] {
         &self.output.events
     }
 
     pub fn event_positions(&self) -> &EventPositions {
         &self.output.positions
+    }
+
+    pub fn event_positions_3d(&self) -> &EventPositions3d {
+        &self.output.positions_3d
     }
 
     /// The tick's events and its mod log lines.

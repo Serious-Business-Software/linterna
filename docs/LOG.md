@@ -14242,3 +14242,20 @@ Checks: red check confirmed `cargo test -p app --test app_tests --locked -- spat
 Results: `cargo test -p agent --locked` (183 passed), `cargo test -p linterna --features nav3d --lib --locked`, `cargo check -p linterna --no-default-features --locked`, `cargo test -p app --test app_tests --locked -- spatial_check_reachability::` (1 passed), `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::` (1 passed), `cargo clippy -p agent -p linterna -p app --all-targets --locked -- -D warnings`, `cargo clippy -p linterna --features nav3d --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `c130e260`: 112 lines (`agent/src/spatial3d/check.rs`: +93/-15, `linterna/src/lib.rs`: +3/-1).
 
 Gate flags: none.
+
+### [N3-4a] Add `TickCtx::emit_at_3d` across `Session`, `GameReplay`, `BugBundle`, `netplay`, and `goals`
+Plan: add `EventPosition3d` / `EventPositions3d`, `TickCtx::emit_at_3d` + `at_seed_tick` rebasing, `Session::event_positions_3d`, optional `GameReplay.event_positions_3d` (omitted from JSON when empty), `BugBundle::of` tick truncation, `MomentRun` ignore field, `netplay` `Timeline` / `history::build_replay` / `sync_test` 3D parity, and `goals::metrics` `(x, -z)` ground-plane projection for `event_positions_3d` and 3-axis `WorldPos3` / array pointers; add `crates/game/tests/event_positions_3d.rs`, `crates/netplay/tests/event_positions_3d_rollback.rs`, and `crates/goals/tests/heat_maps_3d.rs`, plus the 1-line `event_positions_3d` initializer field in `crates/game/tests/moment_link.rs`.
+
+Files:
+- `crates/game/src/{ctx.rs,event_position.rs,lib.rs,moment.rs,replay.rs,repro.rs,session.rs}`
+- `crates/game/tests/{event_positions_3d.rs,moment_link.rs,suite/main.rs}`
+- `crates/netplay/src/{sync_test.rs,timeline.rs,timeline/history.rs}`
+- `crates/netplay/tests/{event_positions_3d_rollback.rs,suite/main.rs}`
+- `crates/goals/src/metrics.rs`
+- `crates/goals/tests/{heat_maps_3d.rs,suite/main.rs}`
+- `docs/LOG.md`
+
+Checks: red checks confirmed `game`, `netplay`, and `goals` failed (`RED_RC=101`) on `40ae3cfb`.
+Results: `cargo test -p game --locked` (603 passed), `cargo test -p netplay --locked` (144 passed), `cargo test -p goals --locked` (92 passed), `cargo clippy -p game -p netplay -p goals --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `40ae3cfb`: 200 lines (`game`: 71, `netplay`: 82, `goals`: 47).
+
+Gate flags: `--allow-protected-edits crates/game/tests/moment_link.rs`.

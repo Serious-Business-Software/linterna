@@ -44,6 +44,8 @@ mod draw_list_materials;
 mod draw_mesh;
 #[path = "../draw_sprite_flash.rs"]
 mod draw_sprite_flash;
+#[path = "../event_positions_3d.rs"]
+mod event_positions_3d;
 #[path = "../focus_repairs_deterministically.rs"]
 mod focus_repairs_deterministically;
 #[path = "../game_a11y_announcements_and_spatial.rs"]

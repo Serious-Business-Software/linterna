@@ -5,7 +5,7 @@ use fixed::StateHash;
 use game::launch::LaunchContext;
 use game::replay::{EventRecord, GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay};
 use game::session::{Session, SessionError};
-use game::{Event, EventPositions, Game, Inputs, UiAction};
+use game::{Event, EventPositions, EventPositions3d, Game, Inputs, UiAction};
 use std::collections::BTreeMap;
 
 /// Checks whether a pruned confirmed tick's recorded input for `slot` matches `clean`.
@@ -40,7 +40,7 @@ pub(super) fn build_replay<G: Game>(
     launch: &Option<LaunchContext>,
     inputs: &[Inputs],
     hashes: &[StateHash],
-    events: &[(Vec<Event>, EventPositions)],
+    events: &[(Vec<Event>, EventPositions, EventPositions3d)],
 ) -> GameReplay {
     GameReplay {
         version: match launch {
@@ -54,13 +54,19 @@ pub(super) fn build_replay<G: Game>(
         hashes: hashes.iter().map(|h| h.to_hex()).collect(),
         events: events
             .iter()
-            .map(|(ev, _)| ev.iter().map(EventRecord::from).collect())
+            .map(|(ev, _, _)| ev.iter().map(EventRecord::from).collect())
             .collect(),
         event_positions: events
             .iter()
             .enumerate()
-            .filter(|(_, (_, pos))| !pos.is_empty())
-            .map(|(index, (_, pos))| (index as u32, pos.clone()))
+            .filter(|(_, (_, pos, _))| !pos.is_empty())
+            .map(|(index, (_, pos, _))| (index as u32, pos.clone()))
+            .collect(),
+        event_positions_3d: events
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, _, pos3))| !pos3.is_empty())
+            .map(|(index, (_, _, pos3))| (index as u32, pos3.clone()))
             .collect(),
         launch: launch.clone(),
         // Netplay never runs with content until lane N (rule 27).

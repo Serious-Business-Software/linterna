@@ -59,7 +59,7 @@ pub use draw::{
     FillShape, OccluderShape, Rgba, SCREEN_SIZE, SourceRect, Space, SpriteId, StrokeRing,
     TextEffect, View, mesh_is_drawable,
 };
-pub use event_position::{EventPosition, EventPositions};
+pub use event_position::{EventPosition, EventPosition3d, EventPositions, EventPositions3d};
 pub use fixed::{Angle, Fx, WorldPos};
 pub use input::{
     ButtonEdges, Inputs, MouseInput, PlayerInput, UiAction, UiDir, UiText, WidgetId, buttons,

@@ -33,23 +33,31 @@ pub fn category_name(names: &BTreeMap<String, i64>, n: i64) -> String {
 /// [x, y]}`, folded as `chunk << CHUNK_SHIFT` plus local) or an `[x, y]` integer pair in whole units (times 65536).
 pub fn position_at(state: &Value, pointer: &str) -> Option<[i64; 2]> {
     let v = state.pointer(pointer)?;
-    let pair = |v: &Value| -> Option<[i64; 2]> {
-        let a = v.as_array().filter(|a| a.len() == 2)?;
-        Some([a[0].as_i64()?, a[1].as_i64()?])
+    let coords = |v: &Value| -> Option<Vec<i64>> {
+        let a = v.as_array().filter(|a| matches!(a.len(), 2 | 3))?;
+        a.iter().map(|x| x.as_i64()).collect()
     };
     match v.as_object() {
         Some(o) => {
-            let (chunk, local) = (pair(o.get("chunk")?)?, pair(o.get("local")?)?);
+            let (chunk, local) = (coords(o.get("chunk")?)?, coords(o.get("local")?)?);
+            if chunk.len() != local.len() {
+                return None;
+            }
             let fold = |i: usize| {
                 let c = i64::from(i32::try_from(chunk[i]).ok()?);
                 let l = i64::from(i32::try_from(local[i]).ok()?);
                 Some((c << CHUNK_SHIFT) + l)
             };
-            Some([fold(0)?, fold(1)?])
+            match chunk.len() {
+                2 => Some([fold(0)?, fold(1)?]),
+                3 => Some([fold(0)?, -fold(2)?]),
+                _ => None,
+            }
         }
         None => {
-            let p = pair(v)?;
-            Some([p[0].checked_mul(65536)?, p[1].checked_mul(65536)?])
+            let p = coords(v)?;
+            let y_or_neg_z = if p.len() == 3 { -p[2] } else { p[1] };
+            Some([p[0].checked_mul(65536)?, y_or_neg_z.checked_mul(65536)?])
         }
     }
 }
@@ -135,12 +143,25 @@ impl Extractor {
                 if !event_matches(m, e) {
                     continue;
                 }
-                let emitted = session.event_positions().get(&i).map(|p| {
-                    let fold = |k: usize| {
-                        (i64::from(p.0.chunk[k]) << CHUNK_SHIFT) + i64::from(p.0.local[k].raw())
-                    };
-                    [fold(0), fold(1)]
-                });
+                let emitted = session
+                    .event_positions()
+                    .get(&i)
+                    .map(|p| {
+                        let fold = |k: usize| {
+                            (i64::from(p.0.chunk[k]) << CHUNK_SHIFT) + i64::from(p.0.local[k].raw())
+                        };
+                        [fold(0), fold(1)]
+                    })
+                    .or_else(|| {
+                        session.event_positions_3d().get(&i).map(|p| {
+                            let (pos2, _) = p.0.ground_2d();
+                            let fold = |k: usize| {
+                                (i64::from(pos2.chunk[k]) << CHUNK_SHIFT)
+                                    + i64::from(pos2.local[k].raw())
+                            };
+                            [fold(0), fold(1)]
+                        })
+                    });
                 let at = match (emitted, pointer) {
                     (Some(at), _) => Some(at),
                     (None, Some(p)) => position_at(cached(&mut json, session, run)?, p),
