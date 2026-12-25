@@ -18,13 +18,15 @@ pub struct Edit {
 
 /// The values one block's pointer has had. All but `file` are as the completed config has them.
 #[derive(Clone, Debug, PartialEq)]
-struct Slot {
-    opened: Value,
+pub(crate) struct Slot {
+    pub opened: Value,
     /// The value the file last gave the game.
-    saved: Value,
-    live: Value,
+    pub saved: Value,
+    pub live: Value,
     /// The file's own value, `None` where it lacks the pointer.
-    file: Option<Value>,
+    pub file: Option<Value>,
+    /// What the file says now, if that conflicts with an unapplied edit: its own value, and the one it gives the game.
+    pub theirs: Option<(Option<Value>, Value)>,
 }
 
 /// The edits made since a tool opened, and the values they leave at its pointers.
@@ -33,9 +35,9 @@ struct Slot {
 /// [`History::config`] on the game, and keep the clone only if the game accepts it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct History {
-    tool: Tool,
+    pub(crate) tool: Tool,
     /// One to each of the tool's blocks.
-    slots: Vec<Slot>,
+    pub(crate) slots: Vec<Slot>,
     /// Each step is one or more edits of different pointers. Those from `done` on are undone.
     steps: VecDeque<Vec<Edit>>,
     done: usize,
@@ -53,6 +55,7 @@ impl History {
                 saved: value.clone(),
                 live: value.clone(),
                 file: file.pointer(block.pointer()).cloned(),
+                theirs: None,
             }
         };
         Ok(History {
@@ -112,8 +115,9 @@ impl History {
         self.go_to(|slot| &slot.opened)
     }
 
-    /// Returns every pointer to the value last written to the file, as one step.
+    /// Returns every pointer to the value last written to the file, as one step. Where that is in conflict, it is theirs.
     pub fn discard(&mut self) -> Vec<Edit> {
+        self.slots.iter_mut().for_each(Slot::settle);
         self.go_to(|slot| &slot.saved)
     }
 
@@ -132,6 +136,7 @@ impl History {
         for (block, slot) in self.tool.blocks.iter().zip(&mut self.slots) {
             slot.saved = slot.live.clone();
             slot.file = file.pointer(block.pointer()).cloned();
+            slot.theirs = None;
         }
     }
 
@@ -144,7 +149,7 @@ impl History {
         Some(config)
     }
 
-    fn pairs(&self) -> impl Iterator<Item = (&Block, &Slot)> {
+    pub(crate) fn pairs(&self) -> impl Iterator<Item = (&Block, &Slot)> {
         self.tool.blocks.iter().zip(&self.slots)
     }
 
@@ -165,7 +170,7 @@ impl History {
         self.record(step)
     }
 
-    fn record(&mut self, step: Vec<Edit>) -> Vec<Edit> {
+    pub(crate) fn record(&mut self, step: Vec<Edit>) -> Vec<Edit> {
         if step.is_empty() {
             return step;
         }
@@ -188,7 +193,7 @@ impl History {
     }
 }
 
-fn change(block: &Block, old: &Value, new: &Value) -> Edit {
+pub(crate) fn change(block: &Block, old: &Value, new: &Value) -> Edit {
     Edit {
         path: block.pointer().into(),
         old: old.clone(),

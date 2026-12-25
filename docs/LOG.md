@@ -14107,3 +14107,16 @@ Readings where the contract is silent: an added key only ever inserts bytes, so 
 Results: `cargo test -p tools --locked` (55 passed; test 4 splices 12,000 values and adds over 3,000 keys in 3,000 seeded documents, whose writer notes each value's bytes so the expected text needs no parser), `cargo clippy -p tools --all-targets --locked -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 222 lines.
 
 Gate flags: none.
+
+### [OT-2c] Changes on disk while a tool is open
+Plan: `History::read` holds rule 12. It compares a newly read file with the file's own value, or its absence, noted at each pointer, so a `16.0` that the game reads as 16 is no change. A change where there is no unapplied edit is taken in; one where there is becomes a `Conflict` with both values, answered by `keep_mine` or `take_theirs`. `History::apply_to` gives the text Apply writes. It refuses while a conflict waits, and when the text has a change that was not read first, so a write between the last read and Apply is never lost.
+
+Hypothesis: none.
+
+First failing test: `crates/tools/tests/disk_changes.rs` (`a_file_saying_16_0_for_a_live_16_is_no_conflict`), which failed with E0432 on the parent.
+
+Readings where the contract is silent: each pointer is judged by itself, so one conflict does not hold back changes elsewhere in the same file; a change taken in and Take theirs are undoable steps, which keeps every earlier step's values exact, and undoing one leaves an unapplied edit; a file that comes to the very value that is live is no conflict; where a key is gone from the file, their value is the default the game then reads; Discard with a conflict waiting goes to the file's value, since that is what the file last gave. A file the tool no longer fits is refused with the block and field, and nothing changes.
+
+Results: `cargo test -p tools --locked` (68 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings`, `cargo check -p tools --target wasm32-unknown-unknown --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 151 lines.
+
+Gate flags: none.
