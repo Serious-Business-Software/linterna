@@ -159,6 +159,8 @@ impl LiveInput {
             ui: None,
             net: None,
             signal: None,
+            motion: None,
+            fingers: [None; 5],
         }
         .clamped()
     }

@@ -52,6 +52,8 @@ fn sample_merged(axis_x: i8) -> Inputs {
             pointers: [None; 4],
         }),
         signal: None,
+        motion: None,
+        fingers: [None; 5],
     }
 }
 

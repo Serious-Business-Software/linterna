@@ -37,6 +37,8 @@ pub fn merge(slots: &[SlotInput; 4], present: u8) -> (Inputs, Vec<(usize, UiActi
             pointers,
         }),
         signal: None,
+        motion: None,
+        fingers: [None; 5],
     };
     (inputs, candidates)
 }

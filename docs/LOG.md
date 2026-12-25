@@ -14825,3 +14825,16 @@ Hypothesis: none.
 Results: `cargo test -p xtask --locked docs_` passed.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [PH-1] Motion and fingers in the recorded inputs
+Plan: `Inputs` gains `motion` (`game::motion::Motion`: the way down, how far the phone turned and how hard it was moved) and `fingers` (five places of `game::input::Finger`), both left out of the JSON when empty, so a recording of a game that uses neither is byte for byte what it was. `Game::MOTION` asks for motion, and `Shell` passes it on. `Inputs::clamped` copies both. Online play drops both: `merge` leaves them empty, the wire never carries them, and a run of ticks that differ only in them still packs as one. No host fills either yet. From the phone input contract (`docs/superpowers/specs/2026-12-25-phone-input-contract.md`).
+
+Hypothesis: none.
+
+First failing tests: `crates/game/tests/motion_and_finger_inputs.rs` and `crates/netplay/tests/motion_stays_local.rs`. On the parent they do not compile: there is no `game::motion`, `Finger`, `Inputs::motion`, `Inputs::fingers` or `Game::MOTION`.
+
+Results: `cargo test -p game --test game_tests` passed 608 tests, 5 of them new, and `cargo test -p netplay` passed 146, 2 of them new. The tests of `runtime`, `app`, `agent` and `goals` passed. `cargo clippy --workspace --all-targets -- -D warnings` is clean; `agent::StepInputs` needed an `allow` for the size of its first variant, which now passes clippy's limit.
+
+The eight existing test files named below spell out every field of `Inputs`, so each gains `motion: None` and `fingers: [None; 5]`. No assertion changed.
+
+Gate flags: `--allow-protected-edits crates/netplay/tests/control.rs --allow-protected-edits crates/netplay/tests/desync_report.rs --allow-protected-edits crates/netplay/tests/rn10c_fuzz.rs --allow-protected-edits crates/netplay/tests/rn10c_hardening.rs --allow-protected-edits crates/netplay/tests/wire.rs --allow-protected-edits crates/netplay/tests/wire_confirmed.rs --allow-protected-edits crates/netplay/tests/wire_runs.rs --allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs`.

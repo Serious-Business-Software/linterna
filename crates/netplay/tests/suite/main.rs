@@ -22,6 +22,8 @@ mod links;
 mod match_start;
 #[path = "../merge.rs"]
 mod merge;
+#[path = "../motion_stays_local.rs"]
+mod motion_stays_local;
 #[path = "../online_lobby.rs"]
 mod online_lobby;
 #[path = "../online_match.rs"]

@@ -5,6 +5,7 @@ mod action;
 pub use action::{UiAction, UiDir, UiText, WidgetId};
 use fixed::WorldPos;
 
+use crate::motion::Motion;
 use crate::{NetInputs, Signal, StateHasher};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -131,9 +132,18 @@ impl ButtonEdges {
     }
 }
 
-/// The input of up to four players for one tick, plus optional mouse input, aim, UI action, online fields and signal.
+/// One finger on the screen, for a game that takes fingers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Finger {
+    /// Where it is, as [`Space::Screen`](crate::Space::Screen) measures it.
+    pub pos: [i16; 2],
+}
+
+/// The input of up to four players for one tick, plus optional mouse input, aim, UI action, online fields,
+/// signal, motion and fingers.
 /// Players are always written with all four slots; when read, one to four may be given and the rest are idle.
-/// `mouse`, `ui`, `net` and `signal` are omitted when `None`, and `aim` is omitted when empty.
+/// `mouse`, `ui`, `net`, `signal` and `motion` are omitted when `None`, and `aim` and `fingers` when empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Inputs {
@@ -154,6 +164,14 @@ pub struct Inputs {
     /// At most one answer from a host service this tick; omitted from JSON when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signal: Option<Signal>,
+    /// How the phone is held and moved, for a game with [`Game::MOTION`](crate::Game::MOTION); `None` without a
+    /// sensor or permission, and in online play. Omitted from JSON when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<Motion>,
+    /// Up to five fingers on the screen, each in the same place from landing to lifting. Always empty in online play;
+    /// omitted from JSON when empty.
+    #[serde(default, skip_serializing_if = "no_fingers")]
+    pub fingers: [Option<Finger>; 5],
 }
 
 /// One recorded form per aim: `-32768` becomes `-32767` so both directions have the same range, and a centred
@@ -165,6 +183,10 @@ pub fn canonical_aim(aim: Option<[i16; 2]>) -> Option<[i16; 2]> {
 
 fn no_aim(aim: &[Option<[i16; 2]>; 4]) -> bool {
     aim.iter().all(Option::is_none)
+}
+
+fn no_fingers(fingers: &[Option<Finger>; 5]) -> bool {
+    fingers.iter().all(Option::is_none)
 }
 
 /// Reads one to four players, filling the rest with the idle input.
@@ -242,6 +264,8 @@ impl Inputs {
                 pointers: net.pointers.map(|p| p.map(MouseInput::clamped)),
             }),
             signal: self.signal,
+            motion: self.motion,
+            fingers: self.fingers,
         }
     }
 }

@@ -129,6 +129,8 @@ fn coordinator_delivers_viewport_and_map_and_packs_canonical_input() {
         ui: None,
         net: None,
         signal: None,
+        motion: None,
+        fingers: [None; 5],
     };
     assert_eq!(live.sample(&Resolver, &camera, Space::World), expected);
 }

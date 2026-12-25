@@ -114,6 +114,8 @@ fn arb_merged_inputs() -> impl Strategy<Value = Inputs> {
                     pointers,
                 }),
                 signal: None,
+                motion: None,
+                fingers: [None; 5],
             }
         })
 }

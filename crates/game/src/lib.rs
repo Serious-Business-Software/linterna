@@ -13,6 +13,7 @@ pub mod haptics;
 pub mod input;
 pub mod launch;
 pub mod moment;
+pub mod motion;
 pub mod net;
 pub mod nineslice;
 pub mod overrides;
@@ -62,9 +63,10 @@ pub use draw::{
 pub use event_position::{EventPosition, EventPosition3d, EventPositions, EventPositions3d};
 pub use fixed::{Angle, Fx, WorldPos};
 pub use input::{
-    ButtonEdges, Inputs, MouseInput, PlayerInput, UiAction, UiDir, UiText, WidgetId, buttons,
-    mouse_buttons,
+    ButtonEdges, Finger, Inputs, MouseInput, PlayerInput, UiAction, UiDir, UiText, WidgetId,
+    buttons, mouse_buttons,
 };
+pub use motion::Motion;
 pub use net::{NetInputs, Netplay};
 pub use nineslice::NineSlice;
 pub use parallax::Parallax;
@@ -138,6 +140,9 @@ pub trait Game: Sized {
     const ORIENTATION: platform::Orientation = platform::Orientation::Landscape;
     /// What touches do: on-screen controls pressing keys by default, or the pointer. Sessions never read it.
     const TOUCH: platform::TouchMode = platform::TouchMode::Controls;
+    /// Whether hosts read the phone's motion sensors into [`Inputs::motion`]: false by default, and then no host
+    /// starts a sensor or asks the player for permission. Sessions never read it.
+    const MOTION: bool = false;
     /// The virtual screen `Space::Screen` draws on and how hosts place it (E5): [`Screen::LANDSCAPE`] by default,
     /// or [`Screen::PORTRAIT`] for a portrait frame. Sessions, hashing and replays never read it.
     const SCREEN: Screen = Screen::LANDSCAPE;

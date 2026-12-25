@@ -84,6 +84,8 @@ mod moment_pack;
 mod moment_replay_fallback;
 #[path = "../moment_round3.rs"]
 mod moment_round3;
+#[path = "../motion_and_finger_inputs.rs"]
+mod motion_and_finger_inputs;
 #[path = "../mouse_input.rs"]
 mod mouse_input;
 #[path = "../net_inputs.rs"]

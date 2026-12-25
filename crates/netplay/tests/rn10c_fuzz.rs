@@ -73,6 +73,8 @@ fn sample_merged() -> Inputs {
             pointers: [None; 4],
         }),
         signal: None,
+        motion: None,
+        fingers: [None; 5],
     }
 }
 

@@ -354,6 +354,7 @@ impl<G: Game> Game for Shell<G> {
     const ESCAPE: crate::EscapeKey = crate::EscapeKey::Back;
     const ORIENTATION: crate::platform::Orientation = G::ORIENTATION;
     const TOUCH: crate::platform::TouchMode = G::TOUCH;
+    const MOTION: bool = G::MOTION;
     const SCREEN: crate::Screen = G::SCREEN;
     const ACHIEVEMENT_TOASTS: bool = G::ACHIEVEMENT_TOASTS;
     const DEBUG_OVERLAY_KEY: bool = G::DEBUG_OVERLAY_KEY;

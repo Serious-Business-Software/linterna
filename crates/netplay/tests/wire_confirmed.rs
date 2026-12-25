@@ -109,6 +109,8 @@ fn arb_merged_inputs() -> impl Strategy<Value = Inputs> {
                     pointers,
                 }),
                 signal: None,
+                motion: None,
+                fingers: [None; 5],
             }
         })
 }
@@ -183,6 +185,8 @@ fn confirmed_trimming_and_u32_max_bounds() {
                 }); 4],
             }),
             signal: None,
+            motion: None,
+            fingers: [None; 5],
         })
         .collect();
     let conf = ConfirmedDatagram {

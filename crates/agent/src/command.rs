@@ -10,6 +10,7 @@ use std::path::PathBuf;
 /// The input for a `step`: one `Inputs` held for every tick, or one per tick.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
+#[allow(clippy::large_enum_variant)] // one lives for the length of a call, and callers build it directly
 pub enum StepInputs {
     /// Held for every tick of the step.
     Hold(Inputs),
