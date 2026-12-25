@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{Global, JObject, JString};
-use jni::sys::{jfloat, jint};
+use jni::sys::{jfloat, jint, jlong};
 use jni::{Env, EnvUnowned, JavaVM, NativeMethod, jni_str};
 use winit::platform::android::activity::AndroidApp;
 
@@ -98,6 +98,20 @@ fn init_jni(app: &AndroidApp) -> Result<(), jni::errors::Error> {
                     ),
                 ]
             };
+            // SAFETY: the signature matches the `extern "system"` function pointer paired with it.
+            let motion = unsafe {
+                [NativeMethod::from_raw_parts(
+                    jni_str!("nativeMotion"),
+                    jni_str!("(IIFFFJ)V"),
+                    native_motion as *mut c_void,
+                )]
+            };
+            // On its own, so an activity generated before motion was added keeps the other methods.
+            // SAFETY: `nativeMotion` is an instance native method on `MainActivity` taking `JObject` as `this`.
+            if unsafe { env.register_native_methods(&class, &motion) }.is_err() {
+                log_info("no motion: generate the Android project again to add the sensors");
+                env.exception_clear();
+            }
             // SAFETY: All 4 methods are instance native methods on `MainActivity` taking `JObject` as `this`.
             if let Err(err) = unsafe { env.register_native_methods(&class, &methods) } {
                 log_error(&format!("JNI RegisterNatives skipped: {err}"));
@@ -251,6 +265,30 @@ extern "system" fn native_update_pad<'local>(
                 name.try_to_string(env)?
             };
             crate::pads::update(id, name, buttons as u32, [lx, ly, rx, ry, lt, rt]);
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
+#[allow(clippy::too_many_arguments)]
+extern "system" fn native_motion<'local>(
+    mut unowned_env: EnvUnowned<'local>,
+    _this: JObject<'local>,
+    sensor: jint,
+    rotation: jint,
+    x: jfloat,
+    y: jfloat,
+    z: jfloat,
+    nanos: jlong,
+) {
+    unowned_env
+        .with_env(|_| -> Result<(), jni::errors::Error> {
+            crate::motion::push(crate::motion::Event {
+                sensor,
+                values: [x, y, z],
+                nanos,
+                rotation,
+            });
             Ok(())
         })
         .resolve::<LogErrorAndDefault>();

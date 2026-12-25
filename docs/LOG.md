@@ -14897,3 +14897,14 @@ First failing test: `crates/runtime/tests/input_android_motion.rs`. On the paren
 Results: its 7 tests pass, one of them a half turn from `ROTATION_90` to `ROTATION_270` with no window size involved.
 
 Gate flags: none.
+
+### [PH-5b] The motion sensors on Android
+Plan: the generated `MainActivity` listens to the gravity, linear acceleration and gyroscope sensors about 60 times a second, or to the accelerometer where a phone lacks one of the first two, and passes each event to `android_native::motion`. The runner takes the events once a frame. It listens only while a game with `Game::MOTION` runs and the activity is in front. Each event carries `Display.getRotation()`, so a half turn of the screen reaches `MotionSampler::set_turn` although no window size changes and no page says Android calls the app for it. No permission is needed: Android asks for one only above 200 events a second. The native method is registered on its own, so an Android project generated before this step keeps working and only has no motion; its log says to generate it again.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_motion.rs`. On the parent three of its four tests fail, because the generated activity has no `setMotion`, `listenToMotion` or `onSensorChanged`. The fourth holds the manifest to the one permission it has.
+
+Results: the 107 `devtools` and 597 `runtime` tests pass, and clippy is clean for the workspace. `runtime` and `android_native` pass clippy for `aarch64-linux-android`, and the library of the generated project for the starter game links for it. The Kotlin has not been compiled: there is no Gradle or Kotlin compiler on this machine, so its tests read the text only. Nothing has run on a phone or an emulator. A phone must show that events arrive, that the axes are right in all four orientations, and that a half turn is seen. In split screen a paused game that keeps its window repeats the last way down and push, because winit does not report the pause.
+
+Gate flags: none.

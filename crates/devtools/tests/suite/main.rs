@@ -1,3 +1,5 @@
+#[path = "../android_motion.rs"]
+mod android_motion;
 #[path = "../dragonbones_import.rs"]
 mod dragonbones_import;
 #[path = "../dragonbones_import_anim.rs"]

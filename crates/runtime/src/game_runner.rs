@@ -221,6 +221,9 @@ struct GameRunner<G: Game> {
     motion: MotionSampler,
     #[cfg(target_os = "ios")]
     apple_motion: input::AppleMotion,
+    /// The sensors' events, once the activity listens to them.
+    #[cfg(target_os = "android")]
+    android_motion: Option<input::AndroidMotion>,
     /// Its desktop stand-in, in development builds.
     mouse_tilt: Option<MouseTilt>,
     /// The current draw list with the touch controls or the debug overlay added, rebuilt each frame they are shown.
@@ -1030,6 +1033,10 @@ impl<G: Game> GameRunner<G> {
         if G::MOTION && self.replay.is_none() && !self.suspended {
             self.read_apple_motion();
         }
+        #[cfg(target_os = "android")]
+        if G::MOTION && self.replay.is_none() && !self.suspended {
+            self.read_android_motion();
+        }
         if dropped || !self.window_focused {
             self.motion.drop_turning();
         }
@@ -1049,6 +1056,37 @@ impl<G: Game> GameRunner<G> {
             timestamp: s.timestamp,
         });
         if let Some(reading) = sample.and_then(|s| self.apple_motion.reading(s)) {
+            self.motion.read(reading);
+        }
+    }
+
+    /// Takes in the sensors' events since the last frame, and which way up the screen was at the last of them.
+    #[cfg(target_os = "android")]
+    fn read_android_motion(&mut self) {
+        let motion = self.android_motion.get_or_insert_with(|| {
+            android_native::motion::listen(true);
+            input::AndroidMotion::default()
+        });
+        let mut events = Vec::new();
+        android_native::motion::poll(&mut events);
+        for event in &events {
+            let sensor = match event.sensor {
+                0 => input::AndroidSensor::Gravity,
+                1 => input::AndroidSensor::Gyroscope,
+                2 => input::AndroidSensor::LinearAcceleration,
+                _ => input::AndroidSensor::Accelerometer,
+            };
+            motion.sample(input::AndroidSample {
+                sensor,
+                values: event.values,
+                nanos: event.nanos,
+            });
+        }
+        let turn = events.last().map(|event| event.rotation);
+        if let Some(turn) = turn.and_then(input::ScreenTurn::from_display_rotation) {
+            self.motion.set_turn(turn);
+        }
+        if let Some(reading) = motion.reading() {
             self.motion.read(reading);
         }
     }
@@ -1680,6 +1718,10 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
             ios_native::motion::stop();
             self.apple_motion.restart();
         }
+        #[cfg(target_os = "android")]
+        if self.android_motion.take().is_some() {
+            android_native::motion::listen(false);
+        }
         self.touch.release_all();
         self.pointer.release_all();
         #[cfg(target_os = "ios")]
@@ -2118,6 +2160,8 @@ fn play_configured<G: Game>(
         motion: MotionSampler::default(),
         #[cfg(target_os = "ios")]
         apple_motion: input::AppleMotion::default(),
+        #[cfg(target_os = "android")]
+        android_motion: None,
         mouse_tilt: (G::MOTION && cfg!(debug_assertions) && !mobile && opts.replay.is_none())
             .then(MouseTilt::default),
         overlay: DrawList::default(),

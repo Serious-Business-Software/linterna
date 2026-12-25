@@ -272,6 +272,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.input.InputManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -313,6 +317,7 @@ class MainActivity : GameActivity() {
         rt: Float
     )
     private external fun nativeRemovePad(id: Int)
+    private external fun nativeMotion(sensor: Int, rotation: Int, x: Float, y: Float, z: Float, nanos: Long)
 
     private data class PadState(
         var buttons: Int = 0,
@@ -333,6 +338,24 @@ class MainActivity : GameActivity() {
     // onNativeReady, no native method may be called: an unregistered one throws UnsatisfiedLinkError.
     private var nativeReady = false
     private var lastInsets = intArrayOf(0, 0, 0, 0)
+    // The motion sensors run only while the game wants them and the activity is in front.
+    private var motionWanted = false
+    private var inFront = false
+
+    private val motionListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val sensor = when (event.sensor.type) {
+                Sensor.TYPE_GRAVITY -> 0
+                Sensor.TYPE_GYROSCOPE -> 1
+                Sensor.TYPE_LINEAR_ACCELERATION -> 2
+                else -> 3
+            }
+            val v = event.values
+            if (nativeReady) nativeMotion(sensor, screenRotation(), v[0], v[1], v[2], event.timestamp)
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
 
     private val inputDeviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = Unit
@@ -408,6 +431,50 @@ class MainActivity : GameActivity() {
         super.onResume()
         hideSystemBars()
         reportSecondaryAudio()
+        inFront = true
+        listenToMotion()
+    }
+
+    override fun onPause() {
+        inFront = false
+        listenToMotion()
+        super.onPause()
+    }
+
+    /** Called by the Rust side, on its thread, when a game starts or stops taking motion. */
+    @Keep
+    fun setMotion(on: Boolean) {
+        runOnUiThread {
+            motionWanted = on
+            listenToMotion()
+        }
+    }
+
+    private fun listenToMotion() {
+        val manager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        manager.unregisterListener(motionListener)
+        if (!motionWanted || !inFront) return
+        val gravity = manager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+        val push = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+        val held = if (gravity != null && push != null) {
+            listOf(gravity, push)
+        } else {
+            listOfNotNull(manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER))
+        }
+        for (sensor in held + listOfNotNull(manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE))) {
+            // 60 a second, in microseconds between events; no permission is needed up to 200.
+            manager.registerListener(motionListener, sensor, 16_667)
+        }
+    }
+
+    private fun screenRotation(): Int {
+        val screen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display
+        } else {
+            @Suppress(\"DEPRECATION\")
+            windowManager.defaultDisplay
+        }
+        return screen?.rotation ?: 0
     }
 
     private fun reportSecondaryAudio() {
