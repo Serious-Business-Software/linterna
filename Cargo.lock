@@ -3399,6 +3399,7 @@ dependencies = [
  "sim",
  "store",
  "thiserror 2.0.21",
+ "tools",
  "ui",
  "video",
  "web-time",

@@ -14310,3 +14310,16 @@ First failing test: `crates/tools/tests/stepping.rs` (`a_typed_number_is_stored_
 Results: `cargo test -p tools --locked` (77 passed), `cargo clippy -p tools --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 93 lines.
 
 Gate flags: none.
+
+### [OT-4c] A tool's controls as a panel's widgets
+Plan: `ToolPanel` in `runtime`, new module `tool_panel`, takes a tool, the running game, its config file and the preferences, and declares one widget for each block with the game's own UI toolkit and a `ui::Host` of its own (on-demand tools contract, rules 17, 22 and 24a and the seam). `runtime` now depends on `tools`, on desktop targets only, so the web, iOS and Android builds gain nothing. The history starts from the running config completed with the game's defaults and from the file as it is on disk, which must be readable JSON.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_tree.rs` (`every_kind_of_block_shows_its_value`), which failed with E0432 on the parent.
+
+Choice: the widest a slider can be made in the narrowest panel of rule 24a (240) is 216 pixels, and the toolkit's slider needs 256. A panel under 280 pixels therefore shows slider blocks as steppers.
+
+Results: `cargo test -p runtime --locked` (479 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings`, `cargo check -p runtime --target wasm32-unknown-unknown --no-default-features --locked` and `cargo fmt --all -- --check` all passed. Counted non-test source: 297 lines.
+
+Gate flags: `--allow-protected-edits Cargo.lock --allow-protected-edits crates/runtime/Cargo.toml`.

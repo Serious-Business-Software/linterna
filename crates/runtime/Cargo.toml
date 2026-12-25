@@ -43,9 +43,11 @@ pollster = "0.4"
 web-time = "1"
 gilrs = { version = "0.11", optional = true }
 
-# The desktop's time zone, for the local date a launch context carries; iOS reads Foundation and Android reads JVM TimeZone.
+# Desktop only. The time zone, for the local date a launch context carries; iOS reads Foundation and Android reads JVM TimeZone.
 [target.'cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))'.dependencies]
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+# On-demand tools, whose panel only a desktop window opens.
+tools = { path = "../tools" }
 
 # Apple frameworks (game controllers, audio session, keyboard) for the iOS runner; the crate is empty elsewhere.
 [target.'cfg(target_os = "ios")'.dependencies]

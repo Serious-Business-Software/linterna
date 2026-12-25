@@ -56,14 +56,16 @@ pub fn load_config<G: Game>(
     Ok(config)
 }
 
+/// `config` with every default of `G` filled in, as `G::Config` writes it. `None` when it is not a config of `G`.
+pub fn complete_config<G: Game>(config: &serde_json::Value) -> Option<serde_json::Value> {
+    let config = serde_json::from_value::<G::Config>(config.clone()).ok()?;
+    serde_json::to_value(config).ok()
+}
+
 /// Whether `a` and `b` are the same config once completed with `G`'s defaults, so that spelling and left out fields
 /// do not count. `false` when either is not a config of `G`.
 pub fn same_config<G: Game>(a: &serde_json::Value, b: &serde_json::Value) -> bool {
-    let complete = |value: &serde_json::Value| {
-        let config = serde_json::from_value::<G::Config>(value.clone()).ok()?;
-        serde_json::to_value(config).ok()
-    };
-    complete(a).is_some_and(|a| Some(a) == complete(b))
+    complete_config::<G>(a).is_some_and(|a| Some(a) == complete_config::<G>(b))
 }
 
 /// A session advanced `ticks` ticks with neutral inputs (bots play themselves; humans stand still).

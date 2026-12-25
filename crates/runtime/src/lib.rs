@@ -40,6 +40,8 @@ pub mod shader_watch;
 mod state_summary;
 pub mod stats;
 pub mod toast;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+pub mod tool_panel;
 pub mod trace;
 pub mod ui_feed;
 pub mod video;
