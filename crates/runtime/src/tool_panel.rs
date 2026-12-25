@@ -3,6 +3,7 @@
 
 mod edits;
 mod input;
+mod keys;
 mod tree;
 
 pub use edits::TRY_LIMIT;

@@ -201,6 +201,9 @@ impl<G: Game> ToolPanel<G> {
 
     /// What is wrong and what the running game is doing, below the scroll area so that it moves no control.
     fn status<S: ProfileStore, C: HostClock>(&self, n: &mut Node, live: &LiveSession<G, S, C>) {
+        if self.input.keys {
+            text(n, "Keys are here. Esc: back to the game");
+        }
         for says in self.wrong.iter().chain([&self.says]).flatten() {
             text(n, says);
         }

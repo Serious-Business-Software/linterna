@@ -38,7 +38,7 @@ impl<G: Game> ToolPanel<G> {
                 match &self.steps[i] {
                     Some(steps) => {
                         let value = steps.value(Fx(value).raw().max(0) as u32 >> 16);
-                        self.moved(i, value);
+                        self.moved(live, i, value);
                     }
                     None => self.set(live, i, Value::Bool(self.values[i] != true)),
                 }
@@ -77,7 +77,7 @@ impl<G: Game> ToolPanel<G> {
     }
 
     /// Block `i`'s value `by` steps on from the one shown.
-    fn stepped(&self, i: usize, by: i32) -> Option<Value> {
+    pub(super) fn stepped(&self, i: usize, by: i32) -> Option<Value> {
         let value = &self.values[i];
         match &self.steps[i] {
             Some(steps) => steps.stepped(value, by).map(|k| steps.value(k)),
@@ -86,9 +86,17 @@ impl<G: Game> ToolPanel<G> {
     }
 
     /// Block `i` was moved to `value`, and is not let go yet.
-    fn moved(&mut self, i: usize, value: Value) {
+    pub(super) fn moved<S: ProfileStore, C: HostClock>(
+        &mut self,
+        live: &mut LiveSession<G, S, C>,
+        i: usize,
+        value: Value,
+    ) {
+        if self.moving.as_ref().is_some_and(|m| m.block != i) {
+            self.let_go(live);
+        }
         match &mut self.moving {
-            Some(moving) if moving.block == i => moving.value = value,
+            Some(moving) => moving.value = value,
             moving => {
                 *moving = Some(Moving {
                     block: i,

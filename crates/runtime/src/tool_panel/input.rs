@@ -1,10 +1,11 @@
 //! What of a frame's host events is the panel's and what the game may see (rule 22).
 
 use super::ToolPanel;
+use super::keys::Run;
 use crate::input::{DeviceEvent, HostEvent, KeyCode, MouseButton, TextEvent, TouchPhase};
 use crate::launch::{HostClock, LiveSession, ProfileStore};
 use crate::ui_feed::UiFeed;
-use game::{Game, Inputs, TickCtx};
+use game::{Game, Inputs, TickCtx, UiAction};
 
 /// The most actions one press can lead to: the longest typed number, in pieces.
 const ACTIONS: usize = 8;
@@ -19,8 +20,14 @@ pub(super) struct Input {
     buttons: Vec<MouseButton>,
     touches: Vec<u64>,
     /// Keys the game saw go down, and keys whose release it will not see.
-    seen: Vec<KeyCode>,
-    hidden: Vec<KeyCode>,
+    pub seen: Vec<KeyCode>,
+    pub hidden: Vec<KeyCode>,
+    /// Whether the panel has the keyboard, what the last key asks for, and an arrow key that changes a value.
+    pub keys: bool,
+    pub action: Option<UiAction>,
+    pub run: Option<Run>,
+    /// Whether the keys were the panel's when it last resolved.
+    owned: bool,
     /// Whether a number is being typed, and nothing has been typed yet.
     pub typing: bool,
     untouched: bool,
@@ -29,9 +36,9 @@ pub(super) struct Input {
 }
 
 impl Input {
-    /// Whether a button or a finger that went down on the panel is still down.
+    /// Whether a button, a finger or an arrow key that changes a value is still down.
     pub fn pressing(&self) -> bool {
-        !self.buttons.is_empty() || !self.touches.is_empty()
+        self.run.is_some() || !self.buttons.is_empty() || !self.touches.is_empty()
     }
 
     fn give(&mut self, event: &HostEvent) {
@@ -65,6 +72,7 @@ impl<G: Game> ToolPanel<G> {
     pub(super) fn route(&mut self, event: &HostEvent, game: &mut Vec<HostEvent>) -> bool {
         let typing = self.input.typing;
         let input = &mut self.input;
+        let owned = typing || input.keys;
         let mine = match event {
             HostEvent::Device(device) => match *device {
                 DeviceEvent::Pointer(px) => {
@@ -116,26 +124,32 @@ impl<G: Game> ToolPanel<G> {
                     mine
                 }
                 DeviceEvent::Key(key, true) => {
-                    input.text = typing;
-                    let keys = if typing {
+                    (input.text, input.run) = (owned, None);
+                    let keys = if owned {
                         &mut input.hidden
                     } else {
                         &mut input.seen
                     };
                     keys.push(key);
                     input.untouched &= !typing || key != KeyCode::Backspace;
-                    typing
+                    if owned && !typing {
+                        self.pressed(key);
+                    }
+                    owned
                 }
                 DeviceEvent::Key(key, false) => {
                     let mine = input.hidden.contains(&key);
                     input.hidden.retain(|k| *k != key);
                     input.seen.retain(|k| *k != key);
+                    input.run.take_if(|run| run.key == key);
                     mine
                 }
                 DeviceEvent::Focus(false) => {
-                    let feed = std::mem::take(&mut input.feed);
-                    *input = Input::default();
-                    input.feed = feed;
+                    *input = Input {
+                        feed: std::mem::take(&mut input.feed),
+                        keys: input.keys,
+                        ..Input::default()
+                    };
                     input.give(event);
                     input.feed.take_blur();
                     self.host.blur();
@@ -163,7 +177,7 @@ impl<G: Game> ToolPanel<G> {
                 return false;
             }
             HostEvent::Text(_) => {
-                if !input.text {
+                if !input.text && !input.keys {
                     game.push(event.clone());
                 }
                 return false;
@@ -197,9 +211,13 @@ impl<G: Game> ToolPanel<G> {
         live: &mut LiveSession<G, S, C>,
         game: &mut Vec<HostEvent>,
     ) {
+        self.repeat(live);
         let mut fed = self.input.feed.take_tick();
         for _ in 0..ACTIONS {
-            let mut inputs = Inputs::default();
+            let mut inputs = Inputs {
+                ui: self.input.action.take(),
+                ..Inputs::default()
+            };
             let (tree, camera) = (&self.tree, &super::CAMERA);
             let (touches, text) = (&fed.touches, &fed.text);
             self.host
@@ -220,14 +238,16 @@ impl<G: Game> ToolPanel<G> {
             self.let_go(live);
         }
         let typing = self.host.editing();
-        if typing && !self.input.typing {
-            // The game sees every key it holds let go, and none until the number is typed.
+        self.input.untouched |= typing && !self.input.typing;
+        self.input.typing = typing;
+        let owned = typing || self.input.keys;
+        if owned && !self.input.owned {
+            // The game sees every key it holds let go, and none until it has the keys back.
             for key in std::mem::take(&mut self.input.seen) {
                 game.push(HostEvent::Device(DeviceEvent::Key(key, false)));
                 self.input.hidden.push(key);
             }
-            self.input.untouched = true;
         }
-        self.input.typing = typing;
+        self.input.owned = owned;
     }
 }

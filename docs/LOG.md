@@ -14360,3 +14360,16 @@ First failing test: `crates/runtime/tests/tool_panel_edits.rs` (`each_kind_of_bl
 Results: `cargo test -p runtime --locked` (496 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 298 lines.
 
 Gate flags: none.
+
+### [OT-4g] The panel by keyboard alone
+Plan: `ToolPanel::take_keys` gives the keyboard to the panel (on-demand tools contract, rules 6, 22 and 24a). Arrows and Tab then move the focus, left and right change a slider or number, ten steps with Shift, Enter and Space press, and Escape gives the keys back. A held arrow key repeats and is one edit. `ToolPanel::holding` says what is held as the panel opens, so a panel that opens under the pointer has it, and `ToolPanel::set_screen` follows the window's placement of the game.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/tool_panel_keys.rs` (`every_control_works_by_keyboard`), which failed on the parent with E0599.
+
+Contract problem and the reading chosen: rule 22 says every key press reaches the game as before unless a number is being typed, so a panel worked by keys has no key it may use, while the owner asked for it to work by keyboard alone. The panel therefore takes the keyboard only when it is told to, which it says on screen, and otherwise leaves every key to the game. The key or button that tells it is the window's choice in OT-5.
+
+Results: `cargo test -p runtime --locked` (502 passed), `cargo clippy -p runtime --all-targets --locked -- -D warnings` and `cargo fmt --all -- --check` all passed. Counted non-test source: 192 lines.
+
+Gate flags: none.
