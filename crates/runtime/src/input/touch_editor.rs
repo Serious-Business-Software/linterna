@@ -98,6 +98,10 @@ impl TouchEditor {
         self.view = view;
     }
 
+    pub(super) fn view(&self) -> ScreenView {
+        self.view
+    }
+
     pub fn layout(&self) -> &TouchLayout {
         &self.layout
     }

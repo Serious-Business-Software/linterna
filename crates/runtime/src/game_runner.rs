@@ -12,7 +12,8 @@ use crate::input::TextReport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
 use crate::input::{
-    self, MotionSampler, MouseTilt, RunnerInput, TouchPad, TouchPhase, TouchPointer,
+    self, MotionSampler, MouseTilt, RunnerInput, TouchDesk, TouchFile, TouchPhase, TouchPointer,
+    TouchStore,
 };
 use crate::launch::{DeviceClock, LaunchDriver, LiveSession, SlotProfile};
 use crate::overlay::{DebugOverlay, OverlayMeter, copy_frame};
@@ -29,6 +30,7 @@ use game::platform::{InputKind, Platform, SafeView, TouchMode};
 use game::profile::ScopeRecorder;
 use game::progress::{DrawCtx, NoRecord, Record};
 use game::session::Session;
+use game::touch_controls::ADJUST_TOUCH;
 use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
 use render::frame::{Frame, build_frame};
@@ -214,7 +216,7 @@ struct GameRunner<G: Game> {
     desktop: SharedDesktop,
     input: RunnerInput,
     /// On-screen controls, shown on iOS from the start and elsewhere after the first touch (F-141).
-    touch: TouchPad,
+    touch: TouchDesk,
     /// The first finger as the pointer, for games whose `Game::TOUCH` makes a finger the pointer (M-31).
     pointer: TouchPointer,
     /// How the phone is held and moved, for games with `Game::MOTION`.
@@ -381,13 +383,21 @@ impl<G: Game> GameRunner<G> {
         {
             self.touch.hide();
         }
-        let suppress_controls = self.console.is_open() || self.console_opened;
+        self.touch.advance(elapsed_ns);
+        for problem in self.touch.take_problems() {
+            eprintln!("touch controls: {problem}");
+        }
+        let adjusting = self.touch.holds_off();
+        let suppress_controls = self.console.is_open() || self.console_opened || adjusting;
         let mut touched = Vec::new();
         #[cfg(target_os = "ios")]
         {
             let mut held = Vec::new();
             ios_native::keyboard::held(&crate::input::HID_KEYS, &mut held);
             self.keyboard.update(&held, &mut touched);
+            if touched.contains(&input::DeviceEvent::Key(input::KeyCode::Escape, true)) {
+                self.touch.finish();
+            }
         }
         // Keys from a hardware keyboard on iOS come first; the touch controls' keys mean the player touched.
         if !suppress_controls
@@ -430,9 +440,12 @@ impl<G: Game> GameRunner<G> {
             self.input.begin_frame();
             false
         };
+        // Nothing ticks while the player adjusts the touch controls.
+        let hold = hold || adjusting;
         let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
-        let clear_inputs =
-            crate::console::take_clear_held(&self.console, &mut self.console_opened) || scrubbing;
+        let clear_inputs = crate::console::take_clear_held(&self.console, &mut self.console_opened)
+            || scrubbing
+            || adjusting;
         if clear_inputs {
             self.input.clear_controls();
         }
@@ -472,6 +485,9 @@ impl<G: Game> GameRunner<G> {
         let due = self.rewind.as_ref().map_or(due, |r| r.frame_ticks(due));
         // A held game shows its last tick, not somewhere on the way to it.
         let (due, frac) = if hold { (0, 1.0) } else { (due, frac) };
+        if self.touch.take_changed() {
+            self.redraw_in_place();
+        }
         for _ in 0..frame_tick_budget(due, scale) {
             self.begin_tick();
             self.sync_cursor_grab();
@@ -521,6 +537,10 @@ impl<G: Game> GameRunner<G> {
             self.print_launch_warnings();
             if self.replay.is_none() {
                 self.send_haptics();
+                let events = self.live.session().events();
+                if events.iter().any(|e| e.kind == ADJUST_TOUCH) {
+                    self.touch.request();
+                }
             }
             if let Some(keeper) = self.progress.as_mut() {
                 if let Err(e) = keeper.after_tick(self.live.session().events()) {
@@ -577,6 +597,9 @@ impl<G: Game> GameRunner<G> {
             if self.replay.is_none() {
                 let events = self.live.session().events().to_vec();
                 self.run_saves(&events, None);
+            }
+            if self.touch.is_adjusting() {
+                break;
             }
             if scale > 1 && G::tick_scale(self.live.session().state()) <= 1 {
                 break;
@@ -823,7 +846,9 @@ impl<G: Game> GameRunner<G> {
                 eprintln!("ui: {warning:?}");
             }
             if self.touch.is_shown() {
-                self.touch.draw(&mut self.overlay);
+                let strings = self.ui.strings();
+                let word = |key: &str| strings.optional(key, &Default::default());
+                self.touch.draw(&word, &mut self.overlay);
             }
             if self.debug.is_shown() {
                 if self.debug.is_profiler() {
@@ -1213,13 +1238,30 @@ impl<G: Game> GameRunner<G> {
             screen: self.screen_view,
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
-            touch: None,
+            touch: self.touch.controls(),
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         std::mem::swap(&mut self.prev_3d, &mut self.curr_3d);
         self.curr_3d.clear();
         G::draw_3d_with(self.live.session().state(), &ctx, &mut self.curr_3d);
         self.plans.advance::<G>(self.live.session().state());
+    }
+
+    /// Draws the state again without a tick, for touch controls that moved. The previous list becomes the same one, so
+    /// nothing is drawn on the way between two places, and the render plans stay.
+    fn redraw_in_place(&mut self) {
+        self.curr.clear();
+        let ctx = DrawCtx {
+            platform: self.platform,
+            view: Some(self.safe_view()),
+            record: record(&self.progress),
+            screen: self.screen_view,
+            services: self.live.service_text(),
+            tick: self.live.session().tick_index(),
+            touch: self.touch.controls(),
+        };
+        G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
+        self.prev.clone_from(&self.curr);
     }
 
     /// Like [`redraw`], attaching the runner's scope recorder to `self.curr` for `draw` scopes.
@@ -1233,7 +1275,7 @@ impl<G: Game> GameRunner<G> {
             screen: self.screen_view,
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
-            touch: None,
+            touch: self.touch.controls(),
         };
         let state = self.live.session().state();
         self.curr
@@ -1439,6 +1481,10 @@ impl<G: Game> GameRunner<G> {
                     }
                     _ => None,
                 };
+                if down && mapped_key == Some(input::KeyCode::Escape) && self.touch.is_adjusting() {
+                    self.touch.finish();
+                    return;
+                }
                 let consumed = route_dev_key(
                     &mut self.console,
                     &mut self.debug,
@@ -1726,7 +1772,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
         if self.android_motion.take().is_some() {
             android_native::motion::listen(false);
         }
-        self.touch.release_all();
+        self.touch.leave();
         self.pointer.release_all();
         #[cfg(target_os = "ios")]
         {
@@ -1764,12 +1810,11 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                     winit::event::TouchPhase::Cancelled => TouchPhase::Cancel,
                 };
                 let px = [t.location.x as f32, t.location.y as f32];
+                let playing = self.touch.contact(t.id, phase, px);
                 match G::TOUCH {
-                    TouchMode::Controls | TouchMode::Pinball => self.touch.contact(t.id, phase, px),
-                    TouchMode::DualControls => {
-                        self.touch.contact(t.id, phase, px);
-                        self.pointer.contact(t.id, phase, px);
-                    }
+                    _ if !playing => {}
+                    TouchMode::Controls | TouchMode::Pinball => {}
+                    TouchMode::DualControls => self.pointer.contact(t.id, phase, px),
                     TouchMode::Pointer | TouchMode::PointerAndPinch | TouchMode::Fingers => {
                         if let Some(gfx) = self.gfx.as_ref() {
                             self.pointer.set_scale(gfx.window.scale_factor() as f32);
@@ -1793,7 +1838,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                 self.sync_cursor_grab();
                 self.console.reset_modifiers();
                 self.debug.reset_held();
-                self.touch.release_all();
+                self.touch.leave();
                 self.pointer.release_all();
                 self.left_foreground();
             }
@@ -2021,6 +2066,12 @@ fn play_configured<G: Game>(
         }
         keeper
     });
+    let layouts = crate::platform::data_dir(G::NAME)
+        .map(|dir| Box::new(TouchFile::in_dir(&dir)) as Box<dyn TouchStore>);
+    let mut touch = TouchDesk::for_game::<G>(opts.replay.is_none(), layouts);
+    if mobile && !G::TOUCH.is_pointer() {
+        touch.show();
+    }
     let ctx = DrawCtx {
         platform,
         view: None,
@@ -2028,7 +2079,7 @@ fn play_configured<G: Game>(
         screen: None,
         services: live.service_text(),
         tick: session.tick_index(),
-        touch: None,
+        touch: touch.controls(),
     };
     let mut curr = DrawList::default();
     G::draw_with(session.state(), &ctx, &mut curr);
@@ -2150,20 +2201,7 @@ fn play_configured<G: Game>(
             TouchMode::Fingers => TouchPointer::with_fingers(),
             _ => TouchPointer::default(),
         },
-        touch: {
-            let mut touch = match G::TOUCH {
-                TouchMode::DualControls => TouchPad::dual([1280, 720]),
-                TouchMode::Pinball => TouchPad::pinball([720, 1280]),
-                TouchMode::Controls
-                | TouchMode::Pointer
-                | TouchMode::PointerAndPinch
-                | TouchMode::Fingers => TouchPad::new([1280, 720]),
-            };
-            if mobile && !G::TOUCH.is_pointer() {
-                touch.show();
-            }
-            touch
-        },
+        touch,
         motion: MotionSampler::default(),
         #[cfg(target_os = "ios")]
         apple_motion: input::AppleMotion::default(),

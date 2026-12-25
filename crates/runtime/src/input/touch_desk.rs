@@ -4,7 +4,7 @@
 
 use game::platform::TouchMode;
 use game::touch_controls::{TouchControls, TouchLayout};
-use game::{DrawList, ScreenSetup};
+use game::{DrawList, Game, ScreenSetup};
 
 use super::{
     ContactId, DeviceEvent, TouchEditor, TouchPad, TouchPhase, TouchStore, decode_touch_layout,
@@ -65,6 +65,16 @@ impl TouchDesk {
         desk
     }
 
+    /// The controls of `G`, on its screen. `live` is false in a replay, whose keys are recorded.
+    pub fn for_game<G: Game>(live: bool, store: Option<Box<dyn TouchStore>>) -> Self {
+        let mut desk = Self::new(G::TOUCH, live && G::TOUCH_ADJUST, store);
+        desk.set_screen(ScreenSetup {
+            screen: G::SCREEN,
+            ..ScreenSetup::default()
+        });
+        desk
+    }
+
     fn read(&mut self) {
         match self.store.as_ref().map(|store| store.load()) {
             Some(Ok(Some(text))) => {
@@ -112,8 +122,12 @@ impl TouchDesk {
     }
 
     fn follow_view(&mut self) {
-        if let Some(editor) = self.editor.as_mut() {
-            editor.set_view(self.pad.view());
+        let view = self.pad.view();
+        if let Some(editor) = self.editor.as_mut()
+            && editor.view() != view
+        {
+            editor.set_view(view);
+            self.changed = true;
         }
     }
 

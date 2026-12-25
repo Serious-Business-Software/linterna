@@ -43,7 +43,7 @@ A two-button arcade layout with no engine drawing at all: the engine only turns 
 - Right half: Action (J) by default, and Secondary (K) on a circle of radius 82 centred 88 units in from the right edge of the visible screen at y 446.
 - Pause (P) on a circle of radius 82 centred 88 units in from the right edge at y 124, or on the top middle (within 140 units of the centre line and above y 76).
 
-These positions are fixed numbers, so draw your D-pad, buttons and pause icon at them. The screen is 1280 by 720.
+Draw your D-pad, buttons and pause icon at these positions, or ask `DrawCtx::touch_controls` for them (see [Let players move the controls](#let-players-move-the-controls)). The screen is 1280 by 720.
 
 ## Pinball
 
@@ -120,6 +120,36 @@ fn tick(state: &mut State, inputs: &Inputs) {
 - Online play does not carry fingers.
 - It has not been tried on a real phone or tablet. `samples::phone` draws each finger with its place's number, to check one (see [Tilt, shake and haptics](motion-and-haptics.md#check-a-real-phone)).
 
+## Let players move the controls
+
+Hands and phones differ, so a player can move and resize each control, fade them, swap them left to right for left-handed play, and go back to the default. The choice is kept on the device. It only decides which key a finger presses and what is drawn: it never reaches a tick, a recording or a hash, so a replay is watched with the default controls and is the same whatever layout it was played with. A player who changes nothing keeps the positions on this page exactly.
+
+- **To open the screen**, hold Start (in `Controls`) or Pause (in `DualControls` and `Pinball`) for two seconds with no other finger down. The game sees that press while it is held, so it may start or pause first.
+- **On the screen**, drag a control to move it. Smaller and Bigger change the control touched last, from 50 to 200 percent. Fainter and Clearer change how strongly all of them are drawn, from 20 to 100 percent. Drag the panel by its title to reach a control under it. Done saves, and so do Escape and Android's Back.
+- **While it is open** the game gets no input and no ticks, and turning the phone is not added up for later.
+
+To open it from your own settings menu, call `ctx.adjust_touch_controls()` in the tick where the player picks it. It is an output like `ctx.rumble`, so it changes no state. Nothing happens without touch controls on the screen, in a replay or in a headless run.
+
+`Game::TOUCH_ADJUST` says whether a player may do this. It is true for `Controls`, because the engine draws those, and false for every other mode, because your art would stay behind when the touch zones move. To allow it in `DualControls` or `Pinball`, draw each button where `DrawCtx::touch_controls` says it is, and set the constant:
+
+```rust,fragment
+const TOUCH: TouchMode = TouchMode::DualControls;
+const TOUCH_ADJUST: bool = true;
+
+fn draw_with(state: &State, ctx: &DrawCtx, out: &mut DrawList) {
+    let controls = ctx.touch_controls::<Self>();
+    if let Some(pause) = controls.spot(TouchControl::Pause) {
+        // pause.at is the centre and pause.half the reach of the touch area, in screen pixels.
+        // pause.scaled(40) is 40 pixels at the player's size, and controls.opacity is a percentage.
+        draw_pause_icon(out, pause.at, pause.scaled(40), controls.opacity);
+    }
+}
+```
+
+`touch_controls` gives the default positions when nothing was changed, on a desktop and in a capture, so this is also the easy way to put your art on the right spots. In `DualControls`, Action answers on the whole right half until the player changes something; its spot is 88 units in from the right edge at y 610, under Secondary. In `Pinball` the flippers always stay the left and right halves.
+
+The words on the screen are English unless your string tables have `linterna.touch.title`, `smaller`, `bigger`, `swap`, `fainter`, `clearer`, `reset` and `done`, and the controls' names `stick`, `action`, `secondary`, `start`, `pause`, `launch` and `nudge`, all under `linterna.touch.`.
+
 ## Where each mode works
 
 | | iPhone and iPad | Android | Browser |
@@ -138,7 +168,7 @@ The browser player does not draw or press on-screen controls for `Controls`, `Du
 ## Limits
 
 - Touch is sampled once a frame (about 16 ms), so a tap that lifts within one frame is only guaranteed in `Pointer`, `PointerAndPinch` and `Fingers` modes, where its release is held back a frame. A key that a touch control presses and releases inside one frame can be missed.
-- Only one stick works at a time, and only the left half can start it.
-- The layouts above are fixed. You cannot move the `Controls` circles or the `DualControls` and `Pinball` zones; you can only choose a mode, or leave controls out and take touches as UI widgets or with `Fingers`.
+- Only one stick works at a time, and only its own half can start it: the left one, unless the player moved it or swapped the sides.
+- A game cannot choose other positions itself. Only the player moves the controls; a game picks a mode, or leaves controls out and takes touches as UI widgets or with `Fingers`.
 - Pinball needs the 720 by 1280 portrait screen (see [Portrait games and phones](portrait-and-phones.md)).
 - A game cannot change its touch mode while it runs.

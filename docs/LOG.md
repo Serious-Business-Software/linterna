@@ -15129,3 +15129,16 @@ First failing test: `crates/runtime/tests/touch_desk.rs` (it does not compile on
 Results: `cargo test -p runtime --test touch_desk` passed 10 tests.
 
 Gate flags: none.
+
+### [TC-9] Players adjust the touch controls on a phone
+Plan: the phone runner uses `TouchDesk`: the saved layout is read at the start, holding Start or Pause for two seconds or `TickCtx::adjust_touch_controls` opens the adjusting screen, and the game gets no input and no ticks until Done, Escape or Android's Back. A game that draws its own buttons gets the adjusted places in `DrawCtx` and is drawn again without a tick when they move. The layout is kept in `touch.json` in the game's data folder. A replay ignores it. The docs say how a player and a game use it.
+
+The phone's motion stops with the ticks: turning and pushes read while the screen is open, and in the frame after it closes, are thrown away, and the first tick after that gets only its own. The three modes that can open the screen fill no `Inputs::fingers`, and `TouchMode::Fingers` can never open it.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/touch_desk_play.rs` (it does not compile on the parent, E0599: `TouchDesk` has no `for_game`). It plays the same second with the default and the swapped layout and gets the same recording, which verifies.
+
+Results: `cargo test -p runtime` passed with 4 new tests. `cargo check -p runtime --target aarch64-apple-ios` is clean, and `cargo build -p runtime --target aarch64-linux-android` works. `cargo test -p xtask --locked docs_` passed 44 tests. The runner itself was not run on a phone or in a simulator.
+
+Gate flags: none.
