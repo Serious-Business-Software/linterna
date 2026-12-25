@@ -8,6 +8,7 @@ pub mod arena_3d;
 pub mod dodge;
 pub mod garden;
 pub mod models;
+pub mod phone;
 pub mod platformer;
 pub mod portrait;
 pub mod skel_demo;
@@ -21,6 +22,13 @@ pub mod videos;
 
 use linterna::game::SpriteId;
 use linterna::prelude::*;
+
+/// Plays the phone sample. A package makes one phone app, and `cargo xtask ios samples` and `cargo xtask android
+/// samples` put this one on a phone.
+#[cfg(feature = "window")]
+pub fn play() -> anyhow::Result<()> {
+    linterna::play::<phone::Phone>(phone::PhoneConfig::default()).run()
+}
 
 /// Frame `frame` of `sprite`, one unit square per 16 pixels when `half` is half a unit.
 pub(crate) fn sprite(

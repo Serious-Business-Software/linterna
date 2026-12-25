@@ -46,6 +46,8 @@ mod play_store_screenshots;
 mod play_tools;
 #[path = "../play_ui_host.rs"]
 mod play_ui_host;
+#[path = "../prelude_phone.rs"]
+mod prelude_phone;
 #[path = "../prelude_render_extras.rs"]
 mod prelude_render_extras;
 #[path = "../prelude_rng_hash.rs"]

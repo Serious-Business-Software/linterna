@@ -282,7 +282,8 @@ pub mod prelude {
     pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;
     pub use game::haptics::{Haptic, Rumble};
-    pub use game::input::ButtonEdges;
+    pub use game::input::{ButtonEdges, Finger};
+    pub use game::motion::{Motion, Shake, Tilt};
     pub use game::platform::{InputKind, Orientation, Platform, SafeArea, SafeView, TouchMode};
     pub use game::platformer::{Jump, JumpConfig};
     pub use game::render::{
@@ -291,6 +292,7 @@ pub mod prelude {
     };
     pub use game::session::Session;
     pub use game::text::{DEFAULT_FONT, FontAsset, FontId};
+    pub use game::touches::{Touch, Touches};
     pub use game::transition::ScreenTransition;
     pub use game::video::{CaptionCue, ClipMeta, Playhead, VideoBus, VideoCmd, VideoId, VideoSet};
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};

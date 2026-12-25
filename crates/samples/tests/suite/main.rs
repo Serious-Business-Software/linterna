@@ -24,6 +24,8 @@ mod dodge;
 mod dodge_content;
 #[path = "../garden.rs"]
 mod garden;
+#[path = "../phone.rs"]
+mod phone;
 #[path = "../platformer.rs"]
 mod platformer;
 #[path = "../platformer_retune.rs"]

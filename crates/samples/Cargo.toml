@@ -18,6 +18,11 @@ window = ["linterna/window"]
 # 3D sample binaries require the 3D GPU renderer (kept off by default so 2D web builds exclude render/d3).
 d3 = ["linterna/d3", "linterna/physics3d", "linterna/skel3d", "linterna/goals", "linterna/nav3d"]
 
+# The app `cargo xtask ios samples` and `cargo xtask android samples` make, which is the phone sample.
+[package.metadata.linterna]
+orientation = "landscape"
+motion = "Tilt the phone to roll the ball, and shake it for sparks."
+
 [dependencies]
 linterna = { path = "../linterna", default-features = false, features = ["audio", "gamepad", "skel", "mods", "store"] }
 serde = { version = "1", features = ["derive"] }

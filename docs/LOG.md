@@ -14982,3 +14982,16 @@ First failing test: `crates/devtools/tests/android_haptics.rs`, `crates/runtime/
 Results: all 626 `runtime` tests pass, 1 of them new, with 109 `devtools` tests, 2 new, 177 `web` tests, 3 new, and the `game`, `linterna` and `app` tests. Clippy is clean for the workspace, for `runtime` on iOS, Android and wasm, and for `web` on wasm except for the needless `return` in `player.rs` that was there before. The starter game's library builds for Android. A throwaway game was also played in headless Chrome with stand-ins for `navigator.vibrate` and a pad: with a phone's `vibrate`, with none, as Chrome is, with a pad that has `playEffect`, one that has only `pulse`, and one that refuses. Each got the right calls and no error reached the page. The Kotlin has not been compiled, because there is no Gradle or Kotlin compiler on this machine. Nothing has vibrated on a phone or a pad.
 
 Gate flags: none.
+
+### [PH-12a1] A sample to check a real phone with
+Plan: PH-12a is two commits to stay under the size limit. The prelude gains `Motion`, `Tilt`, `Shake`, `Finger`, `Touches` and `Touch`, which is what `Touches` gives back. `samples::phone` shows the raw `down`, `turned` and `push` on the screen, with the turning summed up in degrees and the hardest push since the player last pressed Centre, and beside them which way the axes go and what an upright phone reads, so that whoever holds one can see a wrong axis. Tilting rolls a ball onto a star, Centre takes the way the phone is held as the middle, and nine buttons play the nine haptics. With no sensor a finger or the arrow keys roll the ball.
+
+A package makes one phone app, from the binary named like it on iOS and from `play` in its library on Android. `samples` had neither, so it gains both, and both play this sample: `cargo xtask ios samples --xcode --out <folder>` and `cargo xtask android samples --run`. On a desktop it is `cargo run -p samples --bin samples`.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/prelude_phone.rs` and `crates/samples/tests/phone.rs`. On the parent neither compiles: the prelude has no `Motion`, `Tilt`, `Shake`, `Finger` or `Touches`, and there is no `samples::phone`.
+
+Results: the 8 new `samples` tests pass, played from recorded inputs with motion, without it and with fingers, and so does the new `linterna` one. Clippy is clean for both crates. The app's binary links for `aarch64-apple-ios` and its library for `aarch64-linux-android`, and the generated Xcode project has the landscape orientations and the motion text. It has not been put on a phone.
+
+Gate flags: none.
