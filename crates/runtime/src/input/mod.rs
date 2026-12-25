@@ -3,6 +3,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod desktop;
 
+mod android_haptics;
 mod android_motion;
 mod apple_motion;
 mod finger_places;
@@ -28,6 +29,7 @@ mod touch;
 mod touch_pad;
 mod touch_pointer;
 
+pub use android_haptics::*;
 pub use android_motion::*;
 pub use apple_motion::*;
 pub use finger_places::*;

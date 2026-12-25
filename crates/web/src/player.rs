@@ -520,6 +520,19 @@ impl<G: Game> Player<G> {
         }
     }
 
+    /// Plays the rumbles and the haptic the last tick asked for, on a pad or on the phone.
+    fn send_haptics(&mut self) {
+        let (input, gamepads) = (&self.input, &mut self.gamepads);
+        runtime::input::play_haptics(
+            self.live.session().events(),
+            |player, effect| match (input.pad_for_player(player), gamepads.as_mut()) {
+                (Some(pad), Some(gamepads)) => gamepads.rumble(pad, effect),
+                _ => Err(runtime::input::RumbleError::Disconnected),
+            },
+            crate::haptics::play,
+        );
+    }
+
     /// Starts the pending new session, if any, before a tick's inputs are built.
     fn begin_tick(&mut self) {
         self.live.begin_tick();
@@ -711,6 +724,9 @@ impl<G: Game> Player<G> {
                     self.audio.as_mut(),
                     self.captions.as_mut(),
                 );
+            }
+            if !self.moment.is_playback() {
+                self.send_haptics();
             }
             if self.moment.is_playback() {
                 // A recording never writes the player's achievements or scores.

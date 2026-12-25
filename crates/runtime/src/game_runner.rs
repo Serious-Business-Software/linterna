@@ -1110,8 +1110,14 @@ impl<G: Game> GameRunner<G> {
                     }
                 }
                 #[cfg(target_os = "android")]
-                if let input::PhoneHaptic::Rumble(r) = haptic {
-                    android_native::haptics::vibrate(r.strength(), r.duration_ms());
+                match haptic {
+                    input::PhoneHaptic::Rumble(r) => {
+                        android_native::haptics::vibrate(r.strength(), r.duration_ms())
+                    }
+                    input::PhoneHaptic::Haptic(h) => {
+                        let (effect, r) = (input::android_effect(h), h.rumble());
+                        android_native::haptics::tap(effect, r.strength(), r.duration_ms())
+                    }
                 }
                 let _ = haptic;
             },

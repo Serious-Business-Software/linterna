@@ -14969,3 +14969,16 @@ First failing test: `crates/game/tests/haptic_event.rs` and `crates/runtime/test
 Results: all 625 `runtime` tests pass, 4 of them new, with the 629 `game` tests, 4 of them new, and the 86 `linterna` tests. Clippy is clean for the workspace, and for `runtime` on iOS, Android and wasm. The numbers and methods were read from UIKit's headers in the installed SDK. The UIKit calls have been compiled and never run: there is no simulator runtime on this machine, and a simulator cannot be felt. An iPhone must show that each tap plays and how it feels.
 
 Gate flags: none.
+
+### [PH-11] Named haptics on Android and in the browser
+Plan: on Android a haptic plays one of the four predefined effects of `VibrationEffect`, through a new `haptic` in the generated `MainActivity`. Before API 29, and from API 30 on where `areAllEffectsSupported` says the phone lacks the effect, it is a timed vibration of `Haptic::rumble`'s strength and length. API 29 has no way to ask, and a phone may answer that it does not know; both play the predefined effect. In a project generated before this step the call fails, so the engine uses the old `vibrate` and the phone still answers with a plain vibration.
+
+In the browser the player sent no rumble or haptic anywhere. Now it plays both as the phone runner does, except for a moment that is watched. A pad's `pulse`, the only call the player knew, is missing from Chrome and Safari by MDN's table, so `playEffect` is used where there is one, cut at the five seconds Chrome and Safari allow. Without a pad, player one's go to `navigator.vibrate`. A page cannot say how hard, so the three results are short patterns that differ. Existing games that call `ctx.rumble` will now rumble in the browser, as the documentation already said they did.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_haptics.rs`, `crates/runtime/tests/input_android_haptics.rs` and `crates/web/tests/web_haptics.rs`. On the parent the first fails, because the activity has no `haptic`, and the other two do not compile: there is no `android_effect` and no `web::haptics`.
+
+Results: all 626 `runtime` tests pass, 1 of them new, with 109 `devtools` tests, 2 new, 177 `web` tests, 3 new, and the `game`, `linterna` and `app` tests. Clippy is clean for the workspace, for `runtime` on iOS, Android and wasm, and for `web` on wasm except for the needless `return` in `player.rs` that was there before. The starter game's library builds for Android. A throwaway game was also played in headless Chrome with stand-ins for `navigator.vibrate` and a pad: with a phone's `vibrate`, with none, as Chrome is, with a pad that has `playEffect`, one that has only `pulse`, and one that refuses. Each got the right calls and no error reached the page. The Kotlin has not been compiled, because there is no Gradle or Kotlin compiler on this machine. Nothing has vibrated on a phone or a pad.
+
+Gate flags: none.

@@ -8,6 +8,7 @@ mod a11y_dom;
 pub mod dev_tools;
 #[cfg(target_arch = "wasm32")]
 mod gfx;
+pub mod haptics;
 pub mod input;
 pub mod launch;
 pub mod moment;

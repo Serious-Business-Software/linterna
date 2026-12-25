@@ -172,6 +172,7 @@ const PROGUARD_RULES: &str = "-keep class {ID}.MainActivity { *; }
 -keepclassmembers class {ID}.MainActivity {
     native <methods>;
     public void vibrate(int, int);
+    public void haptic(int, int, int);
     public void onNativeReady();
 }
 -keep class com.google.androidgamesdk.** { *; }
@@ -522,14 +523,31 @@ class MainActivity : GameActivity() {
     @Keep
     fun vibrate(amplitude: Int, durationMs: Int) {
         if (amplitude <= 0 || durationMs <= 0) return
-        val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val amp = amplitude.coerceIn(1, 255)
+        vibrator()?.vibrate(VibrationEffect.createOneShot(durationMs.toLong(), amp))
+    }
+
+    /** Plays a predefined effect, or a timed vibration before API 29 and where the phone says it has no such effect. */
+    @Keep
+    fun haptic(effect: Int, amplitude: Int, durationMs: Int) {
+        val vibrator = vibrator() ?: return
+        val missing = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                vibrator.areAllEffectsSupported(effect) == Vibrator.VIBRATION_EFFECT_SUPPORT_NO)
+        if (missing) {
+            vibrate(amplitude, durationMs)
+        } else {
+            vibrator.vibrate(VibrationEffect.createPredefined(effect))
+        }
+    }
+
+    private fun vibrator(): Vibrator? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
         } else {
             @Suppress(\"DEPRECATION\")
             getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
-        val amp = amplitude.coerceIn(1, 255)
-        vibrator?.vibrate(VibrationEffect.createOneShot(durationMs.toLong(), amp))
     }
 
     private fun isGamepadSource(source: Int): Boolean {

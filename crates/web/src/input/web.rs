@@ -8,6 +8,9 @@ use super::{
     PadSnapshot, PadSnapshots, WEB_PAD_AXES, WEB_PAD_BUTTONS, haptic_pulse, haptic_target,
 };
 
+/// Browsers refuse an effect that is longer than this.
+const LONGEST_EFFECT_MS: f64 = 5000.0;
+
 /// Polls `navigator.getGamepads()` on every drain. Pads that vanish from the list become
 /// disconnects in the shared snapshot tracker, so hotplug needs no DOM listeners.
 pub struct WebGamepads {
@@ -101,6 +104,37 @@ impl InputBackend for WebGamepads {
         let actuator = self.actuator(pad)?;
         let (intensity, duration) =
             haptic_pulse(effect).map_or((0.0, 0.0), |pulse| (pulse.intensity, pulse.duration_ms));
+        // Chrome and Safari have `playEffect`, Firefox only the older `pulse`.
+        let play = js_sys::Reflect::get(&actuator, &"playEffect".into());
+        if let Some(play) = play
+            .ok()
+            .and_then(|f| f.dyn_into::<js_sys::Function>().ok())
+        {
+            let params = js_sys::Object::new();
+            for (key, value) in [
+                ("duration", duration.min(LONGEST_EFFECT_MS)),
+                (
+                    "strongMagnitude",
+                    f64::from(effect.low) / f64::from(u16::MAX),
+                ),
+                (
+                    "weakMagnitude",
+                    f64::from(effect.high) / f64::from(u16::MAX),
+                ),
+            ] {
+                let _ = js_sys::Reflect::set(&params, &key.into(), &value.into());
+            }
+            let promise = play
+                .call2(&actuator, &"dual-rumble".into(), &params)
+                .ok()
+                .and_then(|p| p.dyn_into::<js_sys::Promise>().ok())
+                .ok_or(RumbleError::Unavailable)?;
+            // Waited for only so that a refusal is not an error in the page's console.
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+            });
+            return Ok(());
+        }
         match actuator.pulse(intensity, duration) {
             Ok(_) => Ok(()),
             Err(_) => Err(RumbleError::Unavailable),

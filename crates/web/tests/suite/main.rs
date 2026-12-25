@@ -94,6 +94,8 @@ mod web_fingers;
 mod web_game_entry_a11y;
 #[path = "../web_game_entry_theme.rs"]
 mod web_game_entry_theme;
+#[path = "../web_haptics.rs"]
+mod web_haptics;
 #[path = "../web_launch_entry.rs"]
 mod web_launch_entry;
 #[path = "../web_motion.rs"]
