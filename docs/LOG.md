@@ -15052,3 +15052,14 @@ First failing test: `crates/game/tests/touch_controls_layout.rs` (it does not co
 Results: `cargo test -p game --test game_tests` passed 609 tests, 6 of them new. The controls are drawing only: no state, recording or hash reads them.
 
 Gate flags: none.
+
+### [TC-2] The touch pad draws from the layout
+Plan: give `TouchPad` the player's `TouchLayout` (`adjust`) and draw every circle where `TouchControls` puts it, at its size and opacity. The stick's dead zones and reach grow with it. At full opacity the pad draws the same palette circles as before; a fainter one draws see-through fills. The zones a finger presses still ignore the layout; TC-3 changes that. No runner sets a layout yet.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_touch_pad_drawn.rs` (it does not compile on the parent, E0599: `TouchPad` has no `adjust`).
+
+Results: `cargo test -p runtime --test input_touch_pad_drawn` passed 3 tests. The older pad and overlay tests pass unchanged, 15 and 4.
+
+Gate flags: none.

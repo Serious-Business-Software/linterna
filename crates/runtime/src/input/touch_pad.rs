@@ -5,8 +5,10 @@
 //! half holds Action.
 //! The controls press player one's default keys, so games, bindings and replays see ordinary key presses.
 
-use fixed::{Fx, WorldPos};
-use game::{Color, DrawItem, DrawList, Space};
+use fixed::{Fx, Vec2Fx, WorldPos};
+use game::platform::TouchMode;
+use game::touch_controls::{TouchControl, TouchControls, TouchLayout, TouchSpot};
+use game::{Color, DrawItem, DrawList, FillShape, Rgba, Space};
 
 use super::{ContactId, DeviceEvent, KeyCode, TouchPhase};
 
@@ -41,11 +43,6 @@ const DUAL_DPAD_DEAD: f32 = 14.;
 const DUAL_AXIS_HYSTERESIS: f32 = 1.30;
 /// How far the drawn knob may move from the stick's centre.
 const KNOB_REACH: f32 = 70.;
-/// Where the stick is drawn while no finger holds it, and the buttons, from the screen's left and bottom edges, its
-/// right and bottom edges, and its top middle (E5 rule 13; 180, 560 and 1160, 600 and 640, 40 on 1280 by 720).
-const STICK_REST: [f32; 2] = [180., 160.];
-const ACTION_AT: [f32; 2] = [120., 120.];
-const START_Y: f32 = 40.;
 /// The Start zone at the top middle: within this many units of the centre line, and above this y.
 const START_ZONE: [f32; 2] = [90., 110.];
 /// `DualControls` right-hand wing layout (relative to the full visible `ScreenView` edges so buttons
@@ -70,6 +67,8 @@ const PINBALL_LAUNCH_AT: [f32; 2] = [646., 1212.];
 const PINBALL_LAUNCH_RADIUS: f32 = 56.;
 const PINBALL_NUDGE_AT: [f32; 2] = [324., 1238.];
 const PINBALL_NUDGE_HALF: [f32; 2] = [60., 42.];
+/// The drawn radii of the stick's base, its knob, Action and Start, at size 100.
+const RADII: [i32; 4] = [80, 34, 60, 24];
 /// Draw ids, far above any a game uses.
 const DRAW_ID: u32 = 0x7f00_0000;
 
@@ -100,6 +99,7 @@ pub struct TouchPad {
     viewport: [u32; 2],
     screen: game::ScreenSetup,
     layout: PadLayout,
+    adjusted: TouchLayout,
     contacts: Vec<(ContactId, Role)>,
     sent: [bool; KEYS.len()],
     shown: bool,
@@ -112,6 +112,7 @@ impl TouchPad {
             viewport,
             screen: game::ScreenSetup::default(),
             layout: PadLayout::Classic,
+            adjusted: TouchLayout::default(),
             contacts: Vec::new(),
             sent: [false; KEYS.len()],
             shown: false,
@@ -204,7 +205,7 @@ impl TouchPad {
                                 (DUAL_DPAD_TAP_INNER..=DUAL_DPAD_TAP_OUTER).contains(&dpad_dist);
                             let origin = if anchored { [dpad_cx, dpad_cy] } else { at };
                             let last_dir = if anchored {
-                                dual_cardinal_dir(origin, at, true, None)
+                                dual_cardinal_dir(origin, at, true, None, self.stick_scale())
                             } else {
                                 None
                             };
@@ -231,6 +232,7 @@ impl TouchPad {
                     let middle = self.size()[0] / 2.;
                     self.contacts[i].1 = Role::Button(pinball_key(at, middle));
                 }
+                let size = self.stick_scale();
                 if let Role::Stick {
                     origin,
                     at: held,
@@ -240,7 +242,7 @@ impl TouchPad {
                 {
                     *held = at;
                     if self.layout == PadLayout::Dual {
-                        *last_dir = dual_cardinal_dir(*origin, at, *anchored, *last_dir);
+                        *last_dir = dual_cardinal_dir(*origin, at, *anchored, *last_dir, size);
                     }
                 }
             }
@@ -249,6 +251,22 @@ impl TouchPad {
             }
             _ => {}
         }
+    }
+
+    /// The layout the player chose. Fingers that are down keep the control they landed on.
+    pub fn adjust(&mut self, layout: TouchLayout) {
+        self.adjusted = layout;
+    }
+
+    /// Where the controls are now.
+    pub fn controls(&self) -> TouchControls {
+        let mode = match self.layout {
+            PadLayout::Classic => TouchMode::Controls,
+            PadLayout::Dual => TouchMode::DualControls,
+            PadLayout::Pinball => TouchMode::Pinball,
+        };
+        let view = self.screen.place(self.viewport).view;
+        TouchControls::resolve(mode, self.screen.screen.size, view, &self.adjusted)
     }
 
     /// Lifts every finger, for example when the app is sent to the background.
@@ -275,34 +293,66 @@ impl TouchPad {
             return;
         }
         let held = self.held();
+        let controls = self.controls();
+        let spot = |control| controls.spot(control).unwrap_or(NOWHERE);
+        let [stick, action, start] = [
+            TouchControl::Stick,
+            TouchControl::Action,
+            TouchControl::Start,
+        ]
+        .map(spot);
         let (origin, knob) = match self.stick() {
             Some((origin, at)) => {
                 let d = [at[0] - origin[0], at[1] - origin[1]];
-                let scale = KNOB_REACH / d[0].hypot(d[1]).max(KNOB_REACH);
+                let reach = KNOB_REACH * self.stick_scale();
+                let scale = reach / d[0].hypot(d[1]).max(reach);
                 (origin, [origin[0] + d[0] * scale, origin[1] + d[1] * scale])
             }
-            None => (self.stick_rest(), self.stick_rest()),
+            None => (float(stick.at), float(stick.at)),
         };
-        let [w, h] = self.size();
         let button = |on: bool| if on { Color::Gray } else { Color::Dim };
+        let [base, knob_radius, action_radius, start_radius] = RADII;
         let items = [
-            (origin, 80, Color::Dim),
-            (knob, 34, Color::Gray),
+            (origin, stick.scaled(base), Color::Dim),
+            (knob, stick.scaled(knob_radius), Color::Gray),
             (
-                [w - ACTION_AT[0], h - ACTION_AT[1]],
-                60,
+                float(action.at),
+                action.scaled(action_radius),
                 button(held[ACTION]),
             ),
-            ([w / 2., START_Y], 24, button(held[START])),
+            (
+                self.start_at(start),
+                start.scaled(start_radius),
+                button(held[START]),
+            ),
         ];
         for (n, (at, radius, color)) in (0..).zip(items) {
-            let item = DrawItem::Circle {
-                center: screen_pos(at),
-                radius: Fx::from_int(radius),
-                color,
+            let (center, radius) = (screen_pos(at), Fx::from_int(radius));
+            let item = match controls.opacity {
+                100 => DrawItem::Circle {
+                    center,
+                    radius,
+                    color,
+                },
+                opacity => faded(center, radius, color, opacity),
             };
             out.push_in(Space::Screen, DRAW_ID + n, true, item);
         }
+    }
+
+    /// The centre of Start. While it has not moved it is the exact middle of the screen, which a [`TouchSpot`] rounds
+    /// to a whole pixel on an odd width.
+    fn start_at(&self, spot: TouchSpot) -> [f32; 2] {
+        let [x, y] = float(spot.at);
+        match self.adjusted.change(TouchControl::Start).shift {
+            [0, 0] => [self.size()[0] / 2., y],
+            _ => [x, y],
+        }
+    }
+
+    /// The stick's size as a factor: its dead zones and reach grow with it.
+    fn stick_scale(&self) -> f32 {
+        f32::from(self.adjusted.change(TouchControl::Stick).size) / 100.
     }
 
     fn stick(&self) -> Option<([f32; 2], [f32; 2])> {
@@ -314,6 +364,8 @@ impl TouchPad {
 
     fn held(&self) -> [bool; KEYS.len()] {
         let mut held = [false; KEYS.len()];
+        let size = self.stick_scale();
+        let [dead_x, dead_y] = [DEAD_X * size, DEAD_Y * size];
         for (_, role) in &self.contacts {
             match role {
                 Role::Button(key) => held[*key] = true,
@@ -325,13 +377,14 @@ impl TouchPad {
                 } => match self.layout {
                     PadLayout::Classic => {
                         let [dx, dy] = [at[0] - origin[0], at[1] - origin[1]];
-                        held[LEFT] |= dx < -DEAD_X;
-                        held[RIGHT] |= dx > DEAD_X;
-                        held[UP] |= dy < -DEAD_Y;
-                        held[DOWN] |= dy > DEAD_Y;
+                        held[LEFT] |= dx < -dead_x;
+                        held[RIGHT] |= dx > dead_x;
+                        held[UP] |= dy < -dead_y;
+                        held[DOWN] |= dy > dead_y;
                     }
                     PadLayout::Dual => {
-                        if let Some(dir) = dual_cardinal_dir(*origin, *at, *anchored, *last_dir) {
+                        let dir = dual_cardinal_dir(*origin, *at, *anchored, *last_dir, size);
+                        if let Some(dir) = dir {
                             held[dir] = true;
                         }
                     }
@@ -345,10 +398,6 @@ impl TouchPad {
     /// The game screen's size in virtual pixels.
     fn size(&self) -> [f32; 2] {
         self.screen.screen.size.map(f32::from)
-    }
-
-    fn stick_rest(&self) -> [f32; 2] {
-        [STICK_REST[0], self.size()[1] - STICK_REST[1]]
     }
 
     /// Maps touches through `setup`'s frame onto its screen from now on (E5 rule 7).
@@ -367,8 +416,30 @@ impl TouchPad {
     }
 }
 
-/// Snaps a `DualControls` stick vector to ONE crisp cardinal direction (`LEFT`/`RIGHT`/`UP`/`DOWN`)
-/// with axis hysteresis so minor thumb drift never causes accidental diagonal or 90° turns.
+/// What a control a mode does not have resolves to; the classic pad has all three it draws.
+const NOWHERE: TouchSpot = TouchSpot {
+    at: [0; 2],
+    half: [0; 2],
+    size: 0,
+};
+
+fn float(at: [i32; 2]) -> [f32; 2] {
+    at.map(|v| v as f32)
+}
+
+/// A circle in `color` at `opacity` percent.
+fn faded(center: WorldPos, radius: Fx, color: Color, opacity: u8) -> DrawItem {
+    let Rgba { r, g, b, a } = color.rgba();
+    let a = (u16::from(a) * u16::from(opacity) / 100) as u8;
+    DrawItem::Fill {
+        center,
+        half: Vec2Fx::new(radius, radius),
+        shape: FillShape::Ellipse,
+        color: Rgba { r, g, b, a },
+        layer: 0,
+    }
+}
+
 /// The key a `Pinball` touch at `at` (virtual screen units) presses: Pause, Launch and Nudge win over the flipper halves.
 fn pinball_key(at: [f32; 2], middle: f32) -> usize {
     if (at[0] - PINBALL_PAUSE_AT[0]).hypot(at[1] - PINBALL_PAUSE_AT[1]) <= PINBALL_PAUSE_RADIUS {
@@ -388,16 +459,19 @@ fn pinball_key(at: [f32; 2], middle: f32) -> usize {
     }
 }
 
+/// Snaps a `DualControls` stick vector to ONE crisp cardinal direction (`LEFT`/`RIGHT`/`UP`/`DOWN`)
+/// with axis hysteresis so minor thumb drift never causes accidental diagonal or 90° turns. `size` scales the dead zone.
 fn dual_cardinal_dir(
     origin: [f32; 2],
     at: [f32; 2],
     anchored: bool,
     prev: Option<usize>,
+    size: f32,
 ) -> Option<usize> {
     let dx = at[0] - origin[0];
     let dy = at[1] - origin[1];
     let dead = if anchored { DUAL_DPAD_DEAD } else { DUAL_DEAD };
-    if dx.hypot(dy) < dead {
+    if dx.hypot(dy) < dead * size {
         return None;
     }
     let ax = dx.abs();
