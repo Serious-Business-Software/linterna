@@ -14275,3 +14275,17 @@ Checks: red check confirmed `cargo test -p audio --test audio_tests --locked -- 
 Results: `cargo test -p audio --locked` (150 passed), `cargo test -p runtime --all-features --locked` (all test binaries passed, 0 failed), `cargo check -p web --all-features --locked`, `cargo check -p app --all-targets --locked`, `LINTERNA_NO_DEVICES=1 cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::` (1 passed), `cargo clippy -p audio -p runtime -p web -p app --all-targets --locked -- -D warnings`, `cargo clippy -p runtime -p web --all-features --all-targets --locked -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `43927aba`: 261 lines (`audio`: 197, `runtime`: 33, `web`: 31).
 
 Gate flags: none.
+
+### [N3-5] Integrate NavMesh3d + steering Bot<Arena3d> and 2.5D/3D guide section
+Plan: enable opt-in `linterna/goals` and `linterna/nav3d` under the `d3` feature in `crates/samples/Cargo.toml` (keeping default `samples` free of `d3`/`nav3d`/`goals`), add deterministic multi-story `objectives_mask` + `remaining_objectives()` + `ctx.emit_at_3d` cues (`"objective"`, `"step"`, `"exit_beacon"`) and `Arena3dPathBot` (`impl goals::Bot<Arena3d>`) using `NavMesh3d::from_spatial` + bidirectional `OffMeshLink3d`s + `NavSteer3d` + `avoid_neighbors_3d` in `crates/samples/src/arena_3d.rs`, register `arena3d-pathfinder` in `crates/app/src/registry.rs`, document the 2.5D/3D pipeline in `docs/GUIDE.md`, and add `crates/samples/tests/arena_3d_goals_bot.rs` wired in `crates/samples/tests/suite/main.rs`.
+
+Files:
+- `crates/samples/{Cargo.toml,src/arena_3d.rs}`
+- `crates/samples/tests/{arena_3d_goals_bot.rs,suite/main.rs}`
+- `crates/app/src/registry.rs`
+- `docs/{GUIDE.md,LOG.md}`
+
+Checks: red check confirmed `cargo test -p samples --all-features --locked -- arena_3d_goals_bot::` failed (`RED_RC=101`) on `e3df1bdd`.
+Results: `cargo test -p samples --all-features --locked -- arena_3d` (9 passed), `cargo test -p samples --locked` (58 passed), `cargo test -p app --locked` (271 passed), `cargo test -p xtask --test xtask_tests --locked -- d3_is_opt_in::` (1 passed), `cargo clippy -p samples -p app --all-features --all-targets --locked -- -D warnings`, `cargo check -p samples --no-default-features --lib --bins --locked`, `cargo check -p app --no-default-features --locked`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff (`added + deleted`) vs `e3df1bdd`: 179 lines (`app`: 9, `samples`: 170).
+
+Gate flags: none.

@@ -1800,6 +1800,16 @@ With `default-features = false`, `app` brings none of the engine's own games. Th
 
 To work on the engine and a game together, copy the game's `.cargo/local-engine.toml.example` to `.cargo/local-engine.toml` (ignored by git), point its `[patch]` section at an engine checkout, and run `cargo --config .cargo/local-engine.toml test`: cargo builds the game against that checkout instead of the pin. The patch changes the resolve, so run without `--locked` and restore `Cargo.lock` afterward. Before an engine release, `cargo xtask downstream` in the engine runs every game's tests against the engine checkout the same way. To move a game to a new engine, change the `rev` in its `Cargo.toml`, run `cargo update`, and run its tests.
 
+## 2.5D and 3D games
+
+Linterna's `Game` trait stays single and deterministic for 2.5D and 3D games. Keep all simulation in fixed point (`Vec3Fx`, `QuatFx`, `WorldPos3`) and enable only the opt-in 3D crates your game needs (`linterna` features `d3`, `physics3d`, `skel3d`, `nav3d`).
+
+- **Drawing and cameras:** Implement `Game::draw_3d` (pushing `DrawItem3d::Primitive`, `Mesh`, `SkinnedMesh`, `Billboard`, `Light`, `Terrain`, or `TileExtrusion` plus `Camera3d`, `Environment3d`, and `Tonemap3d::AgX` / `Aces`) alongside `Game::draw` for any 2D HUD. Pure 3D games can rely on the default no-op `Game::draw` and `Game::view`.
+- **3D pointer and look:** Return `Some(PointerMode3d::ViewPlane { viewport })` from `Game::pointer_3d` for aspect-scaled cursor ray-picking with `Camera3d::view_plane_ray`, or `Some(PointerMode3d::LockedLook)` with `LookTracker` for first-person / third-person look without rollback spin.
+- **3D scenes, physics, animation, and navigation:** Compose `.scene3d.json` levels with `scene3d::Scene3d` (supporting RFC 6901 overrides and `.glb`/`.l3d` assets from `assets3d`), simulate deterministic rigid bodies and `CharacterController3` with `physics3d`, blend skeletal/morph clips and two-bone/look-at IK with `skel3d`, and build multi-story `NavMesh3d` paths and crowd steering with `nav3d`.
+- **3D spatial audio and heat maps:** Call `TickCtx::emit_at_3d(kind, id, value, WorldPos3)` in `tick` so desktop/web runners pan and attenuate by active `Camera3d` `(eye, orientation)`, captions suppress out-of-range sounds and mark `<` / `>` azimuth side, `netplay` verifies 3D event parity across rollbacks, and `goals` projects `(x, -z)` onto 2D heat maps.
+- **Try the 3D samples:** Run `cargo run -p samples --features d3 --bin arena_3d` (or `tactics_25d`), and verify 3D levels via `linterna mcp` using `capture_screen` (`pass`: `"color"`, `"depth"`, `"normal"`, `"id"`, `"wireframe"`, `"colliders"`, `"navmesh"`), `inspect_3d` pixel/ray picking, and `spatial_check` (`"grounding"`, `"intersections"`, `"framing"`, `"reachability"`).
+
 ## Known gaps
 
 - Content packs and mods work in sessions, replays, saves, `Shell`, the replay queries, tests and `linterna pack` (`build` and `inspect`), but the hosts do not load them yet: the window, the web player, the phone apps and the `linterna mcp` agent server have no pack folder, picker or `packs` argument. Online play does not carry content yet, so a host should not offer it for a session with packs until the room handshake includes the manifest.

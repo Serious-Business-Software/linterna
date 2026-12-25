@@ -74,6 +74,8 @@ pub struct Arena3dState {
     pub score: u32,
     pub hits: u32,
     pub tick: u32,
+    #[serde(default)]
+    pub objectives_mask: u8,
     pub speed_q16: i32,
     #[serde(with = "linterna::game::serde_pos3")]
     pub door_blocker: WorldPos3,
@@ -107,6 +109,10 @@ pub struct Arena3dState {
 }
 
 impl Arena3dState {
+    pub fn remaining_objectives(&self) -> u32 {
+        2u32.saturating_sub((self.objectives_mask & 0b11).count_ones())
+    }
+
     pub fn held_item_pose(&self) -> Pose3d {
         #[cfg(feature = "d3")]
         {
@@ -621,6 +627,7 @@ impl Game for Arena3d {
             score: 0,
             hits: 0,
             tick: 0,
+            objectives_mask: 0,
             speed_q16: config.move_speed_q16.clamp(2_048, 32_768),
             door_blocker,
             #[cfg(feature = "d3")]
@@ -883,6 +890,32 @@ impl Game for Arena3d {
             }
         }
         state.bolts = kept;
+
+        let p1_x = Fx(state.pos_q16[0]);
+        let p1_y = Fx(state.pos_q16[1]);
+        let p1_z = Fx(state.pos_q16[2]);
+        let p1_world = WorldPos3::from_units(p1_x, p1_y, p1_z);
+        if (state.objectives_mask & 1) == 0
+            && (p1_x - Fx::ratio(11, 2)).abs() <= Fx::ratio(6, 5)
+            && (p1_z - Fx::from_int(14)).abs() <= Fx::from_int(1)
+            && p1_y >= Fx::ratio(5, 2)
+        {
+            state.objectives_mask |= 1;
+            ctx.emit_at_3d("objective", 0, 1, p1_world);
+        }
+        if (state.objectives_mask & 2) == 0
+            && (p1_x - Fx::from_int(12)).abs() <= Fx::ratio(3, 2)
+            && (p1_z - Fx::from_int(5)).abs() <= Fx::ratio(3, 2)
+        {
+            state.objectives_mask |= 2;
+            ctx.emit_at_3d("objective", 1, 1, p1_world);
+        }
+        if inputs.players[0].axis != [0, 0] {
+            ctx.emit_at_3d("step", 0, 0, p1_world);
+        } else if state.remaining_objectives() == 0 {
+            let exit = WorldPos3::from_units(Fx::from_int(12), Fx::ONE, Fx::from_int(5));
+            ctx.emit_at_3d("exit_beacon", 0, 0, exit);
+        }
     }
 
     fn hash(state: &Self::State, h: &mut StateHasher) {
@@ -911,6 +944,7 @@ impl Game for Arena3d {
         h.write_u32(state.score);
         h.write_u32(state.hits);
         h.write_u32(state.tick);
+        h.write_u32(u32::from(state.objectives_mask));
         for c in state.door_blocker.chunk {
             h.write_i32(c);
         }
@@ -1204,5 +1238,141 @@ impl Game for Arena3d {
                 layer: 2,
             },
         );
+    }
+}
+
+#[cfg(feature = "d3")]
+pub struct Arena3dPathBot {
+    mesh: linterna::nav3d::NavMesh3d,
+    steer: linterna::nav3d::NavSteer3d,
+    goal_id: u8,
+    path: Option<linterna::nav3d::NavPath3d>,
+}
+
+#[cfg(feature = "d3")]
+impl linterna::goals::Bot<Arena3d> for Arena3dPathBot {
+    fn start(_config: &Config, state: &Arena3dState, _slot: u8) -> Self {
+        use linterna::nav3d::{NavAgent3d, NavMesh3d, NavSteer3d, OffMeshLink3d};
+        let mut sp = linterna::d3::SpatialWorld3d::new();
+        Arena3d::spatial_3d(state, &mut sp);
+        let agent = NavAgent3d {
+            radius: Fx::ratio(2, 5),
+            height: Fx::ratio(18, 10),
+            max_slope: Angle::from_degrees(45),
+            max_step: Fx::ratio(35, 100),
+        };
+        let mut mesh = NavMesh3d::from_spatial(&sp, &agent).expect("arena_3d navmesh");
+        for (start, end) in [
+            (
+                Vec3Fx::new(Fx::from_int(5), Fx::ONE, Fx::from_int(17)),
+                Vec3Fx::new(Fx::ratio(11, 2), Fx::ratio(5, 4), Fx::ratio(31, 2)),
+            ),
+            (
+                Vec3Fx::new(Fx::ratio(11, 2), Fx::ratio(5, 4), Fx::ratio(31, 2)),
+                Vec3Fx::new(Fx::ratio(11, 2), Fx::ratio(3, 2), Fx::from_int(14)),
+            ),
+            (
+                Vec3Fx::new(Fx::ratio(11, 2), Fx::ratio(3, 2), Fx::from_int(14)),
+                Vec3Fx::new(Fx::ratio(15, 2), Fx::ONE, Fx::from_int(14)),
+            ),
+        ] {
+            mesh.add_off_mesh_link(OffMeshLink3d {
+                start,
+                end,
+                bidirectional: true,
+                cost_scale: Fx::ONE,
+            });
+        }
+        Self {
+            mesh,
+            steer: NavSteer3d::new(Fx::ratio(3, 4), Fx::from_int(2)),
+            goal_id: u8::MAX,
+            path: None,
+        }
+    }
+
+    fn intent(
+        &mut self,
+        state: &Arena3dState,
+        _tick: u32,
+        _rng: &mut Rng,
+    ) -> linterna::goals::Intent {
+        use linterna::nav3d::{SteeringAgent3d, avoid_neighbors_3d};
+        let (goal_id, target) = if (state.objectives_mask & 1) == 0 {
+            (
+                0u8,
+                Vec3Fx::new(Fx::ratio(11, 2), Fx::ratio(3, 2), Fx::from_int(14)),
+            )
+        } else if (state.objectives_mask & 2) == 0 {
+            (1u8, Vec3Fx::new(Fx::from_int(12), Fx::ONE, Fx::from_int(5)))
+        } else {
+            return linterna::goals::Intent::default();
+        };
+        let feet = Vec3Fx::new(
+            Fx(state.pos_q16[0]),
+            Fx(state.pos_q16[1]).sub_sat(Fx::ratio(6, 5)),
+            Fx(state.pos_q16[2]),
+        );
+        if self.goal_id != goal_id || self.path.is_none() {
+            let max_nodes = self.mesh.polys().len().saturating_mul(2).max(512);
+            self.path = self.mesh.find_path(feet, target, max_nodes).ok();
+            self.goal_id = goal_id;
+            self.steer.reset();
+        }
+        let ag = SteeringAgent3d {
+            pos: feet,
+            vel: Vec3Fx::ZERO,
+            radius: Fx::ratio(2, 5),
+            max_speed: Fx::from_int(4),
+        };
+        let raw_des = match &self.path {
+            Some(path) if !self.steer.is_finished(feet, path) => self.steer.follow(&ag, path),
+            _ => target.sub_sat(feet),
+        };
+        let p2 = SteeringAgent3d {
+            pos: Vec3Fx::new(
+                Fx(state.p2_pos_q16[0]),
+                Fx(state.p2_pos_q16[1]),
+                Fx(state.p2_pos_q16[2]),
+            ),
+            vel: Vec3Fx::ZERO,
+            radius: Fx::ratio(2, 5),
+            max_speed: Fx::from_int(4),
+        };
+        let steered = avoid_neighbors_3d(&ag, raw_des, &[p2]);
+        let yaw_rot = QuatFx::from_axis_angle(Vec3Fx::Y, Angle::from_bits(state.yaw_bits));
+        let fwd = yaw_rot.rotate(Vec3Fx::NEG_Z);
+        let right = yaw_rot.rotate(Vec3Fx::X);
+        let dot_r = i64::from(steered.x.0) * i64::from(right.x.0)
+            + i64::from(steered.z.0) * i64::from(right.z.0);
+        let dot_f = i64::from(steered.x.0) * i64::from(fwd.x.0)
+            + i64::from(steered.z.0) * i64::from(fwd.z.0);
+        let hlen = (dot_r.unsigned_abs() + dot_f.unsigned_abs()).max(1) as i64;
+        let ax = if dot_r > hlen / 4 {
+            1
+        } else if dot_r < -(hlen / 4) {
+            -1
+        } else {
+            0
+        };
+        let az = if dot_f > hlen / 4 {
+            1
+        } else if dot_f < -(hlen / 4) {
+            -1
+        } else {
+            0
+        };
+        let aim_x = if dot_f < 0 && dot_r.abs() < hlen / 3 {
+            28_000
+        } else {
+            ((dot_r * 28_000) / hlen).clamp(-32_000, 32_000) as i16
+        };
+        linterna::goals::Intent {
+            player: linterna::game::PlayerInput {
+                axis: [ax, az],
+                buttons: 0,
+            },
+            aim: Some([aim_x, 0]),
+        }
     }
 }

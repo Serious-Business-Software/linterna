@@ -152,7 +152,14 @@ const GAMES: &[Registered] = &[
         include_str!("../../samples/arena_3d.json"),
         "3D arena sample: two-room courtyard with scene3d doorway blocker, FPS look, and glowing bolts.",
     )
-    .preview(),
+    .preview()
+    .with_bots(&[goals::runner::<
+        samples::arena_3d::Arena3d,
+        samples::arena_3d::Arena3dPathBot,
+    >(
+        "arena3d-pathfinder",
+        "navigates the multi-level 3D courtyard and reaches the exit",
+    )]),
 ];
 
 /// A table of games for the CLI and the MCP server: each with its embedded default config, its agent description,
