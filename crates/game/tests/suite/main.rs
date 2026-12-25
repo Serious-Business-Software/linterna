@@ -232,6 +232,8 @@ mod text_layout;
 mod text_scaled_sizes;
 #[path = "../tick_ctx_seed.rs"]
 mod tick_ctx_seed;
+#[path = "../tilt_and_shake.rs"]
+mod tilt_and_shake;
 #[path = "../time_scale_replay.rs"]
 mod time_scale_replay;
 #[path = "../time_scale_ticks.rs"]

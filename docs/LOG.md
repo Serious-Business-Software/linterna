@@ -14838,3 +14838,14 @@ Results: `cargo test -p game --test game_tests` passed 608 tests, 5 of them new,
 The eight existing test files named below spell out every field of `Inputs`, so each gains `motion: None` and `fingers: [None; 5]`. No assertion changed.
 
 Gate flags: `--allow-protected-edits crates/netplay/tests/control.rs --allow-protected-edits crates/netplay/tests/desync_report.rs --allow-protected-edits crates/netplay/tests/rn10c_fuzz.rs --allow-protected-edits crates/netplay/tests/rn10c_hardening.rs --allow-protected-edits crates/netplay/tests/wire.rs --allow-protected-edits crates/netplay/tests/wire_confirmed.rs --allow-protected-edits crates/netplay/tests/wire_runs.rs --allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs`.
+
+### [PH-2] A tilt stick and a shake
+Plan: `game::motion::Tilt` remembers the way the phone was held when play began and gives a stick from -1 to 1 on each axis, with a dead zone and a range in degrees, in fixed point. The right side down is right and the top tipped away is up, whether play began upright, leaned back or flat. The first reading centres a stick that has no middle, so a player who gives permission late is not thrown to one side. `game::motion::Shake` counts ticks of being moved hard, so back and forth adds up to a shake and a knock does not, then rests. Both save with serde and hash with `HashState`.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/tilt_and_shake.rs`. On the parent it does not compile: there is no `Tilt` or `Shake`.
+
+Results: `cargo test -p game` passed, 7 tests of them new. The shake's threshold (one and a half g for about a fifth of a second) is a first guess that has not been felt on a phone.
+
+Gate flags: none.
