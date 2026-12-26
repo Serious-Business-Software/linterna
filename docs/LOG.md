@@ -16126,3 +16126,14 @@ First failing test: `crates/runtime/tests/one_bit_window.rs` (does not compile o
 Results: its 2 tests pass, comparing every pixel the GPU draws at five window sizes with the picture enlarged on the processor. No window was opened: that waits for a person.
 
 Gate flags: none.
+
+### [PD-23] A device, its buttons, its crank and its clock
+Plan: the new crate `handheld`, without the standard library: the `Device` trait an adapter implements, which names no device; `Pad`, which gathers buttons and crank on every refresh and hands them to one tick; and `Pace`, which turns a clock into ticks in whole numbers.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/pad_and_pace.rs` (the crate does not exist on the parent).
+
+Results: its 9 tests pass, among them an hour of refreshes at four rates to within one tick, and a jittering clock.
+
+Gate flags: `--allow-new-member handheld`, `--allow-protected-edits crates/handheld/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
