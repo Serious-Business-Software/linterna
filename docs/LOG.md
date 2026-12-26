@@ -15829,3 +15829,14 @@ First failing test: `crates/devtools/tests/android_play_games.rs` (does not comp
 Results: all 123 tests of `devtools` passed; clippy is clean on it, `build_apple` and `build_android`. Not tested: the Kotlin was not compiled and nothing was sent to Google, since the Android libraries, Gradle and a Kotlin compiler are not on this Mac and Play Console holds no game for it. A project with both services also keeps the insets, the motion sensors and the resizing it had, by its text.
 
 Gate flags: none.
+
+### [GS-20] Android apps reach Google Play Games
+Plan: `linterna::social::on_device` is Google Play Games in an Android app whose project has its Kotlin file, over the same link as the store. `social_json` gives a game's achievements and score tables, whether higher scores are better, and whether it sets `Game::SOCIAL`; `Play::run` writes it to the file that `LINTERNA_SOCIAL` names and opens nothing, so that a command can say what is left to make in each console. An id that is listed twice is an error naming it, since a platform has one entry for each.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/social_list.rs` (does not compile on the parent: no `social_json`).
+
+Results: the five `linterna` tests about social and the platform passed; clippy is clean on `linterna`, on this Mac and for `aarch64-linux-android`. Not tested: Play Games on a phone or an emulator.
+
+Gate flags: none.
