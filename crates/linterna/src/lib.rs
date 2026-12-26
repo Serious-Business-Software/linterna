@@ -186,7 +186,7 @@ pub mod saves {
 /// implements [`Service`](services::Service), given to the window with `Play::service`; the game asks it with
 /// `TickCtx::ask` and hears its answers in `Inputs::signal`.
 pub mod services {
-    #[cfg(any(feature = "window", feature = "store"))]
+    #[cfg(any(feature = "window", feature = "store", feature = "social"))]
     pub use ::services::{Service, ServiceHost, Sheet, conformance};
     pub use game::signal::{Signal, SignalBook, SignalKind};
 }
@@ -249,19 +249,40 @@ pub mod store {
     }
 }
 
+/// Leaderboards, achievements and friends on the player's platform: what a game's state knows of it
+/// ([`Social`](social::Social), for a game that sets [`Game::SOCIAL`](game::Game::SOCIAL)) and the platforms that
+/// `Play::social` sends to.
+pub mod social {
+    #[cfg(feature = "social")]
+    pub use ::social::*;
+    pub use game::social::{
+        Asked, List, Screen, Social, SocialOutcome, SocialResult, player_name, row_name, row_rank,
+        row_score,
+    };
+
+    /// The platform of the device `G` runs on: the pretend one in a debug build on a desktop, and otherwise none.
+    #[cfg(all(feature = "window", feature = "social"))]
+    pub fn on_device<G: game::Game>() -> Box<dyn SocialBackend> {
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            return Box::new(NoSocial);
+        }
+        pretend(G::achievements(), G::score_tables())
+    }
+}
+
 /// Slots for a game with no folder to keep purchases in. Writing fails, so the store service gives the player what
-/// was bought but never finishes it, and the store delivers it again.
-#[cfg(all(feature = "store", feature = "window"))]
+/// was bought but never finishes it, and the store delivers it again. What is earned is sent while the game runs.
+#[cfg(all(any(feature = "store", feature = "social"), feature = "window"))]
 struct NoFolder;
 
-#[cfg(all(feature = "store", feature = "window"))]
+#[cfg(all(any(feature = "store", feature = "social"), feature = "window"))]
 impl saves::SaveStore for NoFolder {
     fn read(&self, _: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
 
     fn write(&mut self, _: &str, _: &str) -> Result<(), String> {
-        Err("this game has no folder to keep purchases in".into())
+        Err("this game has no folder to keep that in".into())
     }
 
     fn remove(&mut self, _: &str) -> Result<bool, String> {
@@ -364,6 +385,8 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         cloud: None,
         #[cfg(feature = "store")]
         store: None,
+        #[cfg(feature = "social")]
+        social: None,
         services: None,
         videos: None,
         speed_test: &[],
@@ -416,6 +439,8 @@ pub struct Play<G: game::Game> {
     cloud: Option<CloudBox>,
     #[cfg(feature = "store")]
     store: Option<Box<dyn ::store::StoreBackend>>,
+    #[cfg(feature = "social")]
+    social: Option<Box<dyn ::social::SocialBackend>>,
     services: Option<::services::ServiceHost>,
     /// `video_dir`'s folder.
     videos: Option<std::path::PathBuf>,
@@ -627,13 +652,22 @@ impl<G: game::Game> Play<G> {
         self.store.is_some()
     }
 
+    /// Sends the scores and achievements of a game that sets `Game::SOCIAL` to this platform, such as
+    /// `linterna::social::on_device::<G>()`, and answers its `Social`. What was not sent yet is kept in the
+    /// [`Play::progress_saves`] folder. Without one, such a game hears that the platform is unavailable.
+    #[cfg(feature = "social")]
+    pub fn social(mut self, backend: impl ::social::SocialBackend + 'static) -> Self {
+        self.social = Some(Box::new(backend));
+        self
+    }
+
     /// Adds an integration: `service` gets the game's `ctx.ask("ask.<name>..", ..)` and answers in `Inputs::signal`.
     pub fn service(mut self, service: impl ::services::Service + 'static) -> Self {
         self.services.get_or_insert_default().add(Box::new(service));
         self
     }
 
-    /// The services `run` gives the window, the store among them, taken out of this builder; `None` without any.
+    /// The services `run` gives the window, the store and the platform among them, taken out of this builder; `None` without any.
     pub fn take_services(&mut self) -> Option<::services::ServiceHost> {
         #[cfg(feature = "store")]
         if let Some(backend) = self.store.take() {
@@ -642,6 +676,16 @@ impl<G: game::Game> Play<G> {
             let service = match folder {
                 Some(folder) => ::store::StoreService::new(game, products, backend, folder),
                 None => ::store::StoreService::new(game, products, backend, NoFolder),
+            };
+            self.services.get_or_insert_default().add(Box::new(service));
+        }
+        #[cfg(feature = "social")]
+        if let Some(backend) = self.social.take().filter(|_| G::SOCIAL) {
+            let folder = self.progress.clone().map(saves::SaveFolder::new);
+            let service = ::social::SocialService::new(G::score_tables(), backend);
+            let service = match folder {
+                Some(folder) => service.sending(G::NAME, G::achievements(), folder),
+                None => service.sending(G::NAME, G::achievements(), NoFolder),
             };
             self.services.get_or_insert_default().add(Box::new(service));
         }

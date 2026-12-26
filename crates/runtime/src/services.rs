@@ -3,11 +3,12 @@
 use game::save::MemoryStore;
 use game::{ConfigError, Game};
 use services::ServiceHost;
+use social::{NoSocial, SocialService};
 use store::{NoStore, StoreService};
 
 /// The services `G` plays with, from those its builder was given. A game that sells things always gets a store, so
 /// its `Purchases` always hears an answer: without one of its own, everything is unavailable. Checks the product
-/// list; `None` when there is nothing to host.
+/// list; `None` when there is nothing to host. A game that sets `Game::SOCIAL` gets an answer to its `Social` the same way.
 pub fn services_for<G: Game>(
     given: Option<ServiceHost>,
 ) -> Result<Option<ServiceHost>, ConfigError> {
@@ -21,6 +22,9 @@ pub fn services_for<G: Game>(
             NoStore,
             slots,
         )));
+    }
+    if G::SOCIAL && !host.has("social") {
+        host.add(Box::new(SocialService::new(G::score_tables(), NoSocial)));
     }
     Ok((!host.is_empty()).then_some(host))
 }

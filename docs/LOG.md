@@ -15752,3 +15752,14 @@ First failing test: `crates/social/tests/social_conformance.rs` (it does not com
 Results: `cargo test -p social` passed 45 tests, 1 of them new: the pretend platform passes, and three broken ones each fail on their rule.
 
 Gate flags: none.
+
+### [GS-13] Every runner hosts the player's platform
+Plan: every live runner hosts the social service for a game that sets `Game::SOCIAL`: `Play::social` in a window and `GameEntry::social` on a page, each keeping what waits beside the game's saves, and otherwise one that says "unavailable", as for a game that sells things. `linterna::social::on_device` is the pretend platform in a debug build on a desktop and none elsewhere. The crate's new `social` feature is on by default and adds no network code.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/play_social.rs`, `crates/runtime/tests/live_social.rs` and `crates/web/tests/web_social.rs` (none compiles on the parent: no `linterna::social`, `Play::social` or `GameEntry::social`; `live_social` fails by assertion, since the parent hosts nothing).
+
+Results: the `web` suite (187 tests) and `runtime` passed; in `linterna` the `play_` and `social` tests passed; clippy is clean on all four crates; `linterna` checks with no features, `social` alone, `window` alone and both; `web` checks for wasm32.
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/runtime/Cargo.toml --allow-protected-edits crates/web/Cargo.toml` (a new path dependency in each, and the `social` feature).

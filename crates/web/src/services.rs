@@ -1,14 +1,18 @@
-//! A registered game's host services in the browser: its store ([`GameEntry::store`](crate::GameEntry::store)) and
-//! any other integration ([`GameEntry::services`](crate::GameEntry::services)).
+//! A registered game's host services in the browser: its store ([`GameEntry::store`](crate::GameEntry::store)),
+//! its leaderboards ([`GameEntry::social`](crate::GameEntry::social)) and any other integration ([`GameEntry::services`](crate::GameEntry::services)).
 
 use crate::saves::WebSaves;
 use crate::settings::Storage;
 use game::{ConfigError, Game};
 use services::{Service, ServiceHost};
+use social::{SocialBackend, SocialService};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use store::{StoreBackend, StoreService};
 
 /// Makes a game's store when the page starts it.
 pub type StoreFn = fn() -> Box<dyn StoreBackend>;
+/// Makes what a game's scores and achievements are sent to when the page starts it.
+pub type SocialFn = fn() -> Box<dyn SocialBackend>;
 /// Makes a game's other services when the page starts it.
 pub type ServicesFn = fn() -> Vec<Box<dyn Service>>;
 
@@ -16,6 +20,7 @@ pub type ServicesFn = fn() -> Vec<Box<dyn Service>>;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EntryServices {
     pub(crate) store: Option<StoreFn>,
+    pub(crate) social: Option<SocialFn>,
     pub(crate) services: Option<ServicesFn>,
 }
 
@@ -27,16 +32,49 @@ impl EntryServices {
         self,
         storage: S,
     ) -> Result<Option<ServiceHost>, ConfigError> {
+        let storage = Arc::new(Mutex::new(storage));
         let mut host = ServiceHost::new();
         for service in self.services.map_or_else(Vec::new, |make| make()) {
             host.add(service);
         }
         if let Some(backend) = self.store {
-            let slots = WebSaves::new(storage, G::NAME);
+            let slots = WebSaves::new(Shared(Arc::clone(&storage)), G::NAME);
             let store = StoreService::new(G::NAME, G::products(), backend(), slots);
             host.add(Box::new(store));
         }
+        if let Some(backend) = self.social.filter(|_| G::SOCIAL) {
+            let slots = WebSaves::new(Shared(storage), G::NAME);
+            let social = SocialService::new(G::score_tables(), backend());
+            host.add(Box::new(social.sending(G::NAME, G::achievements(), slots)));
+        }
         runtime::services::services_for::<G>(Some(host))
+    }
+}
+
+/// One storage for every service of a page.
+struct Shared<S>(Arc<Mutex<S>>);
+
+impl<S> Shared<S> {
+    fn page(&self) -> MutexGuard<'_, S> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl<S: Storage> Storage for Shared<S> {
+    fn get(&self, key: &str) -> Result<Option<String>, String> {
+        self.page().get(key)
+    }
+
+    fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        self.page().set(key, value)
+    }
+
+    fn remove(&mut self, key: &str) -> Result<bool, String> {
+        self.page().remove(key)
+    }
+
+    fn keys(&self) -> Result<Vec<String>, String> {
+        self.page().keys()
     }
 }
 

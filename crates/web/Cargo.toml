@@ -49,6 +49,7 @@ ui = { path = "../ui" }
 locale = { path = "../locale" }
 services = { path = "../services" }
 store = { path = "../store" }
+social = { path = "../social" }
 video = { path = "../video" }
 js-sys = "0.3"
 wasm-bindgen = "0.2"

@@ -3,7 +3,7 @@
 //! game. Every entry point that takes a game name (`start`, `restart_overrides`, `checkpoint_tick`,
 //! `verify_game_replay`, `verify_game_save` and their browser forms) looks here after its built-in games.
 
-use crate::services::{EntryServices, ServicesFn, StoreFn};
+use crate::services::{EntryServices, ServicesFn, SocialFn, StoreFn};
 use audio::{AudioBackend, AudioPlayer};
 use game::Game;
 use std::sync::Mutex;
@@ -158,6 +158,13 @@ impl GameEntry {
     /// the player bought is kept in the page's `localStorage`, beside the game's saves.
     pub fn store(mut self, store: StoreFn) -> GameEntry {
         self.services.store = Some(store);
+        self
+    }
+
+    /// Sends the scores and achievements of a game that sets [`Game::SOCIAL`] to the platform `social` makes. What was
+    /// not sent yet is kept in the page's `localStorage`.
+    pub fn social(mut self, social: SocialFn) -> GameEntry {
+        self.services.social = Some(social);
         self
     }
 
