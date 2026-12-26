@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber wasm-bindgen wasm-bindgen-futures web-sys web-time rmcp tokio gilrs cpal hound lewton fontdue naga vorbis-enc miniz_oxide gif jiff ureq tungstenite rustls getrandom sha2 wasmi wasmparser accesskit accesskit_winit oxideav-theora oxideav-core ogg js-sys";
+const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber wasm-bindgen wasm-bindgen-futures web-sys web-time rmcp tokio gilrs cpal hound lewton fontdue naga vorbis-enc miniz_oxide gif jiff ureq tungstenite rustls getrandom sha2 wasmi wasmparser accesskit accesskit_winit oxideav-theora oxideav-core ogg js-sys once_cell";
 /// Crates allowed only as dev-dependencies: test tools that must never reach a shipped build.
 const DEV_ONLY: &str = "proptest wat";
 /// Native bridge crates allowed `unsafe` code (guarded by `#![deny(unsafe_op_in_unsafe_fn)]`), matched strictly
@@ -463,8 +463,9 @@ pub fn minimal_feature_failures_with_target(root: &Path, target: Option<&Path>) 
 /// (fixed rule 1 of the shapes and maps contract), the pure rollback netcode core (rollback netcode
 /// decision 11), skeletal animation (skeletal animation contract, rule 7), design by goals' statistics and
 /// search (design-by-goals decision 9), runtime content packs and the mod host (mods and runtime content contract,
-/// rules 21 and 23), and the six 3D simulation crates (`scene3d`, `assets3d`, `geom3d`, `physics3d`, `skel3d`, `nav3d`).
-const FLOAT_FREE_CRATES: [&str; 17] = [
+/// rules 21 and 23), the six 3D simulation crates (`scene3d`, `assets3d`, `geom3d`, `physics3d`, `skel3d`, `nav3d`),
+/// and the one-bit renderer and handheld runner, whose processors have no fast double precision.
+const FLOAT_FREE_CRATES: [&str; 19] = [
     "fixed",
     "sim",
     "geom",
@@ -482,6 +483,8 @@ const FLOAT_FREE_CRATES: [&str; 17] = [
     "physics3d",
     "skel3d",
     "nav3d",
+    "render_mono",
+    "handheld",
 ];
 
 pub fn float_failures(root: &Path) -> Vec<String> {
