@@ -1,5 +1,5 @@
 //! The iOS runner's calls into Apple frameworks: game controllers and hardware keyboards (GameController), the
-//! audio session (AVAudioSession), the motion sensors (Core Motion), the face camera (ARKit), the window scene and haptics (UIKit), and the time zone, heat and Low Power Mode (Foundation). This is the
+//! audio session (AVAudioSession), the motion sensors (Core Motion), the face camera (ARKit), the window scene and haptics (UIKit), the screen's frame rate (Core Animation), and the time zone, heat and Low Power Mode (Foundation). This is the
 //! only crate in the workspace that allows `unsafe` code, because every Objective-C message sent through the `objc2`
 //! framework crates is an `unsafe fn`. Each `unsafe` block says why its call is sound in a `SAFETY` comment, and the
 //! crate is empty on every target but iOS.
@@ -11,6 +11,7 @@
 
 pub mod audio_session;
 pub mod clock;
+pub mod display_link;
 pub mod face;
 pub mod haptics;
 pub mod keyboard;

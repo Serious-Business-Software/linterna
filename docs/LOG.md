@@ -15502,3 +15502,14 @@ First failing test: `crates/runtime/tests/screen_rate.rs` (`PhoneScreen` does no
 Results: `cargo test -p runtime --test screen_rate --test pacer` passed 8 tests; `android_native` and `linterna` with `d3` pass clippy for `aarch64-linux-android`. Not run on an Android phone or emulator: there is none here.
 
 Gate flags: none.
+
+### [PS-12] The rate of an iPhone's screen
+Plan: `ios_native::display_link`, a `CADisplayLink` that asks for 30, 60 or 80 to 120 frames a second and wakes the event loop when one is due. The runner uses it where the app may draw more than 60 (an iPad with a fast screen, or an iPhone app whose Info.plist asks) and for 30 on a critically hot phone. An iPhone app that did not ask, which is every one until PS-13, is paced as before while it is not critical. How the screen is asked is pure, in `runtime::pacer`. An iPad with a 120 Hz screen is now held to 60 unless the game asks for more; before, it drew as fast as it could.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/screen_link.rs` (`PhoneScreen::apple` does not exist on the parent).
+
+Results: `cargo test -p runtime --test screen_link --test pacer --test screen_rate` passed 11 tests; `ios_native` and `linterna` with `d3` pass clippy for `aarch64-apple-ios`. Not run on a phone, an iPad or a simulator.
+
+Gate flags: none.

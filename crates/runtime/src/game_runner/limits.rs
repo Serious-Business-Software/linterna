@@ -3,6 +3,8 @@
 
 use super::{GameRunner, nanos_since};
 use crate::drawing::{Forced, Governor};
+#[cfg(target_os = "ios")]
+use crate::pacer::{Pace, link_range};
 use crate::pacer::{Pacer, PhoneScreen, ScreenWatch, Told, pace};
 use crate::power::{PowerState, PowerWatch, device};
 use game::Game;
@@ -32,9 +34,13 @@ const PHONE: bool = cfg!(any(target_os = "ios", target_os = "android"));
 fn phone_screen() -> PhoneScreen {
     #[cfg(target_os = "android")]
     return PhoneScreen::from_rates(android_native::screen::refresh());
-    // An iPhone app shows no more than 60 unless its Info.plist asks.
-    #[cfg(not(target_os = "android"))]
-    PhoneScreen::from_rates(cfg!(target_os = "ios").then_some((60, 60)))
+    #[cfg(target_os = "ios")]
+    return PhoneScreen::apple(
+        ios_native::display_link::fastest_rate(),
+        ios_native::display_link::may_pass_60(),
+    );
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    PhoneScreen::from_rates(None)
 }
 
 impl Limits {
@@ -91,7 +97,16 @@ impl<G: Game> GameRunner<G> {
     /// Whether to draw now, or go back to sleep because something else woke the loop.
     pub(super) fn frame_due(&mut self) -> bool {
         let limits = &mut self.limits;
-        limits.pacer.due(nanos_since(limits.started), false)
+        #[cfg(target_os = "ios")]
+        let pulse = ios_native::display_link::take_pulse();
+        #[cfg(not(target_os = "ios"))]
+        let pulse = false;
+        let had = limits.pacer.lost_link();
+        let due = limits.pacer.due(nanos_since(limits.started), pulse);
+        if limits.pacer.lost_link() && !had {
+            eprintln!("the screen's link stopped; drawing by the clock");
+        }
+        due
     }
 
     /// How to sleep until the next frame.
@@ -118,9 +133,18 @@ impl<G: Game> GameRunner<G> {
             let forced = limits.forced;
             limits.hz = forced.hz(drawing, &limits.governor, screen.fastest_hz);
             let now = nanos_since(limits.started);
-            limits
-                .pacer
-                .set(pace(limits.hz, screen.now_hz, screen.link), now);
+            let pace = pace(limits.hz, screen.now_hz, screen.link);
+            limits.pacer.set(pace, now);
+            #[cfg(target_os = "ios")]
+            if limits.told.tell(limits.hz) {
+                match pace {
+                    Pace::Link(hz) => {
+                        let running = ios_native::display_link::run(link_range(hz));
+                        eprintln!("asked for {hz} frames a second: {running}");
+                    }
+                    _ => ios_native::display_link::pause(),
+                }
+            }
         }
         if let Some(g) = self.gfx.as_mut() {
             #[cfg(target_os = "android")]

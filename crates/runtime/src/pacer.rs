@@ -51,6 +51,26 @@ impl PhoneScreen {
             link: false,
         }
     }
+
+    /// An iPhone's or iPad's screen, whose fastest rate an app gets only if it `may_pass_60`.
+    pub fn apple(fastest_hz: u32, may_pass_60: bool) -> PhoneScreen {
+        let hz = match may_pass_60 {
+            true => fastest_hz.max(60),
+            false => 60,
+        };
+        PhoneScreen {
+            now_hz: Some(hz),
+            fastest_hz: hz,
+            link: true,
+        }
+    }
+}
+
+/// The least, the most and the preferred rate to ask a link for, to get `hz`. Apple's screens show the fast rates
+/// from 80 up.
+pub fn link_range(hz: u32) -> [f32; 3] {
+    let hz = hz as f32;
+    [if hz > 60.0 { 80.0f32.min(hz) } else { hz }, hz, hz]
 }
 
 /// How often the screen is asked: the system changes its rate by itself.
