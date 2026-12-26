@@ -601,6 +601,7 @@ impl super::Renderer3d {
         f3d: &Frame3d,
         inst: &render_core::frame3d::Instance3d,
         du_base: DrawUniform3d,
+        force_lod0: bool,
         draws: &mut Vec<DrawUniform3d>,
         skins: &mut Vec<SkinUniform3d>,
         m_jobs: &mut Vec<(u32, Mesh3dId, usize, bool, usize)>,
@@ -646,7 +647,11 @@ impl super::Renderer3d {
                 },
                 |m| m.double_sided,
             );
-            let lod_idx = select_lod_index(&sm.lods, cam_dist, proj_scale, false);
+            let lod_idx = if force_lod0 {
+                0
+            } else {
+                select_lod_index(&sm.lods, cam_dist, proj_scale, false)
+            };
             let draw_idx = draws.len() as u32;
             draws.push(du_base);
             if skin_fmt_idx(sm.vertex_format).is_none() {

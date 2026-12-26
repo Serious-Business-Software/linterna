@@ -305,6 +305,7 @@ impl Renderer3d {
                 }
             }
             let proj_scale = frame_proj_scale_px(&f3d);
+            let force_lod0 = pass_kind == P::Wireframe;
             let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs, mut skins) = (
                 Vec::new(),
                 Vec::new(),
@@ -345,12 +346,16 @@ impl Renderer3d {
                                         .and_then(|mi| cm.materials.get(usize::from(mi)))
                                         .is_some_and(|m| m.mat.double_sided),
                                 };
-                                let lod_idx = select_lod_index(
-                                    &cm.submeshes[si].lods,
-                                    cam_dist_of(inst.cam_rel_pos),
-                                    proj_scale,
-                                    false,
-                                );
+                                let lod_idx = if force_lod0 {
+                                    0
+                                } else {
+                                    select_lod_index(
+                                        &cm.submeshes[si].lods,
+                                        cam_dist_of(inst.cam_rel_pos),
+                                        proj_scale,
+                                        false,
+                                    )
+                                };
                                 m_jobs.push((draws.len() as u32, mesh, si, dbl, lod_idx));
                                 draws.push(du);
                             }
@@ -366,6 +371,7 @@ impl Renderer3d {
                             &f3d,
                             inst,
                             du,
+                            force_lod0,
                             &mut draws,
                             &mut skins,
                             &mut m_jobs,

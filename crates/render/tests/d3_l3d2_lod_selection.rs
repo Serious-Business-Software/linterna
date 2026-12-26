@@ -40,16 +40,17 @@ fn sim_data() -> ModelSimData {
 
 fn build_lod_blob(profile: L3d2Profile, skinned: bool, with_lods: bool) -> Vec<u8> {
     let qt = encode_qtangent_render([0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0]);
-    let quad_half_w = [1.5f32, 0.8, 0.3];
+    // Put LOD2 slightly in front (+0.25 Z) so Wireframe depth prepass must force LOD0.
+    let quad_specs = [(1.5f32, 0.0f32), (0.8, 0.0), (0.3, 0.25)];
     let mut vertex_bytes = Vec::new();
     let mut indices_u16: Vec<u16> = Vec::new();
-    for &hw in &quad_half_w {
+    for &(hw, z) in &quad_specs {
         let base = (vertex_bytes.len() / if skinned { 44 } else { 32 }) as u16;
         let corners = [
-            ([-hw, -0.8, 0.0], [0.0, 1.0]),
-            ([hw, -0.8, 0.0], [1.0, 1.0]),
-            ([hw, 0.8, 0.0], [1.0, 0.0]),
-            ([-hw, 0.8, 0.0], [0.0, 0.0]),
+            ([-hw, -0.8, z], [0.0, 1.0]),
+            ([hw, -0.8, z], [1.0, 1.0]),
+            ([hw, 0.8, z], [1.0, 0.0]),
+            ([-hw, 0.8, z], [0.0, 0.0]),
         ];
         for (p, uv) in corners {
             if skinned {
@@ -199,10 +200,10 @@ fn scene_at(mesh: Mesh3dId, skinned: bool, cam_z: f32) -> DrawList3d {
         1,
         DrawItem3d::Light {
             kind: Light3dKind::Directional {
-                direction: Vec3Fx::new(Fx::ZERO, Fx::ratio(-1, 3), Fx::ratio(-1, 1)),
+                direction: Vec3Fx::new(Fx::from_int(-1), Fx::ZERO, Fx::from_int(-1)),
             },
             color: Color::White,
-            intensity: Fx::from_int(2),
+            intensity: Fx::ratio(5, 2),
             shadows: true,
         },
     );
@@ -243,9 +244,9 @@ fn scene_at(mesh: Mesh3dId, skinned: bool, cam_z: f32) -> DrawList3d {
                 pos: wp(0.0, 0.0, -2.0),
                 rot: QuatFx::IDENTITY,
             },
-            scale: Vec3Fx::new(Fx::from_int(6), Fx::from_int(6), Fx::ratio(1, 5)),
+            scale: Vec3Fx::new(Fx::from_int(12), Fx::from_int(6), Fx::ratio(1, 5)),
             shape: Primitive3d::Box,
-            material: game::d3::Material3d::pbr(Color::Rgba(Rgba::new(20, 20, 30, 255))),
+            material: game::d3::Material3d::pbr(Color::Rgba(Rgba::new(160, 170, 220, 255))),
             cast_shadows: false,
         },
     );
@@ -275,9 +276,21 @@ fn count_lit_center_row(img: &render::readback::RgbaImage) -> usize {
     (0..w)
         .filter(|&x| {
             let o = (y * w + x) * 4;
-            img.pixels[o] > 80 && img.pixels[o + 1] > 60
+            // Warm gold quad has R > B; bright blue receiver has B > R.
+            img.pixels[o] > img.pixels[o + 2].saturating_add(20) && img.pixels[o] > 80
         })
         .count()
+}
+
+fn count_shadowed_receiver(img: &render::readback::RgbaImage, xs: std::ops::Range<usize>) -> usize {
+    let y = (img.height / 2) as usize;
+    let w = img.width as usize;
+    xs.filter(|&x| {
+        let o = (y * w + x) * 4;
+        // Unshadowed receiver is bright blue (B >= 150); shadowed receiver drops to near black.
+        img.pixels[o + 2] < 120
+    })
+    .count()
 }
 
 fn id_row_span(ids: &render::d3::IdReadback, target: u32) -> (usize, usize, usize) {
@@ -396,11 +409,13 @@ fn multi_lod_l3d2_renders_color_shadow_and_aovs_with_invariant_sim_hashes() {
     };
     let size = [256, 256];
     let static_pack = leak_pack(build_lod_blob(L3d2Profile::Portable, false, true));
+    let static_lod0_pack = leak_pack(build_lod_blob(L3d2Profile::Portable, false, false));
     let skinned_pack = leak_pack(build_lod_blob(L3d2Profile::Portable, true, true));
+    let skinned_lod0_pack = leak_pack(build_lod_blob(L3d2Profile::Portable, true, false));
 
-    for (label, pack, skinned) in [
-        ("static", static_pack, false),
-        ("skinned", skinned_pack, true),
+    for (label, pack, lod0_pack, skinned) in [
+        ("static", static_pack, static_lod0_pack, false),
+        ("skinned", skinned_pack, skinned_lod0_pack, true),
     ] {
         let mesh = Mesh3dId { pack, index: 0 };
         let l_near = scene_at(mesh, skinned, 2.0);
@@ -448,16 +463,38 @@ fn multi_lod_l3d2_renders_color_shadow_and_aovs_with_invariant_sim_hashes() {
             );
         }
 
-        // Wireframe keeps LOD0 edges even when LOD2 is drawn in shaded/AOV passes at far distance.
+        // Shadow map switches to LOD2 at far distance (shorter shadow on receiver left of quad).
+        let l_far_lod0 = scene_at(
+            Mesh3dId {
+                pack: lod0_pack,
+                index: 0,
+            },
+            skinned,
+            10.0,
+        );
+        let far_lod0_img = capture_with_quality(&mut cap, &l_far_lod0, size, Quality::Full);
+        let sh_lod0 = count_shadowed_receiver(&far_lod0_img, 60..92);
+        let sh_lod2 = count_shadowed_receiver(&full_far, 60..92);
+        assert!(
+            sh_lod0 >= 20 && sh_lod0 > sh_lod2 * 2,
+            "{label} shadow footprint did not shrink with LOD2: lod0={sh_lod0} lod2={sh_lod2}"
+        );
+
+        // Wireframe forces LOD0 for depth prepass too so non-coplanar LOD2 cannot occlude LOD0 diagonal.
         let wire = cap
             .capture_pass_3d(&l_far, &DrawList::default(), size, CapturePass3d::Wireframe)
             .expect("wireframe");
         let mid_y = (size[1] / 2) as usize;
         let w = size[0] as usize;
         let has_outer_lod0_edge = (85..112).any(|x| wire.pixels[(mid_y * w + x) * 4] > 200);
+        let has_center_lod0_diag = (126..=130).any(|x| wire.pixels[(mid_y * w + x) * 4] > 200);
         assert!(
             has_outer_lod0_edge,
             "{label} wireframe did not keep LOD0 edges"
+        );
+        assert!(
+            has_center_lod0_diag,
+            "{label} non-coplanar LOD2 occluded LOD0 wireframe diagonal"
         );
     }
 }
