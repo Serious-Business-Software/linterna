@@ -127,6 +127,9 @@ fn render_fingerprint(
 /// (never on `profile`, `max_texture_size`, `lod_ratios`, or `keep_edges`).
 /// Non-`Portable` profiles currently emit portable pixel formats accurately in `L3d2TexDesc`
 /// until hardware block encoders are added.
+/// When `opts.keep_edges` is set, the `EDGE` chunk stores `submesh_count: u32` (LE) followed
+/// for each submesh `0..submesh_count` by `edge_index_count: u32` (LE, `= 2 * unique_edges`)
+/// and that many LE `u32` vertex indices.
 pub fn cook_model_to_l3d2(
     model: &ModelAsset3d,
     opts: &ModelPackOptions,
@@ -169,7 +172,11 @@ pub fn cook_model_to_l3d2(
         Vec::new(),
         Vec::new(),
     );
-    let mut edge_bytes = opts.keep_edges.then(Vec::new);
+    let mut edge_bytes = opts.keep_edges.then(|| {
+        let mut eb = Vec::new();
+        eb.extend_from_slice(&(model.submeshes.len() as u32).to_le_bytes());
+        eb
+    });
     let mut edges_set = BTreeSet::new();
     for (sm, bone_palette) in model.submeshes.iter().zip(palettes) {
         let uses_uv1 = sm
@@ -203,6 +210,8 @@ pub fn cook_model_to_l3d2(
                     edges_set.insert([a.min(b), a.max(b)]);
                 }
             }
+            let edge_index_count = (edges_set.len() as u32) * 2;
+            eb.extend_from_slice(&edge_index_count.to_le_bytes());
             for &[a, b] in &edges_set {
                 eb.extend_from_slice(&a.to_le_bytes());
                 eb.extend_from_slice(&b.to_le_bytes());

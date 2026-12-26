@@ -462,7 +462,10 @@ fn cook_model_to_l3d2_is_deterministic_validates_edges_and_spec_parses() {
     let ev = L3dView::parse(&with_edges).expect("parse edges");
     ev.verify_full_sha256().expect("sha256 edges");
     assert_eq!(ev.header().header_flags, 1);
-    assert_eq!(ev.chunk_bytes(*b"EDGE").unwrap().len(), 3 * 2 * 4);
+    let edge_raw = ev.chunk_bytes(*b"EDGE").unwrap();
+    let decoded_edges = decode_edge_chunk(&edge_raw);
+    assert_eq!(decoded_edges.len(), 1);
+    assert_eq!(decoded_edges[0], vec![[0, 1], [0, 2], [1, 2]]);
 
     assert!(
         cook_model_to_l3d2(
@@ -523,4 +526,103 @@ fn cook_model_to_l3d2_is_deterministic_validates_edges_and_spec_parses() {
     let off_spec: DetailedModelSpec =
         serde_json::from_str(r#"{"path":"art/a.glb","lods":false}"#).unwrap();
     assert_eq!(off_spec.lods, Some(LodSpec::Enabled(false)));
+}
+
+fn decode_edge_chunk(raw: &[u8]) -> Vec<Vec<[u32; 2]>> {
+    let read_u32 = |off: usize| u32::from_le_bytes(raw[off..off + 4].try_into().unwrap());
+    let submesh_count = read_u32(0) as usize;
+    let mut off = 4;
+    let mut out = Vec::with_capacity(submesh_count);
+    for _ in 0..submesh_count {
+        let count = read_u32(off) as usize;
+        off += 4;
+        assert_eq!(count % 2, 0);
+        let mut pairs = Vec::with_capacity(count / 2);
+        for _ in 0..count / 2 {
+            pairs.push([read_u32(off), read_u32(off + 4)]);
+            off += 8;
+        }
+        out.push(pairs);
+    }
+    assert_eq!(off, raw.len());
+    out
+}
+
+#[test]
+fn multi_submesh_edge_chunk_frames_each_submesh_separately() {
+    let mut quad = tri_submesh(Some(0), None, Vec::new());
+    quad.name = "quad".to_owned();
+    let v3 = L3dVertexWords {
+        pos: [1.0f32, 1.0, 0.0].map(f32::to_bits),
+        normal: [0.0f32, 0.0, 1.0].map(f32::to_bits),
+        uv0: [1.0f32, 1.0].map(f32::to_bits),
+        tangent: [1.0f32, 0.0, 0.0, 1.0].map(f32::to_bits),
+        color_rgba8: 0xFFFF_FFFF,
+        uv1: [0; 2],
+        joints_u8x4: 0,
+        weights_unorm16x4: [0, 0],
+    };
+    quad.vertices.push(v3);
+    quad.indices = vec![0, 1, 2, 2, 1, 3];
+    let mut model = base_model(vec![blank_mat()], Vec::new());
+    model.submeshes.push(quad);
+    model.sim.submesh_groups = vec![0, 0];
+
+    let blob = cook_model_to_l3d2(
+        &model,
+        &ModelPackOptions {
+            keep_edges: true,
+            ..ModelPackOptions::default()
+        },
+    )
+    .expect("cook multi-submesh edges");
+    let view = L3dView::parse(&blob).expect("parse");
+    let raw = view.chunk_bytes(*b"EDGE").expect("edge chunk");
+    let slices = decode_edge_chunk(&raw);
+    assert_eq!(slices.len(), 2);
+    assert_eq!(slices[0], vec![[0, 1], [0, 2], [1, 2]]);
+    assert_eq!(slices[1].len(), 5);
+}
+
+#[test]
+fn constant_rotation_baked_track_collapses_to_endpoints() {
+    let q = QuatFx::from_axis_angle(Vec3Fx::new(Fx::ZERO, Fx::ONE, Fx::ZERO), Angle(0x1000_0000));
+    let n = 256u64;
+    let model = ModelAsset3d {
+        fingerprint: [5u8; 32],
+        sim: empty_sim(),
+        submeshes: vec![tri_submesh(None, Some(0), vec![0])],
+        materials: Vec::new(),
+        textures: Vec::new(),
+        skins: vec![SkinBindAsset3d {
+            name: "rig".to_owned(),
+            joints: vec![JointAsset3d {
+                name: "root".to_owned(),
+                parent: None,
+                rest_pos: Vec3Fx::ZERO,
+                rest_rot: QuatFx::IDENTITY,
+                rest_scale: Vec3Fx::ONE,
+                inverse_bind: Affine3::IDENTITY,
+            }],
+            root_transform: Affine3::IDENTITY,
+        }],
+        clips: vec![RawClipAsset3d {
+            name: "idle".to_owned(),
+            duration_us: (n - 1) * 16_667,
+            tracks: vec![RawTrack3d {
+                joint: 0,
+                interp: RawInterp3d::Linear,
+                times_us: (0..n).map(|i| i * 16_667).collect(),
+                values: RawTrackKind3d::Rotation(vec![q; n as usize]),
+                tangents: None,
+            }],
+            events: Vec::new(),
+        }],
+    };
+    let blob = cook_model_to_l3d2(&model, &ModelPackOptions::default()).expect("cook idle");
+    let bundle = L3dSimBundle::decode(&blob).expect("decode sim");
+    assert_eq!(
+        bundle.clips[0].tracks[0].times_us,
+        vec![0, (n - 1) * 16_667]
+    );
 }

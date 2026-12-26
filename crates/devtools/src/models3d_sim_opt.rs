@@ -4,7 +4,7 @@ use assets3d::animation::{RawInterp3d, RawTrack3d, RawTrackKind3d, SkinBindAsset
 use assets3d::extract::ModelSimData;
 use assets3d::model::ModelAsset3d;
 use assets3d::wire::Asset3dError;
-use fixed::{Fx, Vec3Fx};
+use fixed::Fx;
 use std::collections::BTreeSet;
 
 const QUAT_1LSB_Q30: u64 = 1 << 14;
@@ -116,39 +116,52 @@ fn lerp_s(t0: u64, t: u64, t1: u64) -> Fx {
     Fx((((u128::from(t - t0) << 16) + u128::from(dt / 2)) / u128::from(dt)).min(65_536) as i32)
 }
 
-fn fx_within_1lsb(a: Fx, b: Fx) -> bool {
-    (i64::from(a.0) - i64::from(b.0)).unsigned_abs() <= 1
+fn fx_err(a: Fx, b: Fx) -> u64 {
+    (i64::from(a.0) - i64::from(b.0)).unsigned_abs()
 }
 
-fn vec3_within_1lsb(a: Vec3Fx, b: Vec3Fx) -> bool {
-    fx_within_1lsb(a.x, b.x) && fx_within_1lsb(a.y, b.y) && fx_within_1lsb(a.z, b.z)
+fn key_tol(tr: &RawTrack3d) -> u64 {
+    match tr.values {
+        RawTrackKind3d::Rotation(_) => QUAT_1LSB_Q30,
+        _ => 1,
+    }
 }
 
-fn key_matches_interp(tr: &RawTrack3d, i0: usize, im: usize, i1: usize) -> bool {
+fn key_interp_err(tr: &RawTrack3d, i0: usize, im: usize, i1: usize) -> u64 {
     let s = lerp_s(tr.times_us[i0], tr.times_us[im], tr.times_us[i1]);
     match &tr.values {
         RawTrackKind3d::Translation(v) | RawTrackKind3d::Scale(v) => {
-            vec3_within_1lsb(v[i0].add_sat(v[i1].sub_sat(v[i0]).scale_sat(s)), v[im])
+            let p = v[i0].add_sat(v[i1].sub_sat(v[i0]).scale_sat(s));
+            fx_err(p.x, v[im].x)
+                .max(fx_err(p.y, v[im].y))
+                .max(fx_err(p.z, v[im].z))
         }
         RawTrackKind3d::Rotation(v) => {
             let ic = v[i0].slerp(v[i1], s).components_q30();
             let mc = v[im].components_q30();
             let pos = (0..4)
-                .all(|k| (i64::from(ic[k]) - i64::from(mc[k])).unsigned_abs() <= QUAT_1LSB_Q30);
+                .map(|k| (i64::from(ic[k]) - i64::from(mc[k])).unsigned_abs())
+                .max()
+                .unwrap_or(0);
             let neg = (0..4)
-                .all(|k| (i64::from(ic[k]) + i64::from(mc[k])).unsigned_abs() <= QUAT_1LSB_Q30);
-            pos || neg
+                .map(|k| (i64::from(ic[k]) + i64::from(mc[k])).unsigned_abs())
+                .max()
+                .unwrap_or(0);
+            pos.min(neg)
         }
         RawTrackKind3d::Weights { targets, values } => {
             let tc = usize::from(*targets);
-            (0..tc).all(|k| {
-                let (a, b, m) = (
-                    values[i0 * tc + k],
-                    values[i1 * tc + k],
-                    values[im * tc + k],
-                );
-                fx_within_1lsb(a.add_sat(b.sub_sat(a).mul_sat(s)), m)
-            })
+            (0..tc)
+                .map(|k| {
+                    let (a, b, m) = (
+                        values[i0 * tc + k],
+                        values[i1 * tc + k],
+                        values[im * tc + k],
+                    );
+                    fx_err(a.add_sat(b.sub_sat(a).mul_sat(s)), m)
+                })
+                .max()
+                .unwrap_or(0)
         }
     }
 }
@@ -160,11 +173,18 @@ fn key_exact_eq(tr: &RawTrack3d, a: usize, b: usize) -> bool {
             let tc = usize::from(*targets);
             values[a * tc..(a + 1) * tc] == values[b * tc..(b + 1) * tc]
         }
-        RawTrackKind3d::Rotation(_) => false,
+        RawTrackKind3d::Rotation(v) => {
+            let qa = v[a].components_q30();
+            let qb = v[b].components_q30();
+            qa == qb || qa == qb.map(i32::wrapping_neg)
+        }
     }
 }
 
 /// Drops redundant interior linear keyframes whose interpolation error stays `<= 1` LSB of `Fx`.
+///
+/// Uses an iterative midpoint-tie-broken Ramer-Douglas-Peucker pass with a constant-run fast path
+/// so constant and linear baked clips run in `O(n)` and general/sawtooth clips stay `O(n log n)`.
 pub fn prune_linear_track(tr: &mut RawTrack3d) {
     let n = tr.times_us.len();
     if tr.interp != RawInterp3d::Linear
@@ -184,25 +204,52 @@ pub fn prune_linear_track(tr: &mut RawTrack3d) {
     if !len_ok {
         return;
     }
-    let mut kept = Vec::with_capacity(n);
-    kept.push(0usize);
-    let mut pending = 1usize;
-    let mut run_const = key_exact_eq(tr, 0, 1);
-    for cand in 2..n {
-        let start = kept[kept.len() - 1];
-        let can_bridge = tr.times_us[cand] > tr.times_us[start]
-            && ((run_const && key_exact_eq(tr, start, cand))
-                || (start + 1..cand).all(|m| key_matches_interp(tr, start, m, cand)));
-        if can_bridge {
-            run_const &= key_exact_eq(tr, start, cand);
-            pending = cand;
+    let tol = key_tol(tr);
+    let mut keep = vec![false; n];
+    keep[0] = true;
+    keep[n - 1] = true;
+    let mut stack = vec![(0usize, n - 1)];
+    while let Some((lo, hi)) = stack.pop() {
+        if hi <= lo + 1 {
+            continue;
+        }
+        if key_exact_eq(tr, lo, hi) && (lo + 1..hi).all(|m| key_exact_eq(tr, lo, m)) {
+            continue;
+        }
+        let mid = lo + (hi - lo) / 2;
+        let split = if tr.times_us[hi] == tr.times_us[lo] {
+            let mut pick = None;
+            for m in lo + 1..hi {
+                if !key_exact_eq(tr, lo, m)
+                    && pick.is_none_or(|p: usize| m.abs_diff(mid) < p.abs_diff(mid))
+                {
+                    pick = Some(m);
+                }
+            }
+            pick.or(Some(mid))
         } else {
-            kept.push(pending);
-            run_const = key_exact_eq(tr, pending, cand);
-            pending = cand;
+            let (mut worst_m, mut worst_err) = (mid, 0u64);
+            for m in lo + 1..hi {
+                let err = key_interp_err(tr, lo, m, hi);
+                if err > worst_err || (err == worst_err && m.abs_diff(mid) < worst_m.abs_diff(mid))
+                {
+                    worst_err = err;
+                    worst_m = m;
+                }
+            }
+            (worst_err > tol).then_some(worst_m)
+        };
+        if let Some(m) = split {
+            keep[m] = true;
+            stack.push((lo, m));
+            stack.push((m, hi));
         }
     }
-    kept.push(pending);
+    let kept: Vec<usize> = keep
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, k)| k.then_some(i))
+        .collect();
     if kept.len() == n {
         return;
     }
