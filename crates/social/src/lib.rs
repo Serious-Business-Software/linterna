@@ -4,6 +4,7 @@
 //! this device earned and what their platform still has to be sent, and a [`SocialBackend`] talks to one platform,
 //! such as Game Center.
 
+pub mod bridge;
 mod earned;
 mod outbox;
 mod service;

@@ -15719,3 +15719,14 @@ First failing test: `crates/social/tests/sending.rs` (it does not compile on the
 Results: `cargo test -p social` passed 38 tests, 11 of them new: offline and restarts, a lost and a late answer, a refusal, a change of player while something is under way, a return to the foreground, a guest, a platform that can no longer say who is there, a full disk, and no name or id in the file or the log.
 
 Gate flags: none.
+
+### [GS-10] The messages a platform's leaderboard code speaks
+Plan: add `social::bridge`, a `SocialBackend` whose other half is platform code: one line of JSON for each request and answer over a `Link`, as the store's bridge has. A message it can't read changes nothing, and only its first key is logged, since the rest may hold a name.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/bridge.rs` (it does not compile on the parent, E0432: no `social::bridge`).
+
+Results: `cargo test -p social` passed 41 tests, 3 of them new.
+
+Gate flags: none.
