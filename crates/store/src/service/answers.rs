@@ -1,6 +1,6 @@
 use super::{Reach, StoreService};
 use crate::{StoreAnswer, StoreRequest, TransactionId};
-use game::purchases::Outcome;
+use game::purchases::{Outcome, Product, ProductKind};
 
 impl StoreService {
     /// Takes in every answer that has arrived.
@@ -101,7 +101,10 @@ impl StoreService {
                 .begin(StoreRequest::Finish(transaction.clone()));
             self.finishing.restart(now_ms);
         }
-        let current = matches!(self.current, Some((Some(p), _)) if p == index);
+        // An old consumable delivered again adds no units, and the player's new purchase may still be under way.
+        let used = |p: &Product| p.kind == ProductKind::Consumable;
+        let again = !new && self.product(index).is_some_and(used);
+        let current = !again && matches!(self.current, Some((Some(p), _)) if p == index);
         if current {
             self.current = None;
         }

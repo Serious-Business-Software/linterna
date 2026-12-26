@@ -15785,3 +15785,14 @@ First failing test: `crates/devtools/tests/ios_game_center.rs` and `crates/build
 Results: the iOS project tests of `devtools` (16) and all of `build_apple` passed; clippy is clean on both. The Swift compiles without a warning in Swift 6 mode for iOS 16, its simulator and macOS 13, alone and beside the store's file, and Xcode 27.1 builds the framework of a generated project for the simulator. By hand on a Mac, an app with only this class in its framework, and no entitlement, was started without a window: the Rust side found it, and it answered every request (signed out; a score and an achievement for someone else `Later`, so neither reached Apple; screens and lists unavailable; the sign-in failed). A copy whose handler never answers said nothing about who is there, also when asked again; before a fault found in review was mended it said "signed out", which would have given what waited to the last player. Not tested: a signed-in player, Apple's screens, a real board or a real iPhone, which need an app in App Store Connect. On 2026-12-26 a small game that asks for the store, Game Center, motion, the camera and the fastest frames was built for the simulator from its generated project and run on an iPhone Duo simulator (iOS 27.1), on its inner screen only. A plain screen put up by the same Swift code, in place of Apple's, found the game's one window scene; the game stood still for as long as it was up and then went on at 60 ticks a second, five times over. The frame loop ran about twice as often while it was covered (150 to 230 times a second against 60 to 110), which the simulator may exaggerate; not measured on a phone.
 
 Gate flags: none.
+
+### [GS-16] A store that must be told what is sold
+Plan: `BridgeStore::with_catalog` tells a store the kind of every product and the group of each subscription, which Google Play needs and the App Store does not; `BridgeStore::new` sends what it always did. And a consumable whose purchase is already recorded no longer ends a new purchase of the same product when the store delivers it again: it is finished again and nothing else, since no units were added and the new purchase may still be under way. An unlock or a subscription still ends the purchase, as before.
+
+Hypothesis: none.
+
+First failing test: `crates/store/tests/play_catalog.rs` (does not compile on the parent: no `with_catalog`; without that test, `an_old_consumable_delivered_again_does_not_end_a_new_purchase_of_it` fails by assertion).
+
+Results: all tests of `store` passed; clippy is clean on it and on `apple_services`.
+
+Gate flags: none.
