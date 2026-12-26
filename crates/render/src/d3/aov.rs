@@ -360,6 +360,7 @@ impl Renderer3d {
                             du,
                             &mut draws,
                             &mut skins,
+                            &mut m_jobs,
                             &mut s_jobs,
                         );
                     }

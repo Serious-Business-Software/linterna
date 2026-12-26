@@ -1,5 +1,6 @@
 use super::models::{
-    CachedMaterial3d, ModelPipelines, compact_skin_vertex_layout, mesh_uniform, pack_l3d1_vertices,
+    CachedMaterial3d, MeshJob, ModelPipelines, compact_skin_vertex_layout, mesh_uniform,
+    pack_l3d1_vertices,
 };
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
@@ -393,6 +394,7 @@ impl super::Renderer3d {
         f3d: &Frame3d,
         draws: &mut Vec<DrawUniform3d>,
         blend_draws: &mut Vec<(f32, BlendDraw)>,
+        mesh_jobs: &mut Vec<MeshJob>,
     ) -> (Vec<SkinnedJob>, Vec<SkinUniform3d>) {
         let (mut jobs, mut skins) = (Vec::new(), Vec::new());
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
@@ -434,23 +436,41 @@ impl super::Renderer3d {
                 if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
                     continue;
                 }
-                let skin_idx = skins.len() as u32;
-                skins.push(build_skin_uniform(pal, &sm.bone_palette));
-                let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
                 let mi = sm.material.map(usize::from);
                 let cmat: Option<&CachedMaterial3d> = mi.and_then(|i| cm.materials.get(i));
                 let (du, dbl, is_blend) = mesh_uniform(mm, nc, cmat, ov);
+                let draw_idx = draws.len() as u32;
+                let cast = inst.cast_shadows && !is_blend;
+                draws.push(du);
+                if skin_fmt_idx(sm.vertex_format).is_none() {
+                    let mj = MeshJob {
+                        draw_idx,
+                        mesh,
+                        submesh: si,
+                        mat_idx: mi,
+                        dbl,
+                        cast,
+                    };
+                    if is_blend {
+                        blend_draws.push((inst.cam_space_z, BlendDraw::Mesh(mj)));
+                    } else {
+                        mesh_jobs.push(mj);
+                    }
+                    continue;
+                }
+                let skin_idx = skins.len() as u32;
+                skins.push(build_skin_uniform(pal, &sm.bone_palette));
+                let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
                 let job = SkinnedJob {
-                    draw_idx: draws.len() as u32,
+                    draw_idx,
                     skin_idx,
                     morph_key,
                     mesh,
                     submesh: si,
                     mat_idx: mi,
                     dbl,
-                    cast: inst.cast_shadows && !is_blend,
+                    cast,
                 };
-                draws.push(du);
                 if is_blend {
                     blend_draws.push((inst.cam_space_z, BlendDraw::Skinned(job)));
                 } else {
@@ -479,6 +499,7 @@ impl super::Renderer3d {
         du_base: DrawUniform3d,
         draws: &mut Vec<DrawUniform3d>,
         skins: &mut Vec<SkinUniform3d>,
+        m_jobs: &mut Vec<(u32, Mesh3dId, usize, bool)>,
         s_jobs: &mut Vec<SkinnedJob>,
     ) {
         let DrawKind3d::SkinnedMesh {
@@ -511,9 +532,6 @@ impl super::Renderer3d {
             if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
                 continue;
             }
-            let skin_idx = skins.len() as u32;
-            skins.push(build_skin_uniform(pal, &sm.bone_palette));
-            let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
             let dbl = ov.map_or_else(
                 || {
                     sm.material
@@ -522,8 +540,17 @@ impl super::Renderer3d {
                 },
                 |m| m.double_sided,
             );
+            let draw_idx = draws.len() as u32;
+            draws.push(du_base);
+            if skin_fmt_idx(sm.vertex_format).is_none() {
+                m_jobs.push((draw_idx, mesh, si, dbl));
+                continue;
+            }
+            let skin_idx = skins.len() as u32;
+            skins.push(build_skin_uniform(pal, &sm.bone_palette));
+            let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
             s_jobs.push(SkinnedJob {
-                draw_idx: draws.len() as u32,
+                draw_idx,
                 skin_idx,
                 morph_key,
                 mesh,
@@ -532,7 +559,6 @@ impl super::Renderer3d {
                 dbl,
                 cast: false,
             });
-            draws.push(du_base);
         }
     }
 }

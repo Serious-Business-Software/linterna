@@ -255,8 +255,15 @@ impl Renderer3d {
                 blend_draws.push((inst.cam_space_z, BlendDraw::Prim(idx, shape, dbl)));
             }
         }
-        let mesh_jobs = self.pack_meshes(gpu, curr_3d, f3d, &mut draws, &mut blend_draws);
-        let (skin_jobs, skins) = self.pack_skinned(gpu, curr_3d, f3d, &mut draws, &mut blend_draws);
+        let mut mesh_jobs = self.pack_meshes(gpu, curr_3d, f3d, &mut draws, &mut blend_draws);
+        let (skin_jobs, skins) = self.pack_skinned(
+            gpu,
+            curr_3d,
+            f3d,
+            &mut draws,
+            &mut blend_draws,
+            &mut mesh_jobs,
+        );
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
             if let Some(key) = self
