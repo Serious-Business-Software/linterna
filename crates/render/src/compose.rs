@@ -9,7 +9,8 @@ use crate::frame::{
     screen_camera_in,
 };
 use crate::gpu::Gpu;
-use crate::light::begin;
+use crate::gpu_time::GpuTimer;
+use crate::light::begin_timed;
 use crate::material::Materials;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
 use crate::plan::uniforms::{fx_to_f32, rgba_linear_premultiplied};
@@ -113,6 +114,7 @@ pub struct Composer {
     safe: [f32; 4],
     /// The game's screen and the device's insets (`set_screen`).
     screen: ScreenSetup,
+    timer: Option<GpuTimer>,
 }
 
 impl Composer {
@@ -184,6 +186,7 @@ impl Composer {
             unread: Vec::new(),
             safe: [0.0; 4],
             screen: ScreenSetup::default(),
+            timer: None,
         };
         composer.renderer.set_quality(quality);
         composer.chain.sync(gpu, &composer.shaders);
@@ -254,6 +257,21 @@ impl Composer {
     /// the same camera with `plan::pointer_camera_in`. Zero, the default, draws as before.
     pub fn set_safe_area(&mut self, safe: [f32; 4]) {
         self.safe = safe;
+    }
+
+    /// Times the GPU's work on each frame from now on, except legacy frames. Reads the times with
+    /// [`Composer::take_gpu_times`]. Does nothing on a device without timestamps (`gpu_time::features`).
+    pub fn time_frames(&mut self, gpu: &Gpu) {
+        self.timer = GpuTimer::new(gpu);
+    }
+
+    /// Moves the GPU times of the frames that have finished since the last call into `into`, oldest first, in
+    /// nanoseconds. False when this composer does not time frames.
+    pub fn take_gpu_times(&mut self, gpu: &Gpu, into: &mut Vec<u64>) -> bool {
+        if let Some(timer) = self.timer.as_mut() {
+            timer.take(gpu, into);
+        }
+        self.timer.is_some()
     }
 
     #[cfg(feature = "d3")]
@@ -392,7 +410,11 @@ impl Composer {
         let Some(scene) = self.scene.clone() else {
             return FrameReport::default();
         };
-        fill(gpu, &scene.view, clear);
+        if let Some(timer) = self.timer.as_mut() {
+            timer.begin(gpu);
+        }
+        let first = self.timer.as_ref().and_then(GpuTimer::first);
+        fill_timed(gpu, &scene.view, clear, first);
         #[cfg(feature = "d3")]
         if frame.has_3d() {
             self.d3
@@ -533,7 +555,8 @@ impl Composer {
                     let [r, g, b, a] = clear;
                     let (pipeline, bars) = (&self.upscale, wgpu::Color { r, g, b, a });
                     let place = [*rect, out_size];
-                    self.copy_into(gpu, &mut enc, pipeline, &out.view, &current, place, bars);
+                    let to = (&out.view, None);
+                    self.copy_into(gpu, &mut enc, pipeline, to, &current, place, bars);
                     gpu.queue.submit([enc.finish()]);
                     current = out;
                 }
@@ -557,7 +580,11 @@ impl Composer {
                 Pass::Output { .. } => {
                     let whole = [[0, 0, out_size[0], out_size[1]], out_size];
                     let black = wgpu::Color::BLACK;
-                    self.copy_into(gpu, encoder, &self.copy, output, &current, whole, black);
+                    let to = (output, self.timer.as_ref().and_then(GpuTimer::last));
+                    self.copy_into(gpu, encoder, &self.copy, to, &current, whole, black);
+                    if let Some(timer) = self.timer.as_mut() {
+                        timer.finish();
+                    }
                 }
             }
         }
@@ -700,7 +727,10 @@ impl Composer {
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         pipeline: &wgpu::RenderPipeline,
-        output: &wgpu::TextureView,
+        (output, times): (
+            &wgpu::TextureView,
+            Option<wgpu::RenderPassTimestampWrites<'_>>,
+        ),
         source: &Slot,
         [rect, size]: [[i64; 4]; 2],
         clear: wgpu::Color,
@@ -727,7 +757,8 @@ impl Composer {
                 },
             ],
         });
-        let mut pass = begin(encoder, output, wgpu::LoadOp::Clear(clear), "copy");
+        let load = wgpu::LoadOp::Clear(clear);
+        let mut pass = begin_timed(encoder, output, load, "copy", times);
         // Only the part of the rectangle inside the output draws.
         let [x0, y0] = [rect[0].clamp(0, size[0]), rect[1].clamp(0, size[1])];
         let [x1, y1] = [
@@ -806,9 +837,18 @@ fn same_chain(a: &Pass, b: &Pass) -> bool {
 
 /// Clears `view` to `c` (linear RGBA) and submits.
 pub(crate) fn fill(gpu: &Gpu, view: &wgpu::TextureView, c: [f64; 4]) {
+    fill_timed(gpu, view, c, None);
+}
+
+fn fill_timed(
+    gpu: &Gpu,
+    view: &wgpu::TextureView,
+    c: [f64; 4],
+    times: Option<wgpu::RenderPassTimestampWrites<'_>>,
+) {
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let [r, g, b, a] = c;
     let clear = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
-    drop(begin(&mut enc, view, clear, "clear"));
+    drop(begin_timed(&mut enc, view, clear, "clear", times));
     gpu.queue.submit([enc.finish()]);
 }

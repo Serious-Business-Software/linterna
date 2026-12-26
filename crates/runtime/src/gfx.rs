@@ -81,6 +81,8 @@ pub struct Gfx {
     pub lost: LostStreak,
     /// The clear colour (linear RGBA), `CLEAR_COLOR` unless a game asks for its own background.
     pub clear: [f64; 4],
+    /// How long the last frame waited for the screen to take another, in nanoseconds.
+    pub waited_ns: u64,
 }
 
 /// The surface format to configure and, when it is linear, the sRGB view to draw through, so the palette (linear
@@ -169,6 +171,7 @@ impl Gfx {
             size: [size.width, size.height],
             lost: LostStreak::default(),
             clear: CLEAR_COLOR,
+            waited_ns: 0,
         })
     }
 
@@ -228,7 +231,10 @@ impl Gfx {
         if self.is_hidden() {
             return Ok(false);
         }
-        let (frame, suboptimal) = match self.surface.get_current_texture() {
+        let asked = Instant::now();
+        let taken = self.surface.get_current_texture();
+        self.waited_ns = u64::try_from(asked.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let (frame, suboptimal) = match taken {
             wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
             wgpu::CurrentSurfaceTexture::Outdated => {

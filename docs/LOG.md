@@ -15390,5 +15390,13 @@ Hypothesis: none.
 First failing test: `crates/runtime/tests/window_hold.rs` (it does not compile on the parent, E0432: there is no `runtime::window::holds_turn`).
 
 Results: `cargo test -p runtime` passed with 1 new test, and clippy is clean for iOS. No iPad simulator was available and nothing ran on an iPad. With the check for an iPad taken out for one run, `samples` on the iOS 27.1 iPhone Duo simulator made the request and UIKit reported the scene's orientation as locked. That it then holds the screen through a turn was not shown: the app did not turn in the same poses without the request either.
+### [PS-1] The GPU's time on a frame
+Plan: `Composer::time_frames` puts a timestamp at the start of a composed frame's first pass and at the end of its last, and `Composer::take_gpu_times` gives the times a few frames later without waiting for the GPU. A frame that starts while the one before it is still being drawn is not charged for that part. It is off unless asked for, does nothing on a device without timestamps, and does not time legacy frames, which 3D never takes. A frame's timestamps are copied out only once the GPU is done with it, because Metal does not make a copy wait for the pass that writes them. `Gpu::new_headless_timed` opens a device that can do it. The phone benchmark of the next steps needs it: nothing in the engine could say what the GPU spends on a frame in a window. `Gfx::waited_ns` says how long a frame waited for the screen, which is not work either.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/gpu_frame_time.rs` (it does not compile on the parent, E0432: there is no `render::gpu_time`).
+
+Results: `cargo test -p render --features d3 gpu_frame_time` passed 3 tests on an Apple GPU.
 
 Gate flags: none.

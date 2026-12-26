@@ -12,15 +12,27 @@ pub struct Gpu {
 impl Gpu {
     /// Picks the high-performance adapter and opens a device on it, blocking until both are ready.
     pub fn new_headless() -> anyhow::Result<Gpu> {
+        Gpu::headless_with(|_| wgpu::Features::empty())
+    }
+
+    /// `new_headless` on a device that can time its work, where the adapter can (`gpu_time::features`).
+    pub fn new_headless_timed() -> anyhow::Result<Gpu> {
+        Gpu::headless_with(crate::gpu_time::features)
+    }
+
+    fn headless_with(features: impl Fn(wgpu::Features) -> wgpu::Features) -> anyhow::Result<Gpu> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
         }))
         .context("no GPU adapter available")?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .context("could not open a GPU device")?;
+        let descriptor = wgpu::DeviceDescriptor {
+            required_features: features(adapter.features()),
+            ..Default::default()
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
+            .context("could not open a GPU device")?;
         Ok(Gpu {
             instance,
             adapter,
