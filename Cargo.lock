@@ -752,6 +752,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_playdate"
+version = "0.15.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "devtools",
+ "serde_json",
+]
+
+[[package]]
 name = "build_web"
 version = "0.15.0"
 dependencies = [
@@ -2998,6 +3008,19 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "playdate"
+version = "0.15.0"
+dependencies = [
+ "anyhow",
+ "game",
+ "lantern",
+ "pong",
+ "port",
+ "render_core",
+ "serde_json",
+]
 
 [[package]]
 name = "playground"
@@ -5270,6 +5293,7 @@ dependencies = [
  "build_android",
  "build_apple",
  "build_linux",
+ "build_playdate",
  "build_web",
  "build_windows",
  "builders",

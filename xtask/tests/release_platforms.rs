@@ -1,4 +1,4 @@
-//! The release command covers the engine's six platforms, and a new game comes with what its web build needs.
+//! The release command covers the engine's seven platforms, and a new game comes with what its web build needs.
 
 use builders::GameInfo;
 use xtask::platform_builders;
@@ -12,7 +12,12 @@ fn web_ios_mac_and_android_are_released_together_by_default() {
         .iter()
         .map(|b| b.platform())
         .collect();
-    assert_eq!(names, ["web", "ios", "mac", "android", "linux", "windows"]);
+    assert_eq!(
+        names,
+        [
+            "web", "ios", "mac", "android", "linux", "windows", "playdate"
+        ]
+    );
 }
 
 #[test]

@@ -1,0 +1,100 @@
+//! Exposes {PACKAGE} to the Playdate C shim, written by `cargo xtask release`.
+
+use playdate::{
+    CrankMode, DisplayConfig, Dither, LCD_BUFFER_LEN, PlaydatePlayer, PlaydateRawInput,
+    PlayerConfig,
+};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Mutex;
+
+const CONFIG: &str = include_str!("{CONFIG}");
+
+static PLAYER: Mutex<Option<PlaydatePlayer<{TYPE}>>> = Mutex::new(None);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn linterna_pd_init() -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let cfg = PlayerConfig {
+            display: DisplayConfig {
+                dither: {DITHER},
+                contrast: {CONTRAST},
+                invert: {INVERT},
+            },
+            crank: CrankMode::{CRANK},
+            fps: {FPS},
+            seed: 1,
+        };
+        let Ok(player) = PlaydatePlayer::<{TYPE}>::from_json_str(CONFIG, cfg) else {
+            return -1;
+        };
+        *PLAYER.lock().unwrap_or_else(|e| e.into_inner()) = Some(player);
+        0
+    }))
+    .unwrap_or(-1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn linterna_pd_fps() -> u32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let guard = PLAYER.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map_or({FPS}, PlaydatePlayer::fps)
+    }))
+    .unwrap_or({FPS})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn linterna_pd_wants_motion() -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let guard = PLAYER.lock().unwrap_or_else(|e| e.into_inner());
+        i32::from(guard.as_ref().is_some_and(PlaydatePlayer::wants_motion))
+    }))
+    .unwrap_or(0)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[unsafe(no_mangle)]
+pub extern "C" fn linterna_pd_update(
+    buttons: u32,
+    crank_deg: f32,
+    crank_delta: f32,
+    crank_docked: i32,
+    has_accel: i32,
+    ax: f32,
+    ay: f32,
+    az: f32,
+    dt_us: u64,
+    lcd_out: *mut u8,
+) -> i32 {
+    if lcd_out.is_null() {
+        return -1;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut guard = PLAYER.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(player) = guard.as_mut() else {
+            return -1;
+        };
+        let raw = PlaydateRawInput {
+            buttons,
+            crank_deg,
+            crank_delta_deg: crank_delta,
+            crank_docked: crank_docked != 0,
+            accel: (has_accel != 0).then_some([ax, ay, az]),
+        };
+        let Ok(lcd) = player.step_frame(&raw, dt_us) else {
+            return -1;
+        };
+        // SAFETY: `lcd_out` was verified non-null and comes from `pd->graphics->getFrame()`.
+        unsafe {
+            std::ptr::copy_nonoverlapping(lcd.as_ptr(), lcd_out, LCD_BUFFER_LEN);
+        }
+        0
+    }))
+    .unwrap_or(-1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn linterna_pd_shutdown() {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        *PLAYER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }));
+}

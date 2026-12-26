@@ -312,6 +312,8 @@ mod release_command;
 mod release_desktop_platforms;
 #[path = "../release_platforms.rs"]
 mod release_platforms;
+#[path = "../release_playdate.rs"]
+mod release_playdate;
 #[path = "../repro_command.rs"]
 mod repro_command;
 #[path = "../repro_command_written.rs"]
