@@ -1,0 +1,167 @@
+//! Tool discovery, rustflags assembly, and Cargo invocation for Windows builds.
+
+use anyhow::{Context, Result, ensure};
+use builders::{GameInfo, Need, tools};
+use serde_json::Value;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const HOMEBREW_LLVM: [&str; 2] = ["/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"];
+
+/// External tools `build_windows` checks and invokes. Injectable for deterministic testing.
+#[derive(Clone, Debug)]
+pub struct Tools {
+    pub host_os: &'static str,
+    pub cargo: PathBuf,
+    pub cargo_xwin: PathBuf,
+    pub llvm_bin: Option<PathBuf>,
+    pub target_installed: Option<fn(&Path, &str) -> bool>,
+}
+
+impl Default for Tools {
+    fn default() -> Tools {
+        Tools {
+            host_os: std::env::consts::OS,
+            cargo: std::env::var_os("CARGO").map_or_else(|| "cargo".into(), PathBuf::from),
+            cargo_xwin: "cargo-xwin".into(),
+            llvm_bin: discover_llvm_bin(),
+            target_installed: None,
+        }
+    }
+}
+
+impl Tools {
+    pub(crate) fn needs(&self, game: &GameInfo, targets: &[(&str, &str)]) -> Vec<Need> {
+        let mut needs: Vec<Need> = targets
+            .iter()
+            .filter_map(|&(t, _)| match self.target_installed {
+                Some(ok) if !ok(&game.root, t) => Some(Need::new(
+                    format!("Rust's {t} target"),
+                    format!("In the repository, run `rustup target add {t}`."),
+                )),
+                Some(_) => None,
+                None => tools::rust_target(&game.root, t),
+            })
+            .collect();
+        if self.host_os == "windows" {
+            return needs;
+        }
+        if !has_program(&self.cargo_xwin) {
+            let fix = "Install it with `cargo install cargo-xwin --locked`.";
+            needs.push(Need::new("cargo-xwin (Windows MSVC cross-compiler)", fix));
+        }
+        if !self.llvm_bin.as_deref().is_some_and(dir_has_llvm) {
+            let fix = match self.host_os {
+                "macos" => "Install LLVM with `brew install llvm`.",
+                _ => "Install `lld`, `clang`, and `llvm` with your system package manager.",
+            };
+            needs.push(Need::new("LLVM tools (lld-link and clang-cl)", fix));
+        }
+        needs
+    }
+
+    pub(crate) fn build_exe(
+        &self,
+        game: &GameInfo,
+        target: &str,
+        flags: (bool, bool),
+    ) -> Result<PathBuf> {
+        let mut cmd = Command::new(&self.cargo);
+        cmd.current_dir(&game.root);
+        if self.host_os != "windows" {
+            cmd.arg("xwin");
+            if let Some(dir) = &self.llvm_bin {
+                cmd.env("PATH", prepend_path(dir, std::env::var_os("PATH"))?);
+            }
+        }
+        let pkg = game.package.as_str();
+        cmd.args(["build", "--locked", "--release", "-p", pkg, "--bin", pkg]);
+        cmd.args([
+            "--target",
+            target,
+            "--message-format=json-render-diagnostics",
+        ]);
+        let key = rustflags_env_key(target);
+        let cur = std::env::var(&key).ok();
+        if let Some(rf) = merged_rustflags(cur.as_deref(), flags.0, flags.1) {
+            cmd.env(&key, rf);
+        }
+        let out = cmd
+            .output()
+            .with_context(|| format!("starting {}", self.cargo.display()))?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let msg = format!(
+            "Windows build for {target} failed ({}):\n{}",
+            out.status,
+            stderr.trim()
+        );
+        ensure!(out.status.success(), "{msg}");
+        let exe = parse_exe(&out.stdout, pkg)
+            .unwrap_or_else(|| game.root.join(format!("target/{target}/release/{pkg}.exe")));
+        ensure!(exe.is_file(), "missing built binary {}", exe.display());
+        Ok(exe)
+    }
+}
+
+/// Finds a directory holding both `lld-link` and `clang-cl` on `PATH` or keg-only Homebrew LLVM.
+pub fn discover_llvm_bin() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH");
+    let dirs = path.iter().flat_map(std::env::split_paths);
+    dirs.chain(HOMEBREW_LLVM.iter().map(PathBuf::from))
+        .find(|d| dir_has_llvm(d))
+}
+
+fn dir_has_llvm(dir: &Path) -> bool {
+    let has = |n| dir.join(n).is_file() || dir.join(format!("{n}.exe")).is_file();
+    has("lld-link") && has("clang-cl")
+}
+
+fn has_program(program: &Path) -> bool {
+    if program.components().count() > 1 {
+        return program.is_file();
+    }
+    let found =
+        |n: &str| tools::on_path(n).is_some() || tools::on_path(&format!("{n}.exe")).is_some();
+    program.to_str().is_some_and(found)
+}
+
+/// Cargo's target-specific `RUSTFLAGS` environment variable name for `target`.
+pub fn rustflags_env_key(target: &str) -> String {
+    let upper = target.to_ascii_uppercase().replace('-', "_");
+    format!("CARGO_TARGET_{upper}_RUSTFLAGS")
+}
+
+/// Appends Windows CRT and subsystem linker flags onto any `existing` target rustflags value.
+pub fn merged_rustflags(existing: Option<&str>, console: bool, static_crt: bool) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(prev) = existing.map(str::trim).filter(|s| !s.is_empty()) {
+        parts.push(prev);
+    }
+    if static_crt {
+        parts.push("-C target-feature=+crt-static");
+    }
+    if !console {
+        parts.push("-C link-arg=/SUBSYSTEM:WINDOWS -C link-arg=/ENTRY:mainCRTStartup");
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// Prepends `dir` to `current` (`PATH`-style list).
+pub fn prepend_path(dir: &Path, current: Option<OsString>) -> Result<OsString> {
+    let dirs =
+        std::iter::once(dir.to_path_buf()).chain(current.iter().flat_map(std::env::split_paths));
+    std::env::join_paths(dirs).context("joining PATH with LLVM bin directory")
+}
+
+fn parse_exe(stdout: &[u8], pkg: &str) -> Option<PathBuf> {
+    std::str::from_utf8(stdout)
+        .ok()?
+        .lines()
+        .filter_map(|line| {
+            let m: Value = serde_json::from_str(line).ok()?;
+            (m["reason"] == "compiler-artifact" && m["target"]["name"] == pkg)
+                .then(|| m["executable"].as_str().map(PathBuf::from))?
+        })
+        .next_back()
+}
