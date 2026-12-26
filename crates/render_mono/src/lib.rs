@@ -13,6 +13,7 @@ mod canvas;
 mod frame;
 mod image;
 mod ink;
+mod painter;
 mod place;
 mod plane;
 mod png;
@@ -24,5 +25,6 @@ mod text;
 
 pub use canvas::Work;
 pub use frame::Frame;
+pub use painter::{Painter, draw_ctx};
 pub use renderer::{Renderer, Scene};
 pub use report::{Kind, Report};

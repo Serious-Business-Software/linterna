@@ -16071,3 +16071,14 @@ First failing test: `crates/render_mono/tests/text_in_black_and_white.rs` (does 
 Results: its 7 tests pass: every pixel against the font's own bitmaps at three sizes, in both spaces; wrapping, alignment, effects, fallbacks, broken fonts; and a golden page, looked at. The default font takes 90 KB.
 
 Gate flags: none.
+
+### [PD-18] A game's whole picture, and its budget
+Plan: `render_mono::Painter` draws the state of a one-bit game, with one draw context that is the same on every host, and names what the game asked for that such a picture leaves out: low light, a render plan, 3D and widgets, besides the items named before.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/a_games_picture.rs` (does not compile on the parent: no `Painter`).
+
+Results: its 3 tests pass. A full screen of 375 tiles, 60 sprites and a score touches 131,840 pixels, 1.4 times the screen, in 7,611 runs, and keeps 99 KB of images and letters. Measured by hand in a release build on an Apple silicon Mac with a counting allocator: 91 microseconds a frame and no allocation in 4,000 frames. That says nothing yet about a small processor.
+
+Gate flags: none.
