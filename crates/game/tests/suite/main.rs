@@ -228,6 +228,8 @@ mod signal_book;
 mod signals;
 #[path = "../social.rs"]
 mod social;
+#[path = "../social_text.rs"]
+mod social_text;
 #[path = "../sprite_items.rs"]
 mod sprite_items;
 #[path = "../state_diff.rs"]

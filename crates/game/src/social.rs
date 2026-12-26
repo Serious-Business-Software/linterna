@@ -2,9 +2,10 @@
 //!
 //! A game sets [`Game::SOCIAL`](crate::Game::SOCIAL) and keeps reporting with `ctx.unlock`, `ctx.progress` and
 //! `ctx.submit_score`: the host passes the reports on. [`Social`] is for the rest: signing in, the platform's own
-//! screens, and lists of scores and friends. Other people's names and scores are text for the screen only,
-//! so a tick, a save or a replay never holds them.
+//! screens, and lists of scores and friends. Other people's names and scores are text for the screen only
+//! ([`row_name`] and its siblings), so a tick, a save or a replay never holds them.
 
+use crate::widget::TextRef;
 use crate::{Inputs, SignalKind, StateHasher, TickCtx};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +28,15 @@ pub const ROWS: SignalKind = SignalKind::state("social.rows");
 pub const YOU: SignalKind = SignalKind::state("social.you");
 /// `id` is [`Asked::code`] and the value [`SocialOutcome::code`].
 pub const RESULT: SignalKind = SignalKind::once("social.result");
+
+/// The key of the name in a row; `id` is the row.
+pub const ROW_NAME: &str = "social.row.name";
+/// The key of the place in a row, as the platform writes it; `id` is the row.
+pub const ROW_RANK: &str = "social.row.rank";
+/// The key of the score in a row, as the platform writes it; `id` is the row.
+pub const ROW_SCORE: &str = "social.row.score";
+/// The key of the name of the player who is signed in.
+pub const PLAYER_NAME: &str = "social.name";
 
 const SIGNED_OUT: u8 = 1;
 const SIGNED_IN: u8 = 2;
@@ -261,7 +271,7 @@ impl Social {
         self.covered
     }
 
-    /// How many rows the last [`load`](Social::load) brought.
+    /// How many rows the last [`load`](Social::load) brought; [`row_name`] and its siblings show them.
     pub fn rows(&self) -> u32 {
         self.rows
     }
@@ -287,5 +297,35 @@ impl Social {
             h.write_u32(result.asked.code());
             h.write_u32(result.outcome.code() as u32);
         }
+    }
+}
+
+/// The name in row `row` of the last list, for a widget. Empty until there is one. Tests, captures and replays, which
+/// have no platform, show a made-up name.
+pub fn row_name(row: u32) -> TextRef {
+    text(ROW_NAME, row, format!("Player {}", row.saturating_add(1)))
+}
+
+/// The place in row `row`, as the platform writes it.
+pub fn row_rank(row: u32) -> TextRef {
+    text(ROW_RANK, row, (row.saturating_add(1)).to_string())
+}
+
+/// The score in row `row`, as the platform writes it.
+pub fn row_score(row: u32) -> TextRef {
+    text(ROW_SCORE, row, "1,000".into())
+}
+
+/// The name of the player who is signed in.
+pub fn player_name() -> TextRef {
+    text(PLAYER_NAME, 0, "Player".into())
+}
+
+fn text(key: &'static str, id: u32, test: String) -> TextRef {
+    TextRef::Service {
+        key,
+        id,
+        test,
+        meanwhile: String::new(),
     }
 }

@@ -15686,3 +15686,14 @@ First failing test: `crates/social/tests/earned_slot.rs` (it does not compile on
 Results: `cargo test -p social` passed 15 tests, 3 of them new. One gives the device's record to one player, then a guest and another player, who gets nothing.
 
 Gate flags: none.
+
+### [GS-7] The interface a platform implements
+Plan: add `SocialBackend`, what every platform's adapter implements, with its requests and answers, and `NoSocial` for a build without one. Add the text half of `game::social`: rows and the player's name as `TextRef`s, filled in on the screen only.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/no_platform.rs` and `crates/game/tests/social_text.rs` (neither compiles on the parent, E0432 and E0425).
+
+Results: `cargo test -p social` and the `social` tests of `game` passed, 2 of them new.
+
+Gate flags: none.
