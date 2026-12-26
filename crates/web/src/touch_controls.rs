@@ -100,8 +100,14 @@ impl WebTouchControls {
             }
             return Finger::Game;
         }
+        let adjusting = self.desk.is_adjusting();
         if !self.desk.contact(id, phase, px) {
-            return Finger::Adjusting;
+            // The desk forgot this finger when the window changed, but the game was told that it landed, so it is told
+            // of the cancel.
+            return match phase == TouchPhase::Cancel && !adjusting {
+                true => Finger::Controls,
+                false => Finger::Adjusting,
+            };
         }
         if let Some(pointer) = self.pointer.as_mut() {
             pointer.contact(id, phase, px);
@@ -114,6 +120,15 @@ impl WebTouchControls {
         self.desk.release_all();
         if let Some(pointer) = self.pointer.as_mut() {
             pointer.release_all();
+        }
+    }
+
+    /// The window changed under the fingers: they let go of everything until they land again. The cancels that
+    /// [`TouchQueue::let_go`](crate::touch::TouchQueue::let_go) sends end those that were a widget's.
+    pub fn let_go(&mut self) {
+        self.desk.let_go();
+        if let Some(pointer) = self.pointer.as_mut() {
+            pointer.let_go();
         }
     }
 

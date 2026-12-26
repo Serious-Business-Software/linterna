@@ -15282,3 +15282,14 @@ Hypothesis: none.
 Results: the runner needs a window, so its plain parts have their tests in RD-2. `cargo test -p runtime` passed, and clippy is clean for macOS, iOS, wasm and Android and without default features. What was seen in a simulator is in the entry of the step that checks it.
 
 Gate flags: `--no-test-reason "runner wiring that needs a window; its plain parts are tested in RD-2"`.
+
+### [RD-4] The browser player follows its window
+Plan: `follow_window` in the browser player, the same path as the apps', runs at the start of a frame, before touches and keys are read (it ran after them, so one frame's fingers were read through the wrong place). The page's insets are read again for a second after a resize or a turn of the screen, because a half turn resizes nothing. `TouchQueue::let_go` forgets touches nobody was told of and cancels the others, so widgets, the controls, the pointer and a 3D game's look all let go; `WebTouchControls::let_go` does it for the controls. The input and the widgets were told that a control's finger landed, so its cancel is passed on to them, except while the adjusting screen is open.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_window_change.rs` (it does not compile on the parent, E0599: `TouchQueue` has no `let_go`).
+
+Results: `cargo test -p web` passed with 4 new tests. In a desktop browser with Pong and simulated touches, a stick held while its canvas went from wide to upright sprang back, did not follow the finger any more, and the paused game was drawn again in its new place at once. The half turn was not tried: a desktop browser has no insets.
+
+Gate flags: none.

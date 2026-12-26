@@ -33,6 +33,7 @@ use runtime::plans::Plans;
 use runtime::progress::ProgressKeeper;
 use runtime::runner_ui::{RunnerUi, merge_announcements};
 use runtime::toast::Toasts;
+use runtime::window::{WindowChange, WindowPlace};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -136,6 +137,8 @@ pub fn start_moment(
 
 /// Shows the fallback message when the page has an element with this id.
 const FALLBACK_ID: &str = "fallback";
+/// Frames the page's insets are read again after a resize or a turn.
+const SETTLING: u8 = 60;
 
 fn show_fallback(message: &str) {
     web_sys::console::error_1(&message.into());
@@ -256,13 +259,15 @@ struct Player<G: Game> {
     /// F6 rewind and branch, in development builds only (`rewind::AVAILABLE`, the `rewind` feature here).
     rewind: Option<runtime::rewind::Rewind<G>>,
     /// The page's safe-area insets in drawable pixels (left, top, right, bottom) and whether it is a phone, read
-    /// again after every resize (E5 rule 9).
+    /// again after a resize or a turn (E5 rule 9).
     insets: Option<([u32; 4], bool)>,
-    /// The drawable size and insets the game's screen was last placed for.
-    placed_for: Option<([u32; 2], [u32; 4])>,
+    /// How the screen was turned when they were read, and for how many more frames they are read again.
+    angle: Option<i32>,
+    settling: u8,
+    /// The window as the game's screen was last placed in it.
+    place: WindowPlace,
     /// The device and its window as the game sees them.
     platform: Platform,
-    window: Option<game::WindowView>,
     /// The game's save slots in `localStorage`, for a game registered with saves (`GameEntry::with_saves`).
     saves: Option<crate::saves::PageSaves<G>>,
 }
@@ -364,33 +369,56 @@ impl<G: Game> Player<G> {
         }
     }
 
-    /// Places the game's screen in a drawable of `size` with the page's insets, when either changed: the composer,
-    /// the input, the touch controls and the UI take the setup, and the platform's safe area and the screen's view come
-    /// from it.
-    fn place_screen(&mut self, size: [u32; 2]) {
-        let (insets, phone) = *self.insets.get_or_insert_with(read_insets);
-        if self.placed_for == Some((size, insets)) {
-            return;
+    /// The page's insets and whether it is on a phone. They are read again for a while after a resize or a turn of the
+    /// screen, because a half turn resizes nothing and a browser may say the new ones some frames late.
+    fn page_insets(&mut self) -> ([u32; 4], bool) {
+        let angle = crate::motion::screen_angle();
+        if angle != self.angle {
+            (self.angle, self.settling) = (angle, SETTLING);
         }
-        let Some(g) = self.gfx.borrow_mut().as_mut().map(|g| {
-            let setup = game::ScreenSetup {
-                screen: G::SCREEN,
-                insets,
-                phone,
-            };
-            g.composer.set_screen(setup);
-            setup
-        }) else {
+        match self.insets {
+            Some(known) if self.settling == 0 => known,
+            _ => {
+                self.settling = self.settling.saturating_sub(1);
+                *self.insets.insert(read_insets())
+            }
+        }
+    }
+
+    /// Takes in the window as it is now: the only path for a resize, insets and a turn (resize and fold contract, rule
+    /// 4). The composer, the input, the touch controls and the UI get the game's screen as it is placed, the fingers
+    /// let go if it moved under them, and the state is drawn again without a tick. Call it before input is read.
+    fn follow_window(&mut self) {
+        let Some(size) = self.gfx.borrow().as_ref().map(|g| g.size) else {
             return;
         };
-        self.input.set_screen(g);
-        self.ui.set_screen(g);
+        let (insets, phone) = self.page_insets();
+        let setup = game::ScreenSetup {
+            screen: G::SCREEN,
+            insets,
+            phone,
+        };
+        let change = self.place.update(setup, size, None);
+        if change == WindowChange::None {
+            return;
+        }
+        if let Some(g) = self.gfx.borrow_mut().as_mut() {
+            g.composer.set_screen(setup);
+        }
+        self.input.set_screen(setup);
+        self.ui.set_screen(setup);
         self.controls.desk.set_viewport(size);
-        self.controls.desk.set_screen(g);
+        self.controls.desk.set_screen(setup);
         self.controls.on_device(phone, &mut self.platform);
-        self.platform.safe_area = g.place(size).safe;
-        self.window = Some(g.window(size, None));
-        self.placed_for = Some((size, insets));
+        self.platform.safe_area = self.place.safe_area();
+        if change == WindowChange::Moved {
+            if let Some(touch) = self.touch.as_ref() {
+                touch.let_go();
+            }
+            self.controls.let_go();
+            self.look_touch = None;
+            self.motion.drop_turning();
+        }
         self.redraw_in_place();
     }
 
@@ -423,7 +451,7 @@ impl<G: Game> Player<G> {
             self.progress.progress(),
             (
                 self.platform,
-                self.window,
+                self.place.view(),
                 self.live.service_text(),
                 self.controls.desk.controls(),
             ),
@@ -498,7 +526,7 @@ impl<G: Game> Player<G> {
             self.progress.progress(),
             (
                 self.platform,
-                self.window,
+                self.place.view(),
                 self.live.service_text(),
                 self.controls.desk.controls(),
             ),
@@ -658,6 +686,8 @@ impl<G: Game> Player<G> {
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
         let wall_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        self.follow_window();
+        let size = self.place.size().unwrap_or([1280, 720]);
         self.controls.desk.advance(wall_ns);
         let adjusting = self.controls.desk.holds_off();
         let suppress = self.dev.take_clear_keys() || scrubbing;
@@ -678,8 +708,6 @@ impl<G: Game> Player<G> {
                 gamepads.resync_pads();
             }
         }
-        let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
-        self.place_screen(size);
         // The touch controls' keys mean the player touched.
         if let Some(kind) = used.filter(|_| !clear_inputs) {
             let kind = if touched { InputKind::Touch } else { kind };
@@ -847,7 +875,12 @@ impl<G: Game> Player<G> {
             let state = self.live.session().state();
             let record = self.progress.progress();
             let touch = self.controls.desk.controls();
-            let on = (self.platform, self.window, self.live.service_text(), touch);
+            let on = (
+                self.platform,
+                self.place.view(),
+                self.live.service_text(),
+                touch,
+            );
             let tick = self.live.session().tick_index();
             self.curr.with_profiler(&mut self.dev.recorder, |out| {
                 draw::<G>(state, record, on, tick, out)
@@ -1158,7 +1191,7 @@ impl<G: Game> ApplicationHandler for Player<G> {
                     g.resize([s.width, s.height]);
                 }
                 self.host.viewport([s.width, s.height]);
-                self.insets = None;
+                self.settling = SETTLING;
             }
             WindowEvent::RedrawRequested => self.frame(),
             WindowEvent::Occluded(hidden) => self.background(hidden),
@@ -1559,9 +1592,10 @@ fn run_with<G: Game + 'static>(
         moment,
         rewind: runtime::rewind::AVAILABLE.then(runtime::rewind::Rewind::new),
         insets: None,
-        placed_for: None,
+        angle: None,
+        settling: SETTLING,
+        place: WindowPlace::default(),
         platform: Platform::default(),
-        window: None,
         saves,
     };
     let el = EventLoop::new()?;

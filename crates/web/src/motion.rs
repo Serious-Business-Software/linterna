@@ -99,4 +99,7 @@ fn number(value: Option<f64>) -> Option<f64> {
 mod browser;
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) use browser::screen_angle;
+
+#[cfg(target_arch = "wasm32")]
 pub use browser::MotionSensor;

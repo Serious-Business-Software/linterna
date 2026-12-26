@@ -154,7 +154,7 @@ fn questions() -> Vec<(JsValue, Function)> {
 }
 
 /// `screen.orientation.angle`, or `window.orientation` in a browser too old to have it.
-fn screen_angle() -> Option<i32> {
+pub(crate) fn screen_angle() -> Option<i32> {
     let window = JsValue::from(web_sys::window()?);
     let number = |path: &[&str]| {
         let get = |at: JsValue, key: &&str| Reflect::get(&at, &(*key).into()).ok();
