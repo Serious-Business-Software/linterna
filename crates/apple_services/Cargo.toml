@@ -1,6 +1,6 @@
 [package]
 name = "apple_services"
-description = "The Rust side of the App Store bridge on iPhone, iPad and Mac (one of the crates allowed unsafe code)."
+description = "The Rust side of the App Store and Game Center bridges on iPhone, iPad and Mac (one of the crates allowed unsafe code)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,8 +14,15 @@ publish = false
 # Not `[lints] workspace = true`: the workspace forbids unsafe code, and these Objective-C calls need it. The crate
 # root denies unsafe operations outside `unsafe` blocks and every block carries a SAFETY comment.
 
+[features]
+default = ["store", "social"]
+store = ["dep:store"]
+social = ["dep:social"]
+
 [dependencies]
-store = { path = "../store" }
+services = { path = "../services" }
+store = { path = "../store", optional = true }
+social = { path = "../social", optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 objc2 = "0.6"
