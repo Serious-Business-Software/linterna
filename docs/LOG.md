@@ -16331,3 +16331,14 @@ First failing test: `crates/render_mono/tests/pictures_are_read_ahead_of_time.rs
 Results: it passes. A frame with greys takes their two bytes a pixel only from its first grey row on, so a large page of black and white art no longer needs room for its greys while it is read.
 
 Gate flags: none.
+
+### [PD-41] A save can be made in parts
+Plan: `game::save::Draft` copies a session's state and then makes its save document in four calls: write it as text, read the state back, compare its hash and its text, and add the checksum. It is the same document in the same format, so every reader of saves reads it and older saves still load. It goes straight between the state and text, where `SaveFile::of` goes through `serde_json::Value` four times, so the state's fields are in their own order instead of the alphabet's. `SaveFile` takes the type of its state as a parameter, `Value` unless said, so no caller changes.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/save_drafts.rs` (does not compile on the parent: no `Draft`). A draft finished after the session played on equals `SaveFile::of` at the moment it was begun, and a lossy state is refused in the same words.
+
+Results: both pass.
+
+Gate flags: none.

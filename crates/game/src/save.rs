@@ -10,7 +10,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod draft;
 mod slots;
+pub use draft::Draft;
 #[cfg(feature = "std")]
 pub use slots::SharedStore;
 pub use slots::{
@@ -146,9 +148,9 @@ pub struct SaveInfo {
     pub label: String,
 }
 
-/// One save document.
+/// One save document. Its state is JSON, or in a [`Draft`] the game's own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct SaveFile {
+pub struct SaveFile<S = Value> {
     pub format: String,
     pub format_version: u32,
     pub game: String,
@@ -162,7 +164,7 @@ pub struct SaveFile {
     pub seed: u32,
     pub config: Value,
     pub hash: String,
-    pub state: Value,
+    pub state: S,
     /// The launch context the saved session started with, without its profile or its list of saves (version 2;
     /// `None` for a session without one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -175,6 +177,36 @@ pub struct SaveFile {
 /// What ends every save document: `,"checksum":"` and 16 hex digits of the checksum of the text before it (with
 /// the closing brace), then `"}`.
 const CHECKSUM_KEY: &str = ",\"checksum\":\"";
+
+impl<S> SaveFile<S> {
+    /// The document of a session whose state is written as `state`.
+    fn around<G: SaveGame>(session: &Session<G>, saved_at_ms: u64, state: S) -> SaveFile<S> {
+        let content = (!session.content().is_empty()).then(|| session.content().manifest());
+        SaveFile {
+            format: SAVE_FORMAT.into(),
+            format_version: match content {
+                Some(_) => SAVE_CONTENT_FORMAT_VERSION,
+                None => SAVE_FORMAT_VERSION,
+            },
+            game: G::NAME.into(),
+            game_version: G::GAME_VERSION.into(),
+            state_version: G::STATE_VERSION,
+            saved_at_ms,
+            label: G::label(session.state()),
+            tick: session.tick_index(),
+            seed: session.seed(),
+            config: session.config_json().clone(),
+            hash: session.hash().to_hex(),
+            state,
+            launch: session.launch().map(|l| LaunchContext {
+                profile: None,
+                saves: Vec::new(),
+                ..l.clone()
+            }),
+            content,
+        }
+    }
+}
 
 impl SaveFile {
     /// The save of `session` at its current tick. The state is read back and re-hashed first, so a state that
@@ -193,30 +225,7 @@ impl SaveFile {
                 "it reads back different (a skipped or lossy field?)".into(),
             ));
         }
-        let content = (!session.content().is_empty()).then(|| session.content().manifest());
-        Ok(SaveFile {
-            format: SAVE_FORMAT.into(),
-            format_version: match content {
-                Some(_) => SAVE_CONTENT_FORMAT_VERSION,
-                None => SAVE_FORMAT_VERSION,
-            },
-            game: G::NAME.into(),
-            game_version: G::GAME_VERSION.into(),
-            state_version: G::STATE_VERSION,
-            saved_at_ms,
-            label: G::label(session.state()),
-            tick: session.tick_index(),
-            seed: session.seed(),
-            config: session.config_json().clone(),
-            hash: hash.to_hex(),
-            state,
-            launch: session.launch().map(|l| LaunchContext {
-                profile: None,
-                saves: Vec::new(),
-                ..l.clone()
-            }),
-            content,
-        })
+        Ok(SaveFile::around(session, saved_at_ms, state))
     }
 
     /// Parses a save document, telling apart damaged text, other JSON and a newer envelope.
