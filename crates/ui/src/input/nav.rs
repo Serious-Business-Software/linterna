@@ -137,8 +137,19 @@ pub(crate) fn search(
 }
 
 impl Resolver {
+    /// Takes in player one's buttons and axes and keeps the buttons the UI has taken from `inputs`. Returns the
+    /// buttons that went down and the directions that fire.
+    pub(super) fn follow(&mut self, inputs: &mut Inputs) -> (u16, Vec<UiDir>) {
+        let p = &mut inputs.players[0];
+        let pressed = p.buttons & !self.buttons;
+        self.buttons = p.buttons;
+        self.taken &= p.buttons;
+        p.buttons &= !self.taken;
+        (pressed, self.repeat.fire(p.axis))
+    }
+
     /// Player one's directions, confirm, back and tab bits drive the UI when the tree captures navigation, and
-    /// are then cleared from the recorded input (Fixed rule 10).
+    /// are then cleared from the recorded input (Fixed rule 10), the buttons until they are let go.
     pub(super) fn keys(
         &mut self,
         tree: &UiTree,
@@ -146,10 +157,7 @@ impl Resolver {
         env: &UiEnv,
         inputs: &mut Inputs,
     ) {
-        let p = inputs.players[0];
-        let pressed = p.buttons & !self.buttons;
-        self.buttons = p.buttons;
-        let dirs = self.repeat.fire(p.axis);
+        let (pressed, dirs) = self.follow(inputs);
         if !tree.captures_navigation() || self.editing.is_some() {
             return;
         }
@@ -179,9 +187,10 @@ impl Resolver {
             }
         }
         let used = c.confirm | c.back | c.next_tab | c.prev_tab;
+        self.taken |= self.buttons & used;
         inputs.players[0] = PlayerInput {
             axis: [0, 0],
-            buttons: p.buttons & !used,
+            buttons: self.buttons & !self.taken,
         };
     }
 

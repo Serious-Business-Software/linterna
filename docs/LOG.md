@@ -16419,3 +16419,13 @@ First failing test: none, `crates/handheld/tests/a_slow_crank.rs` passes on the 
 Results: it passes.
 
 Gate flags: `--coverage-only "a slow crank and its aim already work; the tests hold them"`.
+### [HG-1] The press that closes a menu is not the game's
+Plan: a button the UI has taken stays the UI's until it is let go, also when the menu it closed was the last widget on the screen, and a button held since before a menu opened does nothing in it. The mouse buttons work the same way. Found by the hero designer game, which kept a `ready` field in its state to wait for the release.
+
+Hypothesis: none.
+
+First failing test: `crates/ui/tests/a_menus_press_is_not_the_games.rs` (all three tests fail on the parent).
+
+Results: reproduced: on the parent the press was in the game's inputs on the next tick, and a held Back closed a menu it had just opened. All tests of `ui`, `runtime` and `game` passed. This is decided before inputs are recorded, so recorded games replay the same and no replay hash changes; a new recording of a game with menus no longer holds the leaked presses.
+
+Gate flags: none.

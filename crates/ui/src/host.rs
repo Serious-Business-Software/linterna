@@ -156,7 +156,8 @@ impl Host {
     }
 
     /// Resolves one due tick (Fixed rule 10) against the tree of the pre-tick state, filling `inputs.ui` and
-    /// clearing what the UI consumed. Does nothing for an empty tree. Returns the presentation cues for audio.
+    /// clearing what the UI consumed. An empty tree only keeps track of what is held ([`Resolver::idle`]). Returns the
+    /// presentation cues for audio.
     #[allow(clippy::too_many_arguments)]
     pub fn resolve(
         &mut self,
@@ -168,6 +169,7 @@ impl Host {
         inputs: &mut Inputs,
     ) -> Vec<UiCue> {
         if tree.is_empty() {
+            self.resolver.idle(&mut self.view, pointer, inputs);
             return Vec::new();
         }
         let (laid, _) = self.layout(tree, camera);

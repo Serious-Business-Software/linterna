@@ -14,6 +14,8 @@ mod a11y_tree_focus_order_and_modal_trap;
 mod a11y_tree_roles_names_and_defaults;
 #[path = "../a11y_tree_types_and_strings.rs"]
 mod a11y_tree_types_and_strings;
+#[path = "../a_menus_press_is_not_the_games.rs"]
+mod a_menus_press_is_not_the_games;
 #[path = "../anchors_follow_screen_safe_area_and_world.rs"]
 mod anchors_follow_screen_safe_area_and_world;
 #[path = "../captures_draw_settled_presentation.rs"]
