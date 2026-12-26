@@ -92,7 +92,7 @@ fn enc_td(e: &mut Enc, d: &RawTangentData3d) {
     }
 }
 
-fn enc_sim(e: &mut Enc, sim: &ModelSimData) {
+pub(crate) fn enc_sim(e: &mut Enc, sim: &ModelSimData) {
     e.u8(match sim.authored_forward {
         AuthoredForward::PosZ => 0,
         AuthoredForward::NegZ => 1,
@@ -196,7 +196,7 @@ fn enc_mat(e: &mut Enc, m: &MaterialAsset3d) {
     }
 }
 
-fn enc_skin(e: &mut Enc, s: &SkinBindAsset3d) {
+pub(crate) fn enc_skin(e: &mut Enc, s: &SkinBindAsset3d) {
     e.str(&s.name);
     e.aff(s.root_transform);
     e.vec(&s.joints, |e, j| {
@@ -209,7 +209,7 @@ fn enc_skin(e: &mut Enc, s: &SkinBindAsset3d) {
     });
 }
 
-fn enc_clip(e: &mut Enc, c: &RawClipAsset3d) {
+pub(crate) fn enc_clip(e: &mut Enc, c: &RawClipAsset3d, sim0: bool) {
     e.str(&c.name);
     e.u64(c.duration_us);
     e.vec(&c.tracks, |e, t| {
@@ -219,7 +219,11 @@ fn enc_clip(e: &mut Enc, c: &RawClipAsset3d) {
             RawInterp3d::Linear => 1,
             RawInterp3d::CubicSpline => 2,
         });
-        e.vec(&t.times_us, |e, u| e.u64(*u));
+        if sim0 {
+            crate::l3d2_sim::enc_times(e, &t.times_us);
+        } else {
+            e.vec(&t.times_us, |e, u| e.u64(*u));
+        }
         match &t.values {
             RawTrackKind3d::Translation(v) => {
                 e.u8(0);
@@ -227,7 +231,13 @@ fn enc_clip(e: &mut Enc, c: &RawClipAsset3d) {
             }
             RawTrackKind3d::Rotation(v) => {
                 e.u8(1);
-                e.vec(v, |e, x| e.quat(*x));
+                if sim0 {
+                    e.vec(v, |e, q| {
+                        e.0.extend_from_slice(&crate::l3d2_sim::pack_quat_s3(*q))
+                    });
+                } else {
+                    e.vec(v, |e, x| e.quat(*x));
+                }
             }
             RawTrackKind3d::Scale(v) => {
                 e.u8(2);
@@ -265,7 +275,7 @@ impl ModelAsset3d {
             e.bytes(&t.rgba);
         });
         e.vec(&self.skins, enc_skin);
-        e.vec(&self.clips, enc_clip);
+        e.vec(&self.clips, |e, c| enc_clip(e, c, false));
         let digest: [u8; 32] = Sha256::digest(&e.0).into();
         e.0.extend_from_slice(&digest);
         e.0

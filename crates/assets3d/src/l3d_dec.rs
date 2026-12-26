@@ -277,7 +277,7 @@ fn dec_mat(d: &mut Dec<'_>) -> Result<MaterialAsset3d, Asset3dError> {
     })
 }
 
-fn dec_skin(d: &mut Dec<'_>) -> Result<SkinBindAsset3d, Asset3dError> {
+pub(crate) fn dec_skin(d: &mut Dec<'_>) -> Result<SkinBindAsset3d, Asset3dError> {
     let name = d.str()?;
     let root_transform = d.aff()?;
     let joints = d.vec(93, |d| {
@@ -297,10 +297,10 @@ fn dec_skin(d: &mut Dec<'_>) -> Result<SkinBindAsset3d, Asset3dError> {
     })
 }
 
-fn dec_clip(d: &mut Dec<'_>) -> Result<RawClipAsset3d, Asset3dError> {
+pub(crate) fn dec_clip(d: &mut Dec<'_>, sim0: bool) -> Result<RawClipAsset3d, Asset3dError> {
     let name = d.str()?;
     let duration_us = d.u64()?;
-    let tracks = d.vec(13, |d| {
+    let tracks = d.vec(if sim0 { 14 } else { 13 }, |d| {
         let joint = d.u16()?;
         let interp = match d.u8()? {
             0 => RawInterp3d::Step,
@@ -308,10 +308,18 @@ fn dec_clip(d: &mut Dec<'_>) -> Result<RawClipAsset3d, Asset3dError> {
             2 => RawInterp3d::CubicSpline,
             _ => return Err(Asset3dError::InvalidL3d("interp")),
         };
-        let times_us = d.vec(8, Dec::u64)?;
+        let times_us = if sim0 {
+            crate::l3d2_sim::dec_times(d)?
+        } else {
+            d.vec(8, Dec::u64)?
+        };
         let values = match d.u8()? {
             0 => RawTrackKind3d::Translation(d.vec(12, Dec::vec3)?),
-            1 => RawTrackKind3d::Rotation(d.vec(16, Dec::quat)?),
+            1 => RawTrackKind3d::Rotation(if sim0 {
+                d.vec(8, |d| crate::l3d2_sim::unpack_quat_s3(d.arr()?))?
+            } else {
+                d.vec(16, Dec::quat)?
+            }),
             2 => RawTrackKind3d::Scale(d.vec(12, Dec::vec3)?),
             3 => RawTrackKind3d::Weights {
                 targets: d.u16()?,
@@ -349,6 +357,10 @@ fn dec_clip(d: &mut Dec<'_>) -> Result<RawClipAsset3d, Asset3dError> {
 
 impl ModelAsset3d {
     pub fn decode_l3d_sim(bytes: &[u8]) -> Result<([u8; 32], ModelSimData), Asset3dError> {
+        if bytes.len() >= 4 && bytes[..4] == crate::l3d2_types::L3D2_MAGIC {
+            let bundle = crate::l3d2_sim::L3dSimBundle::decode(bytes)?;
+            return Ok((bundle.sim_fingerprint, bundle.sim));
+        }
         let (mut d, fingerprint) = verify_l3d_body(bytes)?;
         let sim = dec_sim(&mut d)?;
         Ok((fingerprint, sim))
@@ -367,7 +379,7 @@ impl ModelAsset3d {
             })
         })?;
         let skins = d.vec(56, dec_skin)?;
-        let clips = d.vec(20, dec_clip)?;
+        let clips = d.vec(20, |d| dec_clip(d, false))?;
         if !d.0.is_empty() {
             return Err(Asset3dError::InvalidL3d("trailing"));
         }

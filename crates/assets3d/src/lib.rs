@@ -7,6 +7,7 @@ pub mod extract;
 pub mod forward;
 pub mod l3d;
 pub mod l3d2;
+pub mod l3d2_sim;
 pub mod l3d2_types;
 pub mod l3d_dec;
 pub mod material;
@@ -28,6 +29,7 @@ pub use extract::{
 };
 pub use forward::{AuthoredForward, decompose_node_matrix, node_local_trs, resolve_forward};
 pub use l3d2::{L3dView, crc32_ieee, write_l3d2_container};
+pub use l3d2_sim::{L3dSimBundle, decode_sim0, encode_sim0, pack_quat_s3, unpack_quat_s3};
 pub use l3d2_types::*;
 pub use material::{
     DecodedTexture3d, ImportDiagnostics, MaterialAsset3d, PunctualLightAsset3d, UvTransform3d,
