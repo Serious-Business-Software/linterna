@@ -416,8 +416,14 @@ impl SpriteRenderer {
     /// The decoded frames `DrawItem::Video` items sample, one per slot (`video_slots`). A slot uploads only
     /// when its frame changes; items of any other key draw nothing.
     pub fn set_video_textures(&mut self, gpu: &Gpu, frames: &[(VideoKey, FrameRgba)]) {
-        let with = (&self.target_layout, &self.target_samplers[1]);
+        let sampler = &self.target_samplers[usize::from(!self.video.sharp)];
+        let with = (&self.target_layout, sampler);
         self.video.set(gpu, with, frames);
+    }
+
+    /// Whether enlarged video keeps sharp pixels (`VideoFrames::sharp`), for the next `set_video_textures`.
+    pub fn set_video_sharp(&mut self, sharp: bool) {
+        self.video.set_sharp(sharp);
     }
 
     /// How many video frames have been written to a texture since the renderer was made.

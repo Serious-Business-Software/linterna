@@ -16,9 +16,18 @@ pub(crate) struct VideoTextures {
     slots: [Option<Uploaded>; MAX_VIDEO_TEXTURES],
     /// Frames written to a texture since the renderer was made.
     pub(crate) uploads: u64,
+    pub(crate) sharp: bool,
 }
 
 impl VideoTextures {
+    /// Another way of sampling needs new bind groups, so a change empties the slots.
+    pub(crate) fn set_sharp(&mut self, sharp: bool) {
+        if self.sharp != sharp {
+            self.slots = Default::default();
+            self.sharp = sharp;
+        }
+    }
+
     /// Puts `frames[n]` in slot `n` and empties the slots past them. A slot that already holds that key and
     /// those pixels is left alone; a frame the device cannot hold empties its slot.
     pub(crate) fn set(
