@@ -751,6 +751,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_windows"
+version = "0.15.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "devtools",
+ "miniz_oxide 0.8.9",
+ "serde_json",
+]
+
+[[package]]
 name = "builders"
 version = "0.15.0"
 dependencies = [
