@@ -1396,17 +1396,18 @@ impl<G: Game> GameRunner<G> {
         self.place.size().unwrap_or([1280, 720])
     }
 
-    /// Takes in the window as it is now: the only path for a resize, insets, a turn or a new surface (resize and fold
+    /// Takes in the window as it is now: the only path for a resize, insets, a turn, a fold or a new surface (resize and fold
     /// contract, rule 4). The composer, every pointer mapper and the UI get the game's screen as it is placed (E5), the
     /// fingers let go if it moved under them, and the state is drawn again without a tick. Call it before input is read.
     fn follow_window(&mut self) {
         self.read_insets();
+        let fold = self.read_fold();
         let Some(g) = self.gfx.as_mut() else {
             return;
         };
         let phone = cfg!(any(target_os = "ios", target_os = "android"));
         let (size, setup) = (g.size, screen_setup::<G>(g.size, self.insets, phone));
-        let change = self.place.update(setup, size, None);
+        let change = self.place.update(setup, size, fold);
         if change == WindowChange::None {
             return;
         }
@@ -1430,6 +1431,16 @@ impl<G: Game> GameRunner<G> {
             self.apple_motion.restart();
         }
         self.redraw_in_place();
+    }
+
+    /// Where the screen folds, in drawable pixels, and whether it is bent (iOS 27.1 and later); none elsewhere.
+    fn read_fold(&self) -> Option<([i32; 4], bool)> {
+        #[cfg(target_os = "ios")]
+        if let Some(fold) = ios_native::scene::fold() {
+            let scale = ios_native::scene::safe_area_insets()?.scale;
+            return Some((crate::platform::fold_strip(fold.frame, scale)?, fold.active));
+        }
+        None
     }
 
     /// Reads the window's insets (iOS); zero elsewhere.

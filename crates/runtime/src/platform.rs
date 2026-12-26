@@ -69,6 +69,25 @@ pub fn settle_insets(insets: [f64; 4], size: [f64; 2], phone: bool) -> [f64; 4] 
     insets
 }
 
+/// A fold's strip in drawable pixels (left, top, right, bottom), as [`game::ScreenSetup::window`] takes it, from its
+/// frame in points (left, top, width, height) and the pixels to a point. It is never narrower than the frame. `None`
+/// for a frame with no width or height, or one that is no number.
+pub fn fold_strip(frame: [f64; 4], scale: f64) -> Option<[i32; 4]> {
+    let [x, y, w, h] = frame;
+    let px = [x * scale, y * scale, (x + w) * scale, (y + h) * scale];
+    let real = px.iter().all(|v| v.is_finite()) && px[0] < px[2] && px[1] < px[3];
+    let [l, t, r, b] = px;
+    // `as` keeps a number that is too large at the largest there is.
+    real.then(|| {
+        [
+            l.floor() as i32,
+            t.floor() as i32,
+            r.ceil() as i32,
+            b.ceil() as i32,
+        ]
+    })
+}
+
 /// The size a desktop window opens at for `screen`, in logical pixels: its size scaled down to fit 1280 by 720,
 /// never up, each side rounded half away from zero (E5 rule 11). 1280 by 720 for the landscape screen, 405 by 720
 /// for the portrait one.

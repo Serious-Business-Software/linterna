@@ -15315,3 +15315,14 @@ First failing test: `crates/devtools/tests/android_insets.rs`.
 Results: `cargo test -p devtools android` and `cargo test -p xtask android` passed. The Kotlin was not compiled in this step, and nothing was run on Android.
 
 Gate flags: none.
+
+### [RD-7] An iPhone's fold reaches the game
+Plan: `ios_native::scene::fold` reads UIKit's division region for the game's view, flat or bent, once a frame, asking first whether the class and the method exist (iOS 27.1). `runtime::platform::fold_strip` turns its points into a strip of pixels that is never narrower, and the runner hands it to `WindowPlace`, so `DrawCtx::window_view` has the fold and a bend alone draws the state again.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/window_duo.rs` (it does not compile on the parent, E0432: there is no `fold_strip`). It opens, bends, turns and closes a Duo with the numbers its simulator was measured to give, the late ones included.
+
+Results: `cargo test -p runtime --test window_duo` passed 3 tests, and clippy is clean for macOS and the iOS simulator. The calls to UIKit have not run yet: see the entry of the step that tries them.
+
+Gate flags: none.

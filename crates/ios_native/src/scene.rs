@@ -5,7 +5,7 @@
 
 use objc2::encode::{Encode, Encoding};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, AnyProtocol, NSObject};
+use objc2::runtime::{AnyClass, AnyObject, AnyProtocol, Bool, NSObject};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -116,7 +116,7 @@ pub fn interface_orientation() -> Option<isize> {
     // only on `UIWindowScene`. The scene delegate is handed a plain `UIScene`, so ask first: an unrecognised selector
     // would raise an Objective-C exception and abort the app.
     unsafe {
-        let responds: objc2::runtime::Bool =
+        let responds: Bool =
             msg_send![&*scene, respondsToSelector: objc2::sel!(interfaceOrientation)];
         responds
             .as_bool()
@@ -195,6 +195,53 @@ pub fn safe_area_insets() -> Option<SafeAreaInsets> {
             1.0
         },
     })
+}
+
+/// Where the screen of a folding iPhone folds, as UIKit's division region has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FoldRegion {
+    /// Left, top, width and height in the points of the game's view, with the margins UIKit keeps around the hinge.
+    pub frame: [f64; 4],
+    /// The screen is partly folded, and not flat.
+    pub active: bool,
+}
+
+/// The fold of the display the game's view is on: `None` before iOS 27.1, on other devices and on a folding phone's
+/// outer display. For up to about half a second after a turn or a close it can still be the old one.
+pub fn fold() -> Option<FoldRegion> {
+    // The class came with iOS 27.1, as did the method that is asked for it.
+    let kinds = AnyClass::get(c"UIViewReservedRegionKind")?;
+    let view = VIEW.with(|v| v.borrow().clone())?;
+    // SAFETY: `view` is a live `UIView` used on the main thread. `divisionRegionKind` is a class method that returns a
+    // kind, and `reservedRegionsOfKind:options:` returns an array of `UIViewReservedRegion`; option 1 includes the
+    // inactive ones, so a flat screen's fold is known. The view is asked for the method first: an unrecognised
+    // selector would raise an Objective-C exception and abort the app. `firstObject` is nil for an empty array, and
+    // `frame` and `isActive` are read-only getters of the region.
+    unsafe {
+        let responds: Bool = msg_send![
+            &*view,
+            respondsToSelector: objc2::sel!(reservedRegionsOfKind:options:)
+        ];
+        if !responds.as_bool() {
+            return None;
+        }
+        let kind: Retained<AnyObject> = msg_send![kinds, divisionRegionKind];
+        let regions: Retained<AnyObject> =
+            msg_send![&*view, reservedRegionsOfKind: &*kind, options: 1_usize];
+        let region: Option<Retained<AnyObject>> = msg_send![&*regions, firstObject];
+        let region = region?;
+        let frame: CgRect = msg_send![&*region, frame];
+        let active: Bool = msg_send![&*region, isActive];
+        Some(FoldRegion {
+            frame: [
+                frame.origin.x,
+                frame.origin.y,
+                frame.size.width,
+                frame.size.height,
+            ],
+            active: active.as_bool(),
+        })
+    }
 }
 
 /// Whether the device is a phone, and not an iPad. False off the main thread, where UIKit may not be asked.

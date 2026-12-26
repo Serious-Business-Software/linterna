@@ -147,7 +147,7 @@ Each is one gated commit of at most 300 changed source lines, with a test that f
 | RD-9 | The stick and Action measured from the bottom of the safe part |
 | RD-10 | The `phone` sample shows the window, the safe part and the fold; the documentation |
 
-RD-7 is calls to UIKit only, so it declares that no test can fail before it.
+RD-3 only wires a runner that needs a window, so it declares that no test can fail before it.
 
 ## How it is checked
 
