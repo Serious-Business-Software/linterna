@@ -16060,3 +16060,14 @@ First failing test: none; the golden pictures and the pixel tests of sprites cov
 Results: all 35 tests of `render_mono` pass unchanged.
 
 Gate flags: `--no-test-reason "a refactor: the existing pictures must not change, and they do not"`.
+
+### [PD-17] Text in black and white
+Plan: `render_mono` draws text and its shadows and outlines. The layout is the engine's own, in one buffer that is kept. A letter pixel is ink at half coverage or more, and black or white by its colour, never a pattern. At a packed size (12, 16, 20, 24 and up in the default font) every letter is exactly the font's own pixels; at other sizes it is stretched from the nearest, which looks rougher. A font is kept at one bit a pixel. Every kind of draw item is now drawn or named.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/text_in_black_and_white.rs` (does not compile on the parent: no `Kind::Text`).
+
+Results: its 7 tests pass: every pixel against the font's own bitmaps at three sizes, in both spaces; wrapping, alignment, effects, fallbacks, broken fonts; and a golden page, looked at. The default font takes 90 KB.
+
+Gate flags: none.

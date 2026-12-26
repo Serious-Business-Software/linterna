@@ -8,9 +8,11 @@ use crate::place::Place;
 use crate::report::{Kind, Report};
 use crate::shape::{Point, turned};
 use crate::sprite::{Shade, Stamp};
+use crate::text::{Fonts, Words};
 use alloc::vec::Vec;
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::one_bit::OneBit;
+use game::text::FontId;
 use game::{
     BlendMode, Color, DrawItem, DrawList, FillShape, Rgba, SourceRect, Space, SpriteId, View,
     mesh_is_drawable,
@@ -32,6 +34,7 @@ pub struct Renderer {
     report: Report,
     order: Vec<(u16, u32)>,
     images: Images,
+    fonts: Fonts,
 }
 
 /// How an item is placed and blended.
@@ -50,6 +53,7 @@ impl Renderer {
             report: Report::default(),
             order: Vec::new(),
             images: Images::default(),
+            fonts: Fonts::default(),
         }
     }
 
@@ -71,6 +75,11 @@ impl Renderer {
     /// Reads every frame of an image ahead of time, so the first picture with it is not slow.
     pub fn warm(&mut self, sprite: SpriteId) {
         self.images.read(sprite);
+    }
+
+    /// Reads the letters of a font and its fallbacks ahead of time.
+    pub fn warm_font(&mut self, font: FontId) {
+        self.fonts.read(font);
     }
 
     /// Draws `scene`: the world, then the screen, each by layer and then in list order.
@@ -115,7 +124,7 @@ impl Renderer {
             self.canvas.work.items += u32::from(self.canvas.work.spans > before);
         }
         self.order = order;
-        self.report.memory = self.images.memory();
+        self.report.memory = self.images.memory() + self.fonts.memory();
         &self.canvas.frame
     }
 
@@ -285,12 +294,56 @@ impl Renderer {
                 }
             }
             DrawItem::Mesh { .. } => {}
+            DrawItem::Text {
+                pos,
+                text,
+                font,
+                px,
+                color,
+                align,
+                max_width,
+                ..
+            } => self.words(
+                Words {
+                    pos,
+                    text,
+                    font: *font,
+                    px: *px,
+                    color: color.rgba(),
+                    align: *align,
+                    max_width: *max_width,
+                    effect: None,
+                },
+                how,
+            ),
+            DrawItem::StyledText {
+                pos,
+                text,
+                font,
+                px,
+                color,
+                align,
+                max_width,
+                effect,
+                ..
+            } => self.words(
+                Words {
+                    pos,
+                    text,
+                    font: *font,
+                    px: *px,
+                    color: color.rgba(),
+                    align: *align,
+                    max_width: *max_width,
+                    effect: Some(*effect),
+                },
+                how,
+            ),
             DrawItem::Light { .. } | DrawItem::LightEx { .. } | DrawItem::Occluder { .. } => {
                 self.report.add(Kind::Light);
             }
             DrawItem::Target { .. } => self.report.add(Kind::Target),
             DrawItem::Video { .. } => self.report.add(Kind::Video),
-            _ => self.report.add(Kind::Item),
         }
     }
 
@@ -366,6 +419,13 @@ impl Renderer {
         let anchor = [0, 1].map(|axis| how.place.edge(axis, middle, 0));
         let tie = (tie.0, tie.1.map(texel));
         self.canvas.cover(&self.tones, &stamp, shape, tie, anchor);
+    }
+
+    fn words(&mut self, words: Words, how: &How) {
+        let canvas = &mut self.canvas;
+        if !canvas.words(&mut self.fonts, &how.place, &words, how.blend) {
+            self.report.add(Kind::Text);
+        }
     }
 
     fn disc(&mut self, center: &WorldPos, half: Vec2Fx, color: Rgba, how: &How) {
