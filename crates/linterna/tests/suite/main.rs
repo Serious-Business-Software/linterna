@@ -4,6 +4,8 @@ mod app_store_screenshots;
 mod app_store_touch_prompts;
 #[path = "../captions_play.rs"]
 mod captions_play;
+#[path = "../captures_wear_the_games_theme.rs"]
+mod captures_wear_the_games_theme;
 #[path = "../clip_request.rs"]
 mod clip_request;
 #[path = "../config_file.rs"]

@@ -7,7 +7,7 @@ engine_version: "%%ENGINE_VERSION%%"
 
 This page covers drawing items on a fixed screen instead of in the world. `out.push(...)` places an item in the world, under the game's `View`. `out.push_in(Space::Screen, ...)` places it on a fixed virtual screen instead, for scores and menus that stay put while the camera moves.
 
-The default screen is 1280 by 720 units with one unit per virtual pixel (`linterna::game::SCREEN_SIZE` holds those numbers). A portrait game uses 720 by 1280, set with `Game::SCREEN`; see [Portrait games and phones](portrait-and-phones.md). The origin is at the top left and y points down (the world's y points up). The screen is scaled to the window with letterboxing, and screen items draw above every world item.
+The default screen is 1280 by 720 units with one unit per virtual pixel (`linterna::game::SCREEN_SIZE` holds those numbers). A portrait game uses 720 by 1280, set with `Game::SCREEN`; see [Portrait games and phones](portrait-and-phones.md). The origin is at the top left and y points down (the world's y points up). The screen is scaled to the window with letterboxing, and screen items draw above every world item. To draw in the bars beside it on a wide phone, set `Screen::LANDSCAPE.bleed(true)` and lay out with `ctx.window_view::<Self>()` (see [Portrait games and phones](portrait-and-phones.md)).
 
 Lights and the ambient level do not affect screen items (see [Light and background](light-and-background.md)). There is no per-item "unlit" flag: something that must stay fully lit on a dark field (a pickup, a HUD) goes in screen space, converting its world position to the screen yourself if it moves with the world.
 

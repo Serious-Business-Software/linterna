@@ -1721,7 +1721,10 @@ impl<G: Game> GameRunner<G> {
                 self.live.session(),
                 dir,
                 quality,
-                self.videos_dir.as_deref(),
+                crate::screenshot::Look {
+                    videos: self.videos_dir.as_deref(),
+                    ui: Some(self.ui.host()),
+                },
             ) {
                 eprintln!("bug report not saved: {e:#}");
             }

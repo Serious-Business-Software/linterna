@@ -223,6 +223,17 @@ impl Host {
         let strings = Strings::of(self.catalog.as_ref(), &self.env);
         draw_settled(tree, Some(camera), self.theme(), &self.env, &strings, out)
     }
+
+    /// A host with this one's theme, strings and settings as they are now and nothing under way, for captures.
+    pub fn for_captures(&self) -> Host {
+        // Captures are settled, so the tick rate is never used.
+        Host::new(
+            self.theme().clone(),
+            self.catalog.clone(),
+            self.env.clone(),
+            60,
+        )
+    }
 }
 
 /// Appends the UI a capture draws (Fixed rule 18): `tree` laid out with a fresh view, settled, laid out again and

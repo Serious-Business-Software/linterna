@@ -47,6 +47,22 @@ fn capture_ctx(
     }
 }
 
+/// What a game's captures need besides its state: `linterna::Play` fills it from its own settings, and `None` or a
+/// folder of clips turns into one.
+#[derive(Clone, Copy, Default)]
+pub struct Look<'a> {
+    /// Clips read before the default folders ([`Screenshots::video_dir`]).
+    pub videos: Option<&'a Path>,
+    /// The theme and strings of the game's widgets ([`Screenshots::set_ui`]).
+    pub ui: Option<&'a ui::Host>,
+}
+
+impl<'a> From<Option<&'a Path>> for Look<'a> {
+    fn from(videos: Option<&'a Path>) -> Look<'a> {
+        Look { videos, ui: None }
+    }
+}
+
 /// A headless GPU kept open for any number of screenshots. Opening one takes a moment, so a test or example that
 /// takes several shots should keep one. It is rebuilt only when a game with its own shaders follows another game.
 pub struct Screenshots {
@@ -63,6 +79,8 @@ pub struct Screenshots {
     videos_dir: Option<PathBuf>,
     /// The frame cache and the set it serves.
     videos: Option<(&'static VideoSet, VideoCache)>,
+    /// What draws the widgets, or `None` for the default theme and no strings.
+    ui: Option<ui::Host>,
 }
 
 impl Screenshots {
@@ -77,6 +95,7 @@ impl Screenshots {
             fold: None,
             videos_dir: None,
             videos: None,
+            ui: None,
         })
     }
 
@@ -92,6 +111,7 @@ impl Screenshots {
             fold: None,
             videos_dir: None,
             videos: None,
+            ui: None,
         })
     }
 
@@ -114,6 +134,23 @@ impl Screenshots {
     pub fn video_dir(&mut self, path: impl Into<PathBuf>) {
         self.videos_dir = Some(path.into());
         self.videos = None;
+    }
+
+    /// Draws the game's widgets from now on with this host's theme, strings and settings, such as
+    /// `linterna::play::<MyGame>(config).ui_theme("ui-theme.json").ui_host()`. Without one a capture has the default theme
+    /// and no strings.
+    pub fn set_ui(&mut self, host: ui::Host) {
+        self.ui = Some(host);
+    }
+
+    /// Takes the clips folder and the widgets' look that `look` has.
+    pub(crate) fn dress(&mut self, look: Look<'_>) {
+        if let Some(videos) = look.videos {
+            self.video_dir(videos);
+        }
+        if let Some(ui) = look.ui {
+            self.set_ui(ui.for_captures());
+        }
     }
 
     /// The frame cache for `set`, kept while the set and the folder stay the same.
@@ -224,14 +261,16 @@ impl Screenshots {
         let (mut list, mut list_3d) = (game::DrawList::default(), game::d3::DrawList3d::new());
         draw(state, &mut list);
         G::draw_3d_with(state, ctx, &mut list_3d);
-        // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
-        ui::draw_capture_in(
-            &game::UiTree::of::<G>(state),
-            &G::view(state),
-            G::SCREEN,
-            self.setup::<G>().place(size).safe.into(),
-            &mut list,
-        );
+        // The widgets as every capture draws them: settled (UI contract, Fixed rule 18).
+        let (tree, view) = (game::UiTree::of::<G>(state), G::view(state));
+        let safe = self.setup::<G>().place(size).safe.into();
+        match &mut self.ui {
+            Some(host) => {
+                (host.env.screen, host.env.safe_area) = (G::SCREEN, safe);
+                host.draw_settled(&tree, &view, &mut list)
+            }
+            None => ui::draw_capture_in(&tree, &view, G::SCREEN, safe, &mut list),
+        };
         let mut plan = game::RenderPlan::default();
         G::render(state, &mut plan);
         let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));

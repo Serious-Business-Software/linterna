@@ -16528,3 +16528,14 @@ First failing test: `crates/runtime/tests/touch_controls_leave_menus_clear.rs` (
 Results: reproduced in the browser, where the stick and the buttons showed over a dialog; the phone apps drew them too. The new tests and the browser player's lint passed. No replay hash changes.
 
 Gate flags: none.
+
+### [HG-11] A game's captures can have its own theme
+Plan: `Screenshots::set_ui` takes the game's UI host, and what `Play` captures itself (clips, App Store and Google Play screenshots, F9 reports) uses the game's theme and strings. The clip, store and report functions that took a clips folder take a `Look`, which such a folder still turns into. The docs also say that a browser entry has `ui_theme`, and how a landscape game draws beside its frame on a wide phone.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/captures_wear_the_games_theme.rs` (does not compile on the parent: no `Look`).
+
+Results: reproduced for captures. Two reported gaps were not real: the browser player already takes a theme (`GameEntry::ui_theme`), which one guide page denied, and a landscape screen can already draw past 16:9 with `Screen::bleed` and `DrawCtx::window_view`. `game-capture` and the agent's `capture` still use the default theme, since they do not see the game's `Play`. All tests of `linterna` passed. Store screenshots and clips of a game with its own theme look different from now on. No replay hash changes.
+
+Gate flags: none.

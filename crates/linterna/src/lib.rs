@@ -64,7 +64,7 @@ pub mod bindings {
 /// several.
 #[cfg(feature = "window")]
 pub mod screenshot {
-    pub use runtime::screenshot::{RgbaImage, SIZE, Screenshots, save_png};
+    pub use runtime::screenshot::{Look, RgbaImage, SIZE, Screenshots, save_png};
 }
 
 /// The picture of a game with [`Game::ONE_BIT`](game::Game::ONE_BIT), as its handheld shows it, from its own tests or
@@ -114,23 +114,23 @@ impl ClipRequest {
         self.run_in::<G>(None)
     }
 
-    /// [`ClipRequest::run`] with the game's video clips read from `videos` before the default folders.
-    pub fn run_in<G: game::Game>(
+    /// [`ClipRequest::run`] with the game's `look`: its widgets' theme and strings, and a folder of its video clips.
+    pub fn run_in<'a, G: game::Game>(
         &self,
-        videos: Option<&std::path::Path>,
+        look: impl Into<screenshot::Look<'a>>,
     ) -> anyhow::Result<String> {
         let text = std::fs::read_to_string(&self.replay)?;
         let replay = game::replay::load_game_replay(&text)?;
         if self.png {
             let files =
-                runtime::clip::save_png_sequence_in::<G>(&replay, &self.spec, &self.out, videos)?;
+                runtime::clip::save_png_sequence_in::<G>(&replay, &self.spec, &self.out, look)?;
             Ok(format!(
                 "wrote {} frames to {}",
                 files.len(),
                 self.out.display()
             ))
         } else {
-            let frames = runtime::clip::save_gif_in::<G>(&replay, &self.spec, &self.out, videos)?;
+            let frames = runtime::clip::save_gif_in::<G>(&replay, &self.spec, &self.out, look)?;
             Ok(format!("wrote {frames} frames to {}", self.out.display()))
         }
     }
@@ -846,12 +846,12 @@ impl<G: game::Game> Play<G> {
         &self,
         out: &std::path::Path,
     ) -> anyhow::Result<Vec<std::path::PathBuf>> {
-        let videos = self.videos.as_deref();
+        let ui = self.ui_host();
         runtime::app_store::capture_in::<G>(
             || self.session(),
             &app_store::STORE_DISPLAYS,
             out,
-            videos,
+            self.look(&ui),
         )
     }
 
@@ -861,12 +861,12 @@ impl<G: game::Game> Play<G> {
         &self,
         out: &std::path::Path,
     ) -> anyhow::Result<Vec<std::path::PathBuf>> {
-        let videos = self.videos.as_deref();
+        let ui = self.ui_host();
         runtime::app_store::capture_in::<G>(
             || self.session(),
             &app_store::PLAY_STORE_DISPLAYS,
             out,
-            videos,
+            self.look(&ui),
         )
     }
 
@@ -897,6 +897,14 @@ impl<G: game::Game> Play<G> {
     pub fn ui_controls(mut self, controls: ui::UiControls) -> Self {
         self.ui_controls = controls;
         self
+    }
+
+    /// What this game's captures look like, with `ui` from [`Play::ui_host`].
+    fn look<'a>(&'a self, ui: &'a ui::Host) -> screenshot::Look<'a> {
+        screenshot::Look {
+            videos: self.videos.as_deref(),
+            ui: Some(ui),
+        }
     }
 
     /// The UI host `run` draws the widgets with: the theme, strings and controls set above, at 100% text in
@@ -947,7 +955,7 @@ impl<G: game::Game> Play<G> {
         }
         if let Some(json) = std::env::var_os(CLIP_ENV) {
             let request: ClipRequest = serde_json::from_str(&json.to_string_lossy())?;
-            println!("{}", request.run_in::<G>(self.videos.as_deref())?);
+            println!("{}", request.run_in::<G>(self.look(&self.ui_host()))?);
             return Ok(());
         }
         #[cfg(feature = "store")]
