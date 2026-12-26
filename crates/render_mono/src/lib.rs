@@ -14,6 +14,7 @@ mod frame;
 mod image;
 mod ink;
 mod place;
+mod plane;
 mod png;
 mod renderer;
 mod report;

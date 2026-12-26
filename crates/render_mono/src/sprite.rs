@@ -4,6 +4,7 @@ use crate::canvas::{Canvas, inside, put};
 use crate::image::Image;
 use crate::ink::{FULL, NONE, Tones, luma};
 use crate::place::FINE;
+use crate::plane::Plane;
 use crate::shape::{Point, rows_of, run_at};
 use game::{BlendMode, Rgba};
 
@@ -55,6 +56,11 @@ pub(crate) struct Stamp<'a> {
     pub blend: BlendMode,
 }
 
+/// The middle of pixel `i` of `count`, as a pixel of `size`.
+pub(crate) fn near(i: i32, count: i32, size: i32) -> i32 {
+    ((i64::from(i) * 2 + 1) * i64::from(size) / (i64::from(count) * 2)) as i32
+}
+
 impl Canvas {
     /// Draws one row of an image without greys at its own width, 32 pixels at a time. `black` and `white` say whether
     /// those come out white.
@@ -62,7 +68,7 @@ impl Canvas {
         &mut self,
         row: i32,
         [left, right]: [i32; 2],
-        stamp: &Stamp,
+        (stamp, planes): (&Stamp, &[Plane; 2]),
         [x, y]: [i32; 2],
         [black, white]: [bool; 2],
     ) {
@@ -72,13 +78,13 @@ impl Canvas {
         let line = self.frame.row_mut(row);
         for word in x0 / 32..=(x1 - 1) / 32 {
             let first = word * 32;
-            let bits = if stamp.flip[0] {
-                let bits = stamp.image.bits(x + right - first - 32, y);
-                bits.map(|b| b.map(u32::reverse_bits))
-            } else {
-                stamp.image.bits(x + first - left, y)
-            };
-            let [shows, light] = bits.unwrap_or([0; 2]);
+            let [shows, light] = planes.each_ref().map(|plane| {
+                if stamp.flip[0] {
+                    plane.run(x + right - first - 32, y).reverse_bits()
+                } else {
+                    plane.run(x + first - left, y)
+                }
+            });
             let all = |on: bool| if on { u32::MAX } else { 0 };
             let light = light & all(white) | !light & all(black);
             put(
@@ -98,10 +104,6 @@ impl Canvas {
         if w <= 0 || h <= 0 || from_w <= 0 || from_h <= 0 {
             return;
         }
-        // The middle of pixel `i` of `count`, as a pixel of `size`.
-        let near = |i: i32, count: i32, size: i32| {
-            ((i64::from(i) * 2 + 1) * i64::from(size) / (i64::from(count) * 2)) as i32
-        };
         let solid = stamp.shade.solid().filter(|_| w == from_w);
         for row in self.rows(top, bottom) {
             let line = if stamp.flip[1] {
@@ -110,8 +112,8 @@ impl Canvas {
                 row - top
             };
             let from_y = y + near(line, h, from_h);
-            if let (Some(solid), Some(_)) = (solid, stamp.image.bits(0, from_y)) {
-                self.bits(row, [left, right], stamp, [x, from_y], solid);
+            if let (Some(solid), Some(planes)) = (solid, stamp.image.bits()) {
+                self.bits(row, [left, right], (stamp, planes), [x, from_y], solid);
                 continue;
             }
             self.dots(row, left, right, stamp.blend, |at| {

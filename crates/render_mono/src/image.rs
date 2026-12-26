@@ -1,6 +1,7 @@
 //! A game's images, read from its atlas once and kept as small as they can be.
 
 use crate::ink::{FULL, NONE, luma};
+use crate::plane::Plane;
 use crate::png;
 use alloc::{collections::BTreeMap, vec, vec::Vec};
 use game::{Atlas, AtlasRect, Rgba, SpriteId};
@@ -12,8 +13,8 @@ pub(crate) struct Image {
 }
 
 enum Pixels {
-    /// Only black, white and clear: for each 32 pixels of a row, the ones that show and the ones that are white.
-    Bits(Vec<[u32; 2]>),
+    /// Only black, white and clear: the pixels that show, and the ones that are white.
+    Bits([Plane; 2]),
     /// Brightness and alpha.
     Greys(Vec<[u8; 2]>),
 }
@@ -26,65 +27,41 @@ impl Image {
             let pixels = Pixels::Greys(greys);
             return Image { size, pixels };
         }
-        let mut words = Vec::with_capacity(greys.len().div_ceil(32));
-        for run in greys
-            .chunks(size[0] as usize)
-            .flat_map(|row| row.chunks(32))
-        {
-            let mut word = [0; 2];
-            for (i, [light, alpha]) in run.iter().enumerate() {
-                let shows = u32::from(*alpha >= FULL) << (31 - i);
-                word[0] |= shows;
-                word[1] |= if *light >= FULL { shows } else { 0 };
+        let (mut shows, mut white) = (Plane::new(size), Plane::new(size));
+        let places = (0..size[1]).flat_map(|y| (0..size[0]).map(move |x| (x, y)));
+        for ((x, y), [light, alpha]) in places.zip(greys) {
+            if alpha >= FULL {
+                shows.set(x, y);
+                if light >= FULL {
+                    white.set(x, y);
+                }
             }
-            words.push(word);
         }
-        let pixels = Pixels::Bits(words);
+        let pixels = Pixels::Bits([shows, white]);
         Image { size, pixels }
     }
 
     /// The brightness and alpha of a pixel inside the image.
     pub fn at(&self, x: i32, y: i32) -> [u8; 2] {
-        let (x, y, w) = (x as usize, y as usize, self.size[0] as usize);
         match &self.pixels {
-            Pixels::Greys(greys) => greys[y * w + x],
-            Pixels::Bits(words) => {
-                let word = words[y * w.div_ceil(32) + x / 32];
-                [1, 0].map(|k| {
-                    if word[k] << (x % 32) >> 31 == 1 {
-                        255
-                    } else {
-                        0
-                    }
-                })
+            Pixels::Greys(greys) => greys[(y * self.size[0] + x) as usize],
+            Pixels::Bits([shows, white]) => {
+                [white, shows].map(|plane| if plane.at(x, y) { 255 } else { 0 })
             }
         }
     }
 
-    /// The pixels that show and the white ones, of the 32 from `x` on in row `y`, which may start before the image or
-    /// go past it. `None` for an image with greys.
-    pub fn bits(&self, x: i32, y: i32) -> Option<[u32; 2]> {
-        let Pixels::Bits(words) = &self.pixels else {
-            return None;
-        };
-        let wide = (self.size[0] + 31) / 32;
-        let word = |n: i32| {
-            let here = (0..wide)
-                .contains(&n)
-                .then(|| words[(y * wide + n) as usize]);
-            here.unwrap_or([0; 2])
-        };
-        let (n, off) = (x.div_euclid(32), x.rem_euclid(32));
-        if off == 0 {
-            return Some(word(n));
+    /// The pixels that show and the white ones, or `None` for an image with greys.
+    pub fn bits(&self) -> Option<&[Plane; 2]> {
+        match &self.pixels {
+            Pixels::Bits(planes) => Some(planes),
+            Pixels::Greys(_) => None,
         }
-        let (a, b) = (word(n), word(n + 1));
-        Some([0, 1].map(|k| a[k] << off | b[k] >> (32 - off)))
     }
 
     fn memory(&self) -> usize {
         match &self.pixels {
-            Pixels::Bits(words) => words.len() * 8,
+            Pixels::Bits(planes) => planes.iter().map(Plane::memory).sum(),
             Pixels::Greys(greys) => greys.len() * 2,
         }
     }
