@@ -15568,3 +15568,14 @@ First failing test: none, docs only.
 Results: one full run of PS-16's build with `LINTERNA_FRAME_RATE=120`: 119.9 to 120.0 frames a second in all nine sections, 1 dropped frame, the GPU's 99th percentile at most 7.7 ms of 8.3, and the phone cool throughout. The screen stayed on by itself (PS-16) and there was no pause as in PS-15. The table is in `docs/speed-test.md`. Not measured: battery, a hot phone, Low Power Mode, the lower levels on a phone, Android.
 
 Gate flags: none.
+
+### [PS-18] Fast-forward as fast on a hot phone
+Plan: a critically hot phone draws 30 frames a second, which gives a 60 tick game two ticks a frame, but `frame_tick_budget` runs at most `tick_scale` ticks a frame, so fast-forward at twice the speed ran at the normal speed. On a phone `frame_tick_budget_at` allows as many ticks as a frame at the drawn rate covers, times the scale. A stalled frame still runs one frame's worth. Computers and browsers keep `frame_tick_budget`.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/fast_forward_frame_rate.rs` (`frame_tick_budget_at` does not exist on the parent).
+
+Results: `cargo test -p runtime --test fast_forward_frame_rate --test sleep_controls_and_fast_forward` passed, the second file unchanged. Not run on a phone.
+
+Gate flags: none.

@@ -185,6 +185,17 @@ pub fn frame_tick_budget(due_ticks: u32, scale: u32) -> u32 {
     }
 }
 
+/// [`frame_tick_budget`] on a phone, which draws `hz` frames a second of a game that ticks `tick_rate` times. Fewer
+/// frames have more ticks each, so fast-forward goes as fast at 30 frames a second as at 60 or 120. A frame that
+/// stalled still catches up on no more than one frame's worth.
+pub fn frame_tick_budget_at(due_ticks: u32, scale: u32, tick_rate: u32, hz: u32) -> u32 {
+    if scale <= 1 {
+        return due_ticks;
+    }
+    let each_frame = tick_rate.div_ceil(hz.max(1)).max(1);
+    due_ticks.min(each_frame).saturating_mul(scale)
+}
+
 /// Builds a frame for the desktop or web player with the game's ambient light level.
 pub fn build_view_frame_with_ambient(
     view: &View,
@@ -486,7 +497,11 @@ impl<G: Game> GameRunner<G> {
         if self.touch.take_changed() {
             self.redraw_in_place();
         }
-        for _ in 0..frame_tick_budget(due, scale) {
+        let budget = match self.limits.hz() {
+            Some(hz) => frame_tick_budget_at(due, scale, G::TICK_RATE, hz),
+            None => frame_tick_budget(due, scale),
+        };
+        for _ in 0..budget {
             self.begin_tick();
             self.sync_cursor_grab();
             let state = self.live.session().state();
