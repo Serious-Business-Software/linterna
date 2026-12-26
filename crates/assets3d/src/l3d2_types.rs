@@ -8,56 +8,182 @@ pub const L3D2_DIR_ENTRY_LEN: usize = 32;
 pub const L3D2_FOOTER_LEN: usize = 32;
 pub const MAX_L3D2_CHUNKS: usize = 16;
 
-macro_rules! enum_u8 {
-    ($(#[$m:meta])* $name:ident, $label:literal { $($(#[$vm:meta])* $var:ident = $val:expr),+ $(,)? }) => {
-        #[repr(u8)]
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        $(#[$m])*
-        pub enum $name { $($(#[$vm])* $var = $val),+ }
-        impl $name {
-            pub const fn from_u8(v: u8) -> Result<Self, Asset3dError> {
-                match v { $($val => Ok(Self::$var),)+ _ => Err(Asset3dError::InvalidL3d($label)) }
-            }
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum L3d2Profile {
+    #[default]
+    Portable = 0,
+    DesktopBc = 1,
+    MobileEtc2 = 2,
+}
+impl L3d2Profile {
+    pub const fn from_u8(v: u8) -> Result<Self, Asset3dError> {
+        match v {
+            0 => Ok(Self::Portable),
+            1 => Ok(Self::DesktopBc),
+            2 => Ok(Self::MobileEtc2),
+            _ => Err(Asset3dError::InvalidL3d("profile")),
         }
-    };
-}
-macro_rules! vertices {
-    ($($name:ident => $($f:ident: $t:ty),+ ;)+) => {
-        $(
-            /// Packed vertex (`pos`/`uv*`: single-precision IEEE-754 words; `weights`: unorm16x4).
-            #[repr(C)]
-            #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
-            pub struct $name { $(pub $f: $t),+ }
-        )+
-    };
+    }
 }
 
-enum_u8!(#[derive(Default)] L3d2Profile, "profile" { #[default] Portable = 0, DesktopBc = 1, MobileEtc2 = 2 });
-enum_u8!(ChunkCodec, "codec" { Raw = 0, Deflate = 1 });
-enum_u8!(VertexFormatId, "vertex format" { Static32 = 0, StaticUv1_40 = 1, Skinned44 = 2, SkinnedUv1_52 = 3 });
-enum_u8!(IndexWidth, "index width" { U16 = 0, U32 = 1 });
-enum_u8!(TexFormat, "texture format" {
-    Rgba8Srgb = 0, Rgba8 = 1, Rg8 = 2, R8 = 3, Bc1Srgb = 4, Bc3Srgb = 5, Bc4 = 6, Bc5 = 7,
-    Etc2Rgb8Srgb = 8, Etc2Rgb8A1Srgb = 9, Etc2Rgba8Srgb = 10, EacR11 = 11, EacRg11 = 12,
-});
-enum_u8!(MipKind, "mip kind" { Color = 0, CutOut = 1, Linear = 2, Normal = 3 });
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChunkCodec {
+    Raw = 0,
+    Deflate = 1,
+}
+impl ChunkCodec {
+    pub const fn from_u8(v: u8) -> Result<Self, Asset3dError> {
+        match v {
+            0 => Ok(Self::Raw),
+            1 => Ok(Self::Deflate),
+            _ => Err(Asset3dError::InvalidL3d("codec")),
+        }
+    }
+}
 
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VertexFormatId {
+    Static32 = 0,
+    StaticUv1_40 = 1,
+    Skinned44 = 2,
+    SkinnedUv1_52 = 3,
+}
 impl VertexFormatId {
+    pub const fn from_u8(v: u8) -> Result<Self, Asset3dError> {
+        match v {
+            0 => Ok(Self::Static32),
+            1 => Ok(Self::StaticUv1_40),
+            2 => Ok(Self::Skinned44),
+            3 => Ok(Self::SkinnedUv1_52),
+            _ => Err(Asset3dError::InvalidL3d("vertex format")),
+        }
+    }
     pub const fn byte_stride(self) -> usize {
         [32, 40, 44, 52][self as usize]
     }
 }
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum IndexWidth {
+    U16 = 0,
+    U32 = 1,
+}
 impl IndexWidth {
+    pub const fn from_u8(v: u8) -> Result<Self, Asset3dError> {
+        match v {
+            0 => Ok(Self::U16),
+            1 => Ok(Self::U32),
+            _ => Err(Asset3dError::InvalidL3d("index width")),
+        }
+    }
     pub const fn byte_stride(self) -> usize {
         [2, 4][self as usize]
     }
 }
 
-vertices! {
-    L3dStaticVertex => pos: [u32; 3], qtangent: [i16; 4], color: [u8; 4], uv0: [u32; 2];
-    L3dStaticUv1Vertex => pos: [u32; 3], qtangent: [i16; 4], color: [u8; 4], uv0: [u32; 2], uv1: [u32; 2];
-    L3dSkinnedVertex => pos: [u32; 3], qtangent: [i16; 4], color: [u8; 4], uv0: [u32; 2], joints: [u8; 4], weights: [u16; 4];
-    L3dSkinnedUv1Vertex => pos: [u32; 3], qtangent: [i16; 4], color: [u8; 4], uv0: [u32; 2], uv1: [u32; 2], joints: [u8; 4], weights: [u16; 4];
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TexFormat {
+    Rgba8Srgb = 0,
+    Rgba8 = 1,
+    Rg8 = 2,
+    R8 = 3,
+    Bc1Srgb = 4,
+    Bc3Srgb = 5,
+    Bc4 = 6,
+    Bc5 = 7,
+    Etc2Rgb8Srgb = 8,
+    Etc2Rgb8A1Srgb = 9,
+    Etc2Rgba8Srgb = 10,
+    EacR11 = 11,
+    EacRg11 = 12,
+}
+impl TexFormat {
+    pub const fn from_u8(v: u8) -> Result<Self, Asset3dError> {
+        match v {
+            0 => Ok(Self::Rgba8Srgb),
+            1 => Ok(Self::Rgba8),
+            2 => Ok(Self::Rg8),
+            3 => Ok(Self::R8),
+            4 => Ok(Self::Bc1Srgb),
+            5 => Ok(Self::Bc3Srgb),
+            6 => Ok(Self::Bc4),
+            7 => Ok(Self::Bc5),
+            8 => Ok(Self::Etc2Rgb8Srgb),
+            9 => Ok(Self::Etc2Rgb8A1Srgb),
+            10 => Ok(Self::Etc2Rgba8Srgb),
+            11 => Ok(Self::EacR11),
+            12 => Ok(Self::EacRg11),
+            _ => Err(Asset3dError::InvalidL3d("texture format")),
+        }
+    }
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MipKind {
+    Color = 0,
+    CutOut = 1,
+    Linear = 2,
+    Normal = 3,
+}
+impl MipKind {
+    pub const fn from_u8(v: u8) -> Result<Self, Asset3dError> {
+        match v {
+            0 => Ok(Self::Color),
+            1 => Ok(Self::CutOut),
+            2 => Ok(Self::Linear),
+            3 => Ok(Self::Normal),
+            _ => Err(Asset3dError::InvalidL3d("mip kind")),
+        }
+    }
+}
+
+/// Static 32-byte vertex (`pos`/`uv0`: single-precision IEEE-754 words).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct L3dStaticVertex {
+    pub pos: [u32; 3],
+    pub qtangent: [i16; 4],
+    pub color: [u8; 4],
+    pub uv0: [u32; 2],
+}
+/// Static 40-byte vertex with secondary UV words.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct L3dStaticUv1Vertex {
+    pub pos: [u32; 3],
+    pub qtangent: [i16; 4],
+    pub color: [u8; 4],
+    pub uv0: [u32; 2],
+    pub uv1: [u32; 2],
+}
+/// Skinned 44-byte vertex (`weights`: normalized 16-bit unsigned lanes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct L3dSkinnedVertex {
+    pub pos: [u32; 3],
+    pub qtangent: [i16; 4],
+    pub color: [u8; 4],
+    pub uv0: [u32; 2],
+    pub joints: [u8; 4],
+    pub weights: [u16; 4],
+}
+/// Skinned 52-byte vertex with secondary UV words.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct L3dSkinnedUv1Vertex {
+    pub pos: [u32; 3],
+    pub qtangent: [i16; 4],
+    pub color: [u8; 4],
+    pub uv0: [u32; 2],
+    pub uv1: [u32; 2],
+    pub joints: [u8; 4],
+    pub weights: [u16; 4],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,6 +196,7 @@ pub struct L3d2Header {
     pub render_fingerprint: [u8; 32],
     pub sim_sha256: [u8; 32],
 }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChunkEntry {
     pub tag: [u8; 4],
@@ -81,6 +208,7 @@ pub struct ChunkEntry {
     pub raw_len: u32,
     pub crc32: u32,
 }
+
 #[derive(Clone, Copy, Debug)]
 pub struct L3d2ChunkSpec<'a> {
     pub tag: [u8; 4],

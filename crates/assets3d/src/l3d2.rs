@@ -72,13 +72,14 @@ pub fn write_l3d2_container(
         body.extend_from_slice(&stored);
     }
     let total = add(add(dir_end, body.len())?, L3D2_FOOTER_LEN)?;
+    let total_u32 = to_u32(total)?;
     let mut e = Enc(Vec::with_capacity(total));
     e.0.extend_from_slice(&L3D2_MAGIC);
     e.u16(L3D2_VERSION);
     e.u16(h.header_flags);
     e.0.extend_from_slice(&[h.profile as u8, chunks.len() as u8]);
     e.u16(0);
-    e.u32(to_u32(total)?);
+    e.u32(total_u32);
     for hash in [h.sim_fingerprint, h.render_fingerprint, sim_sha256] {
         e.0.extend_from_slice(&hash);
     }
