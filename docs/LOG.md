@@ -16148,3 +16148,14 @@ First failing test: `crates/handheld/tests/pretend_device.rs` (does not compile 
 Results: its 3 tests pass.
 
 Gate flags: none.
+
+### [PD-25] Running a game on a device
+Plan: `handheld::Runner` runs a one-bit game on any `Device`: one call for each refresh reads the player, runs the ticks due at 50 or 30 a second, draws, and shows only the rows that changed. Being put away gives the game a tick that says so, and the time away is dropped. What the game asks for and no handheld gives is logged once for each kind.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/running_a_game.rs` (does not compile on the parent: no `Runner`).
+
+Results: its 7 tests pass, one of them playing what the runner recorded again in a plain session with the same hash on every tick.
+
+Gate flags: none.
