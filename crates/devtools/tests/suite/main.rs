@@ -82,3 +82,5 @@ mod models3d_l3d2_cook;
 mod tex_encode_bcn;
 #[path = "../tex_encode_etc2.rs"]
 mod tex_encode_etc2;
+#[path = "../models3d_stage_profile.rs"]
+mod models3d_stage_profile;

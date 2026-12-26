@@ -6,8 +6,10 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+pub use crate::models3d_pack::ModelProfile;
 use crate::models3d_pack::{
-    ModelSpec, PackedModel, check_models, check_models_stale, pack_models, write_models,
+    ModelSpec, PackedModel, check_models, check_models_stale, pack_models_with_profile,
+    write_models,
 };
 use crate::skel_assets::{Built, SkeletonSpec, build, json_path, skeleton_table};
 pub use crate::video_assets::{Cue, Video, VideoBusSpec, VideoSpec, probe_videos, video_files};
@@ -457,6 +459,11 @@ pub fn uses_facade(dir: &Path) -> bool {
 /// Packs the images listed in `<dir>/assets.json`. Each page is cropped to the smallest power-of-two size that
 /// holds its frames and their padding.
 pub fn pack_game(dir: &Path) -> Result<Packed> {
+    pack_game_with_profile(dir, ModelProfile::Portable)
+}
+
+/// Packs the assets listed in `<dir>/assets.json`, cooking 3D models with `profile`.
+pub fn pack_game_with_profile(dir: &Path, profile: ModelProfile) -> Result<Packed> {
     let text = std::fs::read_to_string(dir.join("assets.json"))
         .with_context(|| format!("read {}/assets.json", dir.display()))?;
     let manifest = read_manifest(&text)?;
@@ -574,7 +581,7 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
         file_clips,
         skeletons,
         videos: probe_videos(dir, &manifest.videos)?,
-        models: pack_models(dir, &manifest.models)?,
+        models: pack_models_with_profile(dir, &manifest.models, profile.to_l3d2_profile())?,
         engine: if uses_facade(dir) {
             "linterna::game"
         } else {
@@ -736,7 +743,12 @@ pub fn write_game(dir: &Path, p: &Packed) -> Result<()> {
 /// The committed files under `dir` that differ from a fresh pack (pages by pixels, the table by text), or that
 /// should not exist.
 pub fn check_game(dir: &Path) -> Result<Vec<String>> {
-    let p = pack_game(dir)?;
+    check_game_with_profile(dir, ModelProfile::Portable)
+}
+
+/// The committed files under `dir` that differ from a fresh pack using `profile`.
+pub fn check_game_with_profile(dir: &Path, profile: ModelProfile) -> Result<Vec<String>> {
+    let p = pack_game_with_profile(dir, profile)?;
     let mut stale = Vec::new();
     for (i, page) in p.pages.iter().enumerate() {
         let path = page_path(dir, i);
@@ -841,15 +853,25 @@ pub fn select(root: &Path, which: Games) -> Result<Vec<PathBuf>> {
 
 /// `cargo xtask assets`: packs the games `which` names, or with `check` only reports stale ones. Returns success.
 pub fn run(root: &Path, which: Games, check: bool) -> Result<bool> {
+    run_with_profile(root, which, check, ModelProfile::Portable)
+}
+
+/// `cargo xtask assets` with an explicit `L3D2` model cook profile.
+pub fn run_with_profile(
+    root: &Path,
+    which: Games,
+    check: bool,
+    profile: ModelProfile,
+) -> Result<bool> {
     let mut ok = true;
     for dir in select(root, which)? {
         if check {
-            for path in check_game(&dir)? {
+            for path in check_game_with_profile(&dir, profile)? {
                 println!("stale: {path}");
                 ok = false;
             }
         } else {
-            let p = pack_game(&dir)?;
+            let p = pack_game_with_profile(&dir, profile)?;
             write_game(&dir, &p)?;
             for warning in p.skeletons.iter().flat_map(|b| &b.warnings) {
                 println!("warning: {warning}");

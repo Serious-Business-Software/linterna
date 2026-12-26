@@ -220,6 +220,9 @@ enum Command {
         /// Only report packed files that do not match their inputs (every game unless one is named); fail if any.
         #[arg(long)]
         check: bool,
+        /// L3D2 texture/cook profile for 3D models.
+        #[arg(long, value_enum, default_value = "portable")]
+        model_profile: xtask::assets::ModelProfile,
     },
     /// Encode every game's WAV sources (`crates/<game>/audio/source/*.wav`) to Ogg Vorbis in `audio/`.
     Audio {
@@ -457,10 +460,16 @@ fn main() -> anyhow::Result<ExitCode> {
                 true
             }
         }
-        Command::Assets { game, all, check } => xtask::assets::run(
+        Command::Assets {
+            game,
+            all,
+            check,
+            model_profile,
+        } => xtask::assets::run_with_profile(
             Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
             xtask::assets::choose(game.as_deref(), all, check)?,
             check,
+            model_profile,
         )?,
         Command::Audio { check } => xtask::audio::run(
             Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
