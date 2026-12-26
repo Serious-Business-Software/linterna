@@ -16615,3 +16615,14 @@ First failing test: `crates/build_linux/tests/deb.rs` (does not compile on the p
 Results: all tests of `build_linux` passed; clippy is clean. The Mac's `ar` and `tar` list and unpack a package, folders first. Not tested: `dpkg` itself, which this machine does not have.
 
 Gate flags: none.
+
+### [PP-L2] Linux releases as .deb, AppImage and Flatpak too
+Plan: `linux_formats` picks among `tar.gz` (still the only one unless asked), `deb`, `appimage` and `flatpak` (a manifest and its files, for `flatpak-builder`). An AppImage needs `linux_icon`: `appimagetool` refuses a menu entry whose icon is not there, and in pull request 18 that came out only after the whole build. Now it is a need before anything is built. The option `steam_app_id` is dropped: the `steam_appid.txt` it put into every package is for a developer's own machine, and Valve asks that it not be shipped. Names in the Flatpak build commands are quoted.
+
+Hypothesis: none.
+
+First failing test: `crates/build_linux/tests/linux_formats.rs` (fails on the parent: no `with_appimagetool`).
+
+Results: all tests of `build_linux` passed, with a pretend `appimagetool` that checks for the icon as the real one does; clippy is clean. Not tested: the real `appimagetool` and `flatpak-builder`, which are not on this machine, and a finished package on Linux.
+
+Gate flags: none.

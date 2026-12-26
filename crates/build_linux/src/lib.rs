@@ -4,17 +4,18 @@
 
 pub mod archive;
 pub mod deb;
+mod packages;
 pub mod sysroot;
 mod tools;
 
 pub use tools::Tools;
 
 use anyhow::{Context, Result, ensure};
-use archive::{TarEntry, write_tar_gz};
-use builders::{Artifact, Builder, GameInfo, Need, Release, Signing};
+use builders::{Artifact, Builder, GameInfo, Need, Release};
+use packages::PackageConfig;
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const TARGETS: [&str; 2] = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"];
 const DEFAULT_GLIBC: &str = "2.28";
@@ -23,12 +24,22 @@ const DEFAULT_GLIBC: &str = "2.28";
 #[derive(Clone, Debug, Default)]
 pub struct Linux {
     tools: Tools,
+    appimagetool: Option<PathBuf>,
 }
 
 impl Linux {
     /// Creates a Linux builder using the supplied `tools` (primarily for deterministic testing).
     pub fn with_tools(tools: Tools) -> Linux {
-        Linux { tools }
+        Linux {
+            tools,
+            appimagetool: None,
+        }
+    }
+
+    /// Overrides the `appimagetool` executable path used when `"appimage"` is in `linux_formats`.
+    pub fn with_appimagetool(mut self, path: impl Into<PathBuf>) -> Linux {
+        self.appimagetool = Some(path.into());
+        self
     }
 }
 
@@ -73,6 +84,10 @@ impl Builder for Linux {
             Ok(cfg) => cfg,
             Err(e) => return vec![Need::new(e.to_string(), "Fix it in Cargo.toml.")],
         };
+        let pkg = match PackageConfig::parse(game) {
+            Ok(pkg) => pkg,
+            Err(e) => return vec![Need::new(e.to_string(), "Fix it in Cargo.toml.")],
+        };
         let (mut needs, mut any_zig, mut any_native) = (Vec::new(), false, false);
         for target in &targets {
             needs.extend(self.tools.check_target(&game.root, target));
@@ -114,15 +129,20 @@ impl Builder for Linux {
                 }
             }
         }
+        if let Some(need) = pkg.appimage_need(self.appimagetool.as_deref()) {
+            needs.push(need);
+        }
         needs
     }
 
     fn prepare(&self, game: &GameInfo, _: &Release) -> Result<()> {
-        parse_config(game).map(|_| ())
+        parse_config(game)?;
+        PackageConfig::parse(game).map(|_| ())
     }
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
         let (targets, glibc, explicit) = parse_config(game)?;
+        let pkg = PackageConfig::parse(game)?;
         let video_root = game.dir.join("videos");
         let mut videos = Vec::new();
         for clip in devtools::assets::video_files_in(&game.dir)? {
@@ -131,7 +151,6 @@ impl Builder for Linux {
             videos.push((rel.to_string_lossy().replace('\\', "/"), bytes));
         }
         let mut artifacts = Vec::with_capacity(targets.len());
-        let entry = |path, bytes, mode| TarEntry { path, bytes, mode };
         let (name, version, build_num) = (game.name(), &release.version, release.build);
         for target in &targets {
             let zig = self.tools.use_zig_mode(target, explicit);
@@ -141,16 +160,10 @@ impl Builder for Linux {
             let stem = format!("{name}-{version}-{build_num}-linux-{arch}");
             let ver = serde_json::json!({"version": version, "build": build_num, "target": target});
             let ver_bytes = format!("{ver}\n").into_bytes();
-            let mut entries = vec![
-                entry(format!("{stem}/{}", game.package), bin, 0o755),
-                entry(format!("{stem}/version.json"), ver_bytes, 0o644),
-            ];
-            for (rel, bytes) in &videos {
-                entries.push(entry(format!("{stem}/videos/{rel}"), bytes.clone(), 0o644));
-            }
-            let filename = format!("{stem}.tar.gz");
-            write_tar_gz(&out.join(&filename), &entries)?;
-            artifacts.push(Artifact::new(filename, "tar.gz", Signing::NotNeeded));
+            let args = (target.as_str(), arch, glibc.as_str(), stem.as_str());
+            let data = (bin.as_slice(), ver_bytes.as_slice(), videos.as_slice());
+            let out_cfg = (self.appimagetool.as_deref(), out);
+            artifacts.extend(pkg.emit(game, release, args, data, out_cfg)?);
         }
         Ok(artifacts)
     }
