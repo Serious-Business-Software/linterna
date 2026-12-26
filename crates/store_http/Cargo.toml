@@ -1,0 +1,15 @@
+[package]
+name = "store_http"
+description = "A store for Linterna games sold as a direct download: a backend for any server that speaks the documented store protocol, on native targets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true

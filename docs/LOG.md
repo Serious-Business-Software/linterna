@@ -16571,3 +16571,14 @@ First failing test: `crates/build_web/tests/web_portals.rs` (does not compile on
 Results: all tests of `build_web` passed, with Node.js running the script against pretend sites; without Node.js those three tests print that they were skipped and check nothing. Clippy is clean. Not tested: the real scripts of Poki and CrazyGames, which need an account and a listed game.
 
 Gate flags: none.
+
+### [PP-S1] A store server is reached over HTTPS, or on this machine
+Plan: the new crate `store_http` begins with what decides where a player's token may go. An address must be `https://`; plain `http://` is taken only for `127.0.0.1`, `localhost` and `[::1]`, as in `cloud_http`, and stricter: nothing may follow a `[::1]` but a port. No address may have a user part, a query or a character an address cannot hold. Pull request 18 took `http://` to any host. The same check will guard the pages a checkout opens.
+
+Hypothesis: none.
+
+First failing test: `crates/store_http/tests/store_address.rs` (the crate does not exist on the parent). It refuses `localhost.example.com`, `127.0.0.1@evil.example`, `[::1].evil.example` and twelve more.
+
+Results: all tests of `store_http` passed; clippy is clean.
+
+Gate flags: `--allow-new-member store_http`.
