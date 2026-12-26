@@ -1,11 +1,13 @@
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
+use assets3d::l3d2_morph::{SparseMorphDelta, SparseMorphTarget};
 use assets3d::l3d2_types::{
     L3dSkinnedUv1Vertex, L3dSkinnedVertex, L3dStaticUv1Vertex, L3dStaticVertex, VertexFormatId,
 };
 use assets3d::material::MaterialAsset3d;
 use assets3d::model::ModelAsset3d;
+use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
 use game::d3::{AlphaMode3d, DrawItem3d, DrawList3d, Material3d, Mesh3dId, Shading3d};
 use render_core::frame3d::{DrawKind3d, Frame3d};
@@ -268,18 +270,27 @@ pub fn pack_l3d1_vertices(verts: &[L3dVertexWords], fmt: VertexFormatId) -> Vec<
     out
 }
 
+pub struct MorphBaseVertices {
+    pub pos: Vec<[f32; 3]>,
+    pub normal: Vec<[f32; 3]>,
+    pub tangent: Vec<[f32; 4]>,
+    pub base_bytes: Vec<u8>,
+}
+
 pub struct CachedSubmesh3d {
     pub vertex_buffer: Buffer,
     pub index_buffer: Buffer,
-    pub edge_buffer: Buffer,
+    pub index_format: wgpu::IndexFormat,
+    pub edge_buffer: Option<Buffer>,
+    pub vertex_count: u32,
     pub index_count: u32,
     pub edge_count: u32,
     pub vertex_format: VertexFormatId,
     pub material: Option<u16>,
     pub group: u8,
     pub bone_palette: Vec<u16>,
-    pub base_vertices: Vec<L3dVertexWords>,
-    pub morph_targets: Vec<assets3d::morph::MorphTargetAsset3d>,
+    pub morph_base: Option<MorphBaseVertices>,
+    pub morph_targets: Vec<SparseMorphTarget>,
 }
 
 pub struct CachedMaterial3d {
@@ -572,6 +583,11 @@ impl ModelCache3d {
         self.entries.get(&key).and_then(Option::as_ref)
     }
 
+    pub fn get_mut(&mut self, id: Mesh3dId) -> Option<&mut CachedModel3d> {
+        let key = (id.pack.blobs.as_ptr() as usize, id.index);
+        self.entries.get_mut(&key).and_then(Option::as_mut)
+    }
+
     pub fn ensure(
         &mut self,
         gpu: &Gpu,
@@ -592,12 +608,84 @@ impl ModelCache3d {
     }
 }
 
-fn gpu_buf(dev: &wgpu::Device, contents: &[u8], usage: Usages) -> Buffer {
+pub(super) fn gpu_buf(dev: &wgpu::Device, contents: &[u8], usage: Usages) -> Buffer {
     dev.create_buffer_init(&BufferInitDescriptor {
         label: Some("d3_model"),
         contents,
         usage,
     })
+}
+
+fn dense_to_sparse_morphs(targets: &[MorphTargetAsset3d], vcount: usize) -> Vec<SparseMorphTarget> {
+    const EPS: f32 = 1e-5;
+    let fin = |w: u32| {
+        let v = f32::from_bits(w);
+        if v.is_finite() { v } else { 0.0 }
+    };
+    let read = |arr: &[[u32; 3]], vi: usize| arr.get(vi).map_or([0.0; 3], |w| w.map(fin));
+    let scale_of = |arr: &[[u32; 3]]| {
+        let mut mx = [0.0f32; 3];
+        for words in arr.iter().take(vcount) {
+            for a in 0..3 {
+                mx[a] = mx[a].max(fin(words[a]).abs());
+            }
+        }
+        mx.map(|m| if m > EPS { m / 32767.0 } else { 0.0 })
+    };
+    let q3 = |v: [f32; 3], s: [f32; 3]| {
+        [0, 1, 2].map(|a| {
+            if s[a] == 0.0 {
+                0
+            } else {
+                (v[a] / s[a]).round().clamp(-32767.0, 32767.0) as i16
+            }
+        })
+    };
+    targets
+        .iter()
+        .map(|mt| {
+            let (ps, ns, ts) = (
+                scale_of(&mt.pos_deltas),
+                scale_of(&mt.normal_deltas),
+                scale_of(&mt.tangent_deltas),
+            );
+            let mut entries = Vec::new();
+            for vi in 0..vcount {
+                let (dp, dn, dt) = (
+                    read(&mt.pos_deltas, vi),
+                    read(&mt.normal_deltas, vi),
+                    read(&mt.tangent_deltas, vi),
+                );
+                if dp
+                    .into_iter()
+                    .chain(dn)
+                    .chain(dt)
+                    .any(|c| c.abs() > EPS)
+                {
+                    entries.push(SparseMorphDelta {
+                        vertex_index: vi as u32,
+                        dpos: q3(dp, ps),
+                        dnrm: (ns != [0.0; 3]).then(|| q3(dn, ns)),
+                        dtan: (ts != [0.0; 3]).then(|| q3(dt, ts)),
+                    });
+                }
+            }
+            let sw = |s: [f32; 3]| {
+                if entries.is_empty() {
+                    [0; 3]
+                } else {
+                    s.map(f32::to_bits)
+                }
+            };
+            SparseMorphTarget {
+                name: mt.name.clone(),
+                pos_scale: sw(ps),
+                nrm_scale: sw(ns),
+                tan_scale: sw(ts),
+                entries,
+            }
+        })
+        .collect()
 }
 
 fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedModel3d {
@@ -672,18 +760,36 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                 VertexFormatId::StaticUv1_40
             };
             let packed = pack_l3d1_vertices(&sm.vertices, vertex_format);
+            let morph_targets = dense_to_sparse_morphs(&sm.morph_targets, sm.vertices.len());
+            let morph_base = (!morph_targets.is_empty()).then(|| MorphBaseVertices {
+                pos: sm.vertices.iter().map(|v| v.pos.map(f32::from_bits)).collect(),
+                normal: sm
+                    .vertices
+                    .iter()
+                    .map(|v| v.normal.map(f32::from_bits))
+                    .collect(),
+                tangent: sm
+                    .vertices
+                    .iter()
+                    .map(|v| v.tangent.map(f32::from_bits))
+                    .collect(),
+                base_bytes: packed.clone(),
+            });
             CachedSubmesh3d {
                 vertex_buffer: gpu_buf(dev, &packed, Usages::VERTEX),
                 index_buffer: gpu_buf(dev, bytemuck::cast_slice(&sm.indices), Usages::INDEX),
-                edge_buffer: gpu_buf(dev, bytemuck::cast_slice(&edge_idx), Usages::INDEX),
+                index_format: wgpu::IndexFormat::Uint32,
+                // Keep L3D1 edge buffers eager for legacy d3_model_cache_upload parity.
+                edge_buffer: Some(gpu_buf(dev, bytemuck::cast_slice(&edge_idx), Usages::INDEX)),
+                vertex_count: sm.vertices.len() as u32,
                 index_count: sm.indices.len() as u32,
                 edge_count: edge_idx.len() as u32,
                 vertex_format,
                 material: sm.material,
                 group: sm.group,
                 bone_palette: sm.bone_palette.clone(),
-                base_vertices: sm.vertices.clone(),
-                morph_targets: sm.morph_targets.clone(),
+                morph_base,
+                morph_targets,
             }
         })
         .collect();
@@ -859,7 +965,10 @@ pub(super) fn draw_mesh_pass(
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
+    if sm.index_count == 0 {
+        return;
+    }
     pass.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
-    pass.set_index_buffer(sm.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+    pass.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
     pass.draw_indexed(0..sm.index_count, 0, 0..1);
 }

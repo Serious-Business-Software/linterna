@@ -439,9 +439,11 @@ impl Renderer3d {
                             [&ap.model_cull[fi], &ap.model_nocull[fi]][usize::from(dbl)],
                         );
                         p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                        p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
-                        p.set_index_buffer(sm.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                        p.draw_indexed(0..sm.index_count, 0, 0..1);
+                        if sm.index_count > 0 {
+                            p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
+                            p.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
+                            p.draw_indexed(0..sm.index_count, 0, 0..1);
+                        }
                     }
                 }
                 if let Some(sp) = &self.skin_pipes {
@@ -461,11 +463,15 @@ impl Renderer3d {
                     for &(di, mesh_id, si, _) in &m_jobs {
                         if let Some(cm) = self.model_cache.get(mesh_id) {
                             let sm = &cm.submeshes[si];
-                            p.set_pipeline(&ap.model_wire[sm.vertex_format as usize]);
-                            p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                            p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
-                            p.set_index_buffer(sm.edge_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                            p.draw_indexed(0..sm.edge_count, 0, 0..1);
+                            if let Some(eb) = sm.edge_buffer.as_ref()
+                                && sm.edge_count > 0
+                            {
+                                p.set_pipeline(&ap.model_wire[sm.vertex_format as usize]);
+                                p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
+                                p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
+                                p.set_index_buffer(eb.slice(..), wgpu::IndexFormat::Uint32);
+                                p.draw_indexed(0..sm.edge_count, 0, 0..1);
+                            }
                         }
                     }
                     if let Some(sp) = &self.skin_pipes {

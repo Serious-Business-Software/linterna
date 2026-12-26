@@ -1,10 +1,11 @@
 use super::models::{
-    CachedMaterial3d, MeshJob, ModelPipelines, compact_skin_vertex_layout, mesh_uniform,
-    pack_l3d1_vertices,
+    CachedMaterial3d, MeshJob, ModelPipelines, MorphBaseVertices, compact_skin_vertex_layout,
+    encode_qtangent_render, mesh_uniform,
 };
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
+use assets3d::l3d2_morph::SparseMorphTarget;
 use assets3d::l3d2_types::VertexFormatId;
 use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
@@ -121,6 +122,97 @@ fn add_delta(dst: &mut [u32], d: [u32; 3], w: f32) {
     for (p, dw) in dst.iter_mut().zip(d) {
         *p = (f32::from_bits(*p) + f32::from_bits(dw) * w).to_bits();
     }
+}
+
+/// Blends sparse quantized morph targets into packed compact vertex bytes,
+/// touching only `mt.entries` and re-encoding `qtangent` only for dirty vertices.
+pub fn blend_sparse_morphs(
+    base: &MorphBaseVertices,
+    stride: usize,
+    targets: &[SparseMorphTarget],
+    active: &[(u16, f32)],
+) -> Vec<u8> {
+    let mut out = base.base_bytes.clone();
+    let vcount = base.pos.len();
+    if vcount == 0
+        || stride < 20
+        || out.len() < vcount * stride
+        || base.normal.len() < vcount
+        || base.tangent.len() < vcount
+    {
+        return out;
+    }
+    let mut dirty_bits = Vec::new();
+    let mut frame_slot = Vec::new();
+    let mut dirty_list = Vec::new();
+    let mut dirty_frames: Vec<([f32; 3], [f32; 4])> = Vec::new();
+    for &(ti, weight) in active {
+        if !weight.is_finite() || weight.abs() <= 1e-6 {
+            continue;
+        }
+        let Some(mt) = targets.get(usize::from(ti)) else {
+            continue;
+        };
+        let (ps, ns, ts) = (
+            mt.pos_scale.map(f32::from_bits),
+            mt.nrm_scale.map(f32::from_bits),
+            mt.tan_scale.map(f32::from_bits),
+        );
+        let has_frame = ns != [0.0; 3] || ts != [0.0; 3];
+        if has_frame && dirty_bits.is_empty() {
+            dirty_bits.resize(vcount.div_ceil(64), 0u64);
+            frame_slot.resize(vcount, u32::MAX);
+        }
+        for d in &mt.entries {
+            let vi = d.vertex_index as usize;
+            if vi >= vcount {
+                continue;
+            }
+            let off = vi * stride;
+            for (a, &scale) in ps.iter().enumerate() {
+                let p_off = off + a * 4;
+                let cur = f32::from_le_bytes(out[p_off..p_off + 4].try_into().expect("4B pos"));
+                let next = cur + f32::from(d.dpos[a]) * scale * weight;
+                out[p_off..p_off + 4].copy_from_slice(&next.to_le_bytes());
+            }
+            if d.dnrm.is_some() || d.dtan.is_some() {
+                let (word, mask) = (vi / 64, 1u64 << (vi % 64));
+                let slot = if (dirty_bits[word] & mask) == 0 {
+                    dirty_bits[word] |= mask;
+                    let s = dirty_frames.len();
+                    dirty_list.push(vi);
+                    dirty_frames.push((base.normal[vi], base.tangent[vi]));
+                    frame_slot[vi] = s as u32;
+                    s
+                } else {
+                    frame_slot[vi] as usize
+                };
+                if let Some(dn) = d.dnrm {
+                    for a in 0..3 {
+                        dirty_frames[slot].0[a] += f32::from(dn[a]) * ns[a] * weight;
+                    }
+                }
+                if let Some(dt) = d.dtan {
+                    for a in 0..3 {
+                        dirty_frames[slot].1[a] += f32::from(dt[a]) * ts[a] * weight;
+                    }
+                }
+            }
+        }
+    }
+    for (slot, &vi) in dirty_list.iter().enumerate() {
+        let (mut n, t) = dirty_frames[slot];
+        let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if nl > 1e-6 {
+            n = [n[0] / nl, n[1] / nl, n[2] / nl];
+        }
+        let qt = encode_qtangent_render(n, t);
+        let q_off = vi * stride + 12;
+        for (a, c) in qt.into_iter().enumerate() {
+            out[q_off + a * 2..q_off + a * 2 + 2].copy_from_slice(&c.to_le_bytes());
+        }
+    }
+    out
 }
 
 pub type MorphKey = (u32, usize, u16, usize);
@@ -585,8 +677,12 @@ pub(super) fn ensure_morph_vb(
         mesh.index,
         si,
     );
+    let base = sm.morph_base.as_ref()?;
     let wbits: Vec<(u16, u32)> = active_m.iter().map(|&(i, w)| (i, w.to_bits())).collect();
-    let need = (sm.base_vertices.len() * sm.vertex_format.byte_stride()) as u64;
+    let need = base.base_bytes.len() as u64;
+    if need == 0 {
+        return None;
+    }
     let epoch = sp.morph_epoch;
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
         && e.weights == wbits
@@ -595,8 +691,12 @@ pub(super) fn ensure_morph_vb(
         e.last_used = epoch;
         return Some(key);
     }
-    let blended = blend_morph_vertices(&sm.base_vertices, &sm.morph_targets, active_m);
-    let bytes = pack_l3d1_vertices(&blended, sm.vertex_format);
+    let bytes = blend_sparse_morphs(
+        base,
+        sm.vertex_format.byte_stride(),
+        &sm.morph_targets,
+        active_m,
+    );
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
         && e.buf.size() >= bytes.len() as u64
     {
@@ -691,12 +791,18 @@ fn draw_skinned_geom(
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
-    pass.set_vertex_buffer(0, vb.slice(..));
-    let (ib, cnt) = if wire {
-        (&sm.edge_buffer, sm.edge_count)
+    let (ib, cnt, ifmt) = if wire {
+        let Some(eb) = sm.edge_buffer.as_ref() else {
+            return;
+        };
+        (eb, sm.edge_count, wgpu::IndexFormat::Uint32)
     } else {
-        (&sm.index_buffer, sm.index_count)
+        (&sm.index_buffer, sm.index_count, sm.index_format)
     };
-    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+    if cnt == 0 {
+        return;
+    }
+    pass.set_vertex_buffer(0, vb.slice(..));
+    pass.set_index_buffer(ib.slice(..), ifmt);
     pass.draw_indexed(0..cnt, 0, 0..1);
 }
