@@ -12,6 +12,9 @@ pub enum ScreenFit {
     Output,
     /// The drawable minus the device's insets, so the whole frame is safe.
     Safe,
+    /// The whole drawable, enlarged only by a whole number of times, so that pixel art keeps every pixel the same
+    /// square; what is left over is bars. A drawable smaller than the frame is as for `Output`.
+    Whole,
 }
 
 /// Where the frame sits in the region it is fitted into.
@@ -133,7 +136,7 @@ impl Screen {
         let [l, t, r, b] = insets.map(u64::from);
         let [fw, fh] = self.size.map(u64::from);
         let [rx, ry, rw, rh] = match self.fit {
-            ScreenFit::Output => [0, 0, dw, dh],
+            ScreenFit::Output | ScreenFit::Whole => [0, 0, dw, dh],
             ScreenFit::Safe => [
                 l.min(dw),
                 t.min(dh),
@@ -141,7 +144,10 @@ impl Screen {
                 dh.saturating_sub(t + b),
             ],
         };
-        let (bw, bh) = if rw * fh <= rh * fw {
+        let times = (rw / fw.max(1)).min(rh / fh.max(1));
+        let (bw, bh) = if self.fit == ScreenFit::Whole && times > 0 {
+            (fw * times, fh * times)
+        } else if rw * fh <= rh * fw {
             (rw, rw * fh / fw)
         } else {
             (rh * fw / fh, rh)
@@ -166,7 +172,7 @@ impl Screen {
         };
         let safe = match self.fit {
             ScreenFit::Safe => SafeArea::default(),
-            ScreenFit::Output => {
+            ScreenFit::Output | ScreenFit::Whole => {
                 let side = |covered: u64, from: u64, len: u64, virt: u64| {
                     let inside = covered.saturating_sub(from).min(len);
                     u16::try_from((inside * virt).div_ceil(len.max(1))).unwrap_or(u16::MAX)

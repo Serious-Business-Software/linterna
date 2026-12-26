@@ -16093,3 +16093,14 @@ First failing test: `crates/render/tests/video_sharp.rs` (does not compile on th
 Results: the video tests of `render` pass (14), the new one drawing the same board both ways on the GPU.
 
 Gate flags: none.
+
+### [PD-20] A screen that grows only by whole numbers
+Plan: `ScreenFit::Whole` fits the game's screen in a window by the largest whole number of times, centred, so pixel art keeps every pixel the same square. The pointer, the overlays and the safe area follow, since all of them use `Screen::place`. No existing screen changes. One-bit games use it in every window and image.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/screen_whole.rs` (does not compile on the parent: no `Whole`).
+
+Results: its 3 tests pass over 3,600 window sizes, with the other screen tests of `game`.
+
+Gate flags: none.

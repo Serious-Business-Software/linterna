@@ -192,6 +192,8 @@ mod save_slots;
 mod scene_transitions;
 #[path = "../screen_shake.rs"]
 mod screen_shake;
+#[path = "../screen_whole.rs"]
+mod screen_whole;
 #[path = "../screens_place_exactly.rs"]
 mod screens_place_exactly;
 #[path = "../serde_3d.rs"]
