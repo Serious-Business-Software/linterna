@@ -4,6 +4,7 @@ use crate::ink::{FULL, NONE, luma};
 use crate::plane::PAIR;
 use crate::png;
 use alloc::{collections::BTreeMap, vec, vec::Vec};
+use game::one_bit::BitPage;
 use game::{Atlas, AtlasRect, Rgba, SpriteId};
 
 /// One frame of a sprite.
@@ -15,6 +16,8 @@ pub(crate) struct Image {
 enum Pixels {
     /// Only black, white and clear: rows of [`Pair`](crate::plane::Pair)s.
     Bits(Vec<u8>),
+    /// The same from this place on in a page of the program.
+    Page(BitPage<'static>, [i32; 2]),
     /// Brightness and alpha.
     Greys(Vec<[u8; 2]>),
 }
@@ -44,25 +47,35 @@ impl Image {
         Image { size, pixels }
     }
 
+    /// A frame of a page, left where it is.
+    fn on(page: BitPage<'static>, r: AtlasRect) -> Option<Image> {
+        let pixels = Pixels::Page(page, [r.x, r.y].map(i32::from));
+        let size = [r.w, r.h].map(i32::from);
+        inside(&r, page.size()).then_some(Image { size, pixels })
+    }
+
     /// The brightness and alpha of a pixel inside the image.
     pub fn at(&self, x: i32, y: i32) -> [u8; 2] {
         match &self.pixels {
             Pixels::Greys(greys) => greys[(y * self.size[0] + x) as usize],
-            Pixels::Bits(_) => {
-                let row = self.bits(y).unwrap_or(&[]);
+            _ => {
+                let (row, first) = self.bits(y).unwrap_or((&[], 0));
+                let x = first + x;
                 let shows = (x / 32) as usize * PAIR + (x % 32 / 8) as usize;
                 [shows + 4, shows].map(|at| 255 * (row[at] >> (7 - x % 8) & 1))
             }
         }
     }
 
-    /// Row `y` of an image without greys.
-    pub fn bits(&self, y: i32) -> Option<&[u8]> {
+    /// Row `y` of an image without greys, and the place in it of the image's first pixel. What is before and after the
+    /// image may be another one.
+    pub fn bits(&self, y: i32) -> Option<(&[u8], i32)> {
         match &self.pixels {
             Pixels::Bits(bits) => {
                 let long = stride(self.size);
-                bits.get(y as usize * long..)?.get(..long)
+                Some((bits.get(y as usize * long..)?.get(..long)?, 0))
             }
+            Pixels::Page(page, [left, top]) => Some((page.row((top + y) as u32), *left)),
             Pixels::Greys(_) => None,
         }
     }
@@ -70,9 +83,15 @@ impl Image {
     fn memory(&self) -> usize {
         match &self.pixels {
             Pixels::Bits(bits) => bits.len(),
+            Pixels::Page(..) => 0,
             Pixels::Greys(greys) => greys.len() * 2,
         }
     }
+}
+
+/// Whether a frame is all on a page of this size.
+fn inside(r: &AtlasRect, [w, h]: [u32; 2]) -> bool {
+    u32::from(r.x) + u32::from(r.w) <= w && u32::from(r.y) + u32::from(r.h) <= h
 }
 
 /// The bytes of a row.
@@ -112,17 +131,25 @@ impl Images {
             .filter_map(|f| sprite.rect(f))
             .collect();
         wanted.retain(|r| !self.0.contains_key(&key(atlas, *r)));
-        while let Some(page) = wanted.first().map(|r| r.page) {
+        while let Some(on) = wanted.first().map(|r| r.page) {
+            let file = atlas.pages.get(usize::from(on)).copied().unwrap_or(&[]);
+            if BitPage::is(file) {
+                let page = BitPage::read(file);
+                for r in wanted.extract_if(.., |r| r.page == on) {
+                    self.0
+                        .insert(key(atlas, r), page.and_then(|page| Image::on(page, r)));
+                }
+                continue;
+            }
             let blank = |r: &AtlasRect| vec![[0; 2]; usize::from(r.w) * usize::from(r.h)];
             let mut found: Vec<(AtlasRect, Vec<[u8; 2]>)> = Vec::new();
             found.extend(
                 wanted
                     .iter()
-                    .filter(|r| r.page == page)
+                    .filter(|r| r.page == on)
                     .map(|r| (*r, blank(r))),
             );
-            wanted.retain(|r| r.page != page);
-            let file = atlas.pages.get(usize::from(page)).copied().unwrap_or(&[]);
+            wanted.retain(|r| r.page != on);
             let size = png::rows(file, |y, row, bytes| {
                 for (r, greys) in &mut found {
                     let line = y.wrapping_sub(u32::from(r.y)) as usize;
@@ -137,10 +164,8 @@ impl Images {
                 }
             });
             for (r, greys) in found {
-                let [w, h] = size.unwrap_or([0; 2]);
-                let on_page =
-                    u32::from(r.x) + u32::from(r.w) <= w && u32::from(r.y) + u32::from(r.h) <= h;
-                let image = on_page.then(|| Image::new([r.w, r.h].map(i32::from), greys));
+                let image = inside(&r, size.unwrap_or([0; 2]))
+                    .then(|| Image::new([r.w, r.h].map(i32::from), greys));
                 self.0.insert(key(atlas, r), image);
             }
         }

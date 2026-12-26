@@ -16276,3 +16276,14 @@ First failing test: `crates/render_mono/tests/enlarged_art_is_copied.rs` (fails 
 Results: it passes, with every older test of `render_mono`.
 
 Gate flags: none.
+
+### [PD-36] An atlas page can hold two bits a pixel
+Plan: `game::one_bit::BitPage` is an atlas page of black, white and clear pixels in the layout that `render_mono` draws from: a head of 16 bytes and eight bytes for every 32 pixels. It goes where a PNG goes in `Atlas::pages`. `render_mono` draws from it where it is, so it unpacks nothing and keeps nothing in memory. The renderers with colours read it as the same RGBA pixels. A page that is not all there is an image that cannot be read, as a broken PNG is.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/one_bit_pages_are_read_in_place.rs` (does not compile on the parent: no `BitPage`). `crates/render_core/tests/one_bit_pages_have_colours_too.rs` reads the pixels back with colours.
+
+Results: both pass.
+
+Gate flags: none.
