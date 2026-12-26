@@ -14,6 +14,7 @@ pub mod pace;
 pub mod pad;
 pub mod pretend;
 mod runner;
+pub mod sound;
 mod store;
 
 pub use device::{Buttons, CrankReading, Device, Files, RowSpans, keys};
