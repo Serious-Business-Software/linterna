@@ -16045,3 +16045,14 @@ First failing test: `crates/render_mono/tests/turned_sprites_and_meshes.rs` (its
 Results: its 5 tests pass: quarter turns pixel for pixel in both spaces, a flat mesh equal to the sprite, broken meshes, and a golden page, looked at.
 
 Gate flags: none.
+
+### [PD-15] Laying out text without new memory
+Plan: `game::text::layout_into` and `FontId::scaled_layout_into` lay out text into a `LayoutRoom` that is kept from one frame to the next, so a renderer that lays out the same score every frame takes no memory for it. `layout` and `scaled_layout` are the same code in a fresh room, and give what they gave.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/text_layout_room.rs` (does not compile on the parent: no `LayoutRoom`).
+
+Results: all tests of `game` pass, the two new ones comparing both ways over six texts, three sizes, three widths and three alignments.
+
+Gate flags: none.
