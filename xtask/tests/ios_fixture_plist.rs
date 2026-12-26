@@ -1,6 +1,6 @@
 //! The iOS app bundle's names and Info.plist (F-142, F-150, F-155, M-32), from `devtools::ios`, for a fixture game:
-//! the plist names the app and escapes text, a landscape game is landscape and full screen on phones and tablets,
-//! a portrait one upright, one window scene uses the engine's delegate, and bundle ids run the display name's words
+//! the plist names the app and escapes text, a game is landscape or upright on phones and may be resized, on tablets
+//! to any shape (resize and fold contract), one window scene uses the engine's delegate, and bundle ids run the display name's words
 //! together under the company prefix.
 
 use devtools::ios::{
@@ -17,6 +17,12 @@ fn plist(orientation: Orientation) -> String {
     }
     .to_xml_in(orientation)
 }
+
+const EVERY_WAY_ON_A_TABLET: &str = "<key>UISupportedInterfaceOrientations~ipad</key>\n    <array>\n        \
+     <string>UIInterfaceOrientationPortrait</string>\n        \
+     <string>UIInterfaceOrientationPortraitUpsideDown</string>\n        \
+     <string>UIInterfaceOrientationLandscapeLeft</string>\n        \
+     <string>UIInterfaceOrientationLandscapeRight</string>\n    </array>";
 
 #[test]
 fn the_plist_names_the_app_and_escapes_text() {
@@ -39,25 +45,19 @@ fn the_plist_names_the_app_and_escapes_text() {
 }
 
 #[test]
-fn a_landscape_app_is_landscape_and_full_screen_on_phones_and_tablets() {
+fn a_landscape_app_is_landscape_on_phones_and_any_shape_on_tablets() {
     let plist = plist(Orientation::Landscape);
-    for orientations in [
-        "UISupportedInterfaceOrientations",
-        "UISupportedInterfaceOrientations~ipad",
-    ] {
-        assert!(plist.contains(&format!(
-            "<key>{orientations}</key>\n    <array>\n        \
-             <string>UIInterfaceOrientationLandscapeLeft</string>\n        \
-             <string>UIInterfaceOrientationLandscapeRight</string>\n    </array>"
-        )));
-    }
-    assert!(!plist.contains("Portrait"));
+    assert!(plist.contains(
+        "<key>UISupportedInterfaceOrientations</key>\n    <array>\n        \
+         <string>UIInterfaceOrientationLandscapeLeft</string>\n        \
+         <string>UIInterfaceOrientationLandscapeRight</string>\n    </array>"
+    ));
+    assert!(plist.contains(EVERY_WAY_ON_A_TABLET));
     assert!(plist.contains(
         "<key>UIDeviceFamily</key>\n    <array>\n        <integer>1</integer>\n        <integer>2</integer>\n    </array>"
     ));
-    for flag in ["UIRequiresFullScreen", "UIStatusBarHidden"] {
-        assert!(plist.contains(&format!("<key>{flag}</key>\n    <true/>")));
-    }
+    assert!(plist.contains("<key>UIStatusBarHidden</key>\n    <true/>"));
+    assert!(!plist.contains("UIRequiresFullScreen"), "it may be resized");
     assert!(plist.contains("<key>UILaunchScreen</key>\n    <dict/>"));
     let default = IosPlist {
         name: "Coin & <Rush>",
@@ -70,18 +70,14 @@ fn a_landscape_app_is_landscape_and_full_screen_on_phones_and_tablets() {
 }
 
 #[test]
-fn a_portrait_app_is_upright_on_phones_and_both_ways_up_on_tablets() {
+fn a_portrait_app_is_upright_on_phones_and_any_shape_on_tablets() {
     let xml = plist(Orientation::Portrait);
     assert!(xml.contains(
         "<key>UISupportedInterfaceOrientations</key>\n    <array>\n        \
          <string>UIInterfaceOrientationPortrait</string>\n    </array>"
     ));
-    assert!(xml.contains(
-        "<key>UISupportedInterfaceOrientations~ipad</key>\n    <array>\n        \
-         <string>UIInterfaceOrientationPortrait</string>\n        \
-         <string>UIInterfaceOrientationPortraitUpsideDown</string>\n    </array>"
-    ));
-    assert!(!xml.contains("Landscape"));
+    assert!(xml.contains(EVERY_WAY_ON_A_TABLET));
+    assert!(!xml.contains("UIRequiresFullScreen"), "it may be resized");
 }
 
 #[test]

@@ -99,7 +99,13 @@ fn the_written_project_signs_through_an_xcconfig_with_no_team() {
     ] {
         assert!(yml.lines().any(|l| l == line), "missing {line:?} in\n{yml}");
     }
-    assert!(!yml.contains("Landscape"));
+    // Upright on a phone, and every way up on a tablet, whose window can have any shape.
+    let (phone, tablet) = yml
+        .split_once("        UISupportedInterfaceOrientations~ipad:")
+        .expect("both lists");
+    assert!(!phone.contains("Landscape"));
+    assert_eq!(tablet.matches("- UIInterfaceOrientation").count(), 4);
+    assert!(!yml.contains("UIRequiresFullScreen"));
     assert!(!yml.contains("DEVELOPMENT_TEAM"), "{yml}");
     let base = read(&dir, "Config/Base.xcconfig");
     let lines: Vec<&str> = base.lines().filter(|l| !l.starts_with("//")).collect();

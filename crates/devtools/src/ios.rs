@@ -62,6 +62,12 @@ const LANDSCAPE: [&str; 2] = [
     "UIInterfaceOrientationLandscapeLeft",
     "UIInterfaceOrientationLandscapeRight",
 ];
+const ALL: [&str; 4] = [
+    "UIInterfaceOrientationPortrait",
+    "UIInterfaceOrientationPortraitUpsideDown",
+    "UIInterfaceOrientationLandscapeLeft",
+    "UIInterfaceOrientationLandscapeRight",
+];
 
 /// Which way up a game is played (M-32), from `orientation` under `[package.metadata.linterna]` in its manifest:
 /// `"landscape"` (the default) or `"portrait"`. It must match the game's `Game::ORIENTATION`, which the runner locks
@@ -74,17 +80,13 @@ pub enum Orientation {
 }
 
 impl Orientation {
-    /// The Info.plist orientations for an iPhone and for an iPad (an iPhone is never upside down).
+    /// The Info.plist orientations for an iPhone and for an iPad (an iPhone is never upside down). An iPad's app lists
+    /// all four, because its window can have any shape beside another app's. UIKit does not ask such an app which
+    /// orientations it supports, so there the runner's own request does nothing and the game turns with the iPad.
     pub fn plist_values(self) -> [&'static [&'static str]; 2] {
         match self {
-            Self::Landscape => [&LANDSCAPE, &LANDSCAPE],
-            Self::Portrait => [
-                &["UIInterfaceOrientationPortrait"],
-                &[
-                    "UIInterfaceOrientationPortrait",
-                    "UIInterfaceOrientationPortraitUpsideDown",
-                ],
-            ],
+            Self::Landscape => [&LANDSCAPE, &ALL],
+            Self::Portrait => [&["UIInterfaceOrientationPortrait"], &ALL],
         }
     }
 
@@ -259,8 +261,8 @@ impl IosTarget {
     }
 }
 
-/// The Info.plist of an iOS game: landscape only (or the orientation given to `to_xml_in`), full screen, iPhone and
-/// iPad.
+/// The Info.plist of an iOS game: landscape (or the orientation given to `to_xml_in`) on an iPhone, any shape on an
+/// iPad, and resized when the system wants to.
 pub struct IosPlist<'a> {
     pub name: &'a str,
     pub identifier: &'a str,
@@ -328,7 +330,6 @@ impl IosPlist<'_> {
         xml.push_str(
             "    <key>UIDeviceFamily</key>\n    <array>\n        <integer>1</integer>\n        \
              <integer>2</integer>\n    </array>\n\
-             \x20   <key>UIRequiresFullScreen</key>\n    <true/>\n\
              \x20   <key>UIStatusBarHidden</key>\n    <true/>\n\
              \x20   <key>UILaunchScreen</key>\n    <dict/>\n",
         );

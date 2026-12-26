@@ -15293,3 +15293,14 @@ First failing test: `crates/web/tests/web_window_change.rs` (it does not compile
 Results: `cargo test -p web` passed with 4 new tests. In a desktop browser with Pong and simulated touches, a stick held while its canvas went from wide to upright sprang back, did not follow the finger any more, and the paused game was drawn again in its new place at once. The half turn was not tried: a desktop browser has no insets.
 
 Gate flags: none.
+
+### [RD-5] An iOS game may be resized
+Plan: the generated Xcode project and the app bundle of `cargo xtask ios` no longer set `UIRequiresFullScreen`, which iOS 27 ignores for resizing, and list all four orientations for an iPad, whose window can have any shape. An iPhone keeps the game's own. UIKit does not ask an app that lists all four which orientations it supports, so on an iPad `Game::ORIENTATION` does nothing and the game turns with the iPad. A project written before keeps its key until it is generated again.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/ios_fixture_plist.rs` and `xtask/tests/ios_fixture_project.rs`, whose old assertions required the key and the locked iPad lists; the new ones fail on the parent.
+
+Results: `cargo test -p xtask ios_` passed 23 tests and `cargo test -p devtools ios_` passed 10.
+
+Gate flags: `--allow-protected-edits xtask/tests/ios_fixture_plist.rs --allow-protected-edits xtask/tests/ios_fixture_project.rs`.

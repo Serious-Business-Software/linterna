@@ -56,7 +56,6 @@ targets:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Default
                 UISceneDelegateClassName: LinternaSceneDelegate
-        UIRequiresFullScreen: true
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations:
 {PHONE_ORIENTATIONS}        UISupportedInterfaceOrientations~ipad:
