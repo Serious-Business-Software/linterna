@@ -233,15 +233,19 @@ pub mod store {
     }
 
     /// The store of the device `G` runs on: the App Store in an app whose Xcode project has the `LinternaServices`
-    /// framework (iPhone, iPad and Mac). Without it, an iPhone or iPad has no store, and a desktop gets the pretend
-    /// store in a debug build, keeping its player in `G`'s data folder ([`crate::data_dir`]), and none in a release
-    /// build.
+    /// framework (iPhone, iPad and Mac), and Google Play in an Android app whose project has `LinternaStore.kt`.
+    /// Without them, a phone or tablet has no store, and a desktop gets the pretend store in a debug build, keeping
+    /// its player in `G`'s data folder ([`crate::data_dir`]), and none in a release build.
     #[cfg(all(feature = "window", feature = "store"))]
     pub fn on_device<G: game::Game>() -> Box<dyn StoreBackend> {
         if let Some(app_store) = apple_services::app_store() {
             return Box::new(app_store);
         }
-        if cfg!(target_os = "ios") {
+        #[cfg(target_os = "android")]
+        if let Some(play) = crate::android_native::services::link("google-play") {
+            return Box::new(bridge::BridgeStore::with_catalog(play));
+        }
+        if cfg!(any(target_os = "ios", target_os = "android")) {
             return Box::new(NoStore);
         }
         let folder = crate::data_dir(G::NAME).map(|dir| dir.join("saves"));

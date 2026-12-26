@@ -15807,3 +15807,14 @@ First failing test: `crates/devtools/tests/android_store.rs` (does not compile o
 Results: the Android tests of `devtools` (11) passed and clippy is clean. The Android and iOS projects of a game with no services, written by this version and by the one before the Game Center step, are the same byte for byte. Not tested: the Kotlin was not compiled and no purchase was made, since the Android libraries, Gradle and a Kotlin compiler are not on this Mac and Play Console holds no app for it.
 
 Gate flags: none.
+
+### [GS-18] Android apps sell through Google Play
+Plan: `linterna::store::on_device` is Google Play in an Android app whose project has the store's Kotlin file, and otherwise a phone has no store: an Android debug build no longer opens the pretend store, as an iPhone's never did. `android_native::services` asks the activity whether it has the service, sends it messages, and keeps what comes back, from any thread, in a `services::Mail` until the next tick. An activity made without the hooks says no, and nothing else of the game changes.
+
+Hypothesis: none.
+
+First failing test: `crates/services/tests/mail.rs` (does not compile on the parent: no `Mail`).
+
+Results: all tests of `services` passed; clippy is clean on it and on `linterna`, and on `android_native` and `linterna` for `aarch64-linux-android` with NDK 27.2. Not tested: a message between Kotlin and Rust on a phone or an emulator.
+
+Gate flags: `--allow-protected-edits crates/android_native/Cargo.toml` (a new path dependency on `services`).
