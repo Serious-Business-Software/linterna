@@ -1,5 +1,7 @@
+use crate::outbox::Outbox;
 use crate::{Listing, Page, Player, Row, SocialBackend, SocialRequest};
-use game::progress::ScoreTable;
+use game::progress::{Achievement, Report, ScoreTable};
+use game::save::SaveStore;
 use game::social::{self, Asked, List, Screen, SocialOutcome};
 use game::{Event, Signal, SignalKind};
 use services::{Service, Sheet};
@@ -14,7 +16,8 @@ const START_MS: u64 = 10_000;
 /// How many rows of a list are kept.
 const ROWS: usize = 25;
 
-/// The service named `social`: it answers a game's `Social` from a [`SocialBackend`].
+/// The service named `social`: it answers a game's `Social` from a [`SocialBackend`], and sends on what the player
+/// earned.
 pub struct SocialService {
     tables: &'static [ScoreTable],
     backend: Box<dyn SocialBackend>,
@@ -29,6 +32,7 @@ pub struct SocialService {
     /// State as the game last heard it, so only a change is said.
     said: BTreeMap<SignalKind, i64>,
     results: VecDeque<Signal>,
+    outbox: Option<Outbox>,
     problems: Vec<String>,
     logged: BTreeSet<String>,
 }
@@ -61,9 +65,23 @@ impl SocialService {
             lists: 0,
             said: BTreeMap::new(),
             results: VecDeque::new(),
+            outbox: None,
             problems: Vec::new(),
             logged: BTreeSet::new(),
         }
+    }
+
+    /// The same service, sending on the `achievements` and scores `game` reports. What each player earned is kept in
+    /// `slots`, where the device's own record is too, until their platform has it.
+    pub fn sending(
+        mut self,
+        game: &str,
+        achievements: &'static [Achievement],
+        slots: impl SaveStore + Send + 'static,
+    ) -> SocialService {
+        let slots = Box::new(slots);
+        self.outbox = Some(Outbox::new(game, achievements, self.tables, slots));
+        self
     }
 
     /// The state the game should have heard, the status last.
@@ -173,13 +191,24 @@ impl Service for SocialService {
         }
     }
 
+    fn report(&mut self, report: Report, now_ms: u64) {
+        if let Some(outbox) = &mut self.outbox {
+            outbox.report(report, now_ms);
+        }
+    }
+
     fn poll(&mut self, now_ms: u64) -> Option<Signal> {
         if self.reach == Reach::New {
             self.reach = Reach::Asked(now_ms);
             self.backend.begin(SocialRequest::Start);
         }
-        self.listen();
+        self.listen(now_ms);
         self.clock(now_ms);
+        if let Some(outbox) = &mut self.outbox
+            && let Some(send) = outbox.next(self.player.as_ref(), now_ms)
+        {
+            self.backend.begin(send);
+        }
         let first = self.said.is_empty().then_some((social::STATUS, 0));
         for (kind, value) in first.into_iter().chain(self.state()) {
             if self.said.insert(kind, value) != Some(value) {
@@ -190,6 +219,7 @@ impl Service for SocialService {
     }
 
     fn resumed(&mut self, _: u64) {
+        self.outbox.iter_mut().for_each(Outbox::ask_again);
         if self.reach != Reach::New {
             self.backend.begin(SocialRequest::Start);
         }
@@ -204,6 +234,11 @@ impl Service for SocialService {
     }
 
     fn problems(&mut self) -> Vec<String> {
+        for problem in self.outbox.iter_mut().flat_map(Outbox::problems) {
+            if self.logged.insert(problem.clone()) {
+                self.problems.push(problem);
+            }
+        }
         std::mem::take(&mut self.problems)
     }
 

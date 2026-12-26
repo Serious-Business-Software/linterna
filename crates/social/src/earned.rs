@@ -25,6 +25,21 @@ pub enum Unsent {
     },
 }
 
+impl Unsent {
+    /// Which achievement or table it is about, whatever its value.
+    pub(crate) fn name(&self) -> String {
+        match self {
+            Unsent::Achievement { id, .. } => format!("achievement {id}"),
+            Unsent::Score { table, .. } => format!("table {table}"),
+        }
+    }
+
+    /// False for an achievement on its way.
+    pub(crate) fn finished(&self) -> bool {
+        !matches!(self, Unsent::Achievement { done: false, .. })
+    }
+}
+
 /// What each player on this device has earned, and how much of it their platform has taken. It is kept in a slot of
 /// its own, so that nothing earned offline is lost and no player gets what another one earned.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

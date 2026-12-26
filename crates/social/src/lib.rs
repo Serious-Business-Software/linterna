@@ -5,6 +5,7 @@
 //! such as Game Center.
 
 mod earned;
+mod outbox;
 mod service;
 
 pub use earned::{Earned, Unsent};

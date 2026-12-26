@@ -15708,3 +15708,14 @@ First failing test: `crates/social/tests/service.rs` (it does not compile on the
 Results: `cargo test -p social` passed 27 tests, 11 of them new. The service passes `services::conformance` with no platform, a silent one and one with a player.
 
 Gate flags: none.
+
+### [GS-9] The social service sends what was earned
+Plan: `SocialService::sending` sends on what a game reports: one thing at a time and each in turn, again until the platform has it, waiting longer each time, and never for anybody but the player who earned it. When the platform can no longer say who is there, what is earned waits for its next answer. Progress on the way goes out at most every ten seconds for each achievement.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/sending.rs` (it does not compile on the parent, E0599: no `SocialService::sending`).
+
+Results: `cargo test -p social` passed 38 tests, 11 of them new: offline and restarts, a lost and a late answer, a refusal, a change of player while something is under way, a return to the foreground, a guest, a platform that can no longer say who is there, a full disk, and no name or id in the file or the log.
+
+Gate flags: none.

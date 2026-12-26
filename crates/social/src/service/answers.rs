@@ -1,21 +1,22 @@
 use super::{ROWS, Reach, SocialService};
 use crate::SocialAnswer;
+use crate::outbox::Outbox;
 use game::social::{Asked, SocialOutcome};
 
 impl SocialService {
     /// Takes in every answer that has arrived.
-    pub(super) fn listen(&mut self) {
+    pub(super) fn listen(&mut self, now_ms: u64) {
         while let Some(answer) = self.backend.poll() {
             // One that says so without end is heard once a tick.
             let gone = matches!(answer, SocialAnswer::Unavailable(_));
-            self.hear(answer);
+            self.hear(answer, now_ms);
             if gone {
                 break;
             }
         }
     }
 
-    fn hear(&mut self, answer: SocialAnswer) {
+    fn hear(&mut self, answer: SocialAnswer, now_ms: u64) {
         match answer {
             SocialAnswer::Player(player) => {
                 self.reach = Reach::Known;
@@ -24,12 +25,22 @@ impl SocialService {
                     self.drop_list();
                 }
                 self.player = player;
+                if let Some(outbox) = &mut self.outbox {
+                    outbox.player_is(self.player.as_ref(), now_ms);
+                }
             }
             SocialAnswer::Guest => {
                 (self.reach, self.player) = (Reach::Known, None);
                 self.drop_list();
+                if let Some(outbox) = &mut self.outbox {
+                    outbox.guest(now_ms);
+                }
             }
-            SocialAnswer::Sent { .. } => {}
+            SocialAnswer::Sent { ticket, delivery } => {
+                if let Some(outbox) = &mut self.outbox {
+                    outbox.delivered(ticket, delivery, now_ms);
+                }
+            }
             SocialAnswer::Listed { ticket, rows } => {
                 let outcome = rows.as_ref().err().copied();
                 let outcome = outcome.unwrap_or(SocialOutcome::Done);
@@ -42,6 +53,9 @@ impl SocialService {
                 self.ended(asked, outcome);
             }
             SocialAnswer::Unavailable(why) => {
+                if self.reach != Reach::Unavailable {
+                    self.outbox.iter_mut().for_each(Outbox::ask_again);
+                }
                 self.reach = Reach::Unavailable;
                 (self.player, self.covered) = (None, false);
                 self.rows.clear();
