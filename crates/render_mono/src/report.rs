@@ -15,16 +15,28 @@ pub enum Kind {
     Target,
     /// A video frame.
     Video,
+    /// Light below full from `Game::ambient`.
+    Ambient,
+    /// A render plan: cameras, targets, passes over the picture.
+    Plan,
+    /// Anything in three dimensions.
+    Solid,
+    /// Widgets from `Game::ui`.
+    Widget,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 10] = [
         Kind::Image,
         Kind::Text,
         Kind::Light,
         Kind::Material,
         Kind::Target,
         Kind::Video,
+        Kind::Ambient,
+        Kind::Plan,
+        Kind::Solid,
+        Kind::Widget,
     ];
 
     /// What a person is told.
@@ -38,6 +50,14 @@ impl Kind {
             }
             Kind::Target => "render targets are left out of a one-bit picture",
             Kind::Video => "video is left out of a one-bit picture",
+            Kind::Ambient => "a one-bit picture is always drawn in full light",
+            Kind::Plan => {
+                "the render plan (cameras, targets and passes) is left out of a one-bit picture"
+            }
+            Kind::Solid => "3D is left out of a one-bit picture",
+            Kind::Widget => {
+                "widgets are left out of a one-bit picture; draw the menu in `Game::draw`"
+            }
         }
     }
 }
