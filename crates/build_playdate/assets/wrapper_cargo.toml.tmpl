@@ -1,0 +1,16 @@
+# The Playdate build of {PACKAGE}, written by `cargo xtask release`; a release writes it again.
+[package]
+name = "{PACKAGE}_playdate"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+{GAME}
+{PLAYDATE}
+
+# A crate of its own, so the game's repository does not have to list it.
+[workspace]
