@@ -16280,3 +16280,14 @@ First failing test: `crates/render_mono/tests/one_bit_pages_are_read_in_place.rs
 Results: both pass.
 
 Gate flags: none.
+
+### [PD-37] The packer writes two bits a pixel for a handheld
+Plan: `cargo xtask assets` writes an atlas page of only black, white and clear pixels as `packed/page-N.bits` when the game depends on `handheld`, and as a PNG in every other case. `--check` compares it, a page that changes its form leaves no old file, and hot reload watches both. Drop Line's art had greys in two images, the sand and a glint on the jellyfish: their patterns are now in the art, so its one page is `.bits`.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/assets_one_bit_pages.rs` (fails on the parent: the page is a PNG).
+
+Results: it passes. The tour's pictures differ in at most 10 pixels, all of them in the glint of a jellyfish that swims to the left, whose pattern is now mirrored with it. I looked at them and took the four new numbers in `crates/dropline/tests/pictures.rs`. The floor of the sea is the same to the pixel.
+
+Gate flags: `--allow-protected-edits crates/dropline/tests/pictures.rs`, for those four numbers.

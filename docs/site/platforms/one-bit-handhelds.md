@@ -48,6 +48,7 @@ Draw with sprites, shapes, text and meshes as usual. One unit of `Space::Screen`
 - Give a sprite a white edge when it is black, or a black edge when it is white, so it reads on any pattern.
 - Text is sharpest at 12, 16, 20 and 24 pixels and at the larger sizes the default font is packed at. Other sizes work and look rougher.
 - Sprites whose pixels are all pure black, pure white or fully clear are the smallest in memory and the fastest to draw.
+- `cargo xtask assets` writes an atlas page of nothing but such pixels as `packed/page-N.bits`, two bits a pixel, when the game depends on `handheld`. The renderer draws from it where it is in the program, so nothing is unpacked and it takes no working memory. One grey pixel makes the whole page a PNG, which a small processor takes seconds to unpack, so draw the patterns into the art. A game with its own packer makes the same file with `game::one_bit::BitPage::pack`, and puts it in `Atlas::pages` where the PNG was.
 - Lights, materials and shaders, render targets, video, 3D and widgets are not drawn. The window prints a line the first time a game uses one, and a capture says so too. The engine's `Shell` menus are made for the landscape screen, so draw your own title and pause.
 
 ## Look at it and test it
