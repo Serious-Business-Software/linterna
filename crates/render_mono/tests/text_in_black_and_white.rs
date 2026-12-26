@@ -221,9 +221,13 @@ fn a_fallback_draws_what_the_first_font_lacks_and_broken_fonts_are_named() {
 }
 
 #[test]
-fn the_default_font_is_kept_at_one_bit_a_pixel() {
+fn a_font_is_kept_at_one_bit_a_pixel() {
+    static OWN: FontAsset = FontAsset::new(
+        game::text::DEFAULT_FONT_JSON,
+        game::text::DEFAULT_FONT_ATLAS,
+    );
     let mut renderer = Renderer::new([200, 32], OneBit::PATTERN);
-    renderer.warm_font(FontId::DEFAULT);
+    renderer.warm_font(FontId::new(&OWN));
     draw(&mut renderer, &DrawList::default());
     assert_eq!(renderer.report().memory, 1024 / 8 * 706);
 }
