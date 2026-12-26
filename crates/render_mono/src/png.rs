@@ -1,6 +1,6 @@
 //! Reading a PNG a row at a time, so a page of images never has to fit in memory whole.
 
-use alloc::{vec, vec::Vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{DataFormat, MZFlush};
 
@@ -13,55 +13,79 @@ fn chunk<'a>(rest: &mut &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
     Some((&head[4..], data))
 }
 
-/// Calls `row` with the number and the bytes of each row of a PNG of 8 bits a channel that is not interlaced, from the
-/// top: with grey, grey and alpha, red, green and blue, or all four, by the bytes a pixel takes. Returns the size, or
-/// `None` for any other picture and for a broken one, whose first rows may have been given.
-pub(crate) fn rows(file: &[u8], mut row: impl FnMut(u32, &[u8], usize)) -> Option<[u32; 2]> {
-    let mut rest = file.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
-    let (kind, head) = chunk(&mut rest)?;
-    if kind != b"IHDR" || head.len() != 13 {
-        return None;
-    }
-    let side = |at: usize| Some(u32::from_be_bytes(head[at..at + 4].try_into().ok()?));
-    let (w, h) = (side(0)?, side(4)?);
-    let bytes = match (head[8], head[9], head[12]) {
-        (8, 0, 0) => 1,
-        (8, 4, 0) => 2,
-        (8, 2, 0) => 3,
-        (8, 6, 0) => 4,
-        _ => return None,
-    };
-    if w == 0 || h == 0 || w > 1 << 14 {
-        return None;
-    }
-    // Each row has the number of its filter in front.
-    let long = 1 + w as usize * bytes;
-    let (mut line, mut above): (Vec<u8>, Vec<u8>) = (vec![0; long], vec![0; long]);
-    let (mut filled, mut y) = (0, 0);
-    let mut state = InflateState::new_boxed(DataFormat::Zlib);
-    loop {
-        let (kind, mut data) = chunk(&mut rest)?;
-        if kind != b"IDAT" {
-            continue;
+/// A PNG of 8 bits a channel that is not interlaced, unpacked from the top a row at a time, whenever there is time.
+pub(crate) struct Rows<'a> {
+    pub size: [u32; 2],
+    /// The bytes a pixel takes: grey, grey and alpha, red, green and blue, or all four.
+    pub bytes: usize,
+    /// The number of the next row.
+    pub next: u32,
+    /// What follows the part that is being unpacked, and the rest of that part.
+    rest: &'a [u8],
+    data: &'a [u8],
+    state: Box<InflateState>,
+    /// Each with the number of its filter in front.
+    line: Vec<u8>,
+    above: Vec<u8>,
+}
+
+impl<'a> Rows<'a> {
+    /// `None` for any other picture.
+    pub fn open(file: &'a [u8]) -> Option<Rows<'a>> {
+        let mut rest = file.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+        let (kind, head) = chunk(&mut rest)?;
+        if kind != b"IHDR" || head.len() != 13 {
+            return None;
         }
-        loop {
-            let done = inflate(&mut state, data, &mut line[filled..], MZFlush::None);
-            data = &data[done.bytes_consumed..];
+        let side = |at: usize| Some(u32::from_be_bytes(head[at..at + 4].try_into().ok()?));
+        let (w, h) = (side(0)?, side(4)?);
+        let bytes = match (head[8], head[9], head[12]) {
+            (8, 0, 0) => 1,
+            (8, 4, 0) => 2,
+            (8, 2, 0) => 3,
+            (8, 6, 0) => 4,
+            _ => return None,
+        };
+        if w == 0 || h == 0 || w > 1 << 14 {
+            return None;
+        }
+        let long = 1 + w as usize * bytes;
+        Some(Rows {
+            size: [w, h],
+            bytes,
+            next: 0,
+            rest,
+            data: &[],
+            state: InflateState::new_boxed(DataFormat::Zlib),
+            line: vec![0; long],
+            above: vec![0; long],
+        })
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.next == self.size[1]
+    }
+
+    /// The next row, or `None` when the file is broken there.
+    pub fn row(&mut self) -> Option<&[u8]> {
+        let mut filled = 0;
+        while filled < self.line.len() {
+            let room = &mut self.line[filled..];
+            let done = inflate(&mut self.state, self.data, room, MZFlush::None);
+            self.data = &self.data[done.bytes_consumed..];
             filled += done.bytes_written;
-            if filled < long {
-                if done.bytes_consumed == 0 && done.bytes_written == 0 {
-                    break;
-                }
-                continue;
-            }
-            unfilter(&mut line, &above, bytes)?;
-            row(y, &line[1..], bytes);
-            core::mem::swap(&mut line, &mut above);
-            (filled, y) = (0, y + 1);
-            if y == h {
-                return Some([w, h]);
+            if done.bytes_consumed == 0 && done.bytes_written == 0 {
+                self.data = loop {
+                    if let (b"IDAT", data) = chunk(&mut self.rest)? {
+                        break data;
+                    }
+                };
             }
         }
+        unfilter(&mut self.line, &self.above, self.bytes)?;
+        core::mem::swap(&mut self.line, &mut self.above);
+        self.next += 1;
+        Some(&self.above[1..])
     }
 }
 

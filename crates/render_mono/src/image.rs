@@ -2,7 +2,7 @@
 
 use crate::ink::{FULL, NONE, luma};
 use crate::plane::PAIR;
-use crate::png;
+use crate::png::Rows;
 use alloc::{collections::BTreeMap, vec, vec::Vec};
 use game::one_bit::BitPage;
 use game::{Atlas, AtlasRect, Rgba, SpriteId};
@@ -150,7 +150,13 @@ impl Images {
                     .map(|r| (*r, blank(r))),
             );
             wanted.retain(|r| r.page != on);
-            let size = png::rows(file, |y, row, bytes| {
+            let mut rows = Rows::open(file);
+            let mut size = None;
+            while let Some(open) = rows.as_mut().filter(|rows| !rows.is_done()) {
+                let (y, bytes, whole) = (open.next, open.bytes, open.size);
+                let Some(row) = open.row() else {
+                    break;
+                };
                 for (r, greys) in &mut found {
                     let line = y.wrapping_sub(u32::from(r.y)) as usize;
                     let (x, w) = (usize::from(r.x), usize::from(r.w));
@@ -162,7 +168,8 @@ impl Images {
                         *to = grey(from);
                     }
                 }
-            });
+                size = (y + 1 == whole[1]).then_some(whole);
+            }
             for (r, greys) in found {
                 let image = inside(&r, size.unwrap_or([0; 2]))
                     .then(|| Image::new([r.w, r.h].map(i32::from), greys));

@@ -4,7 +4,7 @@ use crate::canvas::{Canvas, inside, put};
 use crate::ink::luma;
 use crate::place::Place;
 use crate::plane::{Plane, near};
-use crate::png;
+use crate::png::Rows;
 use alloc::collections::BTreeMap;
 use fixed::{Fx, WorldPos};
 use game::text::{Align, DEFAULT_FONT, DEFAULT_FONT_BITS, FontAsset, FontId, LayoutRoom};
@@ -41,15 +41,19 @@ impl Fonts {
                 {
                     return Some(plane);
                 }
-                let mut plane = Plane::new([w, h]);
-                let size = png::rows(asset.atlas, |y, row, bytes| {
-                    for (x, pixel) in (0..w).zip(row.chunks_exact(bytes)) {
-                        if pixel[0] >= 128 && (y as i32) < h {
-                            plane.set(x, y as i32);
+                let mut rows = Rows::open(asset.atlas)?;
+                if rows.size != asset.font().atlas_size {
+                    return None;
+                }
+                let (mut plane, bytes) = (Plane::new([w, h]), rows.bytes);
+                for y in 0..h {
+                    for (x, pixel) in (0..w).zip(rows.row()?.chunks_exact(bytes)) {
+                        if pixel[0] >= 128 {
+                            plane.set(x, y);
                         }
                     }
-                });
-                (size == Some(asset.font().atlas_size)).then_some(plane)
+                }
+                Some(plane)
             });
         }
     }
