@@ -242,7 +242,7 @@ fn drawing(state: &State) -> Drawing {
 
 Ticks keep the game's own rate whatever is drawn. At 120 frames a second a game that ticks 60 times a second has one frame between two ticks, placed halfway (see [Smooth motion](#smooth-motion)). Detail, frame rate, heat and power saving never reach a tick or a replay.
 
-These numbers were chosen without a phone to measure on. To measure your own game, see `docs/speed-test.md` in the engine's repository.
+The levels and waiting times were chosen before any phone had got hot in a test. To measure your own game, see `docs/speed-test.md` in the engine's repository.
 
 ## Limits
 

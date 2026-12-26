@@ -80,10 +80,10 @@ fn a_link_draws_on_its_pulses_and_the_clock_takes_over_when_it_stops() {
     pacer.set(Pace::Link(120), 0);
     assert!(!pacer.due(MS, false), "a touch is not a pulse");
     assert!(pacer.due(8 * MS, true));
-    assert_eq!(pacer.sleep_until(), Some(258 * MS));
-    assert!(!pacer.due(200 * MS, false));
+    assert_eq!(pacer.sleep_until(), Some(33 * MS));
+    assert!(!pacer.due(32 * MS, false));
     assert!(!pacer.lost_link());
-    let drawn = frames(&mut pacer, 258 * MS, SECOND, MS);
+    let drawn = frames(&mut pacer, 33 * MS, SECOND, MS);
     assert!(pacer.lost_link());
     assert!(drawn.len().abs_diff(120) <= 1, "{}", drawn.len());
     assert!(pacer.due(2 * SECOND, true));
@@ -92,12 +92,25 @@ fn a_link_draws_on_its_pulses_and_the_clock_takes_over_when_it_stops() {
 }
 
 #[test]
+fn a_link_that_goes_quiet_costs_two_frames_at_most() {
+    for hz in [30, 60, 120] {
+        let mut pacer = Pacer::default();
+        pacer.set(Pace::Link(hz), 0);
+        let period = SECOND / u64::from(hz);
+        assert!(pacer.due(period, true));
+        let drawn = frames(&mut pacer, period + 1, SECOND, SECOND);
+        assert!(drawn[0] - period <= 3 * period + MS, "{hz}: {}", drawn[0]);
+        assert!(drawn.windows(2).all(|w| w[1] - w[0] < 2 * period), "{hz}");
+    }
+}
+
+#[test]
 fn coming_back_to_the_screen_owes_nothing_and_gives_the_link_its_time() {
     let mut pacer = Pacer::default();
     pacer.set(Pace::Link(60), 0);
     assert!(pacer.due(MS, true));
     pacer.restart(60 * SECOND);
-    assert!(!pacer.due(60 * SECOND + 100 * MS, false));
+    assert!(!pacer.due(60 * SECOND + 40 * MS, false));
     assert!(!pacer.lost_link());
     pacer.set(Pace::Clock(30), 60 * SECOND + 100 * MS);
     assert!(pacer.due(60 * SECOND + 100 * MS, false));

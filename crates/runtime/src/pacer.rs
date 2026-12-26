@@ -4,8 +4,14 @@
 const SECOND: u64 = 1_000_000_000;
 /// A frame this much before its time is taken, so that a wake just ahead of it is not wasted.
 const EARLY_NS: u64 = 2_000_000;
-/// How long to wait for the screen's link before drawing by the clock instead.
-const LOST_NS: u64 = 250_000_000;
+/// How many frames' time to wait for the screen's link before drawing by the clock instead. On an iPhone 17 Pro the
+/// link once went quiet in the middle of a scene, so the wait has to be too short to see.
+const LOST_FRAMES: u64 = 3;
+
+/// The wait for a link that pulses at `hz`.
+fn lost_ns(hz: u32) -> u64 {
+    LOST_FRAMES * SECOND / u64::from(hz.max(1))
+}
 
 /// What sets the time between two frames.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -160,7 +166,7 @@ impl Pacer {
             }
             Pace::Link(hz) if self.lost => self.clock(now_ns, hz),
             Pace::Link(hz) => {
-                self.lost = now_ns >= self.last_ns.saturating_add(LOST_NS);
+                self.lost = now_ns >= self.last_ns.saturating_add(lost_ns(hz));
                 if self.lost {
                     self.next_ns = now_ns;
                 }
@@ -192,7 +198,7 @@ impl Pacer {
     pub fn sleep_until(&self) -> Option<u64> {
         match self.pace {
             Pace::Screen => None,
-            Pace::Link(_) if !self.lost => Some(self.last_ns.saturating_add(LOST_NS)),
+            Pace::Link(hz) if !self.lost => Some(self.last_ns.saturating_add(lost_ns(hz))),
             Pace::Link(_) | Pace::Clock(_) => Some(self.next_ns),
         }
     }

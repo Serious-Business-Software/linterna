@@ -63,7 +63,23 @@ xcrun devicectl device copy from --device <name or id> --domain-type appDataCont
 
 ## Measured so far
 
-**On a phone: nothing yet.** Whether an iPhone 17 Pro holds 60 at `Full`, what each level saves there, how fast a phone heats and cools, whether iOS gives 120 when asked, and everything on Android are unmeasured. The levels are in `crates/render/src/d3/detail.rs` and the times and limits are constants at the top of `crates/runtime/src/drawing.rs`, so a measurement can change them in one place each.
+**On an iPhone 17 Pro** (iOS 27.2.1, optimized build, at 60 frames a second, 2622 by 1206 pixels, 2026-12-25), one run before the levels and heat limits (PS-5) and one after (PS-13). Low Power Mode was off and the phone stayed cool in both; the owner said it was unplugged. Milliseconds on a frame, before / after:
+
+| Section | GPU, median | GPU, 99th percentile | Processor, median | Dropped |
+|---|---|---|---|---|
+| small | 5.6 / 5.9 | 7.7 / 7.9 | 2.2 / 2.2 | 0 / 0 |
+| courtyard | 7.9 / 7.9 | 10.4 / 10.5 | 2.9 / 2.9 | 0 / 0 |
+| no shadows | 7.7 / 10.7 | 9.9 / 11.0 | 2.6 / 2.5 | 0 / 0 |
+| no glow | 6.8 / 6.6 | 7.8 / 7.8 | 2.8 / 2.8 | 0 / 0 |
+| size 75% | 5.8 / 5.7 | 7.9 / 8.0 | 3.1 / 3.0 | 0 / 0 |
+| size 50% | 4.9 / 4.9 | 5.2 / 5.3 | 3.0 / 3.0 | 0 / 0 |
+| seven lamps | 7.9 / 7.9 | 13.8 / 13.8 | 2.9 / 2.9 | 0 / 0 |
+| crowd | 11.3 / 10.8 | 15.1 / 14.7 | 5.0 / 5.0 | 0 / 0 |
+| one minute | 11.0 / 9.9 | 11.2 / 11.4 | 3.1 / 3.0 | 0 / 14 |
+
+`Full` holds 60 in every scene. The GPU picks its own clock, which moves the median of the same scene by up to 3 ms from one time to the next (courtyard and one minute draw the same thing), so smaller differences say nothing. The 14 dropped frames are one pause of 251 ms: the link to the screen went quiet once, and the engine waited a quarter of a second before drawing by the clock. Why it went quiet is not known. The wait is now three frames (PS-15), which has not been on the phone.
+
+**Not measured:** 120 frames a second (the phone locked in the middle of the only run), what each level saves on a phone, how fast a phone heats and cools, older iPhones, iPads, and everything on Android. The levels are in `crates/render/src/d3/detail.rs` and the times and limits are constants at the top of `crates/runtime/src/drawing.rs`, so a measurement can change them in one place each.
 
 **On a Mac**, only to compare the levels with each other: Apple M4 Pro, optimized build, no window, 2622 by 1206 pixels, 2026-12-25, with one other compiler running. The GPU's median milliseconds on a frame, the middle of three runs:
 

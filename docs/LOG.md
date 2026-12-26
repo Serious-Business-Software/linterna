@@ -15535,3 +15535,14 @@ First failing test: none, docs only.
 Results: on an Apple M4 Pro without a window, three runs of each level: `Full` is within 0.02 ms of the numbers before the levels, `High` saves about a fifth of the courtyard's GPU time and `Medium` about half. The second half of the hypothesis is wrong for two cases: `Low` is no cheaper than `Medium` in the courtyard on this Mac, and no level saves anything in the crowd. The tables are in `docs/speed-test.md`. Nothing has run on a phone: installing on the owner's iPhone needs the owner's approval, no iOS simulator is installed, and there is no Android device.
 
 Gate flags: none.
+
+### [PS-15] A quiet screen link costs two frames, not fifteen
+Plan: on the owner's iPhone 17 Pro the finished build paused once for 251 ms in the one minute scene, where the build before had no pause. That is the quarter of a second the pacer waits for the screen's link before it draws by the clock. It now waits three frames: 50 ms at 60 frames a second, 25 ms at 120. Why the link went quiet is not known. The phone's numbers are in `docs/speed-test.md`.
+
+Hypothesis: none.
+
+First failing test: `a_link_that_goes_quiet_costs_two_frames_at_most` in `crates/runtime/tests/pacer.rs` (the parent waits 250 ms). The file's two tests of the old wait have the new one.
+
+Results: `cargo test -p runtime --test pacer` passed 6 tests. Not run on the phone again. The run at 120 frames a second was interrupted when the phone locked, so it is not counted.
+
+Gate flags: `--allow-protected-edits crates/runtime/tests/pacer.rs`.
