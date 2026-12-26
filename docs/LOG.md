@@ -15208,3 +15208,14 @@ First failing test: `crates/runtime/tests/input_face.rs`. On the parent it does 
 Results: the 5 new tests pass, with the rest of the `runtime` tests.
 
 Gate flags: none.
+
+### [FC-3] An iPhone game says why it wants the camera
+Plan: `camera` under `[package.metadata.linterna]` becomes `NSCameraUsageDescription` in the app's Info.plist and in the generated Xcode project, as `motion` does for the motion sensors. Apple ends an app that opens the camera without it.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/ios_camera_text.rs`. On the parent it does not compile: there is no `camera_text`.
+
+Results: the 2 new tests pass, with the rest of the `devtools` tests.
+
+Gate flags: none.

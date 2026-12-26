@@ -10,7 +10,7 @@
 
 use crate::apple_store::{self, StoreParts};
 use crate::ios::{
-    IosVersion, Orientation, PRIVACY_MANIFEST_FILE, cargo_metadata, display_name,
+    IosVersion, Orientation, PRIVACY_MANIFEST_FILE, camera_text, cargo_metadata, display_name,
     ios_bundle_identifier, motion_text, package_entry, write_privacy_manifest,
 };
 use anyhow::{Context, Result, bail};
@@ -60,7 +60,7 @@ targets:
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations:
 {PHONE_ORIENTATIONS}        UISupportedInterfaceOrientations~ipad:
-{PAD_ORIENTATIONS}{MOTION}    settings:
+{PAD_ORIENTATIONS}{ASKS}    settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: {ID}
         PRODUCT_NAME: {NAME}
@@ -138,6 +138,8 @@ pub struct XcodeProject {
     version: IosVersion,
     /// What iOS says when the game asks for the motion sensors.
     motion: Option<String>,
+    /// What iOS says when the game asks for the camera.
+    camera: Option<String>,
     has_assets: bool,
     store: StoreParts,
     videos: Vec<String>,
@@ -164,6 +166,7 @@ impl XcodeProject {
                 build: 1,
             },
             motion: None,
+            camera: None,
             has_assets: false,
             store: StoreParts::new(false, Path::new(""), "iOS", "16.0", ""),
             videos: Vec::new(),
@@ -198,6 +201,12 @@ impl XcodeProject {
     /// The same project with the text iOS shows when the game asks for the motion sensors.
     pub fn with_motion(mut self, text: Option<String>) -> XcodeProject {
         self.motion = text;
+        self
+    }
+
+    /// The same project with the text iOS shows when the game asks for the camera.
+    pub fn with_camera(mut self, text: Option<String>) -> XcodeProject {
+        self.camera = text;
         self
     }
 
@@ -266,12 +275,13 @@ impl XcodeProject {
     /// The XcodeGen spec, `project.yml`.
     pub fn project_yml(&self) -> String {
         // Filled last, so nothing in the text is taken for a placeholder. A JSON string is a YAML one too.
-        let motion = self.motion.as_ref().map(|text| {
-            let text = serde_json::Value::from(text.as_str());
-            format!("        NSMotionUsageDescription: {text}\n")
+        let asks = [("Motion", &self.motion), ("Camera", &self.camera)];
+        let asks = asks.map(|(what, text)| {
+            let text = serde_json::Value::from(text.as_deref()?);
+            Some(format!("        NS{what}UsageDescription: {text}\n"))
         });
         self.fill(PROJECT_YML)
-            .replace("{MOTION}", &motion.unwrap_or_default())
+            .replace("{ASKS}", &asks.into_iter().flatten().collect::<String>())
     }
 
     /// The Run Script, `build-rust.sh`.
@@ -345,6 +355,7 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
         .with_orientation(Orientation::of_package(root, package)?)
         .with_version(&IosVersion::of_package(root, package)?)
         .with_motion(motion_text(&metadata, package)?)
+        .with_camera(camera_text(&metadata, package)?)
         .with_assets(dir.join("Assets.xcassets").is_dir())
         .with_video_dir(clips.strip_prefix(root)?.to_string_lossy().into_owned())
         .with_videos(videos)
