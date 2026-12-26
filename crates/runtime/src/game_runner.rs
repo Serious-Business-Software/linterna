@@ -52,6 +52,7 @@ use winit::window::{Window, WindowId};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 mod tools;
 
+mod limits;
 mod speed;
 
 /// Why the live session refused a loaded save, in the player's words: the reason alone, without an error kind.
@@ -330,6 +331,7 @@ struct GameRunner<G: Game> {
     #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
     a11y_proxy: Option<winit::event_loop::EventLoopProxy<RunnerEvent>>,
     speed: Option<speed::Speed>,
+    limits: limits::Limits,
     error: Option<anyhow::Error>,
 }
 
@@ -621,6 +623,7 @@ impl<G: Game> GameRunner<G> {
         }
         self.push_a11y_tree();
         let started = Instant::now();
+        self.limit_drawing(elapsed_ns);
         let drawn = self.draw(frac);
         self.speed_frame(now, elapsed_ns, matches!(drawn, Ok(true)));
         match drawn {
@@ -1736,6 +1739,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                 WindowManagerFlags::empty(),
             );
         }
+        self.limits.came_back();
         if self.gfx.is_some() {
             self.suspended = false;
             self.came_back();
@@ -1857,6 +1861,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
     fn suspended(&mut self, _el: &ActiveEventLoop) {
         self.background_tick();
         self.left_foreground();
+        self.limits.left_screen();
         self.suspended = true;
         self.motion.stop();
         self.face.stop();
@@ -2382,6 +2387,7 @@ fn play_configured<G: Game>(
         #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
         a11y_proxy: None,
         speed: opts.speed_test.map(speed::Speed::new),
+        limits: limits::Limits::new(),
         error: None,
     };
     #[cfg(target_os = "ios")]

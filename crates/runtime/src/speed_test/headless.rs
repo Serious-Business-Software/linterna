@@ -2,6 +2,7 @@
 //! compares scenes and settings with each other. It says nothing about a phone's own speed.
 
 use super::{SpeedDevice, SpeedFrame, SpeedLog, SpeedReport, SpeedTest, WARM_UP_NS};
+use crate::drawing::{Forced, Governor};
 use crate::plans::Plans;
 use game::d3::DrawList3d;
 use game::platform::Platform;
@@ -55,6 +56,7 @@ pub fn run<G: Game>(
         [DrawList::default(), DrawList::default()],
         [DrawList3d::new(), DrawList3d::new()],
     );
+    let forced = Forced::from_env(|key| std::env::var(key).ok());
     let mut plans = Plans::new::<G>(session.state());
     let (mut gpu_ns, mut in_section) = (Vec::new(), 0);
     let mut on_their_way = VecDeque::new();
@@ -92,6 +94,7 @@ pub fn run<G: Game>(
             tick,
             0.5,
         );
+        composer.set_detail(forced.detail(G::drawing(session.state()), &Governor::default()));
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         composer.draw(&gpu, &mut encoder, &target.view, size, &frame);
         on_their_way.push_back(gpu.queue.submit([encoder.finish()]));
@@ -113,6 +116,7 @@ pub fn run<G: Game>(
             },
             cpu_ns,
             gpu_ns: &gpu_ns,
+            drawn: composer.detail().name(),
             ..SpeedFrame::default()
         });
         gpu_ns.clear();

@@ -2,7 +2,6 @@
 
 use super::{GameRunner, nanos_since};
 use crate::overlay::{draw_panel, panel_height};
-use crate::power::{PowerWatch, device};
 use crate::speed_test::{SpeedDevice, SpeedFrame, SpeedLog, SpeedTest};
 use game::{DrawList, Game};
 use web_time::Instant;
@@ -13,7 +12,6 @@ const MARGIN: i32 = 8;
 
 pub(super) struct Speed {
     log: SpeedLog,
-    power: PowerWatch,
     /// Time since the last frame that reached the screen.
     interval_ns: u64,
     gpu_ns: Vec<u64>,
@@ -23,7 +21,6 @@ impl Speed {
     pub(super) fn new(test: SpeedTest) -> Speed {
         Speed {
             log: SpeedLog::new(test),
-            power: PowerWatch::new(device()),
             interval_ns: 0,
             gpu_ns: Vec::new(),
         }
@@ -60,7 +57,6 @@ impl<G: Game> GameRunner<G> {
             return;
         };
         speed.interval_ns = speed.interval_ns.saturating_add(elapsed_ns);
-        let power = speed.power.advance(elapsed_ns);
         if !shown {
             return;
         }
@@ -86,11 +82,8 @@ impl<G: Game> GameRunner<G> {
             cpu_ns: nanos_since(began).saturating_sub(g.waited_ns),
             gpu_ns: &speed.gpu_ns,
             target_hz: if phone { screen_hz.min(60) } else { screen_hz },
-            power,
-            drawn: match g.composer.quality() {
-                game::render::Quality::Full => "full",
-                game::render::Quality::Reduced => "reduced",
-            },
+            power: self.limits.power(),
+            drawn: g.composer.detail().name(),
         });
         speed.gpu_ns.clear();
     }

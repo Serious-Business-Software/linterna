@@ -22,7 +22,7 @@ The tick never learns a time, so a speed test is as deterministic as any other g
 
 ## What it reports
 
-For each section, leaving out its first second: frames a second, the median, 99th percentile and longest time from one frame to the next, the processor's work on a frame (without the wait for the screen), the GPU's work on a frame, the refreshes that showed an old frame again (`dropped`), the rate the engine aimed for, the device's heat at the start and the end, whether the player was saving power, and how the frame was drawn. The report also names the device's GPU, the screen's size in pixels, the screen's fastest refresh rate where the system says, and whether the build was optimized.
+For each section, leaving out its first second: frames a second, the median, 99th percentile and longest time from one frame to the next, the processor's work on a frame (without the wait for the screen), the GPU's work on a frame, the refreshes that showed an old frame again (`dropped`), the rate the engine aimed for, the device's heat at the start and the end, whether the player was saving power, and the [level of 3D detail](superpowers/plans/2026-12-25-phone-speed.md#detail-levels) (`drawn`). The report also names the device's GPU, the screen's size in pixels, the screen's fastest refresh rate where the system says, and whether the build was optimized.
 
 The GPU's time is missing on a device whose driver cannot time a frame. A frame's GPU time runs from the start of its first pass to the end of its last, less any part in which the frame before it was still being drawn. The GPU slows itself down when it has little to do, so a light scene can take longer than it would at full speed. Compare heavy scenes, or the same scene with one thing changed.
 
@@ -31,6 +31,8 @@ The numbers are in three places: on the screen while it runs, with every section
 ## Without a window
 
 With `LINTERNA_SPEED_TEST` set to a file, the same binary opens no window. It draws every section offscreen at 2622 by 1206 pixels (an iPhone 17 Pro held sideways) as fast as the computer can and writes the report there. Use it to compare scenes and settings with each other. The numbers are the computer's, never a phone's.
+
+Two more settings fix what the engine otherwise decides, in a window and offscreen, on a computer and a phone: `LINTERNA_DETAIL` (`full`, `high`, `medium` or `low`) and, in a window on a phone, `LINTERNA_FRAME_RATE` (`30`, `60` or `120`). `LINTERNA_HEAT` (`cool`, `warm`, `hot` or `critical`) and `LINTERNA_LOW_POWER=1` pretend a state in a window, to see what the engine does about it.
 
 ## The phone speed test
 

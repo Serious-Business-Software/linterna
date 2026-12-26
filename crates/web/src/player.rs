@@ -16,6 +16,7 @@ use audio::{AudioBackend, AudioPlayer};
 use game::d3::{DrawList3d, PointerMode3d};
 use game::platform::{InputKind, Platform, TouchMode};
 use game::progress::{DrawCtx, Record};
+use game::render::Detail;
 use game::touch_controls::{ADJUST_TOUCH, TouchControls};
 use game::{DrawList, Game};
 use render::plan::{listener_camera_in, pointer_camera};
@@ -1013,6 +1014,8 @@ impl<G: Game> Player<G> {
             if let Some(videos) = videos.as_ref() {
                 frame = frame.with_videos(videos);
             }
+            g.composer
+                .set_detail(G::drawing(state).detail.level(Detail::Full));
             match g.present_game(&frame) {
                 // A frame of a page that is not running passes no time, so the meter does not count it.
                 Ok(_) if ns > 0 => {

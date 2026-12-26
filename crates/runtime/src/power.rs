@@ -168,9 +168,15 @@ impl PowerWatch {
     pub fn advance(&mut self, elapsed_ns: u64) -> PowerState {
         self.since_ns = self.since_ns.saturating_add(elapsed_ns);
         if self.since_ns >= EVERY_NS {
-            self.since_ns = 0;
-            self.state = self.source.read();
+            return self.read_now();
         }
+        self.state
+    }
+
+    /// Asks the device now, as when the app comes back to the screen.
+    pub fn read_now(&mut self) -> PowerState {
+        self.since_ns = 0;
+        self.state = self.source.read();
         self.state
     }
 

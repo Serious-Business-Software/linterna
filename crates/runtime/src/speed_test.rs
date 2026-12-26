@@ -68,7 +68,7 @@ pub struct SectionReport {
     pub heat: [&'static str; 2],
     /// Whether the player was saving power at the end.
     pub saving: bool,
-    /// How the frame was drawn at the end, in the renderer's words.
+    /// The level of 3D detail at the end (`game::render::Detail`).
     pub drawn: String,
 }
 

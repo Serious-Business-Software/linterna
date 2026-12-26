@@ -15469,3 +15469,14 @@ First failing test: `crates/runtime/tests/drawing_governor.rs` (`game::drawing` 
 Results: `cargo test -p runtime --test drawing_governor` passed 10 tests.
 
 Gate flags: none.
+
+### [PS-9] A hot phone draws less
+Plan: the window runner reads heat and power saving once a second whether or not a speed test runs, asks the game for its choice (`Game::drawing`), and sets the composer's level of 3D detail each frame. Time away from the screen counts towards cooling, by the wall clock. The browser player and the offscreen speed test follow the game's choice; a browser says nothing about heat, so it is never lowered there. A speed test reports the level. Computers and browsers draw as before unless a game asks for less.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/drawing_choice.rs` (on the parent every section reports the quality tier or nothing, not the game's level).
+
+Results: the 2 new tests pass, one of which plays the same two seconds at every heat, with and without power saving and at 30, 60 and 120 frames a second, and compares every tick's hash. It uses the governor and the tick clock as the window does, not the window itself. The `power_state`, `speed_test_report` and `speed_test_headless` tests pass; `linterna` with `d3` passes clippy for `aarch64-apple-ios` and `aarch64-linux-android`, and `web` checks for `wasm32-unknown-unknown`. Not run on a phone.
+
+Gate flags: none.
