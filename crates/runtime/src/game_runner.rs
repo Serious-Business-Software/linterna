@@ -2644,12 +2644,12 @@ impl<G: Game> GameRunner<G> {
     }
 }
 
-/// Opens a window and plays `session` until Escape (unless the game owns it) or the window closes (or `exit_after_frames` frames, for checks).
-pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> anyhow::Result<()> {
-    play_with(
-        session,
+impl Default for PlayOptions {
+    /// What [`play`] uses: no sounds, no saved progress and F9 bug reports in the engine's folder. A crate builds its options with
+    /// `..PlayOptions::default()`, because another crate in the build may turn on a feature that adds a field here.
+    fn default() -> PlayOptions {
         PlayOptions {
-            exit_after_frames,
+            exit_after_frames: None,
             bindings: ActionMap::default(),
             replay: None,
             watch_config: None,
@@ -2673,6 +2673,17 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             services: None,
             videos: None,
             speed_test: None,
+        }
+    }
+}
+
+/// Opens a window and plays `session` until Escape (unless the game owns it) or the window closes (or `exit_after_frames` frames, for checks).
+pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> anyhow::Result<()> {
+    play_with(
+        session,
+        PlayOptions {
+            exit_after_frames,
+            ..PlayOptions::default()
         },
     )
 }

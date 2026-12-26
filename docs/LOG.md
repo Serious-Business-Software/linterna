@@ -16484,3 +16484,14 @@ First failing test: `crates/web/tests/web_text_areas.rs` (does not compile on th
 Results: all tests of `web` passed. In a desktop Chromium with made-up touches, the input had the focus as soon as `touchend` returned and the typed letters arrived. Not tried on a real phone, so the iPhone keyboard is unproven. No replay hash changes.
 
 Gate flags: none.
+
+### [HG-7] A game with its sound off checks beside the browser player
+Plan: `PlayOptions` has a `Default`, and `linterna` uses it for fields it does not set, so a build in which another crate turns on `runtime`'s `audio` compiles while the game has `linterna` without `audio`.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/play_options_have_defaults.rs` (does not compile on the parent: no `Default`).
+
+Results: reproduced: `cargo clippy` of `linterna` with only `window`, together with `web`, failed with a missing field `audio`, and passes now. The crate that turns the audio on is `web`, not `devtools`. No replay hash changes.
+
+Gate flags: none.

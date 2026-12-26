@@ -991,9 +991,7 @@ impl<G: game::Game> Play<G> {
             .is_some()
             .then(|| runtime::config::ConfigWatch::new("{}", self.common()));
         let options = runtime::game_runner::PlayOptions {
-            exit_after_frames: None,
             bindings: self.action_map()?,
-            replay: None,
             watch_config,
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             shader_watch: self.shader_watch(),
@@ -1025,6 +1023,7 @@ impl<G: game::Game> Play<G> {
                 }
                 false => None,
             },
+            ..Default::default()
         };
         #[cfg(feature = "cloud")]
         let cloud = self.cloud;
