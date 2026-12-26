@@ -84,7 +84,7 @@ pub struct Crank {
 - `Inputs::clamped` brings `angle` below 36000.
 - When one frame runs several ticks, the first gets the whole `change` and the rest get zero, as with `Motion::turned`. When a frame runs none, the change is kept for the next tick. `change` stops at 327.67 degrees either way, and the rest is dropped, not saved.
 - Turning is thrown away whenever the game is not taking input: suspended, paused by the system, a console or rewind open. While docked, `change` is 0 and `angle` holds.
-- Helpers a game keeps in its state, with serde and `HashState`: `Notches::new(per_turn)` gives whole clicks turned this tick and keeps the remainder. `Crank::turns` and `Crank::angle_fx` convert to the engine's numbers.
+- Helpers a game keeps in its state, with serde and `HashState`: `Notches::new(per_turn)` gives whole clicks turned this tick and keeps the remainder. `Crank::degrees`, `turned`, `facing` and `direction` convert to the engine's numbers.
 - Online play drops the crank, as it drops motion.
 
 On a computer, for a game with `CRANK`, the wheel turns the crank 15 degrees a step (finer on a trackpad, by the distance scrolled) and `[` and `]` turn it steadily at 180 degrees a second. The sampler, `runtime::input::CrankKeys`, is plain code tested without a window. Such a game still receives the wheel in `Inputs::mouse`. Docking has no stand-in key; tests and the agent set it. The web player has no stand-in in this version, and the guide says so.
@@ -114,7 +114,7 @@ impl Renderer {
 
 **Patterns stay still.** A moving sprite carries its pattern with it: the matrix is anchored to the item's own top-left pixel. Fills, shapes and strokes in the world are anchored to the world (the camera's whole-pixel offset), so ground does not crawl when the camera moves, and those on the screen to the screen. Grey tiles whose drawn size is not a multiple of 8 pixels can show a seam in the pattern where they meet; draw them at a multiple of 8, or as black and white art.
 
-**Alpha and blends.** Alpha is coverage: pixels are kept or skipped by the same matrix, offset by half its size so tone and coverage do not line up. In `Threshold`, a pixel is kept at half alpha or more. `Add` and `Screen` can only turn pixels white; `Multiply` only black.
+**Alpha and blends.** Alpha is coverage: pixels are kept or skipped by a matrix of the same kind whose half tone is alternate rows instead of a checkerboard, so tone and coverage do not line up and a half-clear shadow over a half grey is a quarter grey. In `Threshold`, a pixel is kept at half alpha or more. `Add` and `Screen` can only turn pixels white; `Multiply` only black.
 
 **What draws.** `Rect`, `RectEx`, `Circle`, `Number`, `Sprite`, `SpriteRect`, `SpriteEx`, `Text`, `StyledText`, `Fill`, `Polygon`, `Polyline`, `Mesh`, with clips, tint, flash and blends. Sprites use nearest sampling, and turned shapes and sprites are drawn by inverse mapping per row. Text is laid out by the same rules as everywhere, at the nearest packed size, and sampled to the asked size by the nearest pixel, so text at a packed size (12, 16, 20, 24 and up in the default font) is exact. A layout pixel is one unit, so world text grows with the view. A glyph pixel is ink at half coverage or more: letters are never patterned, only made black or white by their colour at half brightness.
 

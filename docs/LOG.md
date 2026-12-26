@@ -15968,3 +15968,14 @@ First failing test: `crates/runtime/tests/input_crank_keys.rs` (does not compile
 Results: the four new tests pass and clippy is clean on `runtime`. The window was not opened, so the wiring in the game loop (a few lines) is checked by the compiler only.
 
 Gate flags: none.
+
+### [PD-8] A game can ask to be black and white
+Plan: `Game::ONE_BIT` says how a game made for a one-bit display turns its colours into black and white: greys as a fixed pattern, or black and white at a threshold. It is `None` by default and `Shell` passes it on. Nothing reads it yet. The contract is corrected in two places: the names of the crank helpers, and how a see-through grey keeps its tone and its coverage apart.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/one_bit_look.rs` (does not compile on the parent: no `game::one_bit`).
+
+Results: all 674 tests of `game` pass.
+
+Gate flags: none.

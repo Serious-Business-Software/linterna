@@ -104,6 +104,8 @@ mod netplay_declaration;
 mod nineslice;
 #[path = "../no_std.rs"]
 mod no_std;
+#[path = "../one_bit_look.rs"]
+mod one_bit_look;
 #[path = "../parallax.rs"]
 mod parallax;
 #[path = "../parallax_cover.rs"]
