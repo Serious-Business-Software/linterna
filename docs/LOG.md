@@ -15400,3 +15400,14 @@ First failing test: `crates/render/tests/gpu_frame_time.rs` (it does not compile
 Results: `cargo test -p render --features d3 gpu_frame_time` passed 3 tests on an Apple GPU.
 
 Gate flags: none.
+
+### [PS-2] Heat and power saving, the same on every platform
+Plan: `runtime::power` gives one `PowerState`: `Heat` (cool, warm, hot, critical) and whether the player is saving power. `PowerSource` is the interface; an iPhone answers from `NSProcessInfo`, Android from `PowerManager`, and every other platform is always cool and never saving. `PowerWatch` asks once a second. `LINTERNA_HEAT` and `LINTERNA_LOW_POWER` pretend a state, so that what a game does when hot can be tried on a computer. Nothing reads it yet. It is presentation and does not reach a tick.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/power_state.rs` (it does not compile on the parent, E0432: there is no `runtime::power`).
+
+Results: `cargo test -p runtime --test power_state` passed 3 tests, and the crate type-checks for `aarch64-apple-ios` and `aarch64-linux-android`. The adapters were not run on a phone in this step.
+
+Gate flags: none.
