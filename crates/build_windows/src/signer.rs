@@ -175,6 +175,29 @@ impl Signer {
         fs::rename(&part, to).with_context(|| format!("writing {}", to.display()))
     }
 
+    /// Writes a script to `dir` that signs the file it is given, and returns the command that runs it from there. The
+    /// script says where the password file is, not what is in it.
+    pub fn write_script(&self, dir: &Path) -> Result<&'static str> {
+        let words = std::iter::once(self.program.as_os_str()).chain(self.args.iter().map(|a| &**a));
+        let words = words.map(|w| w.to_string_lossy());
+        let (name, command, script) = if self.in_place {
+            let words: Vec<_> = words
+                .map(|w| format!("\"{}\"", w.replace('%', "%%")))
+                .collect();
+            let script = format!("@{} \"%~1\"\r\n", words.join(" "));
+            ("sign.cmd", "sign.cmd", script)
+        } else {
+            let words: Vec<_> = words
+                .map(|w| format!("'{}'", w.replace('\'', r"'\''")))
+                .collect();
+            let sign = format!("{} -in \"$1\" -out \"$1.signed\"", words.join(" "));
+            let script = format!("set -eu\n{sign} </dev/null\nmv -f \"$1.signed\" \"$1\"\n");
+            ("sign.sh", "sh sign.sh", script)
+        };
+        fs::write(dir.join(name), script)?;
+        Ok(command)
+    }
+
     /// What a program printed, without the password.
     pub fn said(&self, output: &std::process::Output) -> String {
         let text = [&output.stdout[..], &output.stderr[..]].concat();

@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod archive;
+mod installer;
 pub mod resources;
 mod signer;
 pub mod signing;
@@ -29,6 +30,7 @@ const TARGETS: [(&str, &str); 2] = [
 pub struct Windows {
     tools: Tools,
     signer: Option<PathBuf>,
+    makensis: Option<PathBuf>,
 }
 
 impl Windows {
@@ -37,12 +39,19 @@ impl Windows {
         Windows {
             tools,
             signer: None,
+            makensis: None,
         }
     }
 
     /// The same builder with this `signtool` (on Windows) or `osslsigncode` (elsewhere).
     pub fn with_signer(mut self, program: impl Into<PathBuf>) -> Windows {
         self.signer = Some(program.into());
+        self
+    }
+
+    /// The same builder with this `makensis`.
+    pub fn with_makensis(mut self, program: impl Into<PathBuf>) -> Windows {
+        self.makensis = Some(program.into());
         self
     }
 
@@ -67,6 +76,8 @@ struct Config {
     company: String,
     description: String,
     sign: bool,
+    zip: bool,
+    installer: bool,
 }
 
 fn parse_config(game: &GameInfo) -> Result<Config> {
@@ -97,6 +108,12 @@ fn parse_config(game: &GameInfo) -> Result<Config> {
         None => false,
         Some(v) => v.as_bool().context("windows_sign must be true or false")?,
     };
+    let (zip, installer) = match str_opt("windows_installer")? {
+        None | Some("zip") => (true, false),
+        Some("nsis") => (false, true),
+        Some("both") => (true, true),
+        Some(_) => bail!("windows_installer must be \"zip\", \"nsis\" or \"both\""),
+    };
     Ok(Config {
         targets,
         console,
@@ -105,6 +122,8 @@ fn parse_config(game: &GameInfo) -> Result<Config> {
         company,
         description,
         sign,
+        zip,
+        installer,
     })
 }
 
@@ -167,6 +186,9 @@ impl Builder for Windows {
         match parse_config(game) {
             Ok(cfg) => {
                 let mut needs = self.tools.needs(game, &cfg.targets);
+                if cfg.installer {
+                    needs.extend(installer::need(self));
+                }
                 if cfg.sign && release.signed {
                     needs.extend(signer::needs(game, self));
                 }
@@ -204,7 +226,7 @@ impl Builder for Windows {
             icon_path: cfg.icon.as_deref(),
         };
         let mut artifacts = Vec::with_capacity(cfg.targets.len());
-        for (target, arch) in cfg.targets {
+        for &(target, arch) in &cfg.targets {
             let rel = PathBuf::from(format!(
                 "target/linterna-windows-res/{}-{target}.res",
                 game.package
@@ -242,9 +264,17 @@ impl Builder for Windows {
             for (rel, bytes) in &videos {
                 entries.push(mk(format!("videos/{rel}"), bytes.clone()));
             }
-            let filename = format!("{stem}.zip");
-            write_zip(&out.join(&filename), &entries)?;
-            artifacts.push(Artifact::new(filename, "zip", mode));
+            if cfg.zip {
+                let filename = format!("{stem}.zip");
+                write_zip(&out.join(&filename), &entries)?;
+                artifacts.push(Artifact::new(filename, "zip", mode));
+            }
+            if cfg.installer {
+                let (filename, of) = (format!("{stem}-setup.exe"), (self, game, &cfg));
+                let dest = out.join(&filename);
+                installer::build(of, (ver, &stem), &entries, signer.as_ref(), &dest)?;
+                artifacts.push(Artifact::new(filename, "exe", mode));
+            }
         }
         Ok(artifacts)
     }

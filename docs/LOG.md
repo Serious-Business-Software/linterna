@@ -16659,3 +16659,14 @@ First failing test: `crates/build_windows/tests/signer.rs` (does not compile on 
 Results: all tests of `build_windows` passed, with pretend signers that note how they are called, the file's mode and that it is gone; clippy is clean. Not tested: the real `osslsigncode` and `signtool`, a certificate and a time server. A build stopped by force (such as Ctrl-C) while it signs can leave the password file in the temporary folder.
 
 Gate flags: none.
+
+### [PP-W4] A Windows installer, signed inside and out
+Plan: `windows_installer` is `zip` (as before), `nsis` or `both`. The installer is an NSIS script made by `makensis`. Pull request 18 left the uninstaller inside it unsigned. Now `!uninstfinalize` runs a small script that signs it, and a signer that fails stops the release. The script names the password file by its path and never holds the password, nor does anything `makensis` prints. The uninstaller deletes only what was installed, and a name Windows does not allow for a folder is made one. No `steam_appid.txt` goes into a release: it is for development, and pull request 18 put it in every package.
+
+Hypothesis: none.
+
+First failing test: `crates/build_windows/tests/installer.rs` (does not compile on the parent: no `with_makensis`).
+
+Results: all tests of `build_windows` passed, with a pretend `makensis` that runs the signing command as the real one does; clippy is clean. Taking the password filter out makes a test fail. Not tested: the real `makensis`, an installer on Windows, and the signing script for Windows (`sign.cmd`).
+
+Gate flags: none.
