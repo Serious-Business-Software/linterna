@@ -118,7 +118,7 @@ fn tick(state: &mut State, inputs: &Inputs) {
 - When the system takes a touch away, as for a swipe from the edge, the finger lifts. A paused browser page lets go of every finger.
 - A mouse is not a finger: on a desktop `fingers` is empty, so read the mouse or the keys as well.
 - Online play does not carry fingers.
-- It has not been tried on a real phone or tablet. `samples::phone` draws each finger with its place's number, to check one (see [Tilt, shake and haptics](motion-and-haptics.md#check-a-real-phone)).
+- It has been tried with five fingers on one iPhone 17 Pro, and not on an iPad, on Android or in a phone's browser. `samples::phone` draws each finger with its place's number, to check one (see [Tilt, shake and haptics](motion-and-haptics.md#check-a-real-phone)).
 
 ## Let players move the controls
 

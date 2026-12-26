@@ -2,6 +2,20 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
+## 0.15.0 (preview)
+
+- Added: `Game::MOTION` and `Inputs::motion`, a phone's tilt, turning and push, with `Tilt` and `Shake`, on iPhone, iPad, Android and in the browser.
+- Added: `ctx.haptic` plays one of nine named taps.
+- Added: `TouchMode::Fingers` gives a game up to five fingers in `Inputs::fingers`.
+- Added: players can move, resize, fade and mirror the touch controls by holding Start or Pause for two seconds. A game that draws its own controls opts in with `Game::TOUCH_ADJUST` and `DrawCtx::touch_controls`.
+- Added: the touch controls work in the browser.
+- Added: `samples::phone`, an app to check a phone with.
+- Changed: `ctx.rumble` now works in the browser, on pads and on phones that can vibrate, so games that already use it will rumble there.
+- Changed: a finger on a browser game no longer scrolls the page, in every touch mode.
+- Changed: code that matches every `TouchMode` needs an arm for `Fingers`. Android projects made by an earlier engine must be generated again for motion and named haptics. An older engine refuses a recording that has motion or fingers.
+- Fixed: an Android project builds when `CARGO_TARGET_DIR` names another folder.
+- Motion, haptics and five fingers have been tried on one iPhone 17 Pro. They have not been tried on Android, and the screen that adjusts the touch controls has not been tried on a phone.
+
 ## 0.14.0 (preview)
 
 - Added: `TouchMode::PointerAndPinch`. One finger is the mouse pointer, and two fingers moving apart or together turn the mouse wheel, on iPhone, iPad, Android and in the browser. It has not been tried on a phone.

@@ -1,13 +1,13 @@
 ---
 title: "Tilt, shake and haptics"
 weight: 315
-description: "Read how a phone is held and moved with const MOTION and Inputs::motion, steer with Tilt, spot a shake with Shake, and play named taps with ctx.haptic: what each platform needs, and what has not been tried on a real device."
+description: "Read how a phone is held and moved with const MOTION and Inputs::motion, steer with Tilt, spot a shake with Shake, and play named taps with ctx.haptic: what each platform needs, and which devices it has been tried on."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
 This page covers the motion sensors of a phone and its named haptics. For reading several fingers, see [Touch modes](touch-modes.md#fingers).
 
-None of this has been tried on a real phone or tablet. The arithmetic is covered by tests, the iPhone and Android code is compiled, and the browser code has run in a desktop Chrome with made-up events. The Kotlin that listens to Android's sensors and plays its haptics has been compiled and never run. Try your game on a device before you rely on it: [the sample below](#check-a-real-phone) is made for that.
+The motion sensors, the nine haptics and five fingers have been tried on one iPhone 17 Pro, with the sample below. They have not been tried on an iPad, on an Android device or in a phone's browser. The arithmetic is covered by tests, and the browser code has run in a desktop Chrome with made-up events. The Kotlin that listens to Android's sensors and plays its haptics has been compiled and never run. Try your game on a device before you rely on it: [the sample below](#check-a-real-phone) is made for that.
 
 ## Read the sensors
 
@@ -98,10 +98,12 @@ motion = "Tilt the phone to steer."
 `samples::phone` shows the raw `down`, `turned` and `push` on the screen beside what an upright phone should read, rolls a ball with a tilt, throws sparks at a shake, draws up to five fingers with their numbers, and has a button for each haptic. It is the app the `samples` package makes:
 
 ```sh
-cargo xtask ios samples --xcode --out <folder>   # then set your team and run it from Xcode
+cargo xtask ios samples --xcode --out ios-phone   # then set your team and run it from Xcode
 cargo xtask android samples --run
 cargo run -p samples --bin samples               # on a desktop: Alt and the mouse tilt
 ```
+
+The `--out` folder must be inside the repository.
 
 To check the axes, press Centre and watch three things in each of the two landscape positions. Upright reads close to `0, -64, 0`. Dipping the right side makes the first number of `Down` positive and rolls the ball right. A quarter turn to the left, like a steering wheel, adds about 90 to the last number of the degrees.
 

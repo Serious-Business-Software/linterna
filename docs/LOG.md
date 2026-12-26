@@ -15164,3 +15164,12 @@ First failing test: `crates/web/tests/touch_last_input_web.rs` (it does not comp
 Results: `cargo test -p web` passed with 2 new tests, and `cargo test -p ui` passed. In a desktop browser at 812 by 420, with simulated touches and three games built for the test in the three modes, every control pressed its key, holding Start or Pause opened the adjusting screen, no tick ran while it was open, and Done and Escape closed it. A moved, resized and swapped layout worked after a reload, the controls showed from the first frame when the page was told it is on a phone, and losing focus released a held key. With made-up motion events, a lift on the Action button asked for permission and landing on it did not, and the first tick after Done had one or two frames of turning, not the seconds before it. In a `Fingers` game five fingers arrived, and one held where Start would be opened nothing. It was not tried on a phone.
 
 Gate flags: none.
+
+### [PH-13] Version 0.15.0
+Plan: set the workspace version to 0.15.0 (minor: new inputs and touch controls), update `Cargo.lock`, and write the changelog and release notes for PH-1 to PH-12, AT-1 and TC-1 to TC-11. Say in the docs what was tried on a phone, that the Kotlin has been compiled, and that `--out` must be inside the repository.
+
+Hypothesis: none.
+
+Results: the owner ran the `samples` app on an iPhone 17 Pro on 2026-12-25, and all six checks passed: upright, tilt, both landscape positions, shake, five fingers and the nine haptics. The app was built before TC-1 to TC-11, so the adjusting screen was not part of it. `cargo xtask docs check` found 0 problems.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
