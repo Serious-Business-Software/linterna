@@ -66,6 +66,8 @@ mod haptic_event;
 mod hash_state;
 #[path = "../hit_sparks.rs"]
 mod hit_sparks;
+#[path = "../in_play.rs"]
+mod in_play;
 #[path = "../inputs_read.rs"]
 mod inputs_read;
 #[path = "../keep_awake.rs"]

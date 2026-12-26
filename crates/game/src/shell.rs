@@ -630,6 +630,10 @@ impl<G: Game> Game for Shell<G> {
         G::drawing(&state.inner)
     }
 
+    fn in_play(state: &Self) -> bool {
+        state.phase == ShellPhase::Playing && G::in_play(&state.inner)
+    }
+
     fn background(state: &Self) -> Option<Color> {
         if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
             G::background(&state.inner)

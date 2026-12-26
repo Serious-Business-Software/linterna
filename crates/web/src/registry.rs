@@ -234,6 +234,7 @@ pub fn register(entry: GameEntry) {
     let mut games = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
     games.retain(|g| g.name != entry.name);
     games.push(entry);
+    crate::playing::say(crate::playing::LOADED);
 }
 
 /// The entry of the built-in game called `name`, for one that needs nothing but its entry: the garden, which sells

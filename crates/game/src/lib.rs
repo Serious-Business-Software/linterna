@@ -370,6 +370,11 @@ pub trait Game: Sized {
     fn tick_scale(_state: &Self::State) -> u32 {
         1
     }
+    /// Whether the player is playing now, rather than on a menu, a title or an end screen of the game's own. A host
+    /// passes it on to who asks, such as a games site; it changes nothing in the game.
+    fn in_play(_state: &Self::State) -> bool {
+        true
+    }
     /// When a run ends (for example, player death), returns the summary for the shell's end screen.
     fn run_end(_state: &Self::State) -> Option<RunEnd> {
         None

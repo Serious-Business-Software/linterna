@@ -6,6 +6,7 @@ use crate::input::{
     WebGamepads, WebInput, cursor_event, key, key_event, mouse_button_event, wheel_event,
 };
 use crate::launch::{BrowserClock, WebProfile};
+use crate::playing::{self, Playing};
 use crate::progress::WebProgress;
 use crate::services::EntryServices;
 use crate::settings::LocalStorage;
@@ -654,9 +655,23 @@ impl<G: Game> Player<G> {
         }
     }
 
+    /// Whether the player is playing; `waits` when time stands still because the canvas has no focus.
+    fn playing(&mut self, waits: bool) -> Playing {
+        let stopped = crate::paused()
+            || self.moment.is_playback()
+            || self.controls.desk.holds_off()
+            || self.ends.ended().is_some()
+            || !G::in_play(self.live.session().state());
+        Playing::now(waits, stopped)
+    }
+
     /// The page lost focus or was hidden (`true`), or is back (`false`): E4 rule 12's background.
     fn background(&mut self, away: bool) {
         if away {
+            // A hidden page gets no more frames, so it is said here.
+            if self.attended {
+                playing::tell(self.playing(true));
+            }
             // Every finger lifts when the page is hidden (M-31), or a key a touch control holds would stay down.
             if let Some(touch) = self.touch.as_ref() {
                 touch.cancel();
@@ -971,11 +986,13 @@ impl<G: Game> Player<G> {
                 s.sleeping = sleeping;
             });
         }
+        let now = self.playing(!crate::runs(self.attended, self.has_focus()));
         let mut slot = self.gfx.borrow_mut();
         let Some(g) = slot.as_mut() else {
             self.meter.skip_frame();
             return;
         };
+        playing::tell(now);
         if !g.is_hidden() {
             let (state, tick) = (
                 self.live.session().state(),

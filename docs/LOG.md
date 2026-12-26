@@ -16549,3 +16549,14 @@ First failing test: `crates/build_web/tests/web_polish.rs` (does not compile on 
 Results: all tests of `build_web` passed; clippy is clean on it. Not tested: an upload to itch.io.
 
 Gate flags: none. `miniz_oxide`, new to `build_web`, is in the workspace already.
+
+### [PP-B2] The page hears when play starts and stops
+Plan: a games site wants to know when play starts and stops, and only the player knows. `web::playing` sends plain events on `window`: `linterna:loaded` when the module has a game to start, then `linterna:playing`, `linterna:paused` and `linterna:away`, each once per change and none before play first starts. Paused is everything that stops play for a reason: the page paused it, the round ended, the touch controls are being moved, a moment is only watched, or the game is on a screen of its own. Away is a hidden page or a canvas without the focus, kept apart because a site may count that itself. `Game::in_play` (default `true`) is how a game says it is on a menu; `Shell` answers for its title, pause, settings and end screens. It is asked outside the tick and changes no state, hash or replay.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_playing.rs` and `crates/game/tests/in_play.rs` (neither compiles on the parent: no `web::playing`, no `Game::in_play`).
+
+Results: all tests of `game` and `web` passed; clippy is clean on both. `web` builds for wasm32, where clippy has one complaint, about a `return` that was there before.
+
+Gate flags: none.
