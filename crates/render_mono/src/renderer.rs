@@ -5,8 +5,9 @@ use crate::canvas::{Canvas, Work};
 use crate::ink::{Ink, Tones};
 use crate::place::Place;
 use crate::report::{Kind, Report};
+use crate::shape::turned;
 use alloc::vec::Vec;
-use fixed::{Vec2Fx, WorldPos};
+use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::one_bit::OneBit;
 use game::{BlendMode, Color, DrawItem, DrawList, FillShape, Rgba, Space, View};
 
@@ -92,6 +93,9 @@ impl Renderer {
                 place: places[usize::from(list.space(i) == Space::Screen)],
                 blend: list.blend(i),
             };
+            if list.material(i).is_some() {
+                self.report.add(Kind::Material);
+            }
             let before = self.canvas.work.spans;
             self.item(&list.items()[i].2, &how);
             self.canvas.work.items += u32::from(self.canvas.work.spans > before);
@@ -114,9 +118,80 @@ impl Renderer {
                 color,
                 ..
             } => self.block(center, *half, *color, how),
+            DrawItem::Fill {
+                center,
+                half,
+                color,
+                ..
+            } => self.disc(center, *half, *color, how),
+            DrawItem::Circle {
+                center,
+                radius,
+                color,
+            } => self.disc(center, Vec2Fx::new(*radius, *radius), color.rgba(), how),
+            DrawItem::RectEx {
+                center,
+                half,
+                angle,
+                scale,
+                color,
+            } => {
+                let whole = Vec2Fx::new(half.x.mul(scale.x).abs(), half.y.mul(scale.y).abs());
+                if *angle == Angle::ZERO {
+                    self.block(center, whole, color.rgba(), how);
+                } else if let Some(ink) = self.ink(color.rgba(), how) {
+                    let corners = turned(&how.place, center, *half, *scale, *angle);
+                    self.canvas.convex(&corners, &ink);
+                }
+            }
+            DrawItem::Number {
+                pos,
+                value,
+                digit_height,
+                color,
+            } => {
+                if let Some(ink) = self.ink(color.rgba(), how) {
+                    let canvas = &mut self.canvas;
+                    canvas.number(&how.place, pos, *value, *digit_height, &ink);
+                }
+            }
+            DrawItem::Polygon {
+                origin,
+                points,
+                indices,
+                color,
+                ..
+            } => {
+                let Some(ink) = self.ink(*color, how) else {
+                    return;
+                };
+                for corners in indices.chunks_exact(3) {
+                    let point = |k: usize| points.get(corners[k] as usize);
+                    if let [Some(a), Some(b), Some(c)] = [0, 1, 2].map(point) {
+                        let at = [a, b, c].map(|p| how.place.fine(origin, *p));
+                        self.canvas.convex(&at, &ink);
+                    }
+                }
+            }
+            DrawItem::Polyline {
+                origin,
+                rings,
+                width,
+                color,
+                ..
+            } => {
+                let Some(ink) = self.ink(*color, how).filter(|_| *width > Fx::ZERO) else {
+                    return;
+                };
+                for ring in rings {
+                    self.canvas.stroke(&how.place, origin, ring, *width, &ink);
+                }
+            }
             DrawItem::Light { .. } | DrawItem::LightEx { .. } | DrawItem::Occluder { .. } => {
                 self.report.add(Kind::Light);
             }
+            DrawItem::Target { .. } => self.report.add(Kind::Target),
+            DrawItem::Video { .. } => self.report.add(Kind::Video),
             _ => self.report.add(Kind::Item),
         }
     }
@@ -129,6 +204,12 @@ impl Renderer {
     fn block(&mut self, center: &WorldPos, half: Vec2Fx, color: Rgba, how: &How) {
         if let Some(ink) = self.ink(color, how) {
             self.canvas.rect(how.place.rect(center, half), &ink);
+        }
+    }
+
+    fn disc(&mut self, center: &WorldPos, half: Vec2Fx, color: Rgba, how: &How) {
+        if let Some(ink) = self.ink(color, how) {
+            self.canvas.ellipse(how.place.rect(center, half), &ink);
         }
     }
 }
