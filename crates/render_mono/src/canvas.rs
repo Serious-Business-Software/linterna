@@ -4,10 +4,22 @@ use crate::Frame;
 use crate::ink::Ink;
 use game::BlendMode;
 
+/// How much the last frame did, for budgets that hold on any machine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Work {
+    /// Items drawn at least in part.
+    pub items: u32,
+    /// Runs of pixels in one row.
+    pub spans: u32,
+    /// Pixels in those runs, whether or not a pattern kept them.
+    pub pixels: u32,
+}
+
 /// The frame being drawn, and the part of it that may be drawn on.
 #[derive(Debug)]
 pub(crate) struct Canvas {
     pub frame: Frame,
+    pub work: Work,
     /// Left, top, right and bottom, the last two just past the end; always inside the frame.
     pub clip: [i32; 4],
 }
@@ -34,6 +46,7 @@ impl Canvas {
     pub fn new(size: [u16; 2]) -> Canvas {
         Canvas {
             frame: Frame::new(size),
+            work: Work::default(),
             clip: [0; 4],
         }
     }
@@ -50,12 +63,14 @@ impl Canvas {
         top.max(self.clip[1])..bottom.min(self.clip[3])
     }
 
-    /// The part of a run that may be drawn on, or `None`.
-    pub fn run(&self, x0: i32, x1: i32) -> Option<[i32; 2]> {
+    /// The part of a run that may be drawn on, counted as work, or `None`.
+    pub fn run(&mut self, x0: i32, x1: i32) -> Option<[i32; 2]> {
         let (x0, x1) = (x0.max(self.clip[0]), x1.min(self.clip[2]));
         if x0 >= x1 {
             return None;
         }
+        self.work.spans += 1;
+        self.work.pixels += (x1 - x0) as u32;
         Some([x0, x1])
     }
 
