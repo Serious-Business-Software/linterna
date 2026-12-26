@@ -6,6 +6,8 @@ pub mod clip;
 pub mod extract;
 pub mod forward;
 pub mod l3d;
+pub mod l3d2;
+pub mod l3d2_types;
 pub mod l3d_dec;
 pub mod material;
 pub mod model;
@@ -25,6 +27,8 @@ pub use extract::{
     ColliderTag3d, EquipmentSet3d, ExtractedCollider3d, ModelSimData, Socket3d, extract_model_sim,
 };
 pub use forward::{AuthoredForward, decompose_node_matrix, node_local_trs, resolve_forward};
+pub use l3d2::{L3dView, crc32_ieee, write_l3d2_container};
+pub use l3d2_types::*;
 pub use material::{
     DecodedTexture3d, ImportDiagnostics, MaterialAsset3d, PunctualLightAsset3d, UvTransform3d,
     extract_materials, extract_materials_and_diagnostics, extract_textures_and_diagnostics,
