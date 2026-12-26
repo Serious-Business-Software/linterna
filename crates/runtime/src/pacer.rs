@@ -110,14 +110,21 @@ impl ScreenWatch {
     }
 }
 
-/// The rate a window was told it is drawn at. Android wants to hear it once, not every frame.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Told(Option<u32>);
+/// What the platform was last told about how the window is drawn, so that it hears each change once and not every
+/// frame: the rate on Android, and the [`Pace`] on iOS, whose link also starts and stops at the same rate.
+#[derive(Clone, Copy, Debug)]
+pub struct Told<T>(Option<T>);
 
-impl Told {
-    /// Whether to tell the window `hz` now.
-    pub fn tell(&mut self, hz: u32) -> bool {
-        self.0.replace(hz) != Some(hz)
+impl<T> Default for Told<T> {
+    fn default() -> Told<T> {
+        Told(None)
+    }
+}
+
+impl<T: Copy + PartialEq> Told<T> {
+    /// Whether to tell the platform `what` now.
+    pub fn tell(&mut self, what: T) -> bool {
+        self.0.replace(what) != Some(what)
     }
 
     /// The next window has not been told anything.
@@ -131,8 +138,8 @@ pub struct Pacer {
     pace: Pace,
     /// The time the next frame is due by the clock.
     next_ns: u64,
-    /// When the last frame was due.
-    last_ns: u64,
+    /// When the link's wait began: the end of the last frame, or when it was due until [`Pacer::drew`] says it ended.
+    quiet_from_ns: u64,
     lost: bool,
 }
 
@@ -151,7 +158,7 @@ impl Pacer {
 
     /// Starts afresh, as when the app comes back to the screen: a frame is due now, and none is owed.
     pub fn restart(&mut self, now_ns: u64) {
-        (self.next_ns, self.last_ns) = (now_ns, now_ns);
+        (self.next_ns, self.quiet_from_ns) = (now_ns, now_ns);
         self.lost = false;
     }
 
@@ -166,7 +173,7 @@ impl Pacer {
             }
             Pace::Link(hz) if self.lost => self.clock(now_ns, hz),
             Pace::Link(hz) => {
-                self.lost = now_ns >= self.last_ns.saturating_add(lost_ns(hz));
+                self.lost = now_ns >= self.quiet_from_ns.saturating_add(lost_ns(hz));
                 if self.lost {
                     self.next_ns = now_ns;
                 }
@@ -174,9 +181,15 @@ impl Pacer {
             }
         };
         if due {
-            self.last_ns = now_ns;
+            self.quiet_from_ns = now_ns;
         }
         due
+    }
+
+    /// The frame that was due ended at `now_ns`. The link is not heard while a frame is drawn, so a slow frame is no
+    /// sign that it stopped, and its wait begins here.
+    pub fn drew(&mut self, now_ns: u64) {
+        self.quiet_from_ns = self.quiet_from_ns.max(now_ns);
     }
 
     /// Frames are due on a fixed grid, so small delays do not add up. The next one is always ahead: frames missed in
@@ -198,7 +211,7 @@ impl Pacer {
     pub fn sleep_until(&self) -> Option<u64> {
         match self.pace {
             Pace::Screen => None,
-            Pace::Link(hz) if !self.lost => Some(self.last_ns.saturating_add(lost_ns(hz))),
+            Pace::Link(hz) if !self.lost => Some(self.quiet_from_ns.saturating_add(lost_ns(hz))),
             Pace::Link(_) | Pace::Clock(_) => Some(self.next_ns),
         }
     }

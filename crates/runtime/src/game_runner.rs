@@ -654,6 +654,7 @@ impl<G: Game> GameRunner<G> {
                 return;
             }
         }
+        self.limits.drew();
         el.set_control_flow(self.sleep(now));
         self.frames += 1;
         if self.frames.is_multiple_of(TITLE_EVERY) {

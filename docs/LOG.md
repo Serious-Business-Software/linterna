@@ -15579,3 +15579,14 @@ First failing test: `crates/runtime/tests/fast_forward_frame_rate.rs` (`frame_ti
 Results: `cargo test -p runtime --test fast_forward_frame_rate --test sleep_controls_and_fast_forward` passed, the second file unchanged. Not run on a phone.
 
 Gate flags: none.
+
+### [PS-19] A slow frame is not a lost link
+Plan: two faults in how an iPhone's screen link is followed. The wait before the clock takes over began when a frame was due, so it included the frame's own work, and at 120 frames a second one 30 ms frame could be taken for a lost link and drawn twice. `Pacer::drew` now begins the wait when the frame ends. And the link was started and stopped only when the rate changed, so going from the screen's own pace to the link at the same 60 never started it. On iOS `Told` now remembers the pace; Android still hears the rate.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/screen_link_health.rs` (`Pacer::drew` does not exist on the parent, and `Told` takes only a rate).
+
+Results: the new tests pass, with `pacer`, `screen_rate` and `screen_link` unchanged and passing. That the runner calls both is checked only by clippy for `aarch64-apple-ios` and `aarch64-linux-android`: neither was run on a phone, and the numbers in `docs/speed-test.md` are from before this step.
+
+Gate flags: none.

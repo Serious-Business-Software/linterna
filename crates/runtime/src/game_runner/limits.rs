@@ -12,6 +12,12 @@ use std::time::Duration;
 use web_time::{Instant, SystemTime};
 use winit::event_loop::ControlFlow;
 
+/// What the platform is told: see [`Told`].
+#[cfg(target_os = "ios")]
+type Tell = Pace;
+#[cfg(not(target_os = "ios"))]
+type Tell = u32;
+
 pub(super) struct Limits {
     power: PowerWatch,
     governor: Governor,
@@ -19,9 +25,9 @@ pub(super) struct Limits {
     pacer: Pacer,
     /// The start of the pacer's time.
     started: Instant,
-    /// The frames a second a phone draws now, and what the window was last told.
+    /// The frames a second a phone draws now, and what the platform was last told.
     hz: u32,
-    told: Told,
+    told: Told<Tell>,
     screen: ScreenWatch,
     /// When the app left the screen. The wall clock, since others stop while a phone sleeps.
     left: Option<SystemTime>,
@@ -73,6 +79,11 @@ impl Limits {
     pub(super) fn fastest_hz(&self) -> Option<u32> {
         let screen = self.screen.screen();
         screen.now_hz.map(|_| screen.fastest_hz)
+    }
+
+    /// A frame ended.
+    pub(super) fn drew(&mut self) {
+        self.pacer.drew(nanos_since(self.started));
     }
 
     pub(super) fn left_screen(&mut self) {
@@ -136,7 +147,7 @@ impl<G: Game> GameRunner<G> {
             let pace = pace(limits.hz, screen.now_hz, screen.link);
             limits.pacer.set(pace, now);
             #[cfg(target_os = "ios")]
-            if limits.told.tell(limits.hz) {
+            if limits.told.tell(pace) {
                 match pace {
                     Pace::Link(hz) => {
                         let running = ios_native::display_link::run(link_range(hz));
