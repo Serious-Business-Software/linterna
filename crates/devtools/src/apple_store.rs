@@ -1,5 +1,5 @@
 //! What a game that sells something needs in its Xcode project (HS-14): the `LinternaServices` framework, which holds
-//! the only Swift in a Linterna app, and Xcode's `.storekit` file in the scheme so purchases can be tried without App
+//! the only Swift in a Linterna app (its Game Center half is in `apple_social`), and Xcode's `.storekit` file in the scheme so purchases can be tried without App
 //! Store Connect. A game says it sells with `services = ["store"]` under `[package.metadata.linterna]`.
 
 use anyhow::Result;
@@ -20,7 +20,7 @@ pub fn sells(services: Option<&Value>) -> bool {
         .is_some_and(|names| names.iter().any(|name| name == "store"))
 }
 
-/// The lines a `project.yml` takes for the store. Without one, they are those of a game that sells nothing.
+/// The lines a `project.yml` takes for the services framework, or those of a game that has no such service.
 pub struct StoreParts {
     /// Goes in the app target, before its `info`.
     pub dependencies: String,
@@ -33,13 +33,13 @@ pub struct StoreParts {
 impl StoreParts {
     /// For the project in `dir`, on `platform` (`iOS` or `macOS`) from `deployment` up, of the app `identifier`.
     pub fn new(
-        sells: bool,
+        framework: bool,
         dir: &Path,
         platform: &str,
         deployment: &str,
         identifier: &str,
     ) -> StoreParts {
-        if !sells {
+        if !framework {
             return StoreParts {
                 dependencies: String::new(),
                 scheme: "    scheme: {}\n".into(),
@@ -58,7 +58,7 @@ impl StoreParts {
             scheme,
             // The versions are the app's, which the App Store checks on an embedded framework too.
             target: format!(
-                "  # The store's half in Swift, which the game loads by name. Its source is written by the generator.
+                "  # The half in Swift of the services the game asks for, which it loads by name. Its source is written by the generator.
   {FRAMEWORK}:
     type: framework
     platform: {platform}
@@ -77,10 +77,15 @@ impl StoreParts {
     }
 }
 
-/// Writes the framework's source into the project folder `dir`.
-pub fn write_source(dir: &Path) -> Result<()> {
-    let folder = dir.join(FRAMEWORK);
-    fs::create_dir_all(&folder)?;
-    fs::write(folder.join(format!("{FRAMEWORK}.swift")), SWIFT)?;
+/// Writes the store's source into the framework's folder in the project folder `dir`, or removes the one an earlier
+/// run wrote when the game no longer sells.
+pub fn write_source(dir: &Path, sells: bool) -> Result<()> {
+    let file = dir.join(FRAMEWORK).join(format!("{FRAMEWORK}.swift"));
+    if sells {
+        fs::create_dir_all(dir.join(FRAMEWORK))?;
+        fs::write(file, SWIFT)?;
+    } else if file.is_file() {
+        fs::remove_file(file)?;
+    }
     Ok(())
 }
