@@ -178,6 +178,8 @@ mod rumble_event;
 mod run_trace;
 #[path = "../safe_view.rs"]
 mod safe_view;
+#[path = "../save_drafts.rs"]
+mod save_drafts;
 #[path = "../save_files.rs"]
 mod save_files;
 #[path = "../save_launch.rs"]
