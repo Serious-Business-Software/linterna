@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use render_mono::Frame;
 
-/// One handheld with a one-bit display. Every call comes from [`Runner`](crate::Runner), on the thread that calls it.
+/// One handheld with a one-bit display. Every call comes from the runner, on the thread that calls it.
 pub trait Device {
     /// Microseconds since any fixed moment. It never goes back.
     fn now_micros(&mut self) -> u64;
