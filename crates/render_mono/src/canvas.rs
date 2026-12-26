@@ -15,8 +15,8 @@ pub struct Work {
     pub spans: u32,
     /// Pixels in those runs, whether or not a pattern kept them.
     pub pixels: u32,
-    /// The ones of them that were worked out one by one, which takes about twenty times as long: images with greys,
-    /// and stretched and turned ones.
+    /// The ones of them that were worked out one by one, which takes about twenty times as long: images with greys, and
+    /// turned ones.
     pub dots: u32,
 }
 

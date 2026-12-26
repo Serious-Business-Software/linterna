@@ -77,7 +77,7 @@ impl Canvas {
                 row - top
             };
             let from_y = y + near(line, h, from_h);
-            if let Some(bits) = stamp.image.bits(from_y).filter(|_| how.is_copy()) {
+            if let Some(bits) = stamp.image.bits(from_y) {
                 self.bits(row, bits, &how, &inks);
                 continue;
             }
