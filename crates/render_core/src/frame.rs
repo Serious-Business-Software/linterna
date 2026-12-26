@@ -480,6 +480,16 @@ pub fn build_frame_on_with(
     out.order = order;
 }
 
+/// The indices of every item of `list` in the order [`build_frame_on`] draws them: space, layer, then list order.
+pub fn draw_order(list: &DrawList) -> Vec<usize> {
+    let items = list.items().iter().enumerate();
+    let mut order: Vec<_> = items
+        .map(|(i, e)| (list.space(i), layer(&e.2), i))
+        .collect();
+    order.sort_unstable();
+    order.into_iter().map(|o| o.2).collect()
+}
+
 /// The largest 16:9 rectangle centred in a target of `size` pixels, as whole pixels `[x, y, w, h]`.
 pub fn letterbox(size: [u32; 2]) -> [u32; 4] {
     let [w, h] = size.map(u64::from);

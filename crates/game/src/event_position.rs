@@ -1,8 +1,8 @@
 //! World positions attached to events for presentation.
 
+use alloc::collections::BTreeMap;
 use fixed::{CHUNK_SHIFT, WorldPos, WorldPos3};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// A sparse set of positions keyed by the zero-based event index within a tick.
 pub type EventPositions = BTreeMap<usize, EventPosition>;
@@ -18,7 +18,7 @@ pub struct EventPosition(#[serde(with = "crate::serde_pos")] pub WorldPos);
 impl EventPosition {
     /// Full-range offset from the listener in raw Q16.16 units.
     pub fn offset_from(self, listener: WorldPos) -> [i64; 2] {
-        std::array::from_fn(|i| {
+        core::array::from_fn(|i| {
             let chunks = i64::from(self.0.chunk[i]) - i64::from(listener.chunk[i]);
             let local = i64::from(self.0.local[i].raw()) - i64::from(listener.local[i].raw());
             (chunks << CHUNK_SHIFT) + local

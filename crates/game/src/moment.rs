@@ -8,6 +8,7 @@
 mod b64;
 mod open;
 
+use crate::prelude::*;
 pub use open::{Opened, ReplayStore, SameOrigin, Verdict, link, open, reference_for, run_of};
 
 use crate::Inputs;
@@ -142,7 +143,7 @@ struct Bounded<T>(fn(&T) -> Result<u32, &'static str>);
 
 impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Bounded<T> {
     type Value = Vec<T>;
-    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+    fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         f.write_str("an array of inputs")
     }
     fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
@@ -296,7 +297,7 @@ impl MomentRun {
         let total: u32 = wire.inputs.iter().map(|(count, _)| count).sum();
         let mut inputs = Vec::with_capacity(total as usize);
         for (count, input) in wire.inputs {
-            inputs.extend(std::iter::repeat_n(input, count as usize));
+            inputs.extend(core::iter::repeat_n(input, count as usize));
         }
         let (config, launch) = settings(&wire.config, wire.launch.as_deref())?;
         Ok(MomentRun {
@@ -419,7 +420,8 @@ impl MomentLink {
         let source = match parts.next() {
             Some(("run", value)) => {
                 let bytes = unpack(value)?;
-                let json = std::str::from_utf8(&bytes).map_err(|_| malformed("run is not text"))?;
+                let json =
+                    core::str::from_utf8(&bytes).map_err(|_| malformed("run is not text"))?;
                 let run = MomentRun::from_json(json)?;
                 check_tick(tick, &run)?;
                 MomentSource::Run(run)

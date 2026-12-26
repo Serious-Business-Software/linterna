@@ -1,7 +1,15 @@
 #[path = "../android_haptics.rs"]
 mod android_haptics;
+#[path = "../android_insets.rs"]
+mod android_insets;
 #[path = "../android_motion.rs"]
 mod android_motion;
+#[path = "../android_play_games.rs"]
+mod android_play_games;
+#[path = "../android_store.rs"]
+mod android_store;
+#[path = "../android_store_checklist.rs"]
+mod android_store_checklist;
 #[path = "../dragonbones_import.rs"]
 mod dragonbones_import;
 #[path = "../dragonbones_import_anim.rs"]
@@ -24,6 +32,8 @@ mod dragonbones_import_review_r2;
 mod dragonbones_import_skins;
 #[path = "../ios_camera_text.rs"]
 mod ios_camera_text;
+#[path = "../ios_game_center.rs"]
+mod ios_game_center;
 #[path = "../ios_motion_text.rs"]
 mod ios_motion_text;
 #[path = "../ios_store_downgrade.rs"]
@@ -60,6 +70,8 @@ mod skel_assets_table;
 mod skel_import_hostile;
 #[path = "../skel_import_reader.rs"]
 mod skel_import_reader;
+#[path = "../social_setup.rs"]
+mod social_setup;
 #[path = "../spine_import.rs"]
 mod spine_import;
 #[path = "../spine_import_anim_bones.rs"]

@@ -70,6 +70,8 @@ mod custom_post_passes_read_their_parameters_and_textures;
 mod d3_alpha_blend;
 #[path = "../d3_billboard_25d.rs"]
 mod d3_billboard_25d;
+#[path = "../d3_detail_levels.rs"]
+mod d3_detail_levels;
 #[path = "../d3_glb_pbr_capture.rs"]
 mod d3_glb_pbr_capture;
 #[path = "../d3_glow_and_smoothing.rs"]
@@ -130,6 +132,8 @@ mod describe_text;
 mod draw_list;
 #[path = "../draw_list_cpu.rs"]
 mod draw_list_cpu;
+#[path = "../engine_items_past_the_frame.rs"]
+mod engine_items_past_the_frame;
 #[path = "../engine_shaders_pass_the_portable_profile.rs"]
 mod engine_shaders_pass_the_portable_profile;
 #[path = "../engine_shaders_report_where_they_stand.rs"]
@@ -152,6 +156,8 @@ mod gif_clip_encoder;
 mod gl_materials_sample_their_atlas_page;
 #[path = "../gles_backend_compiles_the_portable_set.rs"]
 mod gles_backend_compiles_the_portable_set;
+#[path = "../gpu_frame_time.rs"]
+mod gpu_frame_time;
 #[path = "../images_compare_by_class.rs"]
 mod images_compare_by_class;
 #[path = "../iso_hex_capture.rs"]
@@ -294,6 +300,8 @@ mod sprite_flash_frames;
 mod sprite_tints_draw;
 #[path = "../sprites.rs"]
 mod sprites;
+#[path = "../sprites_with_materials_flash.rs"]
+mod sprites_with_materials_flash;
 #[path = "../surface_copy_equals_the_readback.rs"]
 mod surface_copy_equals_the_readback;
 #[path = "../targets_render_in_id_order_and_never_cycle.rs"]
@@ -332,6 +340,8 @@ mod video_items;
 mod video_layers;
 #[path = "../video_report.rs"]
 mod video_report;
+#[path = "../video_sharp.rs"]
+mod video_sharp;
 #[path = "../video_textures.rs"]
 mod video_textures;
 #[path = "../viewports_tile_without_gaps_or_overlap.rs"]

@@ -3,8 +3,9 @@
 //! `RenderPlan` for each tick and the renderer reads it. Nothing here feeds back into the simulation.
 
 use crate::draw::{DrawList, Rgba, SpriteId, View};
+use crate::prelude::*;
+use core::ops::RangeInclusive;
 use fixed::Fx;
-use std::ops::RangeInclusive;
 
 /// One of up to four cameras. Cameras draw in ascending id, later over earlier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -451,6 +452,31 @@ impl ColorFilter {
 pub enum Quality {
     Full,
     Reduced,
+}
+
+/// How much of the 3D picture is drawn: its pixels, its shadow map and its glow. 2D and text always draw at the
+/// screen's own pixels. Best first, so the lower of two is their `max`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Detail {
+    #[default]
+    Full,
+    High,
+    Medium,
+    Low,
+}
+
+impl Detail {
+    pub const ALL: [Detail; 4] = [Detail::Full, Detail::High, Detail::Medium, Detail::Low];
+
+    /// `full`, `high`, `medium` or `low`.
+    pub fn name(self) -> &'static str {
+        ["full", "high", "medium", "low"][self as usize]
+    }
+
+    /// The level with this [`name`](Detail::name).
+    pub fn named(name: &str) -> Option<Detail> {
+        Detail::ALL.into_iter().find(|d| d.name() == name)
+    }
 }
 
 /// How the renderer reads an ambient level (`Game::ambient`, `CameraDesc::ambient`, `TargetDesc::ambient`).

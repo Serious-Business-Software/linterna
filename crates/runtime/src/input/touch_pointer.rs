@@ -245,6 +245,24 @@ impl TouchPointer {
         }
     }
 
+    /// Lets go of every finger because the window changed under them: `queue` holds pixels of the old one, so what no
+    /// frame has reported is forgotten, a whole tap too, and a press that was reported is canceled. A finger still on
+    /// the glass does nothing until it lands again.
+    pub fn let_go(&mut self) {
+        self.queue.clear();
+        self.down.clear();
+        self.pinch = None;
+        self.finger = None;
+        self.reported = self.presses;
+        self.changed = false;
+        if let Some(places) = self.fingers.as_mut() {
+            places.clear();
+        }
+        if self.held {
+            self.cancel();
+        }
+    }
+
     fn cancel(&mut self) {
         self.queue.push(DeviceEvent::PointerLeft);
         self.lift();

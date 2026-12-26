@@ -4,7 +4,8 @@
 //! [`ScopeRecorder`], while headless runs, replays, tests and agent tools attach none. Timings
 //! never enter state, `TickEvents`, hashes, recorded inputs, replays or captures.
 
-use std::sync::Arc;
+use crate::prelude::*;
+use alloc::sync::Arc;
 
 /// Maximum scopes stored in one [`ScopeRecorder`] before extra scopes are counted in
 /// [`TickProfile::dropped`]. Runners share one recorder across both `tick` and `draw` (wrapping
@@ -147,7 +148,7 @@ impl ScopeRecorder {
             .as_deref_mut()
             .map_or_else(TickProfile::default, |inner| {
                 inner.stack.clear();
-                std::mem::replace(&mut inner.profile, recycle)
+                core::mem::replace(&mut inner.profile, recycle)
             })
     }
 }
@@ -190,10 +191,10 @@ pub(crate) fn run_attached<T, R>(
     }
     impl<T> Drop for Guard<'_, T> {
         fn drop(&mut self) {
-            self.recorder.inner = std::mem::replace((self.slot)(self.target), self.prev.take());
+            self.recorder.inner = core::mem::replace((self.slot)(self.target), self.prev.take());
         }
     }
-    let prev = std::mem::replace(slot(target), recorder.inner.take());
+    let prev = core::mem::replace(slot(target), recorder.inner.take());
     let guard = Guard {
         target,
         slot,

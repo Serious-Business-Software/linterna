@@ -1,13 +1,21 @@
 #![forbid(unsafe_code)]
+#![no_std]
 //! The game API: a deterministic `Game` trait, its inputs, tick context, state hasher and draw list.
+
+#[macro_use]
+extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
 
 pub mod a11y;
 pub mod anim;
 pub mod camera;
+pub mod crank;
 pub mod ctx;
 pub mod d3;
 pub mod dialogue;
 pub mod draw;
+pub mod drawing;
 pub mod event_position;
 pub mod face;
 pub mod haptics;
@@ -17,11 +25,13 @@ pub mod moment;
 pub mod motion;
 pub mod net;
 pub mod nineslice;
+pub mod one_bit;
 pub mod overrides;
 pub mod parallax;
 pub mod particles;
 pub mod platform;
 pub mod platformer;
+mod prelude;
 pub mod probe;
 pub mod profile;
 pub mod progress;
@@ -40,7 +50,9 @@ pub mod session;
 pub mod shake;
 pub mod shell;
 pub mod signal;
+pub mod social;
 pub mod sparks;
+pub mod speed_test;
 pub mod state_diff;
 pub mod state_hash;
 pub mod store;
@@ -54,9 +66,11 @@ pub mod ui;
 pub mod video;
 pub mod widget;
 
+use crate::prelude::*;
 pub use anim::{Clip, ClipFrame, Playback, millis_to_ticks};
 pub use camera::Camera;
 pub use content::{self, ContentLibrary, ContentSet};
+pub use crank::Crank;
 pub use ctx::{Event, Randomness, StateHasher, TickCtx};
 pub use draw::{
     Atlas, AtlasRect, AtlasSprite, BlendMode, ClipRect, Color, DrawIds, DrawItem, DrawList,
@@ -77,7 +91,9 @@ pub use parallax::Parallax;
 pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
 pub use platformer::{Jump, JumpConfig, JumpStep};
 pub use render::{RenderPlan, ShaderSource};
-pub use screen::{Placement, Screen, ScreenAlign, ScreenFit, ScreenSetup, ScreenView};
+pub use screen::{
+    Fold, Placement, Screen, ScreenAlign, ScreenFit, ScreenSetup, ScreenView, WindowView,
+};
 pub use serde_3d::{
     QuatFxSchema, Vec3FxSchema, WorldPos3Schema, serde_pos3, serde_quat, serde_vec3,
 };
@@ -100,7 +116,7 @@ pub enum ConfigError {
 
 impl ConfigError {
     /// `value` when it lies in `min..=max`, otherwise an error naming `field` and the range ("must be 1 to 40").
-    pub fn range<T: PartialOrd + std::fmt::Display>(
+    pub fn range<T: PartialOrd + core::fmt::Display>(
         field: &str,
         value: T,
         min: T,
@@ -116,10 +132,10 @@ impl ConfigError {
     }
 }
 
-/// What Escape does in a desktop window, chosen per game with [`Game::ESCAPE`].
+/// What Escape does in a desktop window and in the browser, chosen per game with [`Game::ESCAPE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EscapeKey {
-    /// Escape closes the window before the game sees it (the default).
+    /// Escape closes the window before the game sees it (the default). In the browser it does nothing.
     Quits,
     /// Escape presses player one's Back button ([`buttons::BACK`]), so the game can pause or go back. The window
     /// still closes with its close button or the system's quit shortcut, such as Cmd+Q on macOS.
@@ -137,8 +153,8 @@ pub trait Game: Sized {
     const VERSION: &'static str = "";
     /// Fixed ticks per second; the runner's TickClock uses it.
     const TICK_RATE: u32;
-    /// What Escape does in a desktop window: [`EscapeKey::Quits`] by default, or [`EscapeKey::Back`] for a game
-    /// that pauses or goes back on Escape. Sessions, hashing and replays never read it.
+    /// What Escape does in a desktop window and in the browser: [`EscapeKey::Quits`] by default, or
+    /// [`EscapeKey::Back`] for a game that pauses or goes back on Escape. Sessions, hashing and replays never read it.
     const ESCAPE: EscapeKey = EscapeKey::Quits;
     /// Which way up the game is played on a phone or tablet: landscape by default. Sessions never read it.
     const ORIENTATION: platform::Orientation = platform::Orientation::Landscape;
@@ -155,6 +171,9 @@ pub trait Game: Sized {
     /// Whether hosts watch the player's face with the front camera into [`Inputs::face`]: false by default, and then
     /// no host starts the camera or asks the player for permission. Sessions never read it.
     const FACE: bool = false;
+    /// Whether hosts read a crank into [`Inputs::crank`]: false by default. On a computer the mouse wheel and the `[`
+    /// and `]` keys then turn a pretend one. Sessions never read it.
+    const CRANK: bool = false;
     /// Whether a phone or tablet keeps its screen on while the game is in front: by default true for a game played
     /// with [`Game::MOTION`] or [`Game::FACE`], whose player may not touch the screen for minutes. Sessions never
     /// read it.
@@ -162,6 +181,9 @@ pub trait Game: Sized {
     /// The virtual screen `Space::Screen` draws on and how hosts place it (E5): [`Screen::LANDSCAPE`] by default,
     /// or [`Screen::PORTRAIT`] for a portrait frame. Sessions, hashing and replays never read it.
     const SCREEN: Screen = Screen::LANDSCAPE;
+    /// Draws the game in black and white, for a one-bit display: `None` by default, which is colour. Every host then
+    /// makes the same picture, exactly [`Game::SCREEN`] pixels. Sessions, hashing and replays never read it.
+    const ONE_BIT: Option<one_bit::OneBit> = None;
     /// Whether the window and the web player show their own small toast when an achievement unlocks: true by default.
     /// A game that announces its achievements itself sets it to false; they are kept all the same. Sessions, hashing
     /// and replays never read it.
@@ -318,6 +340,11 @@ pub trait Game: Sized {
     fn audio_settings(_state: &Self::State) -> Option<Settings> {
         None
     }
+    /// How the game wants to be drawn now: its 3D detail, and its frame rate on a phone. The default leaves both to
+    /// the engine. A graphics setting in the game's own menu goes here, from the state.
+    fn drawing(_state: &Self::State) -> drawing::Drawing {
+        drawing::Drawing::default()
+    }
     /// The colour of everything nothing is drawn on; `None` keeps the renderer's default.
     fn background(_state: &Self::State) -> Option<Color> {
         None
@@ -381,6 +408,9 @@ pub trait Game: Sized {
     fn score_tables() -> &'static [progress::ScoreTable] {
         &[]
     }
+    /// Whether achievements and scores also go to the player's platform, such as Game Center, and the game keeps a
+    /// [`social::Social`] in its state. Off, the game hosts nothing for it. Sessions never read it.
+    const SOCIAL: bool = false;
     /// What the game sells: unlocks, consumables and subscriptions, asked about and bought by index with a
     /// [`purchases::Purchases`] in the game's state. The default is nothing. Sessions never read it.
     fn products() -> &'static [purchases::Product] {

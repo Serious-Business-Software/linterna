@@ -231,6 +231,7 @@ pub fn execute_with_audio<G: Game>(
                     launch: None,
                     services: None,
                     videos: None,
+                    speed_test: None,
                 })
             };
             if shell {

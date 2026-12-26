@@ -81,6 +81,8 @@ pub struct Gfx {
     pub lost: LostStreak,
     /// The clear colour (linear RGBA), `CLEAR_COLOR` unless a game asks for its own background.
     pub clear: [f64; 4],
+    /// How long the last frame waited for the screen to take another, in nanoseconds.
+    pub waited_ns: u64,
 }
 
 /// The surface format to configure and, when it is linear, the sRGB view to draw through, so the palette (linear
@@ -109,6 +111,25 @@ impl Gfx {
         shaders: &[ShaderSource],
         quality: Option<Quality>,
     ) -> anyhow::Result<Gfx> {
+        Gfx::open(window, uncapped, shaders, quality, false)
+    }
+
+    /// `with_shaders`, capped, on a device whose composer times the GPU where it can (`Composer::take_gpu_times`).
+    pub fn timed(
+        window: Arc<Window>,
+        shaders: &[ShaderSource],
+        quality: Option<Quality>,
+    ) -> anyhow::Result<Gfx> {
+        Gfx::open(window, false, shaders, quality, true)
+    }
+
+    fn open(
+        window: Arc<Window>,
+        uncapped: bool,
+        shaders: &[ShaderSource],
+        quality: Option<Quality>,
+        timed: bool,
+    ) -> anyhow::Result<Gfx> {
         let desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(window.clone()));
         // `VK_EXT_debug_utils` (`vkSetDebugUtilsObjectNameEXT`) crashes inside Android's `vulkan.ranchu.so`
         // and some vendor Vulkan drivers when labeling objects.
@@ -126,7 +147,11 @@ impl Gfx {
         }))
         .context("no GPU adapter can draw to the window")?;
         let descriptor = wgpu::DeviceDescriptor {
-            required_features: render::gpu::compressed_features_for(&adapter),
+            required_features: render::gpu::compressed_features_for(&adapter)
+                | match timed {
+                    true => render::gpu_time::features(adapter.features()),
+                    false => wgpu::Features::empty(),
+                },
             required_limits: device_limits(&adapter.limits()),
             ..Default::default()
         };
@@ -161,6 +186,9 @@ impl Gfx {
         android_native::app::log_info(&adapter_msg);
         let mut composer = Composer::new(&gpu, config.format, shaders, quality);
         composer.renderer().target_size = [config.width, config.height];
+        if timed {
+            composer.time_frames(&gpu);
+        }
         Ok(Gfx {
             window,
             surface,
@@ -170,6 +198,7 @@ impl Gfx {
             size: [size.width, size.height],
             lost: LostStreak::default(),
             clear: CLEAR_COLOR,
+            waited_ns: 0,
         })
     }
 
@@ -229,7 +258,10 @@ impl Gfx {
         if self.is_hidden() {
             return Ok(false);
         }
-        let (frame, suboptimal) = match self.surface.get_current_texture() {
+        let asked = Instant::now();
+        let taken = self.surface.get_current_texture();
+        self.waited_ns = u64::try_from(asked.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let (frame, suboptimal) = match taken {
             wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
             wgpu::CurrentSurfaceTexture::Outdated => {

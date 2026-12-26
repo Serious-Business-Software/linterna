@@ -124,7 +124,8 @@ pub struct SpriteRenderer {
     /// The atlas instances' colour words (`Frame::sprite_colors`, zero-padded), vertex slot 1 of the atlas pipelines
     /// and slot 2 of the atlas material families.
     sprite_colors: Instances,
-    /// The atlas instances' flash words (`Frame::sprite_flashes`, zero-padded), vertex slot 2 of the atlas pipelines.
+    /// The atlas instances' flash words (`Frame::sprite_flashes`, zero-padded), vertex slot 2 of the atlas pipelines
+    /// and slot 3 of the atlas material families.
     sprite_flashes: Instances,
     lighting: Lighting,
     /// Quality tier for lighting effects: `Full` draws soft shadow edges, `Reduced` draws hard shadows only.
@@ -416,8 +417,14 @@ impl SpriteRenderer {
     /// The decoded frames `DrawItem::Video` items sample, one per slot (`video_slots`). A slot uploads only
     /// when its frame changes; items of any other key draw nothing.
     pub fn set_video_textures(&mut self, gpu: &Gpu, frames: &[(VideoKey, FrameRgba)]) {
-        let with = (&self.target_layout, &self.target_samplers[1]);
+        let sampler = &self.target_samplers[usize::from(!self.video.sharp)];
+        let with = (&self.target_layout, sampler);
         self.video.set(gpu, with, frames);
+    }
+
+    /// Whether enlarged video keeps sharp pixels (`VideoFrames::sharp`), for the next `set_video_textures`.
+    pub fn set_video_sharp(&mut self, sharp: bool) {
+        self.video.set_sharp(sharp);
     }
 
     /// How many video frames have been written to a texture since the renderer was made.
@@ -849,6 +856,7 @@ impl SpriteRenderer {
         pass.set_vertex_buffer(1, extra.buffer.slice(..));
         if family != Family::Target {
             pass.set_vertex_buffer(2, self.sprite_colors.buffer.slice(..));
+            pass.set_vertex_buffer(3, self.sprite_flashes.buffer.slice(..));
         }
         pass.draw(0..6, range.clone());
         true

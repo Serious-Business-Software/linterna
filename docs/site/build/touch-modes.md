@@ -27,7 +27,7 @@ The keys are the default key bindings of player one, so a game that reads `Input
 
 ## Controls
 
-The default. On a phone the controls show from the first frame and are hidden once a gamepad button is pressed; on a desktop with a touch screen they show on the first touch. Several fingers work at once.
+The default. On a phone the controls show from the first frame and are hidden once a gamepad button is pressed; on a desktop with a touch screen they show on the first touch. They are not drawn while a dialog is open or a menu captures navigation (`ui.capture_navigation(true)`), because every finger is then the menu's. Several fingers work at once.
 
 - A finger that lands on the left half of the screen becomes a floating stick centred where it landed. Moving it more than 24 virtual pixels sideways, or 48 up or down, holds A or D, or W or S. Only one stick at a time.
 - A finger on the right half holds Action (J).
@@ -126,6 +126,7 @@ Hands and phones differ, so a player can move and resize each control, fade them
 
 - **To open the screen**, hold Start (in `Controls`) or Pause (in `DualControls` and `Pinball`) for two seconds with no other finger down. The game sees that press while it is held, so it may start or pause first.
 - **On the screen**, drag a control to move it. Smaller and Bigger change the control touched last, from 50 to 200 percent. Fainter and Clearer change how strongly all of them are drawn, from 20 to 100 percent. Drag the panel by its title to reach a control under it. Done saves, and so do Escape and Android's Back.
+- **In another window**, such as an opened folding phone, each control is as far from its usual place as the player put it, and is kept inside what the window shows.
 - **While it is open** the game gets no input and no ticks, and turning the phone is not added up for later.
 
 To open it from your own settings menu, call `ctx.adjust_touch_controls()` in the tick where the player picks it. It is an output like `ctx.rumble`, so it changes no state. Nothing happens without touch controls on the screen, in a replay or in a headless run.
@@ -154,7 +155,7 @@ The words on the screen are English unless your string tables have `linterna.tou
 
 | | iPhone and iPad | Android | Browser |
 |---|---|---|---|
-| `Controls` | stick and buttons | stick and buttons | stick and buttons; taps and drags also reach UI panels as gestures |
+| `Controls` | yes | yes | yes |
 | `DualControls` | yes | yes | yes |
 | `Pinball` | yes | yes | yes |
 | `Pointer` | yes | yes | yes |
@@ -163,9 +164,10 @@ The words on the screen are English unless your string tables have `linterna.tou
 
 The iPhone, iPad and Android apps share one runner, so they behave the same (see [Linterna on iPhone and iPad](../platforms/ios.md) and [Linterna on Android](../platforms/android.md)). Android is a preview.
 
-In a browser the controls show from the first frame on a phone and after the first touch elsewhere, and hide once a gamepad is used. A few things differ from the apps, because UI widgets take touches there:
+A finger that lands on a widget is the widget's until it lifts and presses no control, so menus and panels work with a tap in every mode with controls. While a modal is open or a menu captures navigation, every finger is the widgets'.
 
-- A finger that lands on a widget is the widget's until it lifts and presses no control. While a modal is open or a menu captures navigation, every finger is the widgets'.
+In a browser the controls show from the first frame on a phone and after the first touch elsewhere, and hide once a gamepad is used. A few things differ from the apps:
+
 - In a 3D game whose view turns with the pointer, only a finger that lands on a drawn control presses it. Every other finger turns the view, so there is no floating stick.
 - The canvas takes `touch-action: none` in every mode, so taps and drags on it never zoom or scroll the page. A page that puts a game among other content needs room beside the canvas to scroll by. The browser's own mouse events that follow a touch are dropped, so a tap is never counted twice.
 

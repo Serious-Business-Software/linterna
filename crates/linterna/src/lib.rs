@@ -64,7 +64,16 @@ pub mod bindings {
 /// several.
 #[cfg(feature = "window")]
 pub mod screenshot {
-    pub use runtime::screenshot::{RgbaImage, SIZE, Screenshots, save_png};
+    pub use runtime::screenshot::{Look, RgbaImage, SIZE, Screenshots, save_png};
+}
+
+/// The picture of a game with [`Game::ONE_BIT`](game::Game::ONE_BIT), as its handheld shows it, from its own tests or
+/// examples, with no window and no GPU: `linterna::one_bit::save_png(&session, path)`. A
+/// [`Painter`](one_bit::Painter) keeps what it needs from one picture to the next.
+#[cfg(feature = "window")]
+pub mod one_bit {
+    pub use game::one_bit::{OneBit, Tone};
+    pub use runtime::one_bit::{Frame, Kind, Painter, Report, described, enlarge, image, save_png};
 }
 
 /// Clips from a replay (QW-2): a replay's tick range drawn headlessly as a looping animated GIF
@@ -105,23 +114,23 @@ impl ClipRequest {
         self.run_in::<G>(None)
     }
 
-    /// [`ClipRequest::run`] with the game's video clips read from `videos` before the default folders.
-    pub fn run_in<G: game::Game>(
+    /// [`ClipRequest::run`] with the game's `look`: its widgets' theme and strings, and a folder of its video clips.
+    pub fn run_in<'a, G: game::Game>(
         &self,
-        videos: Option<&std::path::Path>,
+        look: impl Into<screenshot::Look<'a>>,
     ) -> anyhow::Result<String> {
         let text = std::fs::read_to_string(&self.replay)?;
         let replay = game::replay::load_game_replay(&text)?;
         if self.png {
             let files =
-                runtime::clip::save_png_sequence_in::<G>(&replay, &self.spec, &self.out, videos)?;
+                runtime::clip::save_png_sequence_in::<G>(&replay, &self.spec, &self.out, look)?;
             Ok(format!(
                 "wrote {} frames to {}",
                 files.len(),
                 self.out.display()
             ))
         } else {
-            let frames = runtime::clip::save_gif_in::<G>(&replay, &self.spec, &self.out, videos)?;
+            let frames = runtime::clip::save_gif_in::<G>(&replay, &self.spec, &self.out, look)?;
             Ok(format!("wrote {frames} frames to {}", self.out.display()))
         }
     }
@@ -150,6 +159,16 @@ pub const PLAY_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_PLAY_STORE_SCREENSHOTS";
 /// without opening a window. `cargo xtask store <game>` sets it.
 #[cfg(all(feature = "window", feature = "store"))]
 pub const STORE_PRODUCTS_ENV: &str = "LINTERNA_STORE_PRODUCTS";
+
+/// Set to a file, this makes [`Play::run`] write the game's achievements and score tables there
+/// ([`social::social_json`]) and return without opening a window. `cargo xtask social <game>` sets it.
+#[cfg(all(feature = "window", feature = "social"))]
+pub const SOCIAL_ENV: &str = "LINTERNA_SOCIAL";
+
+/// Set to a file, this makes [`Play::run`] draw a game's speed test ([`Play::speed_test`]) offscreen on this computer, at an
+/// iPhone's size, and write the report there without opening a window.
+#[cfg(feature = "window")]
+pub const SPEED_TEST_ENV: &str = "LINTERNA_SPEED_TEST";
 
 /// Progress saves: a game that implements [`SaveGame`](saves::SaveGame) saves its state to named slots and loads it
 /// back into a session that plays on exactly like the original run. [`Saves`](saves::Saves) keeps one game's slots in
@@ -181,7 +200,7 @@ pub mod saves {
 /// implements [`Service`](services::Service), given to the window with `Play::service`; the game asks it with
 /// `TickCtx::ask` and hears its answers in `Inputs::signal`.
 pub mod services {
-    #[cfg(any(feature = "window", feature = "store"))]
+    #[cfg(any(feature = "window", feature = "store", feature = "social"))]
     pub use ::services::{Service, ServiceHost, Sheet, conformance};
     pub use game::signal::{Signal, SignalBook, SignalKind};
 }
@@ -228,15 +247,19 @@ pub mod store {
     }
 
     /// The store of the device `G` runs on: the App Store in an app whose Xcode project has the `LinternaServices`
-    /// framework (iPhone, iPad and Mac). Without it, an iPhone or iPad has no store, and a desktop gets the pretend
-    /// store in a debug build, keeping its player in `G`'s data folder ([`crate::data_dir`]), and none in a release
-    /// build.
+    /// framework (iPhone, iPad and Mac), and Google Play in an Android app whose project has `LinternaStore.kt`.
+    /// Without them, a phone or tablet has no store, and a desktop gets the pretend store in a debug build, keeping
+    /// its player in `G`'s data folder ([`crate::data_dir`]), and none in a release build.
     #[cfg(all(feature = "window", feature = "store"))]
     pub fn on_device<G: game::Game>() -> Box<dyn StoreBackend> {
         if let Some(app_store) = apple_services::app_store() {
             return Box::new(app_store);
         }
-        if cfg!(target_os = "ios") {
+        #[cfg(target_os = "android")]
+        if let Some(play) = crate::android_native::services::link("google-play") {
+            return Box::new(bridge::BridgeStore::with_catalog(play));
+        }
+        if cfg!(any(target_os = "ios", target_os = "android")) {
             return Box::new(NoStore);
         }
         let folder = crate::data_dir(G::NAME).map(|dir| dir.join("saves"));
@@ -244,19 +267,84 @@ pub mod store {
     }
 }
 
+/// Leaderboards, achievements and friends on the player's platform: what a game's state knows of it
+/// ([`Social`](social::Social), for a game that sets [`Game::SOCIAL`](game::Game::SOCIAL)) and the platforms that
+/// `Play::social` sends to.
+pub mod social {
+    #[cfg(feature = "social")]
+    pub use ::social::*;
+    pub use game::social::{
+        Asked, List, Screen, Social, SocialOutcome, SocialResult, player_name, row_name, row_rank,
+        row_score,
+    };
+
+    /// What `G` has for a platform's console, as JSON: whether it sets `Game::SOCIAL`, its achievements and its score
+    /// tables. An id that is there twice is an error naming it.
+    #[cfg(all(feature = "window", feature = "social"))]
+    pub fn social_json<G: game::Game>() -> anyhow::Result<String> {
+        let (achievements, tables) = (G::achievements(), G::score_tables());
+        for (kind, ids) in [
+            ("achievement", achievements.iter().map(|a| a.id).collect()),
+            (
+                "score table",
+                tables.iter().map(|t| t.id).collect::<Vec<_>>(),
+            ),
+        ] {
+            for (at, id) in ids.iter().enumerate() {
+                anyhow::ensure!(!ids[..at].contains(id), "{kind} {id:?} is listed twice");
+            }
+        }
+        let achievements: Vec<_> = achievements
+            .iter()
+            .map(|a| {
+                serde_json::json!({
+                    "id": a.id, "title": a.title, "about": a.description, "hidden": a.hidden, "target": a.target,
+                })
+            })
+            .collect();
+        let tables: Vec<_> = tables
+            .iter()
+            .map(|t| {
+                let higher = t.better == game::progress::Better::Higher;
+                serde_json::json!({ "id": t.id, "title": t.title, "higher": higher })
+            })
+            .collect();
+        Ok(serde_json::to_string(&serde_json::json!({
+            "social": G::SOCIAL, "achievements": achievements, "tables": tables,
+        }))?)
+    }
+
+    /// The platform of the device `G` runs on: Game Center in an app built with it, Google Play Games in an Android app
+    /// whose project has `LinternaPlayGames.kt`, the pretend one in a debug build on a desktop, and otherwise none.
+    #[cfg(all(feature = "window", feature = "social"))]
+    pub fn on_device<G: game::Game>() -> Box<dyn SocialBackend> {
+        if let Some(game_center) = apple_services::game_center() {
+            return Box::new(game_center);
+        }
+        #[cfg(target_os = "android")]
+        if let Some(play_games) = crate::android_native::services::link("play-games") {
+            return Box::new(bridge::BridgeSocial::new(play_games));
+        }
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            return Box::new(NoSocial);
+        }
+        pretend(G::achievements(), G::score_tables())
+    }
+}
+
 /// Slots for a game with no folder to keep purchases in. Writing fails, so the store service gives the player what
-/// was bought but never finishes it, and the store delivers it again.
-#[cfg(all(feature = "store", feature = "window"))]
+/// was bought but never finishes it, and the store delivers it again. What is earned is sent while the game runs.
+#[cfg(all(any(feature = "store", feature = "social"), feature = "window"))]
 struct NoFolder;
 
-#[cfg(all(feature = "store", feature = "window"))]
+#[cfg(all(any(feature = "store", feature = "social"), feature = "window"))]
 impl saves::SaveStore for NoFolder {
     fn read(&self, _: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
 
     fn write(&mut self, _: &str, _: &str) -> Result<(), String> {
-        Err("this game has no folder to keep purchases in".into())
+        Err("this game has no folder to keep that in".into())
     }
 
     fn remove(&mut self, _: &str) -> Result<bool, String> {
@@ -359,8 +447,11 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         cloud: None,
         #[cfg(feature = "store")]
         store: None,
+        #[cfg(feature = "social")]
+        social: None,
         services: None,
         videos: None,
+        speed_test: &[],
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -410,9 +501,12 @@ pub struct Play<G: game::Game> {
     cloud: Option<CloudBox>,
     #[cfg(feature = "store")]
     store: Option<Box<dyn ::store::StoreBackend>>,
+    #[cfg(feature = "social")]
+    social: Option<Box<dyn ::social::SocialBackend>>,
     services: Option<::services::ServiceHost>,
     /// `video_dir`'s folder.
     videos: Option<std::path::PathBuf>,
+    speed_test: &'static [&'static str],
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -479,6 +573,14 @@ impl<G: game::Game> Play<G> {
     /// The quality tier `run` asks for, if any (see [`Play::quality`]).
     pub fn quality_tier(&self) -> Option<game::render::Quality> {
         self.quality
+    }
+
+    /// Measures a game that goes through `sections` by itself (`TickCtx::speed_section`): each section's frame, processor
+    /// and GPU times, dropped frames and the device's heat, on the screen, as JSON on standard output and in
+    /// `speed.json` in the game's data folder ([`data_dir`]). See `docs/speed-test.md`.
+    pub fn speed_test(mut self, sections: &'static [&'static str]) -> Self {
+        self.speed_test = sections;
+        self
     }
 
     /// The shader watch `run` starts: on whenever [`Play::shader_dir`] is set and is a folder, like the config
@@ -612,13 +714,22 @@ impl<G: game::Game> Play<G> {
         self.store.is_some()
     }
 
+    /// Sends the scores and achievements of a game that sets `Game::SOCIAL` to this platform, such as
+    /// `linterna::social::on_device::<G>()`, and answers its `Social`. What was not sent yet is kept in the
+    /// [`Play::progress_saves`] folder. Without one, such a game hears that the platform is unavailable.
+    #[cfg(feature = "social")]
+    pub fn social(mut self, backend: impl ::social::SocialBackend + 'static) -> Self {
+        self.social = Some(Box::new(backend));
+        self
+    }
+
     /// Adds an integration: `service` gets the game's `ctx.ask("ask.<name>..", ..)` and answers in `Inputs::signal`.
     pub fn service(mut self, service: impl ::services::Service + 'static) -> Self {
         self.services.get_or_insert_default().add(Box::new(service));
         self
     }
 
-    /// The services `run` gives the window, the store among them, taken out of this builder; `None` without any.
+    /// The services `run` gives the window, the store and the platform among them, taken out of this builder; `None` without any.
     pub fn take_services(&mut self) -> Option<::services::ServiceHost> {
         #[cfg(feature = "store")]
         if let Some(backend) = self.store.take() {
@@ -627,6 +738,16 @@ impl<G: game::Game> Play<G> {
             let service = match folder {
                 Some(folder) => ::store::StoreService::new(game, products, backend, folder),
                 None => ::store::StoreService::new(game, products, backend, NoFolder),
+            };
+            self.services.get_or_insert_default().add(Box::new(service));
+        }
+        #[cfg(feature = "social")]
+        if let Some(backend) = self.social.take().filter(|_| G::SOCIAL) {
+            let folder = self.progress.clone().map(saves::SaveFolder::new);
+            let service = ::social::SocialService::new(G::score_tables(), backend);
+            let service = match folder {
+                Some(folder) => service.sending(G::NAME, G::achievements(), folder),
+                None => service.sending(G::NAME, G::achievements(), NoFolder),
             };
             self.services.get_or_insert_default().add(Box::new(service));
         }
@@ -725,12 +846,12 @@ impl<G: game::Game> Play<G> {
         &self,
         out: &std::path::Path,
     ) -> anyhow::Result<Vec<std::path::PathBuf>> {
-        let videos = self.videos.as_deref();
+        let ui = self.ui_host();
         runtime::app_store::capture_in::<G>(
             || self.session(),
             &app_store::STORE_DISPLAYS,
             out,
-            videos,
+            self.look(&ui),
         )
     }
 
@@ -740,12 +861,12 @@ impl<G: game::Game> Play<G> {
         &self,
         out: &std::path::Path,
     ) -> anyhow::Result<Vec<std::path::PathBuf>> {
-        let videos = self.videos.as_deref();
+        let ui = self.ui_host();
         runtime::app_store::capture_in::<G>(
             || self.session(),
             &app_store::PLAY_STORE_DISPLAYS,
             out,
-            videos,
+            self.look(&ui),
         )
     }
 
@@ -776,6 +897,14 @@ impl<G: game::Game> Play<G> {
     pub fn ui_controls(mut self, controls: ui::UiControls) -> Self {
         self.ui_controls = controls;
         self
+    }
+
+    /// What this game's captures look like, with `ui` from [`Play::ui_host`].
+    fn look<'a>(&'a self, ui: &'a ui::Host) -> screenshot::Look<'a> {
+        screenshot::Look {
+            videos: self.videos.as_deref(),
+            ui: Some(ui),
+        }
     }
 
     /// The UI host `run` draws the widgets with: the theme, strings and controls set above, at 100% text in
@@ -826,12 +955,17 @@ impl<G: game::Game> Play<G> {
         }
         if let Some(json) = std::env::var_os(CLIP_ENV) {
             let request: ClipRequest = serde_json::from_str(&json.to_string_lossy())?;
-            println!("{}", request.run_in::<G>(self.videos.as_deref())?);
+            println!("{}", request.run_in::<G>(self.look(&self.ui_host()))?);
             return Ok(());
         }
         #[cfg(feature = "store")]
         if let Some(out) = std::env::var_os(STORE_PRODUCTS_ENV) {
             std::fs::write(out, store::products_json::<G>()?)?;
+            return Ok(());
+        }
+        #[cfg(feature = "social")]
+        if let Some(out) = std::env::var_os(SOCIAL_ENV) {
+            std::fs::write(out, social::social_json::<G>()?)?;
             return Ok(());
         }
         if let Some(out) = std::env::var_os(APP_STORE_SCREENSHOTS_ENV) {
@@ -846,6 +980,17 @@ impl<G: game::Game> Play<G> {
             }
             return Ok(());
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(out) = std::env::var_os(SPEED_TEST_ENV) {
+            use runtime::speed_test::{SpeedTest, headless};
+            let test = SpeedTest {
+                sections: self.speed_test,
+                file: Some(out.into()),
+            };
+            let report = headless::measure::<G>(&mut self.session()?, test, headless::SIZE)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
         let session = self.session()?;
         #[cfg(feature = "audio")]
         let opens_audio = self.opens_audio();
@@ -854,9 +999,7 @@ impl<G: game::Game> Play<G> {
             .is_some()
             .then(|| runtime::config::ConfigWatch::new("{}", self.common()));
         let options = runtime::game_runner::PlayOptions {
-            exit_after_frames: None,
             bindings: self.action_map()?,
-            replay: None,
             watch_config,
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             shader_watch: self.shader_watch(),
@@ -875,6 +1018,10 @@ impl<G: game::Game> Play<G> {
             launch: self.launch_driver(),
             services: self.take_services(),
             videos: self.videos,
+            speed_test: (!self.speed_test.is_empty()).then(|| runtime::speed_test::SpeedTest {
+                sections: self.speed_test,
+                file: data_dir(G::NAME).map(|dir| dir.join(runtime::speed_test::FILE)),
+            }),
             #[cfg(feature = "audio")]
             audio: match opens_audio {
                 // A game with video and no audio config of its own plays its clips through an empty one.
@@ -884,6 +1031,7 @@ impl<G: game::Game> Play<G> {
                 }
                 false => None,
             },
+            ..Default::default()
         };
         #[cfg(feature = "cloud")]
         let cloud = self.cloud;

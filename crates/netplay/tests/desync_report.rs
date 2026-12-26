@@ -28,6 +28,7 @@ fn merged_tick(axis_x: i8) -> Inputs {
         motion: None,
         fingers: [None; 5],
         face: None,
+        crank: None,
     }
 }
 

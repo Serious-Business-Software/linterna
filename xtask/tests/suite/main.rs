@@ -20,6 +20,10 @@ mod assets_aseprite;
 mod assets_facade;
 #[path = "../assets_fresh.rs"]
 mod assets_fresh;
+#[path = "../assets_handheld.rs"]
+mod assets_handheld;
+#[path = "../assets_one_bit_pages.rs"]
+mod assets_one_bit_pages;
 #[path = "../assets_one_game.rs"]
 mod assets_one_game;
 #[path = "../assets_pack.rs"]
@@ -100,6 +104,8 @@ mod gate_approves_miniz_oxide;
 mod gate_approves_mod_runtime;
 #[path = "../gate_approves_naga.rs"]
 mod gate_approves_naga;
+#[path = "../gate_approves_once_cell.rs"]
+mod gate_approves_once_cell;
 #[path = "../gate_approves_tungstenite.rs"]
 mod gate_approves_tungstenite;
 #[path = "../gate_approves_ureq.rs"]
@@ -144,6 +150,8 @@ mod gate_env_git;
 mod gate_environment;
 #[path = "../gate_epoch_d3_sim_crates.rs"]
 mod gate_epoch_d3_sim_crates;
+#[path = "../gate_epoch_one_bit.rs"]
+mod gate_epoch_one_bit;
 #[path = "../gate_epoch_public.rs"]
 mod gate_epoch_public;
 #[path = "../gate_float_engine_crates.rs"]
@@ -294,6 +302,8 @@ mod ios_bump_build;
 mod ios_fixture_plist;
 #[path = "../ios_fixture_project.rs"]
 mod ios_fixture_project;
+#[path = "../ios_frame_rate.rs"]
+mod ios_frame_rate;
 #[path = "../ios_privacy_manifest.rs"]
 mod ios_privacy_manifest;
 #[path = "../ios_videos.rs"]
@@ -312,6 +322,8 @@ mod release_command;
 mod release_desktop_platforms;
 #[path = "../release_platforms.rs"]
 mod release_platforms;
+#[path = "../release_playdate.rs"]
+mod release_playdate;
 #[path = "../repro_command.rs"]
 mod repro_command;
 #[path = "../repro_command_written.rs"]

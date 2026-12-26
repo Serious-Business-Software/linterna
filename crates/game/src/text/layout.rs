@@ -4,6 +4,7 @@
 //! `n` has its top at `n * line_height` and its baseline at `top + ascent`.
 
 use super::FontChain;
+use crate::prelude::*;
 use fixed::Fx;
 
 /// Where each line sits inside the box: the `max_width` given to [`layout`], or else the widest line.
@@ -47,6 +48,15 @@ pub struct TextLayout {
     pub height: Fx,
 }
 
+/// Room for laying out text again and again without taking new memory each time (see [`layout_into`]).
+#[derive(Clone, Debug, Default)]
+pub struct LayoutRoom {
+    /// The last text laid out.
+    pub laid: TextLayout,
+    chars: Vec<char>,
+    widths: Vec<Fx>,
+}
+
 fn advance(font: &FontChain, ch: char) -> Fx {
     if ch == '\r' {
         Fx::ZERO
@@ -70,21 +80,42 @@ pub fn layout<'a>(
     max_width: Option<Fx>,
     align: Align,
 ) -> TextLayout {
+    let mut room = LayoutRoom::default();
+    layout_into(font, text, max_width, align, &mut room);
+    room.laid
+}
+
+/// [`layout`] into `room`, which takes memory only for a longer text than it has seen.
+pub fn layout_into<'a>(
+    font: impl Into<FontChain<'a>>,
+    text: &str,
+    max_width: Option<Fx>,
+    align: Align,
+    room: &mut LayoutRoom,
+) {
     let font = &font.into();
-    let chars: Vec<char> = text.chars().collect();
-    let mut lines = Vec::new();
+    let LayoutRoom {
+        laid,
+        chars,
+        widths,
+    } = room;
+    let TextLayout { glyphs, lines, .. } = laid;
+    chars.clear();
+    chars.extend(text.chars());
+    lines.clear();
+    glyphs.clear();
     let mut start = 0;
     for (i, &ch) in chars.iter().enumerate() {
         if ch == '\n' {
-            wrap(font, &chars, start, i, max_width, &mut lines);
+            wrap(font, chars, start, i, max_width, widths, lines);
             start = i + 1;
         }
     }
-    wrap(font, &chars, start, chars.len(), max_width, &mut lines);
+    let end = chars.len();
+    wrap(font, chars, start, end, max_width, widths, lines);
 
     let width = lines.iter().map(|l| l.width).max().unwrap_or(Fx::ZERO);
     let room = max_width.unwrap_or(width);
-    let mut glyphs = Vec::new();
     for (n, line) in lines.iter().enumerate() {
         let mut pen = match align {
             Align::Left => Fx::ZERO,
@@ -109,12 +140,7 @@ pub fn layout<'a>(
         }
     }
     let height = Fx(font.line_height.0.wrapping_mul(lines.len() as i32));
-    TextLayout {
-        glyphs,
-        lines,
-        width,
-        height,
-    }
+    (laid.width, laid.height) = (width, height);
 }
 
 /// Appends the lines of the paragraph `chars[from..to]` (no newlines inside).
@@ -124,10 +150,12 @@ fn wrap(
     from: usize,
     to: usize,
     max_width: Option<Fx>,
+    cum: &mut Vec<Fx>,
     lines: &mut Vec<Line>,
 ) {
     // `cum[k]` is the width of `chars[from..from + k]`.
-    let mut cum = vec![Fx::ZERO];
+    cum.clear();
+    cum.push(Fx::ZERO);
     for &ch in &chars[from..to] {
         cum.push(cum[cum.len() - 1].add(advance(font, ch)));
     }

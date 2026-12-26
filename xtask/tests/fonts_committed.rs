@@ -48,9 +48,9 @@ fn committed_default_font_matches_a_fresh_pack() {
 #[test]
 fn a_changed_or_missing_output_is_reported_stale() {
     let dir = temp_repo("stale");
-    assert_eq!(stale(&dir).unwrap().len(), 2, "nothing written yet");
+    assert_eq!(stale(&dir).unwrap().len(), 3, "nothing written yet");
     let written = write_all(&dir).unwrap();
-    assert_eq!(written.len(), 2);
+    assert_eq!(written.len(), 3);
     assert!(stale(&dir).unwrap().is_empty());
 
     let png = dir.join("crates/game/fonts/default.png");

@@ -22,6 +22,7 @@ use crate::profiler::{MonotonicClock, Profiler};
 use crate::progress::ProgressKeeper;
 use crate::stats::{FrameStats, WINDOW};
 use crate::toast::Toasts;
+use crate::window::{WindowChange, WindowPlace};
 #[cfg(feature = "audio")]
 use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
@@ -50,6 +51,9 @@ use winit::window::{Window, WindowId};
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 mod tools;
+
+mod limits;
+mod speed;
 
 /// Why the live session refused a loaded save, in the player's words: the reason alone, without an error kind.
 fn refusal(e: game::session::SessionError) -> String {
@@ -114,6 +118,8 @@ pub struct PlayOptions {
     pub services: Option<services::ServiceHost>,
     /// A folder of the game's clips, searched before the default ones.
     pub videos: Option<std::path::PathBuf>,
+    /// Measures a game that goes through sections by itself (`TickCtx::speed_section`), with the numbers on the screen.
+    pub speed_test: Option<crate::speed_test::SpeedTest>,
 }
 
 /// A recording's inputs, one per tick, played back `speed` times faster than real time (F-86).
@@ -179,6 +185,17 @@ pub fn frame_tick_budget(due_ticks: u32, scale: u32) -> u32 {
     }
 }
 
+/// [`frame_tick_budget`] on a phone, which draws `hz` frames a second of a game that ticks `tick_rate` times. Fewer
+/// frames have more ticks each, so fast-forward goes as fast at 30 frames a second as at 60 or 120. A frame that
+/// stalled still catches up on no more than one frame's worth.
+pub fn frame_tick_budget_at(due_ticks: u32, scale: u32, tick_rate: u32, hz: u32) -> u32 {
+    if scale <= 1 {
+        return due_ticks;
+    }
+    let each_frame = tick_rate.div_ceil(hz.max(1)).max(1);
+    due_ticks.min(each_frame).saturating_mul(scale)
+}
+
 /// Builds a frame for the desktop or web player with the game's ambient light level.
 pub fn build_view_frame_with_ambient(
     view: &View,
@@ -219,6 +236,8 @@ struct GameRunner<G: Game> {
     touch: TouchDesk,
     /// The first finger as the pointer, for games whose `Game::TOUCH` makes a finger the pointer (M-31).
     pointer: TouchPointer,
+    /// What the fingers on widgets did since the last frame, in the modes with touch controls.
+    widget_touches: Vec<input::DeviceEvent>,
     /// How the phone is held and moved, for games with `Game::MOTION`.
     motion: MotionSampler,
     #[cfg(target_os = "ios")]
@@ -232,6 +251,8 @@ struct GameRunner<G: Game> {
     apple_face: input::AppleFace,
     /// The motion sensors' desktop stand-in, in development builds.
     mouse_tilt: Option<MouseTilt>,
+    /// The desktop stand-in for a crank, for games with `Game::CRANK`.
+    crank: Option<input::CrankKeys>,
     /// The current draw list with the touch controls or the debug overlay added, rebuilt each frame they are shown.
     overlay: DrawList,
     /// Whether the debug overlay is shown, and its key.
@@ -269,8 +290,10 @@ struct GameRunner<G: Game> {
     safe: [f32; 4],
     /// The window's insets in drawable pixels (top, bottom, left, right); zero off iOS.
     insets: [u32; 4],
-    /// The visible part of the game's screen, once the window is open (`DrawCtx::screen`).
-    screen_view: Option<game::ScreenView>,
+    /// The window as the game's screen was last placed in it.
+    place: WindowPlace,
+    /// The picture of a game with `Game::ONE_BIT`, drawn in place of its draw list.
+    one_bit: Option<crate::one_bit::Display>,
     /// The next tick carries `buttons::RESUMED`: the app just came back from the background.
     resume_pending: bool,
     #[cfg(all(any(target_os = "ios", target_os = "android"), feature = "audio"))]
@@ -324,6 +347,8 @@ struct GameRunner<G: Game> {
     a11y: crate::a11y::Bridge,
     #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
     a11y_proxy: Option<winit::event_loop::EventLoopProxy<RunnerEvent>>,
+    speed: Option<speed::Speed>,
+    limits: limits::Limits,
     error: Option<anyhow::Error>,
 }
 
@@ -362,24 +387,10 @@ impl<G: Game> GameRunner<G> {
         let elapsed_ns =
             u64::try_from(now.duration_since(self.last_frame).as_nanos()).unwrap_or(u64::MAX);
         self.last_frame = now;
-        #[cfg(target_os = "android")]
-        if self.gfx.is_some() && android_native::insets::current() != self.insets {
-            self.update_safe_area();
-        }
-        let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
-        self.input.set_viewport(viewport);
-        self.touch.set_viewport(viewport);
+        // iOS and Android change the insets, and iOS the fold, with no event or some frames after one.
+        self.follow_window();
+        let viewport = self.viewport();
         self.sync_cursor_grab();
-        // iOS safeAreaInsets can update asynchronously after UIWindowScene attach or rotation
-        // without firing a separate WindowEvent::Resized; refresh cheaply whenever insets change.
-        #[cfg(target_os = "ios")]
-        {
-            let prev = self.insets;
-            self.read_insets();
-            if self.insets != prev {
-                self.place_screen();
-            }
-        }
         if self
             .pads_used
             .as_ref()
@@ -412,6 +423,7 @@ impl<G: Game> GameRunner<G> {
         if suppress_controls {
             self.touch.release_all();
             self.pointer.release_all();
+            self.widget_touches.clear();
             self.touch.drain(&mut touched);
             // Drain any split release tail queued by TouchPointer without forwarding to game input.
             let mut discarded = Vec::new();
@@ -426,6 +438,7 @@ impl<G: Game> GameRunner<G> {
             let before = touched.len();
             self.touch.drain(&mut touched);
             self.pointer.drain(&mut touched);
+            touched.append(&mut self.widget_touches);
             if touched.len() > before {
                 self.platform.last_input = InputKind::Touch;
             }
@@ -492,7 +505,11 @@ impl<G: Game> GameRunner<G> {
         if self.touch.take_changed() {
             self.redraw_in_place();
         }
-        for _ in 0..frame_tick_budget(due, scale) {
+        let budget = match self.limits.hz() {
+            Some(hz) => frame_tick_budget_at(due, scale, G::TICK_RATE, hz),
+            None => frame_tick_budget(due, scale),
+        };
+        for _ in 0..budget {
             self.begin_tick();
             self.sync_cursor_grab();
             let state = self.live.session().state();
@@ -510,6 +527,7 @@ impl<G: Game> GameRunner<G> {
             }
             live.motion = self.motion.take();
             live.face = self.face.take();
+            live.crank = self.crank.as_mut().map(input::CrankKeys::take);
             let cues = self.ui.tick_live(&mut self.live, &mut live);
             live.fingers = self.ui.fingers(&mut self.pointer);
             #[cfg(feature = "audio")]
@@ -540,6 +558,7 @@ impl<G: Game> GameRunner<G> {
             let tick_ns = nanos_since(started);
             self.meter.tick(tick_ns);
             self.print_launch_warnings();
+            self.speed_events();
             if self.replay.is_none() {
                 self.send_haptics();
                 let events = self.live.session().events();
@@ -628,7 +647,10 @@ impl<G: Game> GameRunner<G> {
         }
         self.push_a11y_tree();
         let started = Instant::now();
-        match self.draw(frac) {
+        self.limit_drawing(elapsed_ns);
+        let drawn = self.draw(frac);
+        self.speed_frame(now, elapsed_ns, matches!(drawn, Ok(true)));
+        match drawn {
             Ok(true) => {
                 self.meter.draw(nanos_since(started));
                 self.stats.record(elapsed_ns);
@@ -641,11 +663,8 @@ impl<G: Game> GameRunner<G> {
                 return;
             }
         }
-        el.set_control_flow(
-            self.gfx
-                .as_ref()
-                .map_or(ControlFlow::Poll, |g| g.idle_flow(now, self.tick_period)),
-        );
+        self.limits.drew();
+        el.set_control_flow(self.sleep(now));
         self.frames += 1;
         if self.frames.is_multiple_of(TITLE_EVERY) {
             self.update_title();
@@ -844,17 +863,26 @@ impl<G: Game> GameRunner<G> {
             || self.rewind.as_ref().is_some_and(|r| r.shows())
             || self.toasts.is_shown()
             || !captions.is_empty()
+            || self.speed.is_some()
             || tools_open;
-        let curr = if shown || self.ui.shows() {
-            copy_frame(&self.curr, &mut self.overlay);
-            for warning in self.ui.draw::<G>(state, &mut self.overlay) {
-                eprintln!("ui: {warning:?}");
+        for kind in self
+            .one_bit
+            .iter_mut()
+            .flat_map(|d| d.show::<G>(state, tick))
+        {
+            eprintln!("one-bit picture: {}", kind.message());
+        }
+        let base = self.one_bit.as_ref().map_or(&self.curr, |d| d.list());
+        // A one-bit picture has no widgets, here as on its device.
+        let widgets = self.one_bit.is_none();
+        let curr = if shown || (widgets && self.ui.shows()) {
+            copy_frame(base, &mut self.overlay);
+            if widgets {
+                for warning in self.ui.draw::<G>(state, &mut self.overlay) {
+                    eprintln!("ui: {warning:?}");
+                }
             }
-            if self.touch.is_shown() {
-                let strings = self.ui.strings();
-                let word = |key: &str| strings.optional(key, &Default::default());
-                self.touch.draw(&word, &mut self.overlay);
-            }
+            self.ui.draw_touch(&self.touch, &mut self.overlay);
             if self.debug.is_shown() {
                 if self.debug.is_profiler() {
                     self.profiler.cached_summary().draw(&mut self.overlay);
@@ -867,6 +895,9 @@ impl<G: Game> GameRunner<G> {
             }
             if self.console.is_open() {
                 self.console.draw_on(&mut self.overlay, G::SCREEN.size);
+            }
+            if let Some(speed) = self.speed.as_ref() {
+                speed.draw_on(&mut self.overlay, G::SCREEN.size);
             }
             if let Some(rewind) = self.rewind.as_ref() {
                 rewind.draw_on(&mut self.overlay, G::SCREEN.size);
@@ -881,7 +912,7 @@ impl<G: Game> GameRunner<G> {
             }
             &self.overlay
         } else {
-            &self.curr
+            base
         };
         let mut ghost_3d = None;
         if let Some(rewind) = self.rewind.as_ref()
@@ -899,6 +930,9 @@ impl<G: Game> GameRunner<G> {
                 .frame_3d::<G>(state, [&self.prev, curr], [&self.prev_3d, curr_3d], tick, t);
         if let Some(video) = self.video.as_ref() {
             frame = frame.with_videos(video.frames());
+        }
+        if let Some(display) = self.one_bit.as_ref() {
+            frame = display.frame(curr, tick, G::TICK_RATE);
         }
         g.composer.set_safe_area(self.safe);
         g.present_game(&frame)
@@ -1029,7 +1063,7 @@ impl<G: Game> GameRunner<G> {
     fn push_a11y_tree(&mut self) {
         #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
         {
-            let Some(size) = self.gfx.as_ref().map(|g| g.size) else {
+            let Some(size) = self.place.size() else {
                 return;
             };
             let phone = cfg!(any(target_os = "ios", target_os = "android"));
@@ -1049,8 +1083,12 @@ impl<G: Game> GameRunner<G> {
         }
     }
 
-    /// Reads the motion sensor and the face camera for a frame. Turning is dropped while the game is not taking input.
+    /// Reads the crank, the motion sensor and the face camera for a frame. Turning is dropped while the game is not taking input.
     fn read_motion(&mut self, elapsed_ns: u64, dropped: bool) {
+        if let Some(crank) = self.crank.as_mut() {
+            let dropped = dropped || !self.window_focused;
+            crank.frame(self.input.frame_events(), elapsed_ns as f32 / 1e9, dropped);
+        }
         if let Some(tilt) = self.mouse_tilt.as_mut() {
             for event in self.input.frame_events() {
                 if let input::HostEvent::Device(event) = event {
@@ -1267,7 +1305,8 @@ impl<G: Game> GameRunner<G> {
             platform: self.platform,
             view: Some(self.safe_view()),
             record: record(&self.progress),
-            screen: self.screen_view,
+            screen: self.place.view().map(|w| w.shown),
+            window: self.place.view(),
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
@@ -1279,21 +1318,25 @@ impl<G: Game> GameRunner<G> {
         self.plans.advance::<G>(self.live.session().state());
     }
 
-    /// Draws the state again without a tick, for touch controls that moved. The previous list becomes the same one, so
-    /// nothing is drawn on the way between two places, and the render plans stay.
+    /// Draws the state again without a tick, for touch controls or a window that changed. The previous lists become
+    /// the same ones, so nothing is drawn on the way between two places, and the render plans stay.
     fn redraw_in_place(&mut self) {
         self.curr.clear();
         let ctx = DrawCtx {
             platform: self.platform,
             view: Some(self.safe_view()),
             record: record(&self.progress),
-            screen: self.screen_view,
+            screen: self.place.view().map(|w| w.shown),
+            window: self.place.view(),
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         self.prev.clone_from(&self.curr);
+        self.curr_3d.clear();
+        G::draw_3d_with(self.live.session().state(), &ctx, &mut self.curr_3d);
+        self.prev_3d.clone_from(&self.curr_3d);
     }
 
     /// Like [`redraw`], attaching the runner's scope recorder to `self.curr` for `draw` scopes.
@@ -1304,7 +1347,8 @@ impl<G: Game> GameRunner<G> {
             platform: self.platform,
             view: Some(self.safe_view()),
             record: record(&self.progress),
-            screen: self.screen_view,
+            screen: self.place.view().map(|w| w.shown),
+            window: self.place.view(),
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
@@ -1369,11 +1413,11 @@ impl<G: Game> GameRunner<G> {
 
     /// The safe part of the world view as the window shows the current state (M-30); empty before the window opens.
     fn safe_view(&self) -> SafeView {
-        let Some(g) = self.gfx.as_ref() else {
+        let Some(size) = self.place.size() else {
             return SafeView::default();
         };
         let view = G::view(self.live.session().state());
-        let camera = pointer_camera_in(&self.plans.curr, &view, g.size, self.safe);
+        let camera = pointer_camera_in(&self.plans.curr, &view, size, self.safe);
         crate::platform::safe_view(&camera, view.center, self.safe)
     }
 
@@ -1383,7 +1427,7 @@ impl<G: Game> GameRunner<G> {
         if self.replay.is_some() || self.gfx.is_none() {
             return;
         }
-        let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
+        let viewport = self.viewport();
         self.begin_tick();
         let state = self.live.session().state();
         let camera = pointer_camera_in(&self.plans.curr, &G::view(state), viewport, self.safe);
@@ -1398,31 +1442,72 @@ impl<G: Game> GameRunner<G> {
         self.redraw();
     }
 
-    /// Places the game's screen in the window (E5): the composer, every pointer mapper and the UI take the setup,
-    /// and the safe area and the screen's view come from the placement.
-    fn place_screen(&mut self) {
+    /// The window's size in pixels, or the last one it had while it has no area.
+    fn viewport(&self) -> [u32; 2] {
+        self.place.size().unwrap_or([1280, 720])
+    }
+
+    /// Takes in the window as it is now: the only path for a resize, insets, a turn, a fold or a new surface (resize and fold
+    /// contract, rule 4). The composer, every pointer mapper and the UI get the game's screen as it is placed (E5), the
+    /// fingers let go if it moved under them, and the state is drawn again without a tick. Call it before input is read.
+    fn follow_window(&mut self) {
+        #[cfg(target_os = "ios")]
+        self.hold_turn();
+        self.read_insets();
+        let fold = self.read_fold();
         let Some(g) = self.gfx.as_mut() else {
             return;
         };
         let phone = cfg!(any(target_os = "ios", target_os = "android"));
-        let setup = screen_setup::<G>(g.size, self.insets, phone);
+        let (size, setup) = (g.size, screen_setup::<G>(g.size, self.insets, phone));
+        let change = self.place.update(setup, size, fold);
+        if change == WindowChange::None {
+            return;
+        }
+        self.limits.window_changed();
         g.composer.set_screen(setup);
+        self.input.set_viewport(size);
         self.input.set_screen(setup);
+        self.touch.set_viewport(size);
         self.touch.set_screen(setup);
+        self.ui.set_viewport(size);
         self.ui.set_screen(setup);
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         if let Some(tools) = self.tools.as_mut() {
             tools.window.set_screen(setup);
         }
-        let placed = setup.place(g.size);
-        self.platform.safe_area = placed.safe;
-        self.screen_view = Some(placed.view);
+        self.platform.safe_area = self.place.safe_area();
+        if change == WindowChange::Moved {
+            self.widget_touches.extend(self.touch.cancel_others());
+            self.touch.let_go();
+            self.pointer.let_go();
+            self.motion.drop_turning();
+            // Opening a folding phone turns the half that holds the sensor.
+            #[cfg(target_os = "ios")]
+            self.apple_motion.restart();
+        }
+        self.redraw_in_place();
     }
 
-    /// Reads the screen's insets from the window (iOS; zero elsewhere) and places the game's screen.
-    fn update_safe_area(&mut self) {
-        self.read_insets();
-        self.place_screen();
+    /// Asks an iPad to keep the screen still while a game with `Game::MOTION` is played.
+    #[cfg(target_os = "ios")]
+    fn hold_turn(&self) {
+        use ios_native::scene;
+        if G::MOTION && self.replay.is_none() && !scene::is_phone() {
+            let turn = scene::interface_orientation();
+            let turn = turn.and_then(input::ScreenTurn::from_interface_orientation);
+            scene::hold_orientation(crate::window::holds_turn(true, G::ORIENTATION, turn));
+        }
+    }
+
+    /// Where the screen folds, in drawable pixels, and whether it is bent (iOS 27.1 and later); none elsewhere.
+    fn read_fold(&self) -> Option<([i32; 4], bool)> {
+        #[cfg(target_os = "ios")]
+        if let Some(fold) = ios_native::scene::fold() {
+            let scale = ios_native::scene::safe_area_insets()?.scale;
+            return Some((crate::platform::fold_strip(fold.frame, scale)?, fold.active));
+        }
+        None
     }
 
     /// Reads the window's insets (iOS); zero elsewhere.
@@ -1433,7 +1518,9 @@ impl<G: Game> GameRunner<G> {
                 return;
             }
             let insets = if let Some(uikit) = ios_native::scene::safe_area_insets() {
-                uikit
+                let phone = ios_native::scene::is_phone();
+                crate::platform::settle_insets(uikit.points, uikit.size, phone)
+                    .map(|v| (v.max(0.0) * uikit.scale).round() as u32)
             } else {
                 let w = &g.window;
                 let (Ok(inner), Ok(outer)) = (w.inner_position(), w.outer_position()) else {
@@ -1634,7 +1721,10 @@ impl<G: Game> GameRunner<G> {
                 self.live.session(),
                 dir,
                 quality,
-                self.videos_dir.as_deref(),
+                crate::screenshot::Look {
+                    videos: self.videos_dir.as_deref(),
+                    ui: Some(self.ui.host()),
+                },
             ) {
                 eprintln!("bug report not saved: {e:#}");
             }
@@ -1677,19 +1767,8 @@ impl<G: Game> GameRunner<G> {
 impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         // Both at the start and on coming back: a player who only looks or tilts must not lose the screen.
-        #[cfg(target_os = "ios")]
-        if ios_native::scene::keep_awake(G::KEEP_AWAKE) != Some(G::KEEP_AWAKE) {
-            eprintln!("the screen may turn itself off");
-        }
-        #[cfg(target_os = "android")]
-        if G::KEEP_AWAKE {
-            use winit::platform::android::ActiveEventLoopExtAndroid;
-            use winit::platform::android::activity::WindowManagerFlags;
-            el.android_app().set_window_flags(
-                WindowManagerFlags::KEEP_SCREEN_ON,
-                WindowManagerFlags::empty(),
-            );
-        }
+        self.keep_awake();
+        self.limits.came_back();
         if self.gfx.is_some() {
             self.suspended = false;
             self.came_back();
@@ -1744,11 +1823,15 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                     w.set_visible(true);
                     w.focus_window();
                 }
-                Gfx::with_shaders(w, false, G::shaders(), self.quality)
+                match self.speed {
+                    Some(_) => Gfx::timed(w, G::shaders(), self.quality),
+                    None => Gfx::with_shaders(w, false, G::shaders(), self.quality),
+                }
             });
         match made {
             Ok(g) => {
                 self.gfx = Some(g);
+                self.place.forget();
                 #[cfg(not(any(
                     target_arch = "wasm32",
                     target_os = "ios",
@@ -1762,7 +1845,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                 )))]
                 self.poll_assets();
                 self.last_frame = Instant::now();
-                self.update_safe_area();
+                self.follow_window();
                 if returning {
                     self.came_back();
                     self.resume_pending = self.replay.is_none();
@@ -1783,7 +1866,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                         }
                         _ => eprintln!("no UIKit view for the game window"),
                     }
-                    self.update_safe_area();
+                    self.follow_window();
                 }
                 // Apple's on-screen controller, for trying the controller path without a real pad (F-145).
                 #[cfg(target_os = "ios")]
@@ -1807,6 +1890,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
     fn suspended(&mut self, _el: &ActiveEventLoop) {
         self.background_tick();
         self.left_foreground();
+        self.limits.left_screen();
         self.suspended = true;
         self.motion.stop();
         self.face.stop();
@@ -1858,9 +1942,16 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                     winit::event::TouchPhase::Cancelled => TouchPhase::Cancel,
                 };
                 let px = [t.location.x as f32, t.location.y as f32];
-                let playing = self.touch.contact(t.id, phase, px);
+                let state = self.live.session().state();
+                // Without touch controls the finger is the mouse, for widgets too.
+                let on_widget = |px| !G::TOUCH.is_pointer() && self.ui.takes_touch::<G>(state, px);
+                let finger = self.touch.finger((t.id, phase, px), on_widget);
                 match G::TOUCH {
-                    _ if !playing => {}
+                    _ if finger == input::Finger::Adjusting => {}
+                    _ if finger == input::Finger::Game => {
+                        let id = t.id;
+                        (self.widget_touches).push(input::DeviceEvent::Touch { id, phase, px });
+                    }
                     TouchMode::Controls | TouchMode::Pinball => {}
                     TouchMode::DualControls => self.pointer.contact(t.id, phase, px),
                     TouchMode::Pointer | TouchMode::PointerAndPinch | TouchMode::Fingers => {
@@ -1909,8 +2000,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                 if let Some(g) = self.gfx.as_mut() {
                     g.resize([s.width, s.height]);
                 }
-                self.input.set_viewport([s.width, s.height]);
-                self.update_safe_area();
+                self.follow_window();
                 return;
             }
             _ => {}
@@ -1981,7 +2071,10 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
         if self.suspended {
             el.set_control_flow(ControlFlow::Wait);
         } else if self.gfx.is_some() {
-            self.frame(el);
+            match self.frame_due() {
+                true => self.frame(el),
+                false => el.set_control_flow(self.sleep(Instant::now())),
+            }
         }
     }
 }
@@ -2074,7 +2167,10 @@ pub fn screen_setup<G: Game>(
     let [l, t, r, b] = crate::platform::screen_insets(insets_tblr);
     let [w, h] = drawable;
     game::ScreenSetup {
-        screen: G::SCREEN,
+        screen: match G::ONE_BIT {
+            Some(_) => crate::one_bit::screen(G::SCREEN),
+            None => G::SCREEN,
+        },
         insets: [l.min(w), t.min(h), r.min(w), b.min(h)],
         phone,
     }
@@ -2125,6 +2221,7 @@ fn play_configured<G: Game>(
         view: None,
         record: record(&progress),
         screen: None,
+        window: None,
         services: live.service_text(),
         tick: session.tick_index(),
         touch: touch.controls(),
@@ -2249,6 +2346,7 @@ fn play_configured<G: Game>(
             TouchMode::Fingers => TouchPointer::with_fingers(),
             _ => TouchPointer::default(),
         },
+        widget_touches: Vec::new(),
         touch,
         motion: MotionSampler::default(),
         #[cfg(target_os = "ios")]
@@ -2260,6 +2358,7 @@ fn play_configured<G: Game>(
         apple_face: input::AppleFace::default(),
         mouse_tilt: (G::MOTION && cfg!(debug_assertions) && !mobile && opts.replay.is_none())
             .then(MouseTilt::default),
+        crank: (G::CRANK && !mobile && opts.replay.is_none()).then(input::CrankKeys::default),
         overlay: DrawList::default(),
         debug: DebugOverlay::for_game::<G>(opts.debug_overlay),
         meter: OverlayMeter::default(),
@@ -2281,7 +2380,8 @@ fn play_configured<G: Game>(
         platform,
         safe: [0.0; 4],
         insets: [0; 4],
-        screen_view: None,
+        place: WindowPlace::default(),
+        one_bit: crate::one_bit::Display::new::<G>(),
         resume_pending: false,
         #[cfg(target_os = "ios")]
         keyboard: crate::input::HidKeys::default(),
@@ -2331,6 +2431,8 @@ fn play_configured<G: Game>(
         },
         #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
         a11y_proxy: None,
+        speed: opts.speed_test.map(speed::Speed::new::<G>),
+        limits: limits::Limits::new(),
         error: None,
     };
     #[cfg(target_os = "ios")]
@@ -2541,12 +2643,12 @@ impl<G: Game> GameRunner<G> {
     }
 }
 
-/// Opens a window and plays `session` until Escape (unless the game owns it) or the window closes (or `exit_after_frames` frames, for checks).
-pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> anyhow::Result<()> {
-    play_with(
-        session,
+impl Default for PlayOptions {
+    /// What [`play`] uses: no sounds, no saved progress and F9 bug reports in the engine's folder. A crate builds its options with
+    /// `..PlayOptions::default()`, because another crate in the build may turn on a feature that adds a field here.
+    fn default() -> PlayOptions {
         PlayOptions {
-            exit_after_frames,
+            exit_after_frames: None,
             bindings: ActionMap::default(),
             replay: None,
             watch_config: None,
@@ -2569,6 +2671,18 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             launch: None,
             services: None,
             videos: None,
+            speed_test: None,
+        }
+    }
+}
+
+/// Opens a window and plays `session` until Escape (unless the game owns it) or the window closes (or `exit_after_frames` frames, for checks).
+pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> anyhow::Result<()> {
+    play_with(
+        session,
+        PlayOptions {
+            exit_after_frames,
+            ..PlayOptions::default()
         },
     )
 }

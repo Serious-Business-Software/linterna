@@ -60,5 +60,6 @@ pub async fn init_gfx(window: Arc<Window>, shaders: &[ShaderSource]) -> anyhow::
         size: [size.width, size.height],
         lost: LostStreak::default(),
         clear: render::pipeline::CLEAR_COLOR,
+        waited_ns: 0,
     })
 }

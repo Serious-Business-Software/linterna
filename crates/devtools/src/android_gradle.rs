@@ -2,6 +2,7 @@
 //! publishing any Linterna game on the Google Play Store.
 
 use crate::android::{AndroidVersion, application_id_from_metadata};
+use crate::android_services::AndroidServices;
 use crate::ios::{Orientation, cargo_metadata, display_name, package_entry};
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -147,7 +148,7 @@ dependencies {
     implementation(\"androidx.appcompat:appcompat:1.7.0\")
     implementation(\"androidx.games:games-activity:4.4.0\")
     implementation(\"androidx.core:core-ktx:1.18.0\")
-}
+{SERVICE_LIBRARIES}}
 
 val buildRustDebug = tasks.register<Exec>(\"buildRustDebug\") {
     workingDir = rootProject.projectDir
@@ -187,13 +188,13 @@ const ANDROID_MANIFEST: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
     <uses-feature android:name=\"android.hardware.gamepad\" android:required=\"false\" />
 
     <application
-        android:allowBackup=\"false\"
+{SERVICE_APPLICATION}        android:allowBackup=\"false\"
         android:icon=\"@mipmap/ic_launcher\"
         android:label=\"@string/app_name\"
         android:roundIcon=\"@mipmap/ic_launcher_round\"
         android:supportsRtl=\"true\"
         android:theme=\"@style/Theme.Linterna\">
-        <activity
+{SERVICE_DATA}        <activity
             android:name=\".MainActivity\"
             android:configChanges=\"orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density\"
             android:exported=\"true\"
@@ -215,7 +216,7 @@ const ANDROID_MANIFEST: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 const STRINGS_XML: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <resources>
     <string name=\"app_name\">{DISPLAY}</string>
-</resources>
+{SERVICE_STRINGS}</resources>
 ";
 
 const THEMES_XML: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
@@ -319,7 +320,7 @@ class MainActivity : GameActivity() {
     )
     private external fun nativeRemovePad(id: Int)
     private external fun nativeMotion(sensor: Int, rotation: Int, x: Float, y: Float, z: Float, nanos: Long)
-
+{SERVICE_FIELDS}
     private data class PadState(
         var buttons: Int = 0,
         var lx: Float = 0f,
@@ -404,10 +405,13 @@ class MainActivity : GameActivity() {
         hideSystemBars()
 
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, windowInsets ->
-            val cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            lastInsets = intArrayOf(cutout.top, cutout.bottom, cutout.left, cutout.right)
+            // The camera, and the title bar of a window in desktop or freeform mode.
+            val covered = windowInsets.getInsets(
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.captionBar()
+            )
+            lastInsets = intArrayOf(covered.top, covered.bottom, covered.left, covered.right)
             if (nativeReady) {
-                nativeSetInsets(cutout.top, cutout.bottom, cutout.left, cutout.right)
+                nativeSetInsets(covered.top, covered.bottom, covered.left, covered.right)
             }
             windowInsets
         }
@@ -434,7 +438,7 @@ class MainActivity : GameActivity() {
         reportSecondaryAudio()
         inFront = true
         listenToMotion()
-    }
+{SERVICE_RESUME}    }
 
     override fun onPause() {
         inFront = false
@@ -500,7 +504,7 @@ class MainActivity : GameActivity() {
             unregisterReceiver(noisyReceiver)
             noisyReceiverRegistered = false
         }
-        super.onDestroy()
+{SERVICE_DESTROY}        super.onDestroy()
     }
 
     private fun hideSystemBars() {
@@ -796,6 +800,7 @@ pub struct AndroidProject {
     /// The place the engine comes from, as manifest keys (see [`crate::engine_source`]).
     engine_source: String,
     has_window_feature: bool,
+    services: AndroidServices,
 }
 
 impl AndroidProject {
@@ -828,6 +833,7 @@ impl AndroidProject {
                 linterna_path.to_string_lossy().replace('\\', "/")
             ),
             has_window_feature,
+            services: AndroidServices::default(),
         }
     }
 
@@ -847,6 +853,12 @@ impl AndroidProject {
             self.engine_source = crate::engine_source::keys(source, "")?;
         }
         Ok(self)
+    }
+
+    /// The same project with the services the game asks for.
+    pub fn with_services(mut self, services: AndroidServices) -> Self {
+        self.services = services;
+        self
     }
 
     /// Project folder name (`coin_rush` -> `CoinRush`).
@@ -869,7 +881,8 @@ impl AndroidProject {
         } else {
             ""
         };
-        template
+        self.services
+            .fill(template)
             .replace("{NAME}", &self.name)
             .replace("{DISPLAY}", &self.display)
             .replace("{PACKAGE}", &self.package)
@@ -1023,6 +1036,10 @@ impl AndroidProject {
             fs::write(&path, contents).with_context(|| format!("writing {}", path.display()))?;
         }
 
+        if let Some(folder) = dir.join(self.main_activity_rel_path()).parent() {
+            self.services.write_sources(folder, &self.application_id)?;
+        }
+
         let script = dir.join("build-rust.sh");
         fs::write(&script, self.build_rust_sh())?;
         #[cfg(unix)]
@@ -1111,6 +1128,7 @@ pub fn write_project(root: &Path, package: &str, out: Option<&Path>) -> Result<P
     )
     .with_orientation(orientation)
     .with_version(version)
+    .with_services(AndroidServices::of(&entry["metadata"]["linterna"])?)
     .with_engine_source(source.as_deref())?;
     project.write_to(&dir)?;
     // Generated and ignored: emptied first, so a clip that left the manifest is not shipped.

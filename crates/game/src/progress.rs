@@ -3,6 +3,7 @@
 //! emits them as events. They are output, never state: the window and web runners record them in the device's saves
 //! (see `runtime::progress`), and headless runs, replays and the agent tools never write anything.
 
+use crate::prelude::*;
 use crate::{Event, TickCtx};
 
 /// The event kind [`TickCtx::unlock`] emits: `id` is the achievement's index in `Game::achievements`.
@@ -14,6 +15,11 @@ pub const ADD_PROGRESS: &str = "achievement_add";
 /// The event kind [`TickCtx::submit_score`] emits: `id` is the table's index in `Game::score_tables`, `value` the
 /// score.
 pub const SCORE: &str = "high_score";
+
+/// Whether an event of this kind reports an achievement or a score.
+pub(crate) fn is_report(kind: &str) -> bool {
+    [UNLOCK, PROGRESS, ADD_PROGRESS, SCORE].contains(&kind)
+}
 
 /// One achievement in a game's fixed list. Its `id` is what the save keeps, so it must never change once shipped;
 /// the list may be reordered or grown freely.
@@ -242,6 +248,8 @@ pub struct DrawCtx<'a> {
     /// Where the touch controls are on this device, when the runner has any; a game that draws its own buttons reads
     /// [`DrawCtx::touch_controls`], which is never empty.
     pub touch: Option<crate::touch_controls::TouchControls>,
+    /// The window this frame is drawn in, when the runner knows it; read it with [`DrawCtx::window_view`].
+    pub window: Option<crate::WindowView>,
 }
 
 impl DrawCtx<'_> {
@@ -255,14 +263,30 @@ impl DrawCtx<'_> {
             services: None,
             tick: 0,
             touch: None,
+            window: None,
         }
+    }
+
+    /// The window as it is now: how much of the screen it shows, which part is clear of the camera and the system's
+    /// bars, and where it folds. It is the frame itself where no window is known, as in a plain capture. Lay out what
+    /// you only draw with it. Buttons are widgets, which are laid out in the tick, and stay in the frame.
+    pub fn window_view<G: crate::Game>(&self) -> crate::WindowView {
+        self.window.unwrap_or_else(|| {
+            let shown = self.screen.unwrap_or(G::SCREEN.frame_view());
+            crate::WindowView {
+                shown,
+                safe: shown,
+                fold: None,
+            }
+        })
     }
 
     /// Where `G`'s touch controls are, for a game that draws its own buttons (`TouchMode::DualControls` or
     /// `Pinball`): as the player set them on a phone, and at their default spots anywhere else.
     pub fn touch_controls<G: crate::Game>(&self) -> crate::touch_controls::TouchControls {
         self.touch.unwrap_or_else(|| {
-            let view = self.screen.unwrap_or(G::SCREEN.frame_view());
+            let window = self.window_view::<G>();
+            let view = crate::touch_controls::controls_view(G::TOUCH, G::SCREEN, &window);
             let layout = crate::touch_controls::TouchLayout::default();
             crate::touch_controls::TouchControls::resolve(G::TOUCH, G::SCREEN.size, view, &layout)
         })

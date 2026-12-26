@@ -2,6 +2,7 @@
 //! game with [`Game::store_scenes`](crate::Game::store_scenes).
 
 use crate::input::Inputs;
+use crate::prelude::*;
 
 /// One App Store screenshot: a name for its file and the inputs that reach it from the game's start, one per tick.
 /// No inputs is the first state, which for most games is the title.
@@ -25,7 +26,7 @@ impl StoreScene {
     /// Then `inputs` held for `ticks` ticks.
     pub fn hold(mut self, inputs: Inputs, ticks: u32) -> StoreScene {
         self.inputs
-            .extend(std::iter::repeat_n(inputs, ticks as usize));
+            .extend(core::iter::repeat_n(inputs, ticks as usize));
         self
     }
 

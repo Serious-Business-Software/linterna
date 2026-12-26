@@ -6,12 +6,16 @@
 
 pub mod android;
 pub mod android_gradle;
+pub mod android_services;
+pub mod android_social;
 pub mod app_store;
+pub mod apple_social;
 pub mod apple_store;
 pub mod aseprite;
 pub mod assets;
 pub mod audio;
 pub mod engine_source;
+pub mod frame_rate;
 pub mod ios;
 pub mod ios_xcode;
 pub mod models3d;
@@ -27,6 +31,7 @@ pub mod models3d_tex;
 pub mod scan_private;
 pub mod skel_assets;
 pub mod skel_import;
+pub mod social_setup;
 pub mod storekit;
 pub mod tex_encode;
 pub mod video_assets;

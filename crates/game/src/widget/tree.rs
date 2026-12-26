@@ -1,9 +1,10 @@
 //! The tree a game's `ui` declares, and the engine-owned UI state the game keeps in its own state.
 
 use super::{Node, Place, Role, TextRef, Widget};
+use crate::prelude::*;
 use crate::{Game, WidgetId};
+use alloc::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
 
 /// Widgets per tree; later ones are left out with one [`TreeWarning::TooMany`].
 pub const MAX_WIDGETS: usize = 4096;

@@ -2,13 +2,10 @@ use crate::{Ledger, Listing, StoreBackend, StoreRequest, TransactionId};
 use game::purchases::{self, Outcome, Product, ProductKind};
 use game::save::SaveStore;
 use game::{Event, Signal, SignalKind};
-use services::{Service, Sheet};
+use services::{Retry, Service, Sheet};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod answers;
-mod retry;
-
-use retry::Retry;
 
 /// How long a player may take over a purchase before the shop is freed. A purchase that is paid later still counts.
 const PATIENCE_MS: u64 = 10 * 60_000;

@@ -16,6 +16,17 @@ const HOLD_NS: u64 = 2_000_000_000;
 /// The most one frame adds to the hold, so a stalled frame does not open the screen.
 const FRAME_NS: u64 = 100_000_000;
 
+/// Whose a finger is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finger {
+    /// The game's own: a widget, a gesture or the look of a 3D game.
+    Game,
+    /// The touch controls', which press their keys. Gestures may still read it.
+    Controls,
+    /// The adjusting screen's. Nothing else may read it.
+    Adjusting,
+}
+
 /// The touch controls of a game as its host runs them.
 pub struct TouchDesk {
     pad: TouchPad,
@@ -28,9 +39,13 @@ pub struct TouchDesk {
     editor: Option<TouchEditor>,
     /// The finger that holds Start or Pause, and for how long.
     hold: Option<(ContactId, u64)>,
+    /// Every finger that is down and not ignored.
     down: Vec<ContactId>,
-    /// Fingers that were down when the screen opened or closed. Nobody gets them until they lift.
+    /// Fingers that were down when the screen opened or closed or the window changed. Nobody gets them until they
+    /// land again: an end that never comes blocks nothing.
     ignored: Vec<ContactId>,
+    /// Fingers that landed somewhere the controls do not reach. They stay the game's until they lift.
+    others: Vec<ContactId>,
     closed: bool,
     changed: bool,
     problems: Vec<String>,
@@ -55,6 +70,7 @@ impl TouchDesk {
             hold: None,
             down: Vec::new(),
             ignored: Vec::new(),
+            others: Vec::new(),
             closed: false,
             changed: false,
             problems: Vec::new(),
@@ -168,15 +184,15 @@ impl TouchDesk {
     /// belongs to the adjusting screen.
     pub fn contact(&mut self, id: ContactId, phase: TouchPhase, px: [f32; 2]) -> bool {
         self.down.retain(|finger| *finger != id);
-        let lifts = matches!(phase, TouchPhase::End | TouchPhase::Cancel);
-        if !lifts {
-            self.down.push(id);
+        let ignored = self.ignored.contains(&id);
+        if ignored && phase != TouchPhase::Move {
+            self.ignored.retain(|finger| *finger != id);
         }
-        if self.ignored.contains(&id) {
-            if lifts {
-                self.ignored.retain(|finger| *finger != id);
-            }
+        if ignored && phase != TouchPhase::Start {
             return false;
+        }
+        if !matches!(phase, TouchPhase::End | TouchPhase::Cancel) {
+            self.down.push(id);
         }
         if let Some(editor) = self.editor.as_mut() {
             editor.contact(id, phase, self.pad.to_screen(px));
@@ -195,6 +211,42 @@ impl TouchDesk {
             self.hold = (alone && self.pad.opens_adjusting(id)).then_some((id, 0));
         }
         true
+    }
+
+    /// One touch in drawable pixels, where some places are not the controls': `on_other` says whether a finger landing
+    /// there is a widget's. Such a finger shows the controls but presses none of them until it has lifted.
+    pub fn finger(
+        &mut self,
+        (id, phase, px): (ContactId, TouchPhase, [f32; 2]),
+        on_other: impl FnOnce([f32; 2]) -> bool,
+    ) -> Finger {
+        if phase == TouchPhase::Start && !self.is_adjusting() {
+            self.others.retain(|finger| *finger != id);
+            if on_other(px) {
+                self.others.push(id);
+                self.show();
+            }
+        }
+        if self.others.contains(&id) {
+            if matches!(phase, TouchPhase::End | TouchPhase::Cancel) {
+                self.others.retain(|finger| *finger != id);
+            }
+            return Finger::Game;
+        }
+        match self.contact(id, phase, px) {
+            true => Finger::Controls,
+            false => Finger::Adjusting,
+        }
+    }
+
+    /// Forgets the fingers that are the game's own and returns a cancel for each, for a host whose window changed
+    /// under them.
+    pub fn cancel_others(&mut self) -> impl Iterator<Item = DeviceEvent> + '_ {
+        self.others.drain(..).map(|id| DeviceEvent::Touch {
+            id,
+            phase: TouchPhase::Cancel,
+            px: [0.; 2],
+        })
     }
 
     /// Time passed: a finger that has held Start or Pause long enough, alone, opens the adjusting screen.
@@ -220,7 +272,7 @@ impl TouchDesk {
             return;
         }
         self.release_all();
-        self.ignored.clone_from(&self.down);
+        self.ignored.append(&mut self.down);
         let (screen, view) = (self.pad.screen(), self.pad.view());
         self.editor = Some(TouchEditor::new(self.mode, self.layout, screen, view));
     }
@@ -229,7 +281,7 @@ impl TouchDesk {
     pub fn finish(&mut self) {
         if self.editor.take().is_some() {
             self.closed = true;
-            self.ignored.clone_from(&self.down);
+            self.ignored.append(&mut self.down);
             self.save();
         }
     }
@@ -246,11 +298,24 @@ impl TouchDesk {
         self.pad.release_all();
     }
 
+    /// The window has another size or the game's screen another place in it: lifts every finger from everything,
+    /// because a pixel now means another spot. A finger that is still on the glass does nothing until it lands again.
+    pub fn let_go(&mut self) {
+        self.release_all();
+        for &id in &self.down {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.contact(id, TouchPhase::Cancel, [0.; 2]);
+            }
+        }
+        self.ignored.append(&mut self.down);
+    }
+
     /// The app left the foreground: lifts every finger from everything, since their ends may never be told, and saves
     /// a layout that is being adjusted.
     pub fn leave(&mut self) {
         self.release_all();
         self.ignored.clear();
+        self.others.clear();
         for id in std::mem::take(&mut self.down) {
             if let Some(editor) = self.editor.as_mut() {
                 editor.contact(id, TouchPhase::Cancel, [0.; 2]);
@@ -266,6 +331,10 @@ impl TouchDesk {
 
     /// Draws what is shown, with the adjusting screen's words from `word` ([`TouchEditor::draw`]).
     pub fn draw(&self, word: &dyn Fn(&str) -> Option<String>, out: &mut DrawList) {
+        if self.is_shown() {
+            // A control can be in a bar beside the game's frame, where the player has to see it.
+            out.past_frame();
+        }
         self.pad.draw(out);
         if let Some(editor) = self.editor.as_ref() {
             editor.draw(word, out);

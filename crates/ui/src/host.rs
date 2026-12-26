@@ -149,14 +149,18 @@ impl Host {
     /// Whether a finger that lands at `at` (Q16 virtual pixels) is the widgets' and not a touch control's: it is on a
     /// widget or its touch area, or the widgets have the whole screen, with a modal up or the navigation captured.
     pub fn takes_touch(&self, tree: &UiTree, camera: &View, at: Vec2Fx) -> bool {
-        !tree.is_empty()
-            && (tree.captures_navigation()
-                || tree.scope().is_some()
-                || self.layout(tree, camera).0.hit(at, true).is_some())
+        self.takes_every_touch(tree)
+            || !tree.is_empty() && self.layout(tree, camera).0.hit(at, true).is_some()
+    }
+
+    /// Whether a touch anywhere is the UI's: a dialog is open or a menu captures navigation.
+    pub fn takes_every_touch(&self, tree: &UiTree) -> bool {
+        !tree.is_empty() && (tree.captures_navigation() || tree.scope().is_some())
     }
 
     /// Resolves one due tick (Fixed rule 10) against the tree of the pre-tick state, filling `inputs.ui` and
-    /// clearing what the UI consumed. Does nothing for an empty tree. Returns the presentation cues for audio.
+    /// clearing what the UI consumed. An empty tree only keeps track of what is held ([`Resolver::idle`]). Returns the
+    /// presentation cues for audio.
     #[allow(clippy::too_many_arguments)]
     pub fn resolve(
         &mut self,
@@ -168,6 +172,7 @@ impl Host {
         inputs: &mut Inputs,
     ) -> Vec<UiCue> {
         if tree.is_empty() {
+            self.resolver.idle(&mut self.view, pointer, inputs);
             return Vec::new();
         }
         let (laid, _) = self.layout(tree, camera);
@@ -218,6 +223,17 @@ impl Host {
         let strings = Strings::of(self.catalog.as_ref(), &self.env);
         draw_settled(tree, Some(camera), self.theme(), &self.env, &strings, out)
     }
+
+    /// A host with this one's theme, strings and settings as they are now and nothing under way, for captures.
+    pub fn for_captures(&self) -> Host {
+        // Captures are settled, so the tick rate is never used.
+        Host::new(
+            self.theme().clone(),
+            self.catalog.clone(),
+            self.env.clone(),
+            60,
+        )
+    }
 }
 
 /// Appends the UI a capture draws (Fixed rule 18): `tree` laid out with a fresh view, settled, laid out again and
@@ -256,8 +272,20 @@ pub fn draw_capture_on(
     screen: game::Screen,
     out: &mut DrawList,
 ) -> Vec<UiWarning> {
+    draw_capture_in(tree, view, screen, crate::Insets::default(), out)
+}
+
+/// `draw_capture_on` as on a device that covers `safe_area` of the screen's sides.
+pub fn draw_capture_in(
+    tree: &UiTree,
+    view: &View,
+    screen: game::Screen,
+    safe_area: crate::Insets,
+    out: &mut DrawList,
+) -> Vec<UiWarning> {
     let env = UiEnv {
         screen,
+        safe_area,
         ..UiEnv::headless()
     };
     let strings = Strings::new(None, &env.locale);

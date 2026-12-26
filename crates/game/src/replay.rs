@@ -1,13 +1,14 @@
 //! Game replays: a config, a seed and the inputs, with the hash and events of every tick.
 
 use crate::launch::LaunchContext;
+use crate::prelude::*;
 use crate::session::{Session, SessionError};
 use crate::{Event, EventPositions, EventPositions3d, Game, Inputs};
+use alloc::collections::BTreeMap;
 use content::{ContentLibrary, ContentManifest};
 use fixed::StateHash;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// The version of a replay without a launch context.
 pub const GAME_REPLAY_VERSION: u32 = 1;

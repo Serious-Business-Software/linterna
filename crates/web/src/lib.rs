@@ -28,7 +28,7 @@ pub mod touch;
 pub mod touch_controls;
 pub mod video;
 
-use game::{Event, Inputs, buttons};
+use game::{EscapeKey, Event, Game, Inputs, buttons};
 use runtime::bindings::ActionMap;
 use runtime::config::{Common, session_at};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -52,6 +52,15 @@ pub fn live_bindings(
         legacy.clone()
     };
     runtime::input::import_legacy(&map)
+}
+
+/// The live map the player plays `G` with: Escape is player one's Back too when the game owns it ([`Game::ESCAPE`]),
+/// as in the desktop window, or when `shell` says that the game runs in a shell.
+pub fn game_live_bindings<G: Game>(
+    legacy: &ActionMap,
+    shell: bool,
+) -> Result<runtime::input::ActionMap, runtime::bindings::BindingsError> {
+    live_bindings(legacy, shell || G::ESCAPE == EscapeKey::Back)
 }
 
 /// Replaces the active browser key/mouse bindings from a JSON string.
@@ -378,10 +387,11 @@ pub fn restart(sets: Vec<String>) -> Result<(), wasm_bindgen::JsValue> {
     result
 }
 
-/// `{"tick": n, "hash": "<16 hex>", "checkpoint": null or "<16 hex>", "ended": null or {"kind", "id", "tick"}}`: the
+/// `{"tick": n, "hash": "<16 hex>", "checkpoint": null or "<16 hex>", "ended": null or {"kind", "id", "tick"},
+/// "sleeping": false, "editing": false}`: the
 /// running session's tick and state hash, the hash it had at the moment it reached `CHECKPOINT_TICK` (kept because
 /// frames can run several ticks, so a page polling `status` may never see tick 3600 itself), and how the game ended, if
-/// it has (see `EndWatch`). Ticks are fixed-rate, so the checkpoint equals `pong_bot_hash(3600)` for a bot against bot
+/// it has (see `EndWatch`). `editing` is true while the player types into a text field. Ticks are fixed-rate, so the checkpoint equals `pong_bot_hash(3600)` for a bot against bot
 /// match however the frames were paced.
 #[wasm_bindgen]
 pub fn status() -> String {
@@ -497,6 +507,12 @@ pub fn status_json_with_sleep(
     let base = status_json_with_end(tick, hash, checkpoint, ended);
     let prefix = base.strip_suffix('}').unwrap_or(&base);
     format!("{prefix},\"sleeping\":{sleeping}}}")
+}
+
+/// `base` (`status`'s JSON) with `"editing"`: whether the player is typing into one of the game's text fields.
+pub fn status_with_editing(base: &str, editing: bool) -> String {
+    let prefix = base.strip_suffix('}').unwrap_or(base);
+    format!("{prefix},\"editing\":{editing}}}")
 }
 
 /// The JSON text of `status` without the end.

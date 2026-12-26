@@ -1,5 +1,6 @@
 //! Menus around a deterministic game. Only gameplay advances the inner clock.
 
+use crate::prelude::*;
 use crate::text::{Align, FontId};
 use crate::{
     Color, ConfigError, DrawItem, DrawList, Game, Inputs, RenderPlan, ShaderSource, Space,
@@ -372,8 +373,10 @@ impl<G: Game> Game for Shell<G> {
     const TOUCH_ADJUST: bool = G::TOUCH_ADJUST;
     const MOTION: bool = G::MOTION;
     const FACE: bool = G::FACE;
+    const CRANK: bool = G::CRANK;
     const KEEP_AWAKE: bool = G::KEEP_AWAKE;
     const SCREEN: crate::Screen = G::SCREEN;
+    const ONE_BIT: Option<crate::one_bit::OneBit> = G::ONE_BIT;
     const ACHIEVEMENT_TOASTS: bool = G::ACHIEVEMENT_TOASTS;
     const DEBUG_OVERLAY_KEY: bool = G::DEBUG_OVERLAY_KEY;
     const DEV_CONSOLE_KEY: bool = G::DEV_CONSOLE_KEY;
@@ -450,7 +453,8 @@ impl<G: Game> Game for Shell<G> {
             ShellPhase::Replaying if back => state.set_phase(ShellPhase::Ended),
             ShellPhase::Replaying => {
                 if let Some(recorded) = state.run_inputs.get(state.replay_index) {
-                    // Or watching a run in which the player bought something would open the store (HS rule 10).
+                    // Or watching a run in which the player bought something would open the store (HS rule 10), and its
+                    // score would be entered a second time (rule 38).
                     ctx.drop_asks();
                     ctx.at_seed_tick(state.run_seed, state.inner_tick, |ctx| {
                         G::tick(&mut state.inner, &recorded, ctx)
@@ -622,6 +626,10 @@ impl<G: Game> Game for Shell<G> {
         Some(state.settings)
     }
 
+    fn drawing(state: &Self) -> crate::drawing::Drawing {
+        G::drawing(&state.inner)
+    }
+
     fn background(state: &Self) -> Option<Color> {
         if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
             G::background(&state.inner)
@@ -702,6 +710,8 @@ impl<G: Game> Game for Shell<G> {
     fn score_tables() -> &'static [crate::progress::ScoreTable] {
         G::score_tables()
     }
+
+    const SOCIAL: bool = G::SOCIAL;
 
     fn products() -> &'static [crate::purchases::Product] {
         G::products()

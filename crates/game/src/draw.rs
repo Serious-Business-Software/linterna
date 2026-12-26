@@ -1,8 +1,10 @@
 //! What a game asks the renderer to draw, and where to look.
 
+use crate::prelude::*;
 use crate::profile::{ScopeRecorder, ScopeRecorderInner, run_attached, run_scope};
 use crate::render::{MaterialUse, TargetId};
 use crate::text::{Align, FontId};
+use alloc::collections::BTreeMap;
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -155,7 +157,7 @@ impl<'de> Deserialize<'de> for Color {
         struct Visitor;
         impl serde::de::Visitor<'_> for Visitor {
             type Value = Color;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
                 f.write_str(COLOR_FORMS)
             }
             fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Color, E> {
@@ -172,7 +174,7 @@ impl<'de> Deserialize<'de> for Color {
 }
 
 impl JsonSchema for Color {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
+    fn schema_name() -> alloc::borrow::Cow<'static, str> {
         "Color".into()
     }
 
@@ -555,7 +557,7 @@ impl Atlas {
     /// The normal map of `sprite`, an image of this atlas: the image `<name>#normal` with the same frame count, or
     /// `None` when there is none, the counts differ, or `sprite` belongs to another atlas.
     pub fn normal_of(&'static self, sprite: SpriteId) -> Option<SpriteId> {
-        if !std::ptr::eq(sprite.atlas(), self) {
+        if !core::ptr::eq(sprite.atlas(), self) {
             return None;
         }
         let normal = self.find(&format!("{}#normal", sprite.name()))?;
@@ -568,8 +570,8 @@ impl Atlas {
     }
 }
 
-impl std::fmt::Debug for Atlas {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Atlas {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let (p, s) = (self.pages.len(), self.sprites.len());
         write!(f, "Atlas({p} pages, {s} sprites)")
     }
@@ -620,14 +622,14 @@ impl SpriteId {
 
 impl PartialEq for SpriteId {
     fn eq(&self, other: &SpriteId) -> bool {
-        std::ptr::eq(self.atlas, other.atlas) && self.index == other.index
+        core::ptr::eq(self.atlas, other.atlas) && self.index == other.index
     }
 }
 
 impl Eq for SpriteId {}
 
-impl std::fmt::Debug for SpriteId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for SpriteId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "SpriteId({:?})", self.name())
     }
 }
@@ -708,6 +710,10 @@ pub struct DrawList {
     blends: Vec<(usize, BlendMode)>,
     /// The sprites drawn with a flash colour, by index, in ascending order.
     flashes: Vec<(usize, Rgba)>,
+    /// The first item that may leave the frame ([`DrawList::past_frame`]).
+    past_frame: Option<usize>,
+    /// The sprites that later pictures need ([`DrawList::prepare`]).
+    prepared: Vec<SpriteId>,
     profiler: Option<Box<ScopeRecorderInner>>,
 }
 
@@ -720,6 +726,8 @@ impl Clone for DrawList {
             clips: self.clips.clone(),
             blends: self.blends.clone(),
             flashes: self.flashes.clone(),
+            past_frame: self.past_frame,
+            prepared: self.prepared.clone(),
             profiler: None,
         }
     }
@@ -732,6 +740,8 @@ impl Clone for DrawList {
         self.clips.clone_from(&from.clips);
         self.blends.clone_from(&from.blends);
         self.flashes.clone_from(&from.flashes);
+        self.past_frame = from.past_frame;
+        self.prepared.clone_from(&from.prepared);
         self.profiler = None;
     }
 }
@@ -744,12 +754,14 @@ impl PartialEq for DrawList {
             && self.clips == other.clips
             && self.blends == other.blends
             && self.flashes == other.flashes
+            && self.past_frame == other.past_frame
+            && self.prepared == other.prepared
     }
 }
 
 /// Shows the clips only when there are any, so a list without them prints as it did before clips existed.
-impl std::fmt::Debug for DrawList {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for DrawList {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut d = f.debug_struct("DrawList");
         d.field("items", &self.items)
             .field("spaces", &self.spaces)
@@ -762,6 +774,12 @@ impl std::fmt::Debug for DrawList {
         }
         if !self.flashes.is_empty() {
             d.field("flashes", &self.flashes);
+        }
+        if let Some(from) = self.past_frame {
+            d.field("past_frame", &from);
+        }
+        if !self.prepared.is_empty() {
+            d.field("prepared", &self.prepared);
         }
         d.finish()
     }
@@ -806,17 +824,47 @@ impl DrawList {
         self.clips.clear();
         self.blends.clear();
         self.flashes.clear();
+        self.past_frame = None;
+        self.prepared.clear();
+    }
+
+    /// Says that `sprite` will be drawn soon, in the order they will be needed. A renderer that reads images when they
+    /// are first drawn, as the one for black and white displays does, reads a little of the first ones that it does not
+    /// have with each picture, so that none of them takes long. Every other renderer has them all from the start.
+    pub fn prepare(&mut self, sprite: SpriteId) {
+        self.prepared.push(sprite);
+    }
+
+    /// What [`DrawList::prepare`] was told, in order.
+    pub fn prepared(&self) -> &[SpriteId] {
+        &self.prepared
+    }
+
+    /// From here on, until the list is cleared, screen items are the engine's own and show outside the game's frame
+    /// too, whatever [`crate::Screen::bleed`] says: a phone's touch controls can be in the bars beside it. For the
+    /// engine's hosts; a game that draws past its frame sets `bleed`.
+    #[doc(hidden)]
+    pub fn past_frame(&mut self) {
+        self.past_frame.get_or_insert(self.items.len());
+    }
+
+    /// Whether item `index` was pushed after [`DrawList::past_frame`].
+    #[doc(hidden)]
+    pub fn is_past_frame(&self, index: usize) -> bool {
+        self.past_frame.is_some_and(|from| index >= from)
     }
 
     /// Each space and id that more than one item of the same kind uses, once, in order of the first repeat.
     pub fn duplicate_ids(&self) -> Vec<(Space, u32)> {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut out = Vec::new();
         for (i, (id, _, item)) in self.items.iter().enumerate() {
             let space = self.space(i);
-            if !seen.insert((space, *id, std::mem::discriminant(item)))
-                && !out.contains(&(space, *id))
-            {
+            let kinds = seen.entry((space, *id)).or_default();
+            let kind = core::mem::discriminant(item);
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            } else if !out.contains(&(space, *id)) {
                 out.push((space, *id));
             }
         }
@@ -845,6 +893,21 @@ impl DrawList {
     ) {
         self.materials.push((self.items.len(), material));
         self.push_in(space, id, snap, item);
+    }
+
+    /// Adds a sprite drawn with `material` and then flashed as [`DrawList::push_flashed`] does: what the material
+    /// returns moves toward `flash.rgb` by `flash.a`, keeping its alpha.
+    pub fn push_material_flashed(
+        &mut self,
+        space: Space,
+        id: u32,
+        snap: bool,
+        item: DrawItem,
+        material: MaterialUse,
+        flash: Rgba,
+    ) {
+        self.materials.push((self.items.len(), material));
+        self.push_flashed(space, id, snap, item, flash);
     }
 
     /// The material of item `index`: `None` for a plain item or past the end.
@@ -887,7 +950,8 @@ impl DrawList {
     /// Adds a sprite (`Sprite`, `SpriteRect` or `SpriteEx`) drawn with a flash in `space`: after its tint, its
     /// colour moves toward `flash.rgb` by `flash.a` (0 keeps the sprite, 255 is solid `flash`), in linear light,
     /// keeping the sprite's own alpha, so a hit flash is `Rgba::rgb(255, 255, 255)`. A flash with alpha 0 is no
-    /// flash; any other item draws as if pushed plainly, and so does a sprite drawn with a material.
+    /// flash, and any other item draws as if pushed plainly. For a sprite with a material, see
+    /// [`DrawList::push_material_flashed`].
     pub fn push_flashed(&mut self, space: Space, id: u32, snap: bool, item: DrawItem, flash: Rgba) {
         if flash.a != 0 {
             self.flashes.push((self.items.len(), flash));

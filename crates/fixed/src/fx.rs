@@ -33,7 +33,7 @@ impl fmt::Display for ParseFxError {
     }
 }
 
-impl std::error::Error for ParseFxError {}
+impl core::error::Error for ParseFxError {}
 
 impl Fx {
     pub const ONE: Fx = Fx(1 << 16);

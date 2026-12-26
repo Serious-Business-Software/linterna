@@ -50,6 +50,11 @@ impl UiFeed {
         self.viewport = viewport;
     }
 
+    /// How much of each side of the screen the device covers, for the widgets placed in the safe area.
+    pub fn safe_area(&self) -> ui::Insets {
+        self.screen.place(self.viewport).safe.into()
+    }
+
     /// Reads one frame's host events in order. While `editing`, Backspace, Enter and Escape go to the field as
     /// erase, submit and cancel.
     pub fn ingest(&mut self, events: &[HostEvent], editing: bool) {
@@ -109,8 +114,12 @@ impl UiFeed {
                 _ => {}
             },
             DeviceEvent::Focus(false) => {
-                *self = UiFeed::new(self.viewport);
-                self.blurred = true;
+                // The window is where it was, and its place is told only when it changes.
+                *self = UiFeed {
+                    screen: self.screen,
+                    blurred: true,
+                    ..UiFeed::new(self.viewport)
+                };
             }
             _ => {}
         }
@@ -153,6 +162,19 @@ impl UiFeed {
             let units = v.raw() >> 16;
             units.clamp(i16::MIN.into(), i16::MAX.into()) as i16
         })
+    }
+
+    /// An area of the virtual screen as `[left, top, right, bottom]` drawable pixels.
+    pub(crate) fn on_drawable(&self, area: ui::UiRect) -> [f32; 4] {
+        let [left, top, width, height] = self.screen.place(self.viewport).rect.map(|n| n as f32);
+        let [fw, fh] = self.screen.screen.size.map(f32::from);
+        let [x, y, w, h] = [area.x, area.y, area.w, area.h].map(|v| v.raw() as f32 / 65536.);
+        [
+            left + x * width / fw,
+            top + y * height / fh,
+            left + (x + w) * width / fw,
+            top + (y + h) * height / fh,
+        ]
     }
 
     /// A drawable pixel in Q16 virtual screen pixels through the letterbox, floored to a raw unit; a pixel in the

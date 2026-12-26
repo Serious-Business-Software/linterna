@@ -1,8 +1,9 @@
 //! The `.lpak` container, version 1 (contract rule 7).
 
 use crate::pack::Builder;
+use crate::prelude::*;
 use crate::{ContentError, Limits, LogicalPath, Pack, PackHash, PackManifest};
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 const MAGIC: &[u8; 4] = b"LPAK";
 /// The container version this engine reads and writes.
@@ -97,7 +98,7 @@ impl Pack {
         let (mut declared, mut stored_total) = (0u64, 0u64);
         for _ in 0..count {
             let len = r.u16("a path length")?;
-            let text = std::str::from_utf8(r.take(u64::from(len), "a path")?)
+            let text = core::str::from_utf8(r.take(u64::from(len), "a path")?)
                 .map_err(|_| bad("a path is not UTF-8".into()))?;
             let path = LogicalPath::new(text)?;
             if entries.last().is_some_and(|last| last.path >= path) {

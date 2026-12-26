@@ -1,7 +1,8 @@
 //! [`HashState`]: values that fold themselves into a [`StateHasher`], so a game writes a field
 //! with one call whatever its type.
 
-use std::collections::BTreeMap;
+use crate::prelude::*;
+use alloc::collections::BTreeMap;
 
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 

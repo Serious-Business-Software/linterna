@@ -36,6 +36,13 @@ impl Mouse {
         self.consumed
     }
 
+    /// A tick with no widgets on the screen: a press on one is over, and `buttons` are held.
+    pub fn idle(&mut self, buttons: u8) {
+        self.buttons = buttons;
+        self.consumed &= buttons;
+        self.press = None;
+    }
+
     /// The widget a held press is on while the pointer is over it, unless it is being dragged.
     pub fn pressing(&self, cx: &Cx, p: super::UiPointer) -> Option<WidgetId> {
         let press = self.press.filter(|press| !press.dragging)?;

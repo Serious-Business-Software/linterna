@@ -132,6 +132,7 @@ fn coordinator_delivers_viewport_and_map_and_packs_canonical_input() {
         motion: None,
         fingers: [None; 5],
         face: None,
+        crank: None,
     };
     assert_eq!(live.sample(&Resolver, &camera, Space::World), expected);
 }

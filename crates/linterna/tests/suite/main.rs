@@ -4,6 +4,8 @@ mod app_store_screenshots;
 mod app_store_touch_prompts;
 #[path = "../captions_play.rs"]
 mod captions_play;
+#[path = "../captures_wear_the_games_theme.rs"]
+mod captures_wear_the_games_theme;
 #[path = "../clip_request.rs"]
 mod clip_request;
 #[path = "../config_file.rs"]
@@ -38,6 +40,8 @@ mod play_cloud;
 mod play_saves;
 #[path = "../play_shader_dir.rs"]
 mod play_shader_dir;
+#[path = "../play_social.rs"]
+mod play_social;
 #[path = "../play_store.rs"]
 mod play_store;
 #[path = "../play_store_screenshots.rs"]
@@ -66,6 +70,8 @@ mod screenshot_3d;
 mod skel_follow_bone;
 #[path = "../skel_follow_bone_animated.rs"]
 mod skel_follow_bone_animated;
+#[path = "../social_list.rs"]
+mod social_list;
 #[path = "../sounds.rs"]
 mod sounds;
 #[path = "../store_product_list.rs"]

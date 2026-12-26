@@ -1,9 +1,10 @@
 //! The difference between two game states as JSON, by RFC 6901 pointer (rewind-branch contract, rules 11 to 14).
 
+use crate::prelude::*;
+use alloc::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
 
 /// Changes kept per diff by default.
 pub const MAX_DIFF_ENTRIES: usize = 64;

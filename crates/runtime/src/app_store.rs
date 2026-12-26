@@ -2,7 +2,7 @@
 //! [`Screenshots`] at each display size App Store Connect needs, the right way up for the game's orientation.
 //! `cargo xtask screenshots <game> --app-store` runs the game's own binary to make them (see `linterna::Play`).
 
-use crate::screenshot::Screenshots;
+use crate::screenshot::{Look, Screenshots};
 use game::Game;
 use game::platform::{Orientation, Platform};
 use game::session::Session;
@@ -97,17 +97,15 @@ pub fn capture<G: Game>(
     capture_in(start, displays, out, None)
 }
 
-/// [`capture`] with the game's video clips read from `videos` before the default folders.
-pub fn capture_in<G: Game>(
+/// [`capture`] with the game's `look`: its widgets' theme and strings, and a folder of its video clips.
+pub fn capture_in<'a, G: Game>(
     start: impl Fn() -> anyhow::Result<Session<G>>,
     displays: &[StoreDisplay],
     out: &Path,
-    videos: Option<&Path>,
+    look: impl Into<Look<'a>>,
 ) -> anyhow::Result<Vec<PathBuf>> {
     let mut shots = Screenshots::for_game::<G>(None)?;
-    if let Some(videos) = videos {
-        shots.video_dir(videos);
-    }
+    shots.dress(look.into());
     let mut written = Vec::new();
     for (n, scene) in G::store_scenes().iter().enumerate() {
         anyhow::ensure!(

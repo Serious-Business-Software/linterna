@@ -62,6 +62,12 @@ const LANDSCAPE: [&str; 2] = [
     "UIInterfaceOrientationLandscapeLeft",
     "UIInterfaceOrientationLandscapeRight",
 ];
+const ALL: [&str; 4] = [
+    "UIInterfaceOrientationPortrait",
+    "UIInterfaceOrientationPortraitUpsideDown",
+    "UIInterfaceOrientationLandscapeLeft",
+    "UIInterfaceOrientationLandscapeRight",
+];
 
 /// Which way up a game is played (M-32), from `orientation` under `[package.metadata.linterna]` in its manifest:
 /// `"landscape"` (the default) or `"portrait"`. It must match the game's `Game::ORIENTATION`, which the runner locks
@@ -74,17 +80,13 @@ pub enum Orientation {
 }
 
 impl Orientation {
-    /// The Info.plist orientations for an iPhone and for an iPad (an iPhone is never upside down).
+    /// The Info.plist orientations for an iPhone and for an iPad (an iPhone is never upside down). An iPad's app lists
+    /// all four, because its window can have any shape beside another app's. UIKit does not ask such an app which
+    /// orientations it supports, so there the runner's own request does nothing and the game turns with the iPad.
     pub fn plist_values(self) -> [&'static [&'static str]; 2] {
         match self {
-            Self::Landscape => [&LANDSCAPE, &LANDSCAPE],
-            Self::Portrait => [
-                &["UIInterfaceOrientationPortrait"],
-                &[
-                    "UIInterfaceOrientationPortrait",
-                    "UIInterfaceOrientationPortraitUpsideDown",
-                ],
-            ],
+            Self::Landscape => [&LANDSCAPE, &ALL],
+            Self::Portrait => [&["UIInterfaceOrientationPortrait"], &ALL],
         }
     }
 
@@ -126,6 +128,15 @@ fn usage_text(metadata: &serde_json::Value, package: &str, what: &str) -> Result
             "{package}: package.metadata.linterna.{what} must be the text that tells the player why, not {other}"
         ),
     }
+}
+
+/// Writes the key for more than 60 frames a second into the app's Info.plist, for a package that asks.
+fn allow_fast_frames(root: &Path, package: &str, plist: &Path) -> Result<()> {
+    if crate::frame_rate::wants_fastest(&cargo_metadata(root)?, package)? {
+        let xml = crate::frame_rate::allow_fastest(&fs::read_to_string(plist)?)?;
+        fs::write(plist, xml)?;
+    }
+    Ok(())
 }
 
 /// The workspace at `root` as `cargo metadata --no-deps --format-version 1` describes it.
@@ -259,8 +270,8 @@ impl IosTarget {
     }
 }
 
-/// The Info.plist of an iOS game: landscape only (or the orientation given to `to_xml_in`), full screen, iPhone and
-/// iPad.
+/// The Info.plist of an iOS game: landscape (or the orientation given to `to_xml_in`) on an iPhone, any shape on an
+/// iPad, and resized when the system wants to.
 pub struct IosPlist<'a> {
     pub name: &'a str,
     pub identifier: &'a str,
@@ -328,7 +339,6 @@ impl IosPlist<'_> {
         xml.push_str(
             "    <key>UIDeviceFamily</key>\n    <array>\n        <integer>1</integer>\n        \
              <integer>2</integer>\n    </array>\n\
-             \x20   <key>UIRequiresFullScreen</key>\n    <true/>\n\
              \x20   <key>UIStatusBarHidden</key>\n    <true/>\n\
              \x20   <key>UILaunchScreen</key>\n    <dict/>\n",
         );
@@ -492,6 +502,7 @@ pub fn build(
         let xml = plist.to_xml_asking(orientation, motion.as_deref(), camera.as_deref());
         fs::write(app.join("Info.plist"), xml)?;
     }
+    allow_fast_frames(root, package, &app.join("Info.plist"))?;
     crate::assets::copy_videos(root, package, &app.join("videos"))?;
     let app_text = app.to_string_lossy().into_owned();
     println!("wrote {app_text}");

@@ -8,6 +8,7 @@
 //! `ios/<Name>/` is committed (so the project opens from a known place), and the generator is the only thing that
 //! writes it: regenerating must not lose anything.
 
+use crate::apple_social::{self, GameCenter};
 use crate::apple_store::{self, StoreParts};
 use crate::ios::{
     IosVersion, Orientation, PRIVACY_MANIFEST_FILE, camera_text, cargo_metadata, display_name,
@@ -56,11 +57,10 @@ targets:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Default
                 UISceneDelegateClassName: LinternaSceneDelegate
-        UIRequiresFullScreen: true
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations:
 {PHONE_ORIENTATIONS}        UISupportedInterfaceOrientations~ipad:
-{PAD_ORIENTATIONS}{ASKS}    settings:
+{PAD_ORIENTATIONS}{FRAME_RATE}{ASKS}    settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: {ID}
         PRODUCT_NAME: {NAME}
@@ -72,7 +72,7 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # Xcode links nothing itself, so there is no dSYM to make; the Rust binary keeps its own symbols.
         DEBUG_INFORMATION_FORMAT: dwarf
-{ASSET_SETTINGS}    preBuildScripts:
+{ENTITLEMENTS}{ASSET_SETTINGS}    preBuildScripts:
       - name: Build the Rust game with cargo
         basedOnDependencyAnalysis: false
         outputFiles:
@@ -150,8 +150,10 @@ pub struct XcodeProject {
     motion: Option<String>,
     /// What iOS says when the game asks for the camera.
     camera: Option<String>,
+    fastest_frames: bool,
     has_assets: bool,
     store: StoreParts,
+    game_center: Option<GameCenter>,
     videos: Vec<String>,
     /// The folder the clips are in, relative to the repository root.
     video_dir: Option<String>,
@@ -177,8 +179,10 @@ impl XcodeProject {
             },
             motion: None,
             camera: None,
+            fastest_frames: false,
             has_assets: false,
             store: StoreParts::new(false, Path::new(""), "iOS", "16.0", ""),
+            game_center: None,
             videos: Vec::new(),
             video_dir: None,
         }
@@ -190,9 +194,15 @@ impl XcodeProject {
         self
     }
 
-    /// The same project with the store's framework, for the project folder `dir`.
-    pub fn with_store(mut self, sells: bool, dir: &Path) -> XcodeProject {
-        self.store = StoreParts::new(sells, dir, "iOS", "16.0", &self.identifier);
+    /// The same project with the services framework, for the project folder `dir`.
+    pub fn with_store(mut self, framework: bool, dir: &Path) -> XcodeProject {
+        self.store = StoreParts::new(framework, dir, "iOS", "16.0", &self.identifier);
+        self
+    }
+
+    /// The same project with Game Center: its entitlement, and the text about friends if the game has one.
+    pub fn with_game_center(mut self, game_center: Option<GameCenter>) -> XcodeProject {
+        self.game_center = game_center;
         self
     }
 
@@ -220,6 +230,12 @@ impl XcodeProject {
         self
     }
 
+    /// The same project allowed more than 60 frames a second on an iPhone.
+    pub fn with_fastest_frames(mut self, fastest: bool) -> XcodeProject {
+        self.fastest_frames = fastest;
+        self
+    }
+
     /// The project, target and app name: `coin_rush` is `CoinRush`.
     pub fn name(&self) -> &str {
         &self.name
@@ -244,7 +260,12 @@ impl XcodeProject {
         } else {
             ""
         };
+        let entitlements = match &self.game_center {
+            Some(_) => "        CODE_SIGN_ENTITLEMENTS: Config/{NAME}.entitlements\n",
+            None => "",
+        };
         template
+            .replace("{ENTITLEMENTS}", entitlements)
             .replace("{DEPENDENCIES}", &self.store.dependencies)
             .replace("{SCHEME}", &self.store.scheme)
             .replace("{STORE_TARGET}", &self.store.target)
@@ -290,8 +311,12 @@ impl XcodeProject {
             let text = serde_json::Value::from(text.as_deref()?);
             Some(format!("        NS{what}UsageDescription: {text}\n"))
         });
+        let friends = self.game_center.as_ref().map(GameCenter::plist_line);
+        let asks = asks.into_iter().flatten().chain(friends);
+        let rate = self.fastest_frames.then(crate::frame_rate::project_line);
         self.fill(PROJECT_YML)
-            .replace("{ASKS}", &asks.into_iter().flatten().collect::<String>())
+            .replace("{FRAME_RATE}", &rate.unwrap_or_default())
+            .replace("{ASKS}", &asks.collect::<String>())
     }
 
     /// The Run Script, `build-rust.sh`.
@@ -354,8 +379,9 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
         None => root.join("ios").join(&name),
     };
     let metadata = cargo_metadata(root)?;
-    let services = &package_entry(&metadata, package)?["metadata"]["linterna"]["services"];
-    let sells = apple_store::sells(Some(services));
+    let settings = &package_entry(&metadata, package)?["metadata"]["linterna"];
+    let sells = apple_store::sells(settings.get("services"));
+    let game_center = GameCenter::of(|key| settings.get(key))?;
     let clips = crate::assets::game_dir(root, package).join("videos");
     let videos = crate::assets::video_files(root, package)?
         .iter()
@@ -366,15 +392,16 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
         .with_version(&IosVersion::of_package(root, package)?)
         .with_motion(motion_text(&metadata, package)?)
         .with_camera(camera_text(&metadata, package)?)
+        .with_fastest_frames(crate::frame_rate::wants_fastest(&metadata, package)?)
         .with_assets(dir.join("Assets.xcassets").is_dir())
         .with_video_dir(clips.strip_prefix(root)?.to_string_lossy().into_owned())
         .with_videos(videos)
-        .with_store(sells, &dir);
+        .with_store(sells || game_center.is_some(), &dir)
+        .with_game_center(game_center.clone());
     fs::create_dir_all(&dir)?;
     write_privacy_manifest(&dir)?;
-    if sells {
-        apple_store::write_source(&dir)?;
-    }
+    apple_store::write_source(&dir, sells)?;
+    apple_social::write_source(&dir, game_center.as_ref())?;
     fs::write(dir.join("project.yml"), project.project_yml())?;
     let script = dir.join("build-rust.sh");
     fs::write(&script, project.build_script())?;
@@ -384,6 +411,11 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
     }
     fs::create_dir_all(dir.join("Config"))?;
+    if game_center.is_some() {
+        let file = dir.join(format!("Config/{name}.entitlements"));
+        let keys = [apple_social::ENTITLEMENT];
+        apple_social::write_entitlements(&file, apple_social::IOS_ENTITLEMENTS, &keys)?;
+    }
     fs::write(dir.join("Config/Base.xcconfig"), project.base_xcconfig())?;
     fs::write(
         dir.join("Config/Local.xcconfig.example"),

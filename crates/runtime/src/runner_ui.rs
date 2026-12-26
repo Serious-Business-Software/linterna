@@ -3,7 +3,7 @@
 
 mod sheet;
 
-use crate::input::{Capture, HostEvent, TouchPointer};
+use crate::input::{Capture, HostEvent, TouchDesk, TouchPointer};
 use crate::launch::{HostClock, LiveSession, ProfileStore};
 use crate::ui_feed::UiFeed;
 use game::{DrawList, Finger, Game, Inputs, UiTree, WidgetId, mouse_buttons};
@@ -149,10 +149,17 @@ impl RunnerUi {
             .dispatch_a11y(&tree, &G::view(state), target, action, &mut self.tab_focus)
     }
 
-    /// Lays out on `setup`'s screen and maps pointers through its frame from now on (E5 rules 7 and 12).
+    /// The drawable's size in pixels, for a host that places the screen before it reads a frame's events.
+    pub fn set_viewport(&mut self, viewport: [u32; 2]) {
+        self.feed.set_viewport(viewport);
+    }
+
+    /// Lays out on `setup`'s screen, clear of what the device covers, and maps pointers through its frame from now on
+    /// (E5 rules 7 and 12).
     pub fn set_screen(&mut self, setup: game::ScreenSetup) {
         self.feed.set_screen(setup);
         self.host.env.screen = setup.screen;
+        self.host.env.safe_area = self.feed.safe_area();
     }
 
     pub fn host(&self) -> &ui::Host {
@@ -168,6 +175,7 @@ impl RunnerUi {
         self.pointer_suppressed = false;
         self.feed.set_viewport(viewport);
         self.feed.ingest(events, self.host.editing());
+        self.host.env.safe_area = self.feed.safe_area();
         if self.feed.take_blur() {
             self.host.blur();
         }
@@ -180,6 +188,19 @@ impl RunnerUi {
             let tree = self.tree_of::<G>(state);
             self.host.takes_touch(&tree, &G::view(state), at)
         })
+    }
+
+    /// Where on the drawable a touch reaches a text field, as `[left, top, right, bottom]` pixels, for the widgets
+    /// drawn last.
+    pub fn text_areas<G: Game>(&self, state: &G::State) -> Vec<[f32; 4]> {
+        let fields = |w: &&game::widget::Widget| w.role == game::widget::Role::TextField;
+        let mut fields = self.tree.widgets().iter().filter(fields).peekable();
+        if fields.peek().is_none() {
+            return Vec::new();
+        }
+        let (laid, _) = self.host.layout(&self.tree, &G::view(state));
+        let areas = fields.filter_map(|w| laid.touch_area(w.id?));
+        areas.map(|area| self.feed.on_drawable(area)).collect()
     }
 
     /// Cancels active UI presses, drags, hover, touches, queued text, text editing, and pointer
@@ -245,6 +266,15 @@ impl RunnerUi {
     /// Appends the UI of the state `frame` saw to `out`, after the game's items, and returns new warnings.
     pub fn draw<G: Game>(&mut self, state: &G::State, out: &mut DrawList) -> Vec<ui::UiWarning> {
         self.host.draw(&self.tree, &G::view(state), out)
+    }
+
+    /// Appends the touch controls after [`RunnerUi::draw`], except where a finger could not reach them because a menu
+    /// or a dialog takes every touch. The screen that adjusts them always shows.
+    pub fn draw_touch(&self, desk: &TouchDesk, out: &mut DrawList) {
+        if desk.is_adjusting() || !self.host.takes_every_touch(&self.tree) {
+            let strings = self.strings();
+            desk.draw(&|key| strings.optional(key, &Default::default()), out);
+        }
     }
 }
 

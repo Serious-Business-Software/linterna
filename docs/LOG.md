@@ -15244,6 +15244,1303 @@ Results: the new test passes, and clippy is clean for the workspace and for `run
 
 Gate flags: none.
 
+### [RD-0] The resize and fold contract
+Plan: write `docs/superpowers/specs/2026-12-25-resize-and-fold-contract.md`, lane J of the phone roadmap: what happens to the picture, the touch controls, held fingers and the motion axes when a window changes size or an iPhone Duo folds, on every host through one path, and how a game uses the extra room. Window size, insets and fold are presentation and never reach a tick.
+
+Hypothesis: none.
+
+Results: an adversarial review found 1 blocker, 9 majors and 5 minors, and all are settled in the text: queued taps, finger ids that are used again, the order in the browser, portrait iPhones keeping their control spots, how the engine's items leave the frame, a fold that changes alone, Android's new surface, and the Duo's upright window in the insets workaround.
+
+Gate flags: `--no-test-reason "contract only, no code"`.
+
+### [RD-1] A game sees its window and its fold
+Plan: add `game::WindowView` (what the window shows, the part clear of the camera and system bars, and the fold, in the screen's virtual pixels) and `game::Fold`, worked out by `ScreenSetup::window` from pixels, with a strip that is left over from another window shape counting as none. `DrawCtx::window` carries it and `DrawCtx::window_view` falls back to the frame. The phone, desktop and browser runners and captures fill it in, with no fold yet; `Screenshots::set_fold` draws a capture as a folding phone. Nothing of it reaches a tick.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/window_view.rs` (it does not compile on the parent, E0432: there is no `game::WindowView`).
+
+Results: `cargo test -p game -p runtime` passed with 6 new tests. Clippy is clean on both, and `cargo check` on `runtime` for iOS and `web` for wasm is clean.
+
+Gate flags: none.
+
+### [RD-2] What a change of the window asks for
+Plan: add the plain code every host shares. `runtime::window::WindowPlace` takes the screen's setup, the window's size and the fold, and says whether nothing changed, the state must be drawn again, or the frame moved and the fingers let go; a window without an area keeps the last place. `TouchDesk::let_go` and `TouchPointer::let_go` lift every finger, forget what no frame has reported and ignore a finger until it lands again. A finger the desk ignores no longer counts as down, so an end that never arrives blocks neither a control nor the adjusting screen. `runtime::platform::settle_insets` is the iOS workaround for upright insets in a wide window, now only for a phone and only by the window's shape. No host uses the new code yet.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/window_place.rs` (it does not compile on the parent, E0432: there is no `runtime::window`).
+
+Results: `cargo test -p runtime` and `cargo test -p web` passed with 11 new tests. One plays a game through a fold and back with a thumb held, and its recording verifies.
+
+Gate flags: none.
+
+### [RD-3] The phone and desktop runner follows its window
+Plan: one function, `follow_window`, takes in the size, the insets and a new surface at the start of every frame and on every `Resized`, before input is read. When something changed it places the game's screen, lets go of every finger and drops unrecorded turning if the frame moved, and draws the 2D and 3D lists again without a tick, so a paused game is right at once and nothing slides between two window shapes. A window with no area keeps the last place. `ios_native` now only reads UIKit's insets in points, and `settle_insets` puts a wide phone's upright ones right; an iPad's and an upright open Duo's are kept.
+
+Hypothesis: none.
+
+Results: the runner needs a window, so its plain parts have their tests in RD-2. `cargo test -p runtime` passed, and clippy is clean for macOS, iOS, wasm and Android and without default features. What was seen in a simulator is in the entry of the step that checks it.
+
+Gate flags: `--no-test-reason "runner wiring that needs a window; its plain parts are tested in RD-2"`.
+
+### [RD-4] The browser player follows its window
+Plan: `follow_window` in the browser player, the same path as the apps', runs at the start of a frame, before touches and keys are read (it ran after them, so one frame's fingers were read through the wrong place). The page's insets are read again for a second after a resize or a turn of the screen, because a half turn resizes nothing. `TouchQueue::let_go` forgets touches nobody was told of and cancels the others, so widgets, the controls, the pointer and a 3D game's look all let go; `WebTouchControls::let_go` does it for the controls. The input and the widgets were told that a control's finger landed, so its cancel is passed on to them, except while the adjusting screen is open.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_window_change.rs` (it does not compile on the parent, E0599: `TouchQueue` has no `let_go`).
+
+Results: `cargo test -p web` passed with 4 new tests. In a desktop browser with Pong and simulated touches, a stick held while its canvas went from wide to upright sprang back, did not follow the finger any more, and the paused game was drawn again in its new place at once. The half turn was not tried: a desktop browser has no insets.
+
+Gate flags: none.
+
+### [RD-5] An iOS game may be resized
+Plan: the generated Xcode project and the app bundle of `cargo xtask ios` no longer set `UIRequiresFullScreen`, which iOS 27 ignores for resizing, and list all four orientations for an iPad, whose window can have any shape. An iPhone keeps the game's own. UIKit does not ask an app that lists all four which orientations it supports, so on an iPad `Game::ORIENTATION` does nothing and the game turns with the iPad. A project written before keeps its key until it is generated again.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/ios_fixture_plist.rs` and `xtask/tests/ios_fixture_project.rs`, whose old assertions required the key and the locked iPad lists; the new ones fail on the parent.
+
+Results: `cargo test -p xtask ios_` passed 23 tests and `cargo test -p devtools ios_` passed 10.
+
+Gate flags: `--allow-protected-edits xtask/tests/ios_fixture_plist.rs --allow-protected-edits xtask/tests/ios_fixture_project.rs`.
+
+### [RD-6] The title bar of an Android window is an inset
+Plan: the generated activity reports the caption bar, the title bar a window has in desktop or freeform mode, with the display cutout, so a game keeps its buttons below it. The project could be resized already and keeps its activity over a change of size.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_insets.rs`.
+
+Results: `cargo test -p devtools android` and `cargo test -p xtask android` passed. The Kotlin was not compiled in this step, and nothing was run on Android.
+
+Gate flags: none.
+
+### [RD-7] An iPhone's fold reaches the game
+Plan: `ios_native::scene::fold` reads UIKit's division region for the game's view, flat or bent, once a frame, asking first whether the class and the method exist (iOS 27.1). `runtime::platform::fold_strip` turns its points into a strip of pixels that is never narrower, and the runner hands it to `WindowPlace`, so `DrawCtx::window_view` has the fold and a bend alone draws the state again.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/window_duo.rs` (it does not compile on the parent, E0432: there is no `fold_strip`). It opens, bends, turns and closes a Duo with the numbers its simulator was measured to give, the late ones included.
+
+Results: `cargo test -p runtime --test window_duo` passed 3 tests, and clippy is clean for macOS and the iOS simulator. The calls to UIKit have not run yet: see the entry of the step that tries them.
+
+Gate flags: none.
+
+### [RD-8] The touch controls show in the bars
+Plan: `DrawList::past_frame` marks where the engine's own items start, and `TouchDesk::draw` sets it when it draws something. The composer draws such screen items with the whole window as their area and the game's with the frame's edge, in runs that keep the order of the layers, on the legacy path and the plan path. It makes no extra run unless a control really leaves the frame, so a pad that is all inside changes no pixel and costs nothing. A game that bleeds is drawn as before.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/engine_items_past_the_frame.rs` (it does not compile on the parent, E0599: `DrawList` has no `past_frame`).
+
+Results: `cargo test` passed for game, render_core, render and runtime (1,810 tests, 4 of them new), and clippy is clean.
+
+Gate flags: none.
+
+### [RD-9] The stick and Action are under the thumbs
+Plan: the default spots of the stick and Action in `TouchMode::Controls` are measured from the bottom of the window's safe part where that is lower than the frame, as with a landscape game on a closed iPhone Duo or in an upright iPad window. `game::touch_controls::controls_view` works the view out, and the pad, the adjusting screen and `DrawCtx::touch_controls` all use it. Start, the other modes and an ordinary iPhone do not change, and a saved layout keeps how far a control was moved, so it returns when the window does. A control the player moved is now kept above the home indicator.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/touch_controls_window.rs` (it does not compile on the parent, E0432: there is no `controls_view`).
+
+Results: `cargo test` passed for game, runtime and web, with 5 new tests, and clippy is clean.
+
+Gate flags: none.
+
+### [RD-10] The phone sample shows its window, and the documentation
+Plan: `samples::phone` bleeds and draws the window's edge, the safe part and the fold from `DrawCtx::window_view`, with their sizes in words, to check a real phone with. The site has a section on windows that change size and folding phones, and the pages on iPhone, Android, the browser, touch modes and known gaps say what changed and what has not been tried.
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/phone_window.rs`.
+
+Results: `cargo test -p samples` and `cargo xtask docs check` passed, and 46 of the 47 docs tests of xtask. The other, `docs_phone_input::a_phone_game_can_be_set_up_from_the_page`, fails on the commit this branch starts from too: it wants a sentence that `2becd8a1` took out of `motion-and-haptics.md`. A capture at the size of an open iPhone Duo was looked at. Nothing of RD-1 to RD-10 has run on an iOS simulator, an iPhone, an iPad or Android: the machine had no simulator runtime. The black picture recorded for the iPhone Duo was not looked into for the same reason.
+
+Gate flags: none.
+
+### [RD-11] The stick and Action keep clear of the camera strip
+Plan: on a closed iPhone Duo on its side, a landscape frame fills the width and the camera strip lies over one end of it, so Action was drawn in the strip beside the lens. `controls_view` now ends where the safe part does on a side the device covers, and the stick and Action are measured from there and mirrored within it. Start stays in the middle of the frame. A moved control is kept out of the strip. Ordinary iPhones do not change, because the strip there lies in the bars. The documentation says what the simulator showed.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/touch_controls_strip.rs` (both tests fail on the parent).
+
+Results: `cargo test` passed for game, runtime and web (1,526 tests, 2 of them new), and clippy is clean. On the iOS 27.1 iPhone Duo simulator the `samples` app ran through closed, open and bent, on its side and upright, in one process, and showed the fold and the safe part each time. The `starter` app's stick worked in three of four tries after opening and once after closing; the miss followed a touch the simulator tool had refused for want of a screen size, and it did not come back. A finger held through a fold left nothing pressed, and the moment it let go was not seen. The black picture came from `simctl io screenshot` of the display that is off: the app of `2becd8a1` draws correctly on the display that is on. The runtime runs only the iPhone Duo, so no ordinary iPhone was looked at, and nothing ran on a device.
+
+Gate flags: `--allow-protected-edits crates/game/tests/touch_controls_window.rs`.
+
+### [RD-12] Widgets at `Place::safe` keep clear of what the device covers
+Plan: `UiEnv::safe_area` was there from the UI contract, and no host ever set it, so `Place::safe` was the same as `Place::screen` on every device. `RunnerUi`, which the phone, desktop and browser hosts share, now sets it from where the screen is placed, each time the window or its size changes, and `Screenshots` lays widgets out the same way. Layout and hit testing belong to the host and a widget action is recorded by id, so nothing of it reaches a tick or a hash. Captions use the same area. `UiFeed` keeps the screen's place when the window loses focus. It fell back to a plain landscape screen, which would drop the safe area until the next resize, and which already sent touches in portrait and custom screens to the wrong spot. The phone sample's row of buttons is narrower, so it fits beside the strip of a closed iPhone Duo. In a landscape game on an ordinary iPhone, a widget at the bottom of the safe area now sits above the home indicator, about 38 pixels of the 720 higher.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/widgets_safe_area.rs` (it does not compile on the parent, E0599: `RunnerUi` has no `set_viewport`); `crates/samples/tests/phone_widgets.rs` fails its assertion there.
+
+Results: `cargo test` passed for ui, runtime, web, samples, agent, linterna and teatime (1,485 tests, 3 of them new), and clippy is clean. On the iOS 27.1 iPhone Duo simulator the buttons and scores of `samples` and the dialog of `teatime` were clear of the strip, at either end of the phone, went back to the whole width when it was opened, and a tap landed on the button drawn there. An ordinary iPhone was looked at in a capture only.
+
+Gate flags: none.
+
+### [RD-13] An iPad is asked not to turn under a game that tilts
+Plan: since RD-5 an iPad game may be resized, and Apple's documentation says UIKit then does not ask which orientations it supports, so tilting an iPad could turn the game in play. `ios_native::scene::hold_orientation` answers `prefersInterfaceOrientationLocked` for the game's view controller: winit's class does not have the method, so it is added to that class at run time, and UIKit is told of each change. The runner asks for it on an iPad, for a game with `Game::MOTION` that is not a replay, once the screen is the way up the game is played (`runtime::window::holds_turn`), so a landscape game opened on an upright iPad can still be turned. It is a wish that UIKit may refuse and drops when the game no longer has the whole screen, and there is no such request before iPadOS 26. An iPhone is left as it was.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/window_hold.rs` (it does not compile on the parent, E0432: there is no `runtime::window::holds_turn`).
+
+Results: `cargo test -p runtime` passed with 1 new test, and clippy is clean for iOS. No iPad simulator was available and nothing ran on an iPad. With the check for an iPad taken out for one run, `samples` on the iOS 27.1 iPhone Duo simulator made the request and UIKit reported the scene's orientation as locked. That it then holds the screen through a turn was not shown: the app did not turn in the same poses without the request either.
+### [PS-1] The GPU's time on a frame
+Plan: `Composer::time_frames` puts a timestamp at the start of a composed frame's first pass and at the end of its last, and `Composer::take_gpu_times` gives the times a few frames later without waiting for the GPU. A frame that starts while the one before it is still being drawn is not charged for that part. It is off unless asked for, does nothing on a device without timestamps, and does not time legacy frames, which 3D never takes. A frame's timestamps are copied out only once the GPU is done with it, because Metal does not make a copy wait for the pass that writes them. `Gpu::new_headless_timed` opens a device that can do it. The phone benchmark of the next steps needs it: nothing in the engine could say what the GPU spends on a frame in a window. `Gfx::waited_ns` says how long a frame waited for the screen, which is not work either.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/gpu_frame_time.rs` (it does not compile on the parent, E0432: there is no `render::gpu_time`).
+
+Results: `cargo test -p render --features d3 gpu_frame_time` passed 3 tests on an Apple GPU.
+
+Gate flags: none.
+
+### [PS-2] Heat and power saving, the same on every platform
+Plan: `runtime::power` gives one `PowerState`: `Heat` (cool, warm, hot, critical) and whether the player is saving power. `PowerSource` is the interface; an iPhone answers from `NSProcessInfo`, Android from `PowerManager`, and every other platform is always cool and never saving. `PowerWatch` asks once a second. `LINTERNA_HEAT` and `LINTERNA_LOW_POWER` pretend a state, so that what a game does when hot can be tried on a computer. Nothing reads it yet. It is presentation and does not reach a tick.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/power_state.rs` (it does not compile on the parent, E0432: there is no `runtime::power`).
+
+Results: `cargo test -p runtime --test power_state` passed 3 tests, and the crate type-checks for `aarch64-apple-ios` and `aarch64-linux-android`. The adapters were not run on a phone in this step.
+
+Gate flags: none.
+
+### [PS-3] A speed test's report
+Plan: a game that goes through sections by itself says which one it is in with `TickCtx::speed_section` and `speed_done`. `runtime::speed_test::SpeedLog` collects each section's frame, processor and GPU times, the refreshes that showed an old frame, the device's heat and power saving, and the rate it aimed for. The first second of a section does not count. The report is JSON, written again after every section so that a test cut short keeps what it has. No time reaches a tick. Nothing feeds it yet; the runner does in the next step.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_report.rs` (it does not compile on the parent, E0432: there is no `game::speed_test` or `runtime::speed_test`).
+
+Results: `cargo test -p runtime --test speed_test_report` passed 3 tests.
+
+Gate flags: none.
+
+### [PS-4] The window measures a speed test
+Plan: `Play::speed_test` names a game's sections. The window then opens a device that can time the GPU, takes the wait for the screen out of the processor's time, reads the device's heat once a second, shows the numbers on the screen, and writes them as JSON to standard output (the log on Android) and to `speed.json` in the data folder. With `LINTERNA_SPEED_TEST` set to a file no window opens: the sections are drawn offscreen at an iPhone 17 Pro's size, for comparing scenes and settings on a computer. A game without a speed test opens the same device as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_headless.rs` (it does not compile on the parent, E0433: there is no `runtime::speed_test::headless`).
+
+Results: `cargo test -p runtime --test speed_test_headless` passed: both sections of a small game are timed and its hash is the one it has without the test. `linterna` with `d3` passes clippy for `aarch64-apple-ios` and `aarch64-linux-android`, and `web` type-checks for wasm.
+
+Gate flags: none.
+
+### [PS-5] The phone speed test
+Plan: a new package, `phone_speed`, that `cargo xtask ios` and `cargo xtask android` make into an app. It plays nine 3D sections by itself in 2 minutes and 20 seconds: a small scene, a courtyard like a 3D phone game's, the same without shadows, without glow and smoothing, at 75% and 50% of the pixels, with seven lamps, a crowd, and a minute of the courtyard. `docs/speed-test.md` says how to run it and read it back.
+
+Hypothesis: none.
+
+First failing test: `crates/phone_speed/tests/sections.rs` (the package does not exist on the parent).
+
+Results: `cargo test -p phone_speed` passed 3 tests. Offscreen on an Apple M4 Pro at 2622 by 1206 pixels, optimized, two runs with other builds going on gave the same GPU medians within 0.06 ms: small 0.54 ms, courtyard 0.77, no shadows 0.74, no glow 0.50, size 75% 0.51, size 50% 0.38, seven lamps 1.05, crowd 0.95 and 1.01, one minute 0.77. These are a Mac's numbers and say nothing about a phone's speed.
+
+Gate flags: `--allow-new-member phone_speed`.
+
+### [PS-6] The phone speed plan
+`docs/superpowers/plans/2026-12-25-phone-speed.md`: four levels of 3D detail and what each costs, when heat and power saving lower and raise them, what the game and the player control, 120 Hz with 60 ticks, and why phones draw at 60 unless a game asks for more. Reviewed twice by a fresh reviewer. Documentation only.
+
+### [PS-7] Four levels of 3D detail
+Plan: `game::render::Detail` (`Full`, `High`, `Medium`, `Low`) and `Composer::set_detail`. A lower level draws 3D at 85%, 70% or 50% of the pixels a side and enlarges it smoothly before any 2D, with a 1024 or 512 shadow map, and without glow from `Medium` down. The numbers are in `crates/render/src/d3/detail.rs`. `Full`, the default, draws as before, and so does a game with its own `Resolution::Fixed`, except for its shadow map and glow. `Play::quality(Reduced)` now reaches the 3D shadow map; before, only a render plan's own quality did.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_detail_levels.rs` (`Detail` does not exist on the parent).
+
+Results: the 8 new tests and the other 35 3D tests of `render` pass, with no reference picture changed. The two that draw a game with its own size fail when the glow or the level's shadow map size is ignored; both were tried.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_detail_levels.rs`, for the test's `#![cfg(feature = "d3")]`.
+
+### [PS-8] What limits detail and frame rate
+Plan: `game::drawing` (`Drawing`, `DetailChoice`, `FrameRate`) and `Game::drawing(state)`, which `Shell` passes on, and `runtime::drawing::Governor`, which turns heat, power saving and time into the level of detail and the frames a second allowed: down at once, up after a minute, waiting longer each time the same scene overheats the phone. `LINTERNA_DETAIL` and `LINTERNA_FRAME_RATE` fix either for measuring. All pure; nothing uses it yet. The times and levels are constants at the top of `crates/runtime/src/drawing.rs`, chosen without a phone's numbers.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/drawing_governor.rs` (`game::drawing` does not exist on the parent).
+
+Results: `cargo test -p runtime --test drawing_governor` passed 10 tests.
+
+Gate flags: none.
+
+### [PS-9] A hot phone draws less
+Plan: the window runner reads heat and power saving once a second whether or not a speed test runs, asks the game for its choice (`Game::drawing`), and sets the composer's level of 3D detail each frame. Time away from the screen counts towards cooling, by the wall clock. The browser player and the offscreen speed test follow the game's choice; a browser says nothing about heat, so it is never lowered there. A speed test reports the level. Computers and browsers draw as before unless a game asks for less.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/drawing_choice.rs` (on the parent every section reports the quality tier or nothing, not the game's level).
+
+Results: the 2 new tests pass, one of which plays the same two seconds at every heat, with and without power saving and at 30, 60 and 120 frames a second, and compares every tick's hash. It uses the governor and the tick clock as the window does, not the window itself. The `power_state`, `speed_test_report` and `speed_test_headless` tests pass; `linterna` with `d3` passes clippy for `aarch64-apple-ios` and `aarch64-linux-android`, and `web` checks for `wasm32-unknown-unknown`. Not run on a phone.
+
+Gate flags: none.
+
+### [PS-10] Frames when they are due
+Plan: `runtime::pacer`, a pure `Pacer` that says when a phone's next frame is due and how to sleep until then: by the screen as before, by the clock at 60 or 30, or by a link to the screen, which PS-12 adds. The event loop wakes for touches and timers too, so the runner asks before each frame and sleeps again when nothing is due. A stall is not made up for, and the clock takes over from a link that stops. On a phone the governor's rate is what a speed test counts dropped frames against. On an iPhone at 60 frames a second, and on everything but phones, frames come as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/pacer.rs` (`runtime::pacer` does not exist on the parent).
+
+Results: `cargo test -p runtime --test pacer --test drawing_governor` passed 15 tests; `linterna` with `d3` passes clippy for both phones. Not run on a phone.
+
+Gate flags: none.
+
+### [PS-11] The rate of an Android screen
+Plan: `android_native::screen` reads the display's refresh rate and the fastest of its modes, and tells the window the rate it is drawn at with `ANativeWindow_setFrameRate`, found at run time because it came with Android 11 and the engine supports Android 8. The runner asks for the rate once a second, paces frames by the clock while the screen is faster than the game, and tells the window again when the rate changes or Android gives it a new window. Which rate, when to ask and when to tell are pure, in `runtime::pacer`.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/screen_rate.rs` (`PhoneScreen` does not exist on the parent).
+
+Results: `cargo test -p runtime --test screen_rate --test pacer` passed 8 tests; `android_native` and `linterna` with `d3` pass clippy for `aarch64-linux-android`. Not run on an Android phone or emulator: there is none here.
+
+Gate flags: none.
+
+### [PS-12] The rate of an iPhone's screen
+Plan: `ios_native::display_link`, a `CADisplayLink` that asks for 30, 60 or 80 to 120 frames a second and wakes the event loop when one is due. The runner uses it where the app may draw more than 60 (an iPad with a fast screen, or an iPhone app whose Info.plist asks) and for 30 on a critically hot phone. An iPhone app that did not ask, which is every one until PS-13, is paced as before while it is not critical. How the screen is asked is pure, in `runtime::pacer`. An iPad with a 120 Hz screen is now held to 60 unless the game asks for more; before, it drew as fast as it could.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/screen_link.rs` (`PhoneScreen::apple` does not exist on the parent).
+
+Results: `cargo test -p runtime --test screen_link --test pacer --test screen_rate` passed 11 tests; `ios_native` and `linterna` with `d3` pass clippy for `aarch64-apple-ios`. Not run on a phone, an iPad or a simulator.
+
+Gate flags: none.
+
+### [PS-13] An iPhone app that may draw more than 60 frames a second
+Plan: `frame-rate = "fastest"` under `[package.metadata.linterna]` writes `CADisableMinimumFrameDurationOnPhone` into the Info.plist of both kinds of iOS app: the Xcode project and `cargo xtask ios`'s own bundle. Without it iOS holds an iPhone app to 60. The key only allows the fast rate: a game still has to ask with `FrameRate::Fastest`. The speed test has the key so that `LINTERNA_FRAME_RATE` can try 120, and draws at 60.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/ios_frame_rate.rs` (`devtools::frame_rate` does not exist on the parent).
+
+Results: `cargo test -p xtask ios_` passed, 3 new tests among them; clippy passes for `devtools` and `xtask`. Not tried on a phone.
+
+Gate flags: none.
+
+### [PS-14] What the levels save, and how to use them
+Plan: measure again as before, and write down how detail, heat, power saving and 120 frames a second work for a game on a phone, and what is still unmeasured.
+
+Hypothesis: `Full` costs what a frame did before there were levels, and each level below it costs the GPU less.
+
+First failing test: none, docs only.
+
+Results: on an Apple M4 Pro without a window, three runs of each level: `Full` is within 0.02 ms of the numbers before the levels, `High` saves about a fifth of the courtyard's GPU time and `Medium` about half. The second half of the hypothesis is wrong for two cases: `Low` is no cheaper than `Medium` in the courtyard on this Mac, and no level saves anything in the crowd. The tables are in `docs/speed-test.md`. Nothing has run on a phone: installing on the owner's iPhone needs the owner's approval, no iOS simulator is installed, and there is no Android device.
+
+Gate flags: none.
+
+### [PS-15] A quiet screen link costs two frames, not fifteen
+Plan: on the owner's iPhone 17 Pro the finished build paused once for 251 ms in the one minute scene, where the build before had no pause. That is the quarter of a second the pacer waits for the screen's link before it draws by the clock. It now waits three frames: 50 ms at 60 frames a second, 25 ms at 120. Why the link went quiet is not known. The phone's numbers are in `docs/speed-test.md`.
+
+Hypothesis: none.
+
+First failing test: `a_link_that_goes_quiet_costs_two_frames_at_most` in `crates/runtime/tests/pacer.rs` (the parent waits 250 ms). The file's two tests of the old wait have the new one.
+
+Results: `cargo test -p runtime --test pacer` passed 6 tests. Not run on the phone again. The run at 120 frames a second was interrupted when the phone locked, so it is not counted.
+
+Gate flags: `--allow-protected-edits crates/runtime/tests/pacer.rs`.
+
+### [PS-16] A phone stays awake for its speed test
+Plan: nobody touches the phone during a speed test, so Auto-Lock ended a run on the owner's iPhone in the middle. The window keeps the screen on while a section runs: `idleTimerDisabled` on iOS, `FLAG_KEEP_SCREEN_ON` on Android. The phone's own setting is not changed and counts again after the last section. A game with `Game::KEEP_AWAKE` stays on after it, and coming back to the screen in the middle of a test keeps the test's.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_awake.rs` (`SpeedLog::measuring` does not exist on the parent).
+
+Results: `cargo test -p runtime --test speed_test_awake --test speed_test_report --test speed_test_headless` passed 5 tests; `linterna` with `d3` passes clippy for both phones. Not run on a phone.
+
+Gate flags: none.
+
+### [PS-17] 120 frames a second on an iPhone 17 Pro
+Plan: write down the owner's iPhone at 120 frames a second.
+
+Hypothesis: iOS gives 120 when asked, and `Full` holds it.
+
+First failing test: none, docs only.
+
+Results: one full run of PS-16's build with `LINTERNA_FRAME_RATE=120`: 119.9 to 120.0 frames a second in all nine sections, 1 dropped frame, the GPU's 99th percentile at most 7.7 ms of 8.3, and the phone cool throughout. The screen stayed on by itself (PS-16) and there was no pause as in PS-15. The table is in `docs/speed-test.md`. Not measured: battery, a hot phone, Low Power Mode, the lower levels on a phone, Android.
+
+Gate flags: none.
+
+### [PS-18] Fast-forward as fast on a hot phone
+Plan: a critically hot phone draws 30 frames a second, which gives a 60 tick game two ticks a frame, but `frame_tick_budget` runs at most `tick_scale` ticks a frame, so fast-forward at twice the speed ran at the normal speed. On a phone `frame_tick_budget_at` allows as many ticks as a frame at the drawn rate covers, times the scale. A stalled frame still runs one frame's worth. Computers and browsers keep `frame_tick_budget`.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/fast_forward_frame_rate.rs` (`frame_tick_budget_at` does not exist on the parent).
+
+Results: `cargo test -p runtime --test fast_forward_frame_rate --test sleep_controls_and_fast_forward` passed, the second file unchanged. Not run on a phone.
+
+Gate flags: none.
+
+### [PS-19] A slow frame is not a lost link
+Plan: two faults in how an iPhone's screen link is followed. The wait before the clock takes over began when a frame was due, so it included the frame's own work, and at 120 frames a second one 30 ms frame could be taken for a lost link and drawn twice. `Pacer::drew` now begins the wait when the frame ends. And the link was started and stopped only when the rate changed, so going from the screen's own pace to the link at the same 60 never started it. On iOS `Told` now remembers the pace; Android still hears the rate.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/screen_link_health.rs` (`Pacer::drew` does not exist on the parent, and `Told` takes only a rate).
+
+Results: the new tests pass, with `pacer`, `screen_rate` and `screen_link` unchanged and passing. That the runner calls both is checked only by clippy for `aarch64-apple-ios` and `aarch64-linux-android`: neither was run on a phone, and the numbers in `docs/speed-test.md` are from before this step.
+
+Gate flags: none.
+
+### [PS-20] An offscreen speed test always ends
+Plan: `LINTERNA_SPEED_TEST` on a game with no speed test, or one that never calls `speed_done`, played up to `u32::MAX` ticks. `headless::measure` now refuses a game that named no sections before playing anything, and stops with an error after two minutes of play for each named section. A game names its sections but not their length, so the limit is a fixed time for each; the longest of `phone_speed` is one minute. The sections that ended are still in the file.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_limit.rs` (`measure` does not exist on the parent).
+
+Results: `cargo test -p runtime --test speed_test_limit --test speed_test_headless` passed.
+
+Gate flags: none.
+
+### [PS-21] When a phone is kept awake, tested
+Plan: the window decided by itself when to turn a phone's Auto-Lock off and on again, where no test could see it. `speed_test::KeepAwake` now decides: always on for a game with `Game::KEEP_AWAKE`, and else while a section is measured. Phones behave as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_keeps_awake.rs` (`KeepAwake` does not exist on the parent).
+
+Results: the new test and `speed_test_awake` pass. The two platform calls themselves have no test: on the owner's iPhone the screen stayed on through a whole run of PS-16 as it was before the rebase onto the face input and resizing steps, whether Auto-Lock came back afterwards was not checked, and Android's has not run at all.
+
+Gate flags: none.
+
+### [PS-22] A phone's pace follows its window
+Plan: the pacing of PS-10 to PS-19 and the window of RD-0 to RD-13 were written apart. A window that changes its size, insets or fold now has a frame drawn at once, so at 30 frames a second it does not show the old one for up to 33 ms. The screen is asked for its rates again in that frame. On iOS the rates and the link come from the screen the window scene is on, and no longer from the main one, and a link on another screen is replaced: a folding iPhone has two screens. iOS changes some insets with no event; they are taken in by the next frame, as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/pacer_window_change.rs` (`Pacer::hurry` does not exist on the parent).
+
+Results: the new tests pass, with `pacer`, `screen_link_health`, `screen_rate` and `screen_link` unchanged and passing. Clippy passes for `aarch64-apple-ios` and `aarch64-linux-android`. Not run on a phone, a folding one or a simulator.
+
+Gate flags: none.
+### [GS-1] Contract for leaderboards, achievements, friends and Google Play
+Plan: extend the services contract with leaderboards, achievements and friends (Game Center and Google Play Games behind one provider-neutral service named `social`), the details of Google Play purchases, rules 29 to 40, conformance tests 18 to 30 and the steps GS-1 to GS-19. No code.
+
+Hypothesis: none.
+
+Results: read against Apple's Xcode 27.1 headers and Apple's and Google's current documentation on 2026-12-25, and reviewed by fresh adversarial reviewers (the contract's review notes say what they found).
+
+Gate flags: `--no-test-reason "contract only, no code"`.
+
+### [GS-2] Services hear achievements and scores
+Plan: move `Link` (the line-by-line channel to Swift or Kotlin) and `Retry` from `store` to `services`, so the social service can use them; `store::bridge::Link` stays as a re-export. Add `Service::report`, which does nothing by default, and have `ServiceHost::events` call it for each achievement and score a tick reports.
+
+Hypothesis: none.
+
+First failing test: `crates/services/tests/reports.rs` (it does not compile on the parent, E0407: `Service` has no `report`).
+
+Results: `cargo test -p services -p store` passed, with 1 new test. Clippy is clean on `services`, `store` and `apple_services`.
+
+Gate flags: none.
+
+### [GS-3] Watching a run again reports nothing
+Plan: `Shell` leaves out achievements and scores, as it does requests to services, while a run is watched again. Until now watching a run entered its score in the device's record a second time, and a leaderboard would have got it again too.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/shell_watched_runs_report_nothing.rs` (an assertion on the parent: watching the run reports four things again).
+
+Results: `cargo test -p game` passed, with 1 new test.
+
+Gate flags: none.
+
+### [GS-4] What a game knows of the player's platform
+Plan: add `game::social`: `Social`, what a game's state knows of the player's platform (signed in, a screen over the game, a list's size), with `sign_in`, `show` and `load` as requests, and `Game::SOCIAL`, off by default, which `Shell` forwards. No host answers yet.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/social.rs` (it does not compile on the parent, E0432: there is no `game::social`).
+
+Results: `cargo test -p game --test game_tests` passed, with 7 new tests.
+
+Gate flags: none.
+
+### [GS-5] Remember what each player earned
+Plan: add the crate `social` with `Earned`, what each player on a device has earned and how much of it their platform has taken. What is earned before the platform says who is there waits for its answer; a later player starts from nothing, a guest leaves nothing, and what one player has taken no other can get. Players are kept under a hash of the platform's id.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/earned.rs` (a new crate, so it does not compile on the parent).
+
+Results: `cargo test -p social` passed 12 tests. One of them is a fault found in review: what waited went to one player and, after a guest, to a second one too.
+
+Gate flags: `--allow-new-member social`. The new crate depends on `game`, `services`, `serde`, `serde_json` and `sha2`, all in the workspace already.
+
+### [GS-6] What was earned is kept in a slot
+Plan: keep `Earned` in a sealed slot of its own, `linterna-social-<game>`. The first time it starts from the device's own record, so a game that adds this in an update loses nothing; a damaged one is set aside and starts empty; one that can't be read is never replaced.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/earned_slot.rs` (it does not compile on the parent, E0599: no `Earned::load`).
+
+Results: `cargo test -p social` passed 15 tests, 3 of them new. One gives the device's record to one player, then a guest and another player, who gets nothing.
+
+Gate flags: none.
+
+### [GS-7] The interface a platform implements
+Plan: add `SocialBackend`, what every platform's adapter implements, with its requests and answers, and `NoSocial` for a build without one. Add the text half of `game::social`: rows and the player's name as `TextRef`s, filled in on the screen only.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/no_platform.rs` and `crates/game/tests/social_text.rs` (neither compiles on the parent, E0432 and E0425).
+
+Results: `cargo test -p social` and the `social` tests of `game` passed, 2 of them new.
+
+Gate flags: none.
+
+### [GS-8] The social service answers a game
+Plan: add `SocialService`, which answers a game's `Social` from a `SocialBackend`: who is signed in, one sign-in or list at a time with a limit of two minutes, the platform's screens, and rows as screen text. A list belongs to the player who asked for it: it ends when they are gone, and a ticket keeps an older answer from being shown for a newer request. It does not send achievements and scores yet.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/service.rs` (it does not compile on the parent, E0432: there is no `SocialService`).
+
+Results: `cargo test -p social` passed 27 tests, 11 of them new. The service passes `services::conformance` with no platform, a silent one and one with a player.
+
+Gate flags: none.
+
+### [GS-9] The social service sends what was earned
+Plan: `SocialService::sending` sends on what a game reports: one thing at a time and each in turn, again until the platform has it, waiting longer each time, and never for anybody but the player who earned it. When the platform can no longer say who is there, what is earned waits for its next answer. Progress on the way goes out at most every ten seconds for each achievement.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/sending.rs` (it does not compile on the parent, E0599: no `SocialService::sending`).
+
+Results: `cargo test -p social` passed 38 tests, 11 of them new: offline and restarts, a lost and a late answer, a refusal, a change of player while something is under way, a return to the foreground, a guest, a platform that can no longer say who is there, a full disk, and no name or id in the file or the log.
+
+Gate flags: none.
+
+### [GS-10] The messages a platform's leaderboard code speaks
+Plan: add `social::bridge`, a `SocialBackend` whose other half is platform code: one line of JSON for each request and answer over a `Link`, as the store's bridge has. A message it can't read changes nothing, and only its first key is logged, since the rest may hold a name.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/bridge.rs` (it does not compile on the parent, E0432: no `social::bridge`).
+
+Results: `cargo test -p social` passed 41 tests, 3 of them new.
+
+Gate flags: none.
+
+### [GS-11] A pretend platform
+Plan: add `TestSocial`, a platform that is only in the program: two players to sign in as, boards, private friends and a switch for being offline, played through sheets the engine draws. It exists in debug builds and with the `test-social` feature.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/test_social.rs` (it does not compile on the parent, E0432: no `TestSocial`).
+
+Results: `cargo test -p social` passed 44 tests, 3 of them new.
+
+Gate flags: `--allow-protected-edits crates/social/Cargo.toml` (a new feature, and the crate's own tests turn it on).
+
+### [GS-12] The rules every platform keeps
+Plan: add `social::conformance`, the rules every adapter keeps to: the same player after a restart and on a second `Start`, another player's things wait, sending twice is harmless, unknown ids are refused, and every request ends. A real platform runs it by hand on a device.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/social_conformance.rs` (it does not compile on the parent, E0432: no `social::conformance`).
+
+Results: `cargo test -p social` passed 45 tests, 1 of them new: the pretend platform passes, and three broken ones each fail on their rule.
+
+Gate flags: none.
+
+### [GS-13] Every runner hosts the player's platform
+Plan: every live runner hosts the social service for a game that sets `Game::SOCIAL`: `Play::social` in a window and `GameEntry::social` on a page, each keeping what waits beside the game's saves, and otherwise one that says "unavailable", as for a game that sells things. `linterna::social::on_device` is the pretend platform in a debug build on a desktop and none elsewhere. The crate's new `social` feature is on by default and adds no network code.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/play_social.rs`, `crates/runtime/tests/live_social.rs` and `crates/web/tests/web_social.rs` (none compiles on the parent: no `linterna::social`, `Play::social` or `GameEntry::social`; `live_social` fails by assertion, since the parent hosts nothing).
+
+Results: the `web` suite (187 tests) and `runtime` passed; in `linterna` the `play_` and `social` tests passed; clippy is clean on all four crates; `linterna` checks with no features, `social` alone, `window` alone and both; `web` checks for wasm32.
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/runtime/Cargo.toml --allow-protected-edits crates/web/Cargo.toml` (a new path dependency in each, and the `social` feature).
+
+### [GS-14] The Apple bridge finds Game Center
+Plan: `apple_services` finds a class of the `LinternaServices` framework by name, so the App Store and Game Center each have their own, and a framework with only one of them gives only that service. `game_center()` is the second one, and `linterna::social::on_device` uses it. Each service is a feature of the crate, so a build with one does not compile the other's bridge.
+
+Hypothesis: none.
+
+First failing test: `crates/apple_services/tests/no_game_center.rs` (does not compile on the parent: no `game_center`).
+
+Results: both tests of the crate passed; clippy is clean on it and on `linterna`; `linterna` checks with no features, `window`, `window,store` and `window,social`. Loading the class from a real framework is checked with the Swift file in the next step.
+
+Gate flags: `--allow-protected-edits crates/apple_services/Cargo.toml --allow-protected-edits crates/linterna/Cargo.toml` (the two features, and new path dependencies on `services` and `social`).
+
+### [GS-15] Game Center in the Xcode projects
+Plan: a game with `services = ["social"]` gets `LinternaGameCenter.swift` and Apple's ids for its achievements and boards in the `LinternaServices` framework, the Game Center entitlement, and, when it gives a text, the line iOS needs before it may see friends. The framework holds only the files of the services a game lists, and a file is taken away again when its service is. On the Mac this is for the App Store copy only, as for purchases, and the sandbox also allows incoming connections, as Apple asks. Entitlements stay the game's own once written: if they lack Game Center the generator says what to add. A game with neither service keeps its project byte for byte.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/ios_game_center.rs` and `crates/build_apple/tests/mac_game_center.rs` (the first does not compile on the parent: no `apple_social`; the second fails, since the project has no framework).
+
+Results: the iOS project tests of `devtools` (16) and all of `build_apple` passed; clippy is clean on both. The Swift compiles without a warning in Swift 6 mode for iOS 16, its simulator and macOS 13, alone and beside the store's file, and Xcode 27.1 builds the framework of a generated project for the simulator. By hand on a Mac, an app with only this class in its framework, and no entitlement, was started without a window: the Rust side found it, and it answered every request (signed out; a score and an achievement for someone else `Later`, so neither reached Apple; screens and lists unavailable; the sign-in failed). A copy whose handler never answers said nothing about who is there, also when asked again; before a fault found in review was mended it said "signed out", which would have given what waited to the last player. Not tested: a signed-in player, Apple's screens, a real board or a real iPhone, which need an app in App Store Connect. On 2026-12-26 a small game that asks for the store, Game Center, motion, the camera and the fastest frames was built for the simulator from its generated project and run on an iPhone Duo simulator (iOS 27.1), on its inner screen only. A plain screen put up by the same Swift code, in place of Apple's, found the game's one window scene; the game stood still for as long as it was up and then went on at 60 ticks a second, five times over. The frame loop ran about twice as often while it was covered (150 to 230 times a second against 60 to 110), which the simulator may exaggerate; not measured on a phone.
+
+Gate flags: none.
+
+### [GS-16] A store that must be told what is sold
+Plan: `BridgeStore::with_catalog` tells a store the kind of every product and the group of each subscription, which Google Play needs and the App Store does not; `BridgeStore::new` sends what it always did. And a consumable whose purchase is already recorded no longer ends a new purchase of the same product when the store delivers it again: it is finished again and nothing else, since no units were added and the new purchase may still be under way. An unlock or a subscription still ends the purchase, as before.
+
+Hypothesis: none.
+
+First failing test: `crates/store/tests/play_catalog.rs` (does not compile on the parent: no `with_catalog`; without that test, `an_old_consumable_delivered_again_does_not_end_a_new_purchase_of_it` fails by assertion).
+
+Results: all tests of `store` passed; clippy is clean on it and on `apple_services`.
+
+Gate flags: none.
+
+### [GS-17] Google Play in the Android project
+Plan: a game with `services = ["store"]` gets, in its Android project, `com.android.billingclient:billing:9.2.1`, `LinternaStore.kt`, which speaks `store::bridge` with a catalog, and three hooks in `MainActivity`: messages go to the file and back, and it hears when the activity comes to the front and when it ends. The file keeps the contract's rules for Google Play: a pending or suspended purchase is never given, an error never removes an unlock, a purchase is acknowledged or consumed only when the Rust side says it is recorded, its name says which of the two, "not owned" counts only after a fresh list, a change of subscription names the old one, and a suspended subscription opens Google's page. A file is taken away when its service is.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_store.rs` (does not compile on the parent: no `android_services`).
+
+Results: the Android tests of `devtools` (11) passed and clippy is clean. The Android and iOS projects of a game with no services, written by this version and by the one before the Game Center step, are the same byte for byte. Not tested: the Kotlin was not compiled and no purchase was made, since the Android libraries, Gradle and a Kotlin compiler are not on this Mac and Play Console holds no app for it.
+
+Gate flags: none.
+
+### [GS-18] Android apps sell through Google Play
+Plan: `linterna::store::on_device` is Google Play in an Android app whose project has the store's Kotlin file, and otherwise a phone has no store: an Android debug build no longer opens the pretend store, as an iPhone's never did. `android_native::services` asks the activity whether it has the service, sends it messages, and keeps what comes back, from any thread, in a `services::Mail` until the next tick. An activity made without the hooks says no, and nothing else of the game changes.
+
+Hypothesis: none.
+
+First failing test: `crates/services/tests/mail.rs` (does not compile on the parent: no `Mail`).
+
+Results: all tests of `services` passed; clippy is clean on it and on `linterna`, and on `android_native` and `linterna` for `aarch64-linux-android` with NDK 27.2. Not tested: a message between Kotlin and Rust on a phone or an emulator.
+
+Gate flags: `--allow-protected-edits crates/android_native/Cargo.toml` (a new path dependency on `services`).
+
+### [GS-19] Google Play Games in the Android project
+Plan: a game with `services = ["social"]` and a `[package.metadata.linterna.play_games]` table gets, in its Android project, `com.google.android.gms:play-services-games-v2:22.1.0`, `LinternaPlayGames.kt`, which speaks `social::bridge`, a small `Application` that starts Google's library before the activity, its number from Play Console as text, and Google's ids. Without the table there is no Play Games, since there is no number to give. The file checks that the player who earned something is the one signed in at the moment of sending, unlocks at the last step only when the game says it is done, scales a target above Google's 10,000 steps, says "refused" only for what no later try can mend, and asks once for a player's friends. The check of a table of ids is shared with Game Center's.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_play_games.rs` (does not compile on the parent: no `android_social`).
+
+Results: all 123 tests of `devtools` passed; clippy is clean on it, `build_apple` and `build_android`. Not tested: the Kotlin was not compiled and nothing was sent to Google, since the Android libraries, Gradle and a Kotlin compiler are not on this Mac and Play Console holds no game for it. A project with both services also keeps the insets, the motion sensors and the resizing it had, by its text.
+
+Gate flags: none.
+
+### [GS-20] Android apps reach Google Play Games
+Plan: `linterna::social::on_device` is Google Play Games in an Android app whose project has its Kotlin file, over the same link as the store. `social_json` gives a game's achievements and score tables, whether higher scores are better, and whether it sets `Game::SOCIAL`; `Play::run` writes it to the file that `LINTERNA_SOCIAL` names and opens nothing, so that a command can say what is left to make in each console. An id that is listed twice is an error naming it, since a platform has one entry for each.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/social_list.rs` (does not compile on the parent: no `social_json`).
+
+Results: the five `linterna` tests about social and the platform passed; clippy is clean on `linterna`, on this Mac and for `aarch64-linux-android`. Not tested: Play Games on a phone or an emulator.
+
+Gate flags: none.
+
+### [GS-21] What to make in each console
+Plan: `cargo xtask social <game>` asks the game's own binary for its achievements and score tables and prints what to make in App Store Connect and in Play Console: ids, titles, texts, steps, hidden or not, and the order of each board. It says that boards must keep the best score, which achievements and boards Google does not hear about because the manifest has no id for them, and what the manifest or the game still lacks. An id in the manifest that the game does not have is an error. It creates nothing in any account.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/social_setup.rs` (does not compile on the parent: no `social_setup`).
+
+Results: all 125 tests of `devtools` passed; clippy is clean on it and on `xtask`. The command was run for a small game in a folder of its own: it printed both lists, and refused an id misspelled in the manifest.
+
+Gate flags: none.
+
+### [GS-22] What to enter in Play Console
+Plan: `cargo xtask store <game>` also lists what to enter in Play Console: a one-time product with one purchase option for an unlock or a consumable, a subscription with one auto-renewing base plan and its period, the build that must be on a track first, and that a tester who is not a license tester pays real money.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_store_checklist.rs` (does not compile on the parent: no `play_checklist`).
+
+Results: all 126 tests of `devtools` passed; clippy is clean on it and on `xtask`.
+
+Gate flags: none.
+
+### [GS-23] The guide and the owner's setup list
+Plan: the guide and the documentation site say how a game sends scores and achievements to Game Center and Google Play Games and sells through Google Play, and what was and was not checked. A new page, Set up the stores, is the owner's list: what to make in App Store Connect and Play Console, in order, before a game can use each part. The known gaps and the contract's table of steps are brought up to date.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: `cargo xtask docs check` found no problems. Of the 47 `docs_` tests of `xtask`, 46 pass. `docs_phone_input::a_phone_game_can_be_set_up_from_the_page` fails, as it does on the base commit: it looks for a sentence that PH-13 removed from `motion-and-haptics.md`, which this step does not touch.
+
+Gate flags: `--no-test-reason "documentation only"`.
+
+### [GS-24] The Kotlin for Google's services builds
+Plan: say in the guide, the site and the contract what was learned by compiling the Kotlin of GS-17 and GS-19, which those steps could not do.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: with the owner's permission to download them, Gradle 9.4.1, Android Gradle plugin 9.2.0, Play Billing 9.2.1, Play Games 22.1.0 and what they need built a game that sells and has leaderboards: a debug app, and a release app shrunk by R8, both with the engine's library for arm64. The Kotlin compiled at once, with no error or warning. After that, `LinternaPlayGames.kt` was changed in GS-19: a list is asked for and answered with a ticket. That version has not been compiled, and the documents say so; `LinternaStore.kt` is the one that was. Debug and shrunk release apps also build for a game with only one of the two services and for one with neither (those without the engine's library, which is the same). In all four shrunk apps every method of `MainActivity` that the Rust side calls by name is still there, except the service hooks in the game with neither service, which the Rust side takes as a no; and the number from Play Console is text in it. In the merged manifests, the billing library adds the permissions for billing, internet and network state, the Play Games library none, and a game with neither service has no new one. Not tested: a device or an emulator (this Mac has no Android system image), a signed-in player, a purchase.
+
+Gate flags: `--no-test-reason "documentation only"`.
+
+### [PD-1] One-bit handheld contract
+Plan: the contract for making and running games on a small one-bit handheld, Playdate first: how a game says so, what of `game` works without the standard library, the crank as recorded input, the one-bit renderer, sound, saves, and the seam between the portable runner and the few lines that talk to a device. Every shared part is platform neutral. It also lists exactly what the device crate must do and what the owner's packaging can rely on.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: one adversarial review found one blocker and eight major problems (saves need a wall clock and a `SaveGame` bound, a loaded save records again, a phone runs a tick as it goes to the background, a safe save needs a rename, no gate check covers two of the crates, widgets, text layout that allocates, font memory, tick rates that cannot be kept). Each is answered in the text.
+
+Gate flags: `--no-test-reason "documentation only"`.
+
+### [PD-2] Gate: approve once_cell, scan the one-bit crates for floats
+Plan: `APPROVED` gains `once_cell` (MIT OR Apache-2.0, already in `Cargo.lock` through `wasm-bindgen` and others). Without the standard library there is no `OnceLock`, and nothing in `core` can fill a `static` once in safe code; its `race` module does it with atomics and `alloc`. `FLOAT_FREE_CRATES` gains `render_mono` and `handheld`, before they exist, because a handheld's processor is slow at double precision.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/gate_approves_once_cell.rs` (on the parent `once_cell` is "not approved" and neither crate is scanned).
+
+Results: the three new tests pass, with the 11 other tests about floats and the gate epoch.
+
+Gate flags: none. This is a gate change: it must merge to `develop` before PD-4, and the reviewer raises `GATE_EPOCH`.
+
+### [PD-3] The numbers need no standard library
+Plan: `fixed` is built from `core` and `alloc` only. It gets a default `std` feature that changes nothing in it, so the three core crates are asked for the same way and the gate checks the build without it.
+
+Hypothesis: none.
+
+First failing test: `crates/fixed/tests/no_std.rs` (it scans the source: on the parent the crate is not `no_std`).
+
+Results: all 132 tests of `fixed` pass, and it builds with and without default features. No number, name or signature changed.
+
+Gate flags: `--allow-protected-edits crates/fixed/Cargo.toml`, `--allow-protected-edits crates/fixed/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### Step `[PD-G]` - The oldest allowed judge knows the one-bit crates
+
+`GATE_EPOCH` in `xtask/src/gate/remote.rs` is now `7c12bb81865ed387a74dd39e0dbe4d03d5ba4036` (`[PD-2]`), so no gate can be judged by older rules that skip the float scan of `fixed`, `render_mono` and `handheld`. The new test `xtask/tests/gate_epoch_one_bit.rs` fails on the parent, whose epoch is `81208f9acb7a1fa977fc650c8a6ba7ec85e8a685`.
+
+Non-test source diff: 2 lines.
+
+Gate flags: none.
+### [PD-4] Content packs from bytes need no standard library
+Plan: `content` is built from `core` and `alloc`; its default `std` feature adds pack folders on disk and keeps the standard library's locks for the shared empty set and the per-type cache. Without it the new `once` module does both jobs with `once_cell`'s atomics: a value set once, and a list that only grows at its end. `game` uses the same `once::Once` for fonts in PD-5.
+
+Hypothesis: none.
+
+First failing test: `crates/content/tests/no_std.rs` (it scans the source: on the parent the crate is not `no_std`). Its second test, that a set makes each cached type once, also passes on the parent.
+
+Results: every test of `content` passes, and it builds with and without default features.
+
+Gate flags: `--allow-protected-edits crates/content/Cargo.toml`, `--allow-protected-edits crates/content/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`. PD-2 has to be merged to `develop` first.
+
+### [PD-5] The game API needs no standard library
+Plan: `game` is built from `core` and `alloc`: the same `Game` trait, `Session`, inputs, hashes, replays, moments, saves, text and draw list. Its default `std` feature adds what needs a file system or a lock: `BugBundle::file_in`, `regression::write` and `save::SharedStore`. Everything else is a change of path (`std::` to `core::` or `alloc::`) and one import per file. `DrawList::duplicate_ids` uses a `BTreeMap` in place of a `HashSet`, with the same answer.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/no_std.rs` (it scans the source: on the parent the crate is not `no_std`). Its second test pins the answer of `duplicate_ids` and also passes on the parent.
+
+Results: all 667 tests of `game` pass, it builds with and without default features, and clippy is clean on the whole workspace. As further evidence, a library outside the repository with its own panic handler and allocator, which cannot link if the standard library is anywhere in the tree, builds with a small game, a session, text and the replay reader in it. That was for this Mac's processor: it is not proof for a handheld's.
+
+Gate flags: `--allow-protected-edits crates/game/Cargo.toml`, `--allow-protected-edits crates/game/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-6] A crank in the recorded inputs
+Plan: `Inputs` gains an optional `crank`: its angle, how far it turned since the last tick and whether it is folded away, in hundredths of a degree. It is left out of a recording when there is none, so old recordings and their hashes do not change, and old replays load. `Game::CRANK` asks for it and is false by default; `Shell` passes it on. `Notches` counts whole clicks and keeps what is left over. Online play drops it, as it drops motion.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/crank_input.rs` and `crates/netplay/tests/crank_stays_local.rs` (neither compiles on the parent: no `game::crank`).
+
+Results: all 673 tests of `game` and 147 of `netplay` pass, with the coordinator contract tests of `runtime`.
+
+Gate flags: `--allow-protected-edits crates/netplay/tests/control.rs --allow-protected-edits crates/netplay/tests/desync_report.rs --allow-protected-edits crates/netplay/tests/rn10c_fuzz.rs --allow-protected-edits crates/netplay/tests/rn10c_hardening.rs --allow-protected-edits crates/netplay/tests/wire.rs --allow-protected-edits crates/netplay/tests/wire_confirmed.rs --allow-protected-edits crates/netplay/tests/wire_runs.rs --allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs` (each gains only `crank: None` in `Inputs` it lists in full).
+
+### [PD-7] The wheel and two keys stand in for a crank
+Plan: in a desktop window, a game with `Game::CRANK` gets a pretend crank: 15 degrees for a step of the wheel, finer on a trackpad, and half a turn a second while `[` or `]` is held. All the turning since the last tick goes to the next one and the part too small to record waits, so its speed does not depend on the frame rate. Nothing turns while the console is open, a rewind is scrubbed or the window has no focus. A replay being watched, a phone and a page in a browser have none.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_crank_keys.rs` (does not compile on the parent: no `CrankKeys`).
+
+Results: the four new tests pass and clippy is clean on `runtime`. The window was not opened, so the wiring in the game loop (a few lines) is checked by the compiler only.
+
+Gate flags: none.
+
+### [PD-8] A game can ask to be black and white
+Plan: `Game::ONE_BIT` says how a game made for a one-bit display turns its colours into black and white: greys as a fixed pattern, or black and white at a threshold. It is `None` by default and `Shell` passes it on. Nothing reads it yet. The contract is corrected in two places: the names of the crank helpers, and how a see-through grey keeps its tone and its coverage apart.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/one_bit_look.rs` (does not compile on the parent: no `game::one_bit`).
+
+Results: all 674 tests of `game` pass.
+
+Gate flags: none.
+
+### [PD-9] A black and white picture
+Plan: a new crate, `render_mono`, without the standard library: the bytes of a one-bit picture, greys and alpha as fixed patterns or a threshold, and runs of pixels written 32 at a time. So far it draws the background only.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/frame_and_tone.rs` (the crate does not exist on the parent).
+
+Results: its 4 tests pass; it also checks with `--no-default-features`.
+
+Gate flags: `--allow-new-member render_mono`, `--allow-protected-edits crates/render_mono/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-10] Boxes in black and white
+Plan: `render_mono` places boxes in the world and on the screen, in order, with clips, alpha and blends. The camera is brought to a whole pixel first and every edge is then rounded on its own, so neighbours never gap or overlap and a box keeps its size as things move. The patterns of the ground stay on the ground. What a picture leaves out is counted by kind.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/blocks_land_on_pixels.rs` (does not compile on the parent: no `Kind`).
+
+Results: its 10 tests pass, one of them over 240 cameras and views.
+
+Gate flags: none.
+
+### [PD-11] Shapes in black and white
+Plan: `render_mono` draws ellipses, digits, turned boxes, polygons and strokes. A pixel belongs to a shape when its centre does, so shapes that share an edge neither gap nor overlap, and a line is never thinner than a pixel. An ellipse is fitted to whole pixels, so it keeps its shape as it moves. Materials, render targets and video are named in the report.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/shapes_in_black_and_white.rs` (its pictures differ on the parent, and `Kind::Target` does not exist there).
+
+Results: its 8 tests pass, with a golden picture of a page of shapes, looked at.
+
+Gate flags: none.
+
+### [PD-12] A game's images, kept small
+Plan: `render_mono` reads the images of a game from its atlas a row at a time, so a page never has to fit in memory whole. A frame of only black, white and clear pixels takes two bits a pixel, any other two bytes. All the frames of a sprite are read in one go, ahead of time with `Renderer::warm` or when it is first drawn. A page that cannot be read is named in the report, not a crash. Drawing them is the next step. `miniz_oxide`, already in the tree and approved, unpacks the PNG.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/images_are_read_small.rs` (does not compile on the parent: no `warm`).
+
+Results: its 2 tests pass, over pages cut short, empty, missing and not pictures at all. The whole crate passes 24.
+
+Gate flags: none.
+
+### [PD-13] Sprites in black and white
+Plan: `render_mono` draws sprites and parts of them, at any size, mirrored, tinted, flashed, clipped and blended. Art of only black, white and clear pixels at its own size goes 32 pixels at a time. A grey sprite carries its pattern with it as it moves.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/sprites_in_black_and_white.rs` (its pictures differ on the parent, where sprites are not drawn).
+
+Results: its 6 tests pass. One compares the fast way with the slow way for 40 places, both ways round; one checks every pixel at 115 places; a golden page of sprites was looked at.
+
+Gate flags: none.
+
+### [PD-14] Turned sprites and meshes in black and white
+Plan: `render_mono` draws turned, stretched and mirrored sprites and textured meshes by going over the pixels of the shape and finding each one in the image. Without a turn, or at half a turn, a sprite takes the quick way. The pattern stays on the centre of what turns.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/turned_sprites_and_meshes.rs` (its pictures differ on the parent, where neither is drawn).
+
+Results: its 5 tests pass: quarter turns pixel for pixel in both spaces, a flat mesh equal to the sprite, broken meshes, and a golden page, looked at.
+
+Gate flags: none.
+
+### [PD-15] Laying out text without new memory
+Plan: `game::text::layout_into` and `FontId::scaled_layout_into` lay out text into a `LayoutRoom` that is kept from one frame to the next, so a renderer that lays out the same score every frame takes no memory for it. `layout` and `scaled_layout` are the same code in a fresh room, and give what they gave.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/text_layout_room.rs` (does not compile on the parent: no `LayoutRoom`).
+
+Results: all tests of `game` pass, the two new ones comparing both ways over six texts, three sizes, three widths and three alignments.
+
+Gate flags: none.
+
+### [PD-16] One place that reads bits
+Plan: the one-bit images of `render_mono` become two planes of bits, each read 32 at a time from any place by one function, so that the letters of a font can be kept and drawn the same way next.
+
+Hypothesis: none.
+
+First failing test: none; the golden pictures and the pixel tests of sprites cover it.
+
+Results: all 35 tests of `render_mono` pass unchanged.
+
+Gate flags: `--no-test-reason "a refactor: the existing pictures must not change, and they do not"`.
+
+### [PD-17] Text in black and white
+Plan: `render_mono` draws text and its shadows and outlines. The layout is the engine's own, in one buffer that is kept. A letter pixel is ink at half coverage or more, and black or white by its colour, never a pattern. At a packed size (12, 16, 20, 24 and up in the default font) every letter is exactly the font's own pixels; at other sizes it is stretched from the nearest, which looks rougher. A font is kept at one bit a pixel. Every kind of draw item is now drawn or named.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/text_in_black_and_white.rs` (does not compile on the parent: no `Kind::Text`).
+
+Results: its 7 tests pass: every pixel against the font's own bitmaps at three sizes, in both spaces; wrapping, alignment, effects, fallbacks, broken fonts; and a golden page, looked at. The default font takes 90 KB.
+
+Gate flags: none.
+
+### [PD-18] A game's whole picture, and its budget
+Plan: `render_mono::Painter` draws the state of a one-bit game, with one draw context that is the same on every host, and names what the game asked for that such a picture leaves out: low light, a render plan, 3D and widgets, besides the items named before.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/a_games_picture.rs` (does not compile on the parent: no `Painter`).
+
+Results: its 3 tests pass. A full screen of 375 tiles, 60 sprites and a score touches 131,840 pixels, 1.4 times the screen, in 7,611 runs, and keeps 99 KB of images and letters. Measured by hand in a release build on an Apple silicon Mac with a counting allocator: 91 microseconds a frame and no allocation in 4,000 frames. That says nothing yet about a small processor.
+
+Gate flags: none.
+
+### [PD-19] Enlarged frames with sharp pixels
+Plan: a provider of video frames can say that its frames are pixel art (`VideoFrames::sharp`), and an enlarged one then keeps square pixels instead of blending between them. Nothing changes for any other. The window needs it to show a one-bit picture.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/video_sharp.rs` (does not compile on the parent: the trait has no `sharp`).
+
+Results: the video tests of `render` pass (14), the new one drawing the same board both ways on the GPU.
+
+Gate flags: none.
+
+### [PD-20] A screen that grows only by whole numbers
+Plan: `ScreenFit::Whole` fits the game's screen in a window by the largest whole number of times, centred, so pixel art keeps every pixel the same square. The pointer, the overlays and the safe area follow, since all of them use `Screen::place`. No existing screen changes. One-bit games use it in every window and image.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/screen_whole.rs` (does not compile on the parent: no `Whole`).
+
+Results: its 3 tests pass over 3,600 window sizes, with the other screen tests of `game`.
+
+Gate flags: none.
+
+### [PD-21] Pictures of a one-bit game on a computer
+Plan: `runtime::one_bit` (and `linterna::one_bit`) draws a session as its handheld shows it, without a window or a GPU: `image`, `described` and `save_png`. Everything that takes a picture of a game through `Screenshots`, which is captures, clips, bug reports and store pictures, takes this one for a game with `Game::ONE_BIT`, enlarged by the largest whole number that fits with black around it, and carries a line for each kind of thing left out. Any other game is taken as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/one_bit_pictures.rs` (does not compile on the parent: no `runtime::one_bit`).
+
+Results: its 4 tests pass, with the tests of bug reports, clips, folds and video captures.
+
+Gate flags: none.
+
+### [PD-22] The window of a one-bit game
+Plan: the desktop window shows a game with `Game::ONE_BIT` as its handheld does: the picture of `render_mono` in square pixels, black around it, the console, toasts and captions on top, nothing blended between ticks, and no widgets. What the picture leaves out is printed once for each kind. Any other game takes the same path as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/one_bit_window.rs` (does not compile on the parent: no `Display`).
+
+Results: its 2 tests pass, comparing every pixel the GPU draws at five window sizes with the picture enlarged on the processor. No window was opened: that waits for a person.
+
+Gate flags: none.
+
+### [PD-23] A device, its buttons, its crank and its clock
+Plan: the new crate `handheld`, without the standard library: the `Device` trait an adapter implements, which names no device; `Pad`, which gathers buttons and crank on every refresh and hands them to one tick; and `Pace`, which turns a clock into ticks in whole numbers.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/pad_and_pace.rs` (the crate does not exist on the parent).
+
+Results: its 9 tests pass, among them an hour of refreshes at four rates to within one tick, and a jittering clock.
+
+Gate flags: `--allow-new-member handheld`, `--allow-protected-edits crates/handheld/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-24] A pretend handheld
+Plan: `handheld::pretend::Pretend` is a device in memory for tests: buttons, a crank and a clock the test moves, files that can break half way, and a display put together from the rows it was given.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/pretend_device.rs` (does not compile on the parent: no `pretend`).
+
+Results: its 3 tests pass.
+
+Gate flags: none.
+
+### [PD-25] Running a game on a device
+Plan: `handheld::Runner` runs a one-bit game on any `Device`: one call for each refresh reads the player, runs the ticks due at 50 or 30 a second, draws, and shows only the rows that changed. Being put away gives the game a tick that says so, and the time away is dropped. What the game asks for and no handheld gives is logged once for each kind.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/running_a_game.rs` (does not compile on the parent: no `Runner`).
+
+Results: its 7 tests pass, one of them playing what the runner recorded again in a plain session with the same hash on every tick.
+
+Gate flags: none.
+
+### [PD-26] Saves on a device
+Plan: a game with `SaveGame` keeps using `save_to`, `load_from` and `delete_save` on a handheld: `Runner::with_saves` carries them out with `FileStore`, one file a slot in the engine's own format, written beside the old one and then renamed over it. Halves left by a loss of power are removed at the next start, and the time a save takes is not caught up.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/saves_on_a_device.rs` (does not compile on the parent: no `with_saves`).
+
+Results: its 6 tests pass: a save from a plain session loads on the device and the device writes the same bytes; a disk that breaks at each step keeps the old save.
+
+Gate flags: none.
+
+### [PD-27] Sound files and a channel for sound
+Plan: `handheld::sound::Wave` reads 8 and 16-bit WAV files where they lie, and `channel` joins the game loop to a device's sound callback with a ring of atomics, so neither waits for the other; samples that are not there in time are silence and are counted.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/sound_in_and_out.rs` (does not compile on the parent: no `sound`).
+
+Results: its 4 tests pass, one of them sending 100,000 samples between two threads.
+
+Gate flags: none.
+
+### [PD-28] Mixing sound in whole numbers
+Plan: `handheld::sound::Mixer` adds up sixteen voices and the music at 44,100 stereo samples a second, for a device without fast fractions: linear resampling, the same volumes as on a computer, and a stop at full scale.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/sound_mixing.rs` (does not compile on the parent: no `Mixer`).
+
+Results: its 6 tests pass; every expected sample is written out by hand.
+
+Gate flags: `--allow-protected-edits crates/handheld/Cargo.toml`. The line is the `std` feature, which gains a dependency.
+
+### [PD-29] A game's sounds on a device
+Plan: `handheld::sound::Bank` reads the `audio.json` a game has on a computer, lists what this mixer does not do (falloff, panning, fades, Ogg Vorbis), and does what each event asks; `Runner::with_sounds` mixes two refreshes ahead and `Runner::tap` is what a device plays from.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/sound_bank.rs` (does not compile on the parent: no `Bank`).
+
+Results: its 4 tests pass, one of them hearing a sound on the device exactly where the button was pressed.
+
+Gate flags: `--allow-protected-edits crates/handheld/Cargo.toml`. The line is the `std` feature, which gains a dependency.
+
+### [PD-30] One line for a handheld game
+Plan: `handheld::prelude` has what a one-bit game uses, under the names it has in `linterna::prelude`, and `cargo xtask assets` writes a sprite table that imports through `handheld` for a crate that depends on it, so such a game builds without the facade and the standard library.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/assets_handheld.rs` (fails on the parent: the table imports through `linterna`) and `crates/handheld/tests/prelude.rs` (does not compile there).
+
+Results: both pass, with the other asset tests.
+
+Gate flags: none.
+
+### [PD-31] Drop Line, a fishing game for a crank
+Plan: a small sample game for a one-bit handheld, a crate without the standard library: the crank lets a line down into the sea and reels in what bit, heavier fish live deeper, and a jellyfish takes the catch. A script plays a whole game, whose replay is kept with a hash for every tick. How it looks is the next step.
+
+Hypothesis: none.
+
+First failing test: `crates/dropline/tests/rules.rs` and `crates/dropline/tests/tour.rs` (the crate does not exist on the parent).
+
+Results: the 9 tests pass with the standard library and, by `cargo test -p dropline --no-default-features`, without it: the replay recorded in one build has the same hash on all 1,290 ticks in the other.
+
+Gate flags: `--allow-new-member dropline`, `--allow-protected-edits crates/dropline/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-32] Drop Line's look, sounds and window
+Plan: Drop Line drawn for black and white pixels: a sea that darkens with depth in patterns, sprites with a white edge that read on any of them, and a reel on the screen that turns with the crank. `dropline::runner` is the one function a device needs, `cargo run -p dropline` opens it in a window, and `dropline-tour` writes the replay and pictures of it.
+
+Hypothesis: none.
+
+First failing test: `crates/dropline/tests/pictures.rs` and `crates/dropline/tests/on_a_device.rs` (neither compiles on the parent: no `look`, no `runner`).
+
+Results: all 14 tests pass in both builds, and the pictures along the replay are the same bytes in both; the pictures of a whole game were looked at. The game was not opened in a window.
+
+Gate flags: `--allow-protected-edits crates/dropline/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-33] A guide to black and white handhelds
+Plan: the page `docs/site/platforms/one-bit-handhelds.md` says how to make, play and test a one-bit game with a crank on a computer, how to set its crate up for a device, and plainly what is missing: no adapter, no export, and nothing run on a device. The known gaps say the same in short.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: `cargo xtask docs check` finds no problem.
+
+Gate flags: `--no-test-reason "documentation only"`.
+
+### [PD-34] One-bit art is copied in any colour
+Plan: `render_mono` copies a row of black, white and clear art 32 pixels at a time in every tint, flash, alpha and blend, where only solid black and white were copied before: the colours that black and white become are two patterns of 8 by 8 pixels, and each word picks from them. The two bits of a pixel lie next to each other, as rows of bytes. `Work::dots` counts the pixels that are still worked out one by one. The pictures do not change.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/copies_match_single_pixels.rs` (does not compile on the parent: no `Work::dots`). It draws 4,000 random cases and compares every pixel with the plain rule. Without the count, the parent passes the same comparison, so old and new are the same.
+
+Results: it passes, with every older test of `render_mono`.
+
+Gate flags: none.
+
+### [PD-35] One-bit art is enlarged by the word
+Plan: art at exactly twice its size, the usual way to show a close-up, is made 32 pixels at a time. Any other size goes over the row once without a division for each pixel, and finding the nearest row takes a 32-bit division instead of a 64-bit one, which a small processor has no instruction for. The pictures do not change.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/enlarged_art_is_copied.rs` (fails on the parent: the pixels of enlarged art are worked out one by one). It compares 7,500 random cases with the plain rule, which the renderer before PD-34 passes too.
+
+Results: it passes, with every older test of `render_mono`.
+
+Gate flags: none.
+
+### [PD-36] An atlas page can hold two bits a pixel
+Plan: `game::one_bit::BitPage` is an atlas page of black, white and clear pixels in the layout that `render_mono` draws from: a head of 16 bytes and eight bytes for every 32 pixels. It goes where a PNG goes in `Atlas::pages`. `render_mono` draws from it where it is, so it unpacks nothing and keeps nothing in memory. The renderers with colours read it as the same RGBA pixels. A page that is not all there is an image that cannot be read, as a broken PNG is.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/one_bit_pages_are_read_in_place.rs` (does not compile on the parent: no `BitPage`). `crates/render_core/tests/one_bit_pages_have_colours_too.rs` reads the pixels back with colours.
+
+Results: both pass.
+
+Gate flags: none.
+
+### [PD-37] The packer writes two bits a pixel for a handheld
+Plan: `cargo xtask assets` writes an atlas page of only black, white and clear pixels as `packed/page-N.bits` when the game depends on `handheld`, and as a PNG in every other case. `--check` compares it, a page that changes its form leaves no old file, and hot reload watches both. Drop Line's art had greys in two images, the sand and a glint on the jellyfish: their patterns are now in the art, so its one page is `.bits`.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/assets_one_bit_pages.rs` (fails on the parent: the page is a PNG).
+
+Results: it passes. The tour's pictures differ in at most 10 pixels, all of them in the glint of a jellyfish that swims to the left, whose pattern is now mirrored with it. I looked at them and took the four new numbers in `crates/dropline/tests/pictures.rs`. The floor of the sea is the same to the pixel.
+
+Gate flags: `--allow-protected-edits crates/dropline/tests/pictures.rs`, for those four numbers.
+
+### [PD-38] The default font needs no unpacking
+Plan: `cargo xtask fonts` also writes the atlas as ink or no ink, a bit a pixel, and `render_mono` draws the engine's own letters from it where it is in the program. Its PNG took a small processor 50 million instructions, most of the first frame of a game. A game's own fonts are read from their PNG as before.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/the_default_font_needs_no_unpacking.rs` (fails on the parent: the letters take 90,368 bytes of memory). It draws every letter at the eight packed sizes and two others from the bits and from the PNG and compares them.
+
+Results: it passes. `text_in_black_and_white.rs` measured the memory of the default font, which is now 0, and measures the same letters as a game's own font instead. `fonts_committed.rs` counted two files for a font, now three.
+
+Gate flags: `--allow-protected-edits crates/render_mono/tests/text_in_black_and_white.rs xtask/tests/fonts_committed.rs`.
+
+### [PD-39] A PNG is unpacked when there is time
+Plan: `render_mono`'s PNG reader becomes a value that gives one row at a time and keeps its place, where it was a function that called back for each row until the end. The next step reads a page a little with each picture. Nothing else changes.
+
+Hypothesis: none.
+
+First failing test: none, a refactor. `images_are_read_small.rs`, `text_in_black_and_white.rs` and the pictures of every game read through it. New is `crates/render_mono/tests/a_png_in_parts_is_the_same_picture.rs`, which passes on the parent too: the pixels of a PNG cut into parts anywhere, with empty parts and other chunks between, make the same picture, and a file that ends between two parts makes none.
+
+Results: they pass as they are.
+
+Gate flags: `--refactor "the PNG reader keeps its place between rows; its pixels are unchanged, which the existing render_mono tests check"`.
+
+### [PD-40] Pictures are read ahead of time, a page at once
+Plan: the first frame that `render_mono` needs from a PNG page brings every frame on it, where each sprite unpacked the whole page again. `DrawList::prepare` says that a sprite will be drawn soon: about 4,096 pixels of the first page still missing are unpacked with each picture, and a picture that cannot wait finishes its page at once. The renderers with colours have every page from the start and ignore it. A page of `BitPage` needs none of this.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/pictures_are_read_ahead_of_time.rs` (does not compile on the parent: no `DrawList::prepare`).
+
+Results: it passes. A frame with greys takes their two bytes a pixel only from its first grey row on, so a large page of black and white art no longer needs room for its greys while it is read.
+
+Gate flags: none.
+
+### [PD-41] A save can be made in parts
+Plan: `game::save::Draft` copies a session's state and then makes its save document in four calls: write it as text, read the state back, compare its hash and its text, and add the checksum. It is the same document in the same format, so every reader of saves reads it and older saves still load. It goes straight between the state and text, where `SaveFile::of` goes through `serde_json::Value` four times, so the state's fields are in their own order instead of the alphabet's. `SaveFile` takes the type of its state as a parameter, `Value` unless said, so no caller changes.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/save_drafts.rs` (does not compile on the parent: no `Draft`). A draft finished after the session played on equals `SaveFile::of` at the moment it was begun, and a lossy state is refused in the same words.
+
+Results: both pass.
+
+Gate flags: none.
+
+### [PD-42] A handheld plays on while it saves
+Plan: `Runner` makes a save with `Draft` after the picture is drawn. A frame works through about 4,096 bytes, so a small save is in its file in the frame that asked for it, as before, and a larger one takes five frames of one part each: write, read back, compare, seal, and the file, still as `.tmp` and then `rename`. Until that rename a loss of power leaves the save before. A second save, a load, a delete and `suspend` first finish the one that is being made. The time of a save is dropped from the game only when a frame of it takes longer than a refresh, as a slow disk can. The runner also compares the rows of two pictures four bytes at a time.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/a_large_save_takes_several_frames.rs` (fails on the parent: the file is there in the first frame).
+
+Results: it passes, and `saves_on_a_device.rs` passes unchanged. On the emulated device build of Instant Replay, whose save grows over a season, the most that a frame with a part of a save takes went from 13.6 to 6.0 million instructions, the game's own part included.
+
+Gate flags: none.
+
+### [PX-1] A game says how its Playdate release looks
+Plan: the start of `crates/build_playdate`, from pull request 19. That builder came with a second runtime for the device; this one packages games that run on `handheld`. The first piece reads `[package.metadata.linterna]`: `playdate_runner` (the function a device starts, by default `<package>::runner`), `playdate_features`, `playdate_name`, `playdate_author`, `playdate_description` and `playdate_bundle_id`. The pull request's settings for greys, frame rate and crank are gone, since a one-bit game decides those itself. A text of more than one line is refused, as it could add lines to the system's own file, and so is a name that holds the handheld's or its maker's, which the kit's licence does not allow.
+
+Hypothesis: none.
+
+First failing test: `crates/build_playdate/tests/settings.rs` (no such crate on the parent).
+
+Results: it passes.
+
+Gate flags: `--allow-new-member build_playdate`.
+
+### [PX-2] The Playdate builder asks a project outside this repository
+Plan: `build_playdate::Playdate`, a `builders::Builder`. The code for the device needs unsafe code and the maker's kit, and neither may be here, not even in a template. So the build belongs to the project that already runs games on the device, found through `LINTERNA_PLAYDATE_PROJECT`. This crate writes one JSON request (the game's folder, its `Cargo.lock`, its runner, where it has `handheld` from, what the system shows of it and the folder to make) and runs `cargo run -p package_game -- <request>` there, without the caller's toolchain and compiler flags. The number in the project's `builder.json` has to be the one this crate writes. `needs` names what is missing and the remedy: a Mac, the project, its interface, the kit (`PLAYDATE_SDK_PATH`, or `~/Developer/PlaydateSDK`), the Rust target and the `llvm-tools` component. One `.pdx` folder holds both the device's program and the simulator's.
+
+Hypothesis: none.
+
+First failing test: `crates/build_playdate/tests/playdate_builder.rs` (does not compile on the parent: no `Playdate`). A small stand-in for the project keeps the request, which the test compares whole.
+
+Results: it passes.
+
+Gate flags: none.
+
+### [PX-3] A game that cannot run on the Playdate is told so first
+Plan: `needs` and `prepare` read whether a game can run on the device, before anything is built. The game's text has to set `ONE_BIT`; `cargo tree`, for the device's target and with the release's features, has to list `handheld`; and none of the crates it lists may have `std` turned on or a library that never says `no_std`. Those crates are named. With no `Cargo.lock` yet, asking cargo would write one, so `needs` leaves that part to `prepare`. It is read from text, so a crate can still get past it, and the build then says so: the project outside refuses a game without `Game::ONE_BIT` or with another screen than 400 by 240 when it compiles it.
+
+Hypothesis: none.
+
+First failing test: `crates/build_playdate/tests/a_game_that_fits.rs` (fails on the parent: a game in colour lacks nothing).
+
+Results: it passes.
+
+Gate flags: none.
+
+### [PX-4] A platform for some games only is released by name
+Plan: `Builders::with_by_name` adds a builder that a release uses only when `--platform` names it. Without `--platform` a release builds every platform it has, and one that lacks something stops all of them, so a builder for one-bit games would have stopped the release of every game in colour.
+
+Hypothesis: none.
+
+First failing test: `crates/builders/tests/a_platform_only_by_name.rs` (does not compile on the parent: no `with_by_name`).
+
+Results: it passes, and the tests of `builders` pass unchanged.
+
+Gate flags: none.
+
+### [PX-5] `cargo xtask release` packages a one-bit game for the Playdate
+Plan: the builder joins the release command, by name only, so the default release of a game in colour is as it was. Drop Line says its name, description and id. The pages that said there is no export now say what there is, and that nothing has run on a real device.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/release_playdate.rs` (fails on the parent: no builder for "playdate"). Drop Line passes the checks that need nothing of the machine, and Pong is told that it is not a one-bit game.
+
+Results: it passes. `release_platforms.rs` passes unchanged, where pull request 19 had to edit it.
+
+Gate flags: none.
+
+### [PX-6] A slow crank and its aim are held by tests
+Plan: tests only. The runtime of pull request 19 rounded each frame's turn to whole notches, so a full turn at 7 degrees a frame gave none of its 24, and its aim had the handle's up as right and its right as up. `Pad` and `Crank` do neither. The tests go from what a device reads to what a game asks for: every notch of a turn, both ways, at 7, 1, 0.3 and 0.01 degrees a refresh and with one, two and five refreshes to a tick, and the direction of the handle at four angles.
+
+Hypothesis: none.
+
+First failing test: none, `crates/handheld/tests/a_slow_crank.rs` passes on the parent.
+
+Results: it passes.
+
+Gate flags: `--coverage-only "a slow crank and its aim already work; the tests hold them"`.
+### [HG-1] The press that closes a menu is not the game's
+Plan: a button the UI has taken stays the UI's until it is let go, also when the menu it closed was the last widget on the screen, and a button held since before a menu opened does nothing in it. The mouse buttons work the same way. Found by the hero designer game, which kept a `ready` field in its state to wait for the release.
+
+Hypothesis: none.
+
+First failing test: `crates/ui/tests/a_menus_press_is_not_the_games.rs` (all three tests fail on the parent).
+
+Results: reproduced: on the parent the press was in the game's inputs on the next tick, and a held Back closed a menu it had just opened. All tests of `ui`, `runtime` and `game` passed. This is decided before inputs are recorded, so recorded games replay the same and no replay hash changes; a new recording of a game with menus no longer holds the leaked presses.
+
+Gate flags: none.
+
+### [HG-2] Taps press menu buttons in phone apps with touch controls
+Plan: in the iPhone, iPad and Android apps, as in the browser, a finger that lands on a widget is the widget's until it lifts and presses no touch control, and every finger is the widgets' while a modal is open or a menu captures navigation. The rule for whose a finger is moved from the browser player into `TouchDesk::finger`, which both now use.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/a_tap_on_a_menu_button_presses_it.rs` (does not compile on the parent: no `TouchDesk::finger`).
+
+Results: reproduced by reading the parent: with `TouchMode::Controls` and `Pinball` the window's runner gave a finger to the controls' keys alone, so a tap on a button pressed Action, which confirms whatever has the focus; with `DualControls` it pressed Action and moved the pointer. The new tests put together the parts the runner uses, without its window. The touch tests of `web` pass unchanged on the shared rule. No replay hash changes.
+
+Gate flags: none.
+
+### [HG-3] The browser gives Escape to a game that owns it
+Plan: the browser player adds Escape to player one's Back for a game that sets `Game::ESCAPE` to `EscapeKey::Back`, as the desktop window does, at the start and when the page replaces the bindings.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/escape_is_back_web.rs` (does not compile on the parent: no `game_live_bindings`).
+
+Results: reproduced by reading the parent: only the games of `GameEntry::shell` got Escape, and the player never read `Game::ESCAPE`. All tests of `web` passed. A game that also binds Escape to Back itself is unchanged. No replay hash changes.
+
+Gate flags: none.
+
+### [HG-4] What a page's text field says and where the focus goes
+Plan: the plain part of typing in the browser, tested off it. A page's field reports Backspace, Enter and Escape besides text; `input_report` reads a browser's `input` events, whose deletions are the only sign of Backspace on a phone's keyboard; and `FieldFocus` says when the focus moves to the field, back to the canvas, or has left the game. Putting a phone's keyboard away submits the text.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_text_field.rs` (does not compile on the parent: no `input_report`).
+
+Results: reproduced: the player sent no typed letter from the canvas, and a page's own `linterna-text` field paused the game when it took the focus, which ended the edit. All tests of `web` passed. The browser uses this from the next step. No replay hash changes.
+
+Gate flags: none.
+
+### [HG-5] Text fields take typing in the browser
+Plan: the browser player adds an invisible text input beside the canvas, or uses the page's `linterna-text`, and focuses it while the game edits a text field. That focus counts as the game's, so nothing pauses. `status` has `editing`, so the page knows.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_text_status.rs` (does not compile on the parent: no `status_with_editing`).
+
+Results: all tests of `web` passed. A small game was built for the browser and played in a desktop Chromium: a name typed, corrected with Backspace (also after Left, Home and select all) and submitted with Enter; Escape closing its menu once and opening it once; an edit ended by taking the focus away, which submitted it; and another element of the page taking the focus, which paused the game. A real phone and a real input method have not been tried. No replay hash changes.
+
+Gate flags: none.
+
+### [HG-6] A tap on a text field focuses the page's at once
+Plan: iOS brings up its keyboard only for a focus taken while it reports a touch. The UI tells the web player where a touch reaches its text fields, and a finger that lifts on one focuses the page's input in the touch handler. The focus goes back when no edit follows within half a second.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_text_areas.rs` (does not compile on the parent: no `text_areas`).
+
+Results: all tests of `web` passed. In a desktop Chromium with made-up touches, the input had the focus as soon as `touchend` returned and the typed letters arrived. Not tried on a real phone, so the iPhone keyboard is unproven. No replay hash changes.
+
+Gate flags: none.
+
+### [HG-7] A game with its sound off checks beside the browser player
+Plan: `PlayOptions` has a `Default`, and `linterna` uses it for fields it does not set, so a build in which another crate turns on `runtime`'s `audio` compiles while the game has `linterna` without `audio`.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/play_options_have_defaults.rs` (does not compile on the parent: no `Default`).
+
+Results: reproduced: `cargo clippy` of `linterna` with only `window`, together with `web`, failed with a missing field `audio`, and passes now. The crate that turns the audio on is `web`, not `devtools`. No replay hash changes.
+
+Gate flags: none.
+
+### [HG-8] Left and right step a focused tab bar
+Plan: tabs can be used with a keyboard or a gamepad and no buttons of their own: while a tab bar has the focus, left and right pick the tab beside the open one, and past either end the focus moves on as before. `Resolver::navigate` (the agent's `navigate`) records the same action. `next_tab` and `prev_tab` stay unbound.
+
+Hypothesis: none.
+
+First failing test: `crates/ui/tests/arrows_step_a_focused_tab_bar.rs` (on the parent `left_and_right_step_the_tabs` and `an_agents_navigate_records_the_same` fail).
+
+Results: reproduced: with the default controls no key or pad button changed a tab. All tests of `ui` passed. No replay hash changes: a recording holds the action, not the arrow.
+
+Gate flags: none.
+
+### [HG-9] A sprite with a material can flash
+Plan: `DrawList::push_material_flashed` gives a sprite both, and the material pipelines move what the material returns toward the flash colour, as the plain sprite pipelines do.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/sprites_with_materials_flash.rs` (does not compile on the parent: no `push_material_flashed`).
+
+Results: reproduced: a list could give a sprite a material or a flash, not both, as the docs said. All tests of `render` passed, with the pixels checked on Metal and the shader translated for WebGL2, not run in a browser. No replay hash changes.
+
+Gate flags: none.
+
+### [HG-10] The touch controls are not drawn over a menu
+Plan: a menu that captures navigation and an open dialog take every finger, so the controls under them could be seen and not pressed. `RunnerUi::draw_touch` leaves them out there, in the window's runner and the browser, except while the player adjusts them.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/touch_controls_leave_menus_clear.rs` (does not compile on the parent: no `draw_touch`).
+
+Results: reproduced in the browser, where the stick and the buttons showed over a dialog; the phone apps drew them too. The new tests and the browser player's lint passed. No replay hash changes.
+
+Gate flags: none.
+
+### [HG-11] A game's captures can have its own theme
+Plan: `Screenshots::set_ui` takes the game's UI host, and what `Play` captures itself (clips, App Store and Google Play screenshots, F9 reports) uses the game's theme and strings. The clip, store and report functions that took a clips folder take a `Look`, which such a folder still turns into. The docs also say that a browser entry has `ui_theme`, and how a landscape game draws beside its frame on a wide phone.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/captures_wear_the_games_theme.rs` (does not compile on the parent: no `Look`).
+
+Results: reproduced for captures. Two reported gaps were not real: the browser player already takes a theme (`GameEntry::ui_theme`), which one guide page denied, and a landscape screen can already draw past 16:9 with `Screen::bleed` and `DrawCtx::window_view`. `game-capture` and the agent's `capture` still use the default theme, since they do not see the game's `Play`. All tests of `linterna` passed. Store screenshots and clips of a game with its own theme look different from now on. No replay hash changes.
+
+Gate flags: none.
+
 ### [L3D2-8] Repack `samples` models to `L3D2 Portable` and Phase 1 verification
 Plan: repack `crates/samples/packed/models/beacon_prop.l3d` and `crates/samples/packed/models/hero_actor.l3d` from `L3D1` to `L3D2 Portable` via `cargo run -p xtask -- assets samples`, verify `L3D2` magic headers and `xtask assets --check samples`, and run the Phase 1 3D verification suites.
 
@@ -15295,4 +16592,3 @@ Results:
 - `CARGO_INCREMENTAL=0 cargo clippy -p assets3d -p skel3d -p scene3d -p devtools -p render -p samples --all-targets --all-features -- -D warnings`: passed (0 warnings, 0 errors).
 
 Gate flags: none.
-

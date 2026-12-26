@@ -147,6 +147,7 @@ fn history_chunk_rle_expansion_is_bounded() {
         motion: None,
         fingers: [None; 5],
         face: None,
+        crank: None,
     };
     let ok = ControlMessage::HistoryChunk {
         first_tick: 0,

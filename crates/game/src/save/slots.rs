@@ -2,9 +2,10 @@
 
 use super::{SaveError, SaveFile, SaveGame, SaveInfo};
 use crate::launch::SavedSlot;
+use crate::prelude::*;
 use crate::session::Session;
-use std::collections::BTreeMap;
-use std::marker::PhantomData;
+use alloc::collections::BTreeMap;
+use core::marker::PhantomData;
 
 /// Where a game's save documents are kept, one text document per slot. Slot names reaching a store are already
 /// checked by [`valid_slot`] or are engine slots starting with `linterna-`.
@@ -280,11 +281,13 @@ fn check(slot: &str) -> Result<(), SaveError> {
 /// A store shared between threads: the frame thread reads and loads, a writer thread writes, and a cloud sync
 /// compares and replaces, each holding the store's lock only for one call. A separate sync lock lets one sync run
 /// at a time.
+#[cfg(feature = "std")]
 pub struct SharedStore<S> {
     store: std::sync::Arc<std::sync::Mutex<S>>,
     sync: std::sync::Arc<std::sync::Mutex<()>>,
 }
 
+#[cfg(feature = "std")]
 impl<S> Clone for SharedStore<S> {
     fn clone(&self) -> Self {
         SharedStore {
@@ -294,6 +297,7 @@ impl<S> Clone for SharedStore<S> {
     }
 }
 
+#[cfg(feature = "std")]
 impl<S> SharedStore<S> {
     pub fn new(store: S) -> Self {
         SharedStore {
@@ -325,6 +329,7 @@ impl<S> SharedStore<S> {
     }
 }
 
+#[cfg(feature = "std")]
 impl<S: SaveStore> SaveStore for SharedStore<S> {
     fn read(&self, slot: &str) -> Result<Option<String>, String> {
         self.with(|s| s.read(slot))

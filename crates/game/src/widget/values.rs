@@ -1,6 +1,7 @@
 //! Declared values checked against their rules.
 
 use super::{Role, Widget};
+use crate::prelude::*;
 
 /// Puts `w`'s declared values inside their rules and names each field that was outside one.
 pub(super) fn bad_values(w: &mut Widget) -> Vec<&'static str> {

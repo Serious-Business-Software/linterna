@@ -2,6 +2,8 @@
 //! multiplied exactly as a base-10 digit string and rounded once, to the nearest integer with ties to even.
 
 use crate::fx::{Fx, ParseFxError};
+use alloc::string::ToString;
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 /// The most significant digits a decimal may have; longer text is refused rather than multiplied slowly.

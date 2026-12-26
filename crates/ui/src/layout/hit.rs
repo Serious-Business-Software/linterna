@@ -130,6 +130,12 @@ fn cut(e: [i64; 4], own: [i64; 4], other: [i64; 4]) -> [i64; 4] {
 }
 
 impl Layout {
+    /// The area where a touch reaches the widget `id`, if it takes any.
+    pub fn touch_area(&self, id: WidgetId) -> Option<UiRect> {
+        let [left, top, right, bottom] = self.targets.iter().find(|t| t.id == id)?.touch;
+        Some(UiRect::raw([left, top, right - left, bottom - top]))
+    }
+
     /// The topmost target under `p` (Q16 virtual pixels). For a touch, a point on no widget's own rectangle may
     /// still reach a widget by its touch area.
     pub fn hit(&self, p: Vec2Fx, touch: bool) -> Option<Hit> {

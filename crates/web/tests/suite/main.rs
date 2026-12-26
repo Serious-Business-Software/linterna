@@ -18,6 +18,8 @@ mod dev_tools_web_hardening;
 mod dev_tools_web_review_fixes;
 #[path = "../ended.rs"]
 mod ended;
+#[path = "../escape_is_back_web.rs"]
+mod escape_is_back_web;
 #[path = "../garden_web.rs"]
 mod garden_web;
 #[path = "../hash.rs"]
@@ -118,6 +120,16 @@ mod web_rumble;
 mod web_saves;
 #[path = "../web_services.rs"]
 mod web_services;
+#[path = "../web_social.rs"]
+mod web_social;
+#[path = "../web_text_areas.rs"]
+mod web_text_areas;
+#[path = "../web_text_field.rs"]
+mod web_text_field;
+#[path = "../web_text_status.rs"]
+mod web_text_status;
+#[path = "../web_window_change.rs"]
+mod web_window_change;
 #[path = "../web_window_events.rs"]
 mod web_window_events;
 #[path = "../webgl2_runs_every_engine_shader.rs"]

@@ -43,7 +43,19 @@ pub struct Insets {
     pub left: u16,
 }
 
-/// Which recorded bits drive the UI, from player one. Defaults: confirm ACTION | START, back BACK, tabs unbound.
+impl From<game::platform::SafeArea> for Insets {
+    fn from(safe: game::platform::SafeArea) -> Insets {
+        Insets {
+            top: safe.top,
+            right: safe.right,
+            bottom: safe.bottom,
+            left: safe.left,
+        }
+    }
+}
+
+/// Which recorded bits drive the UI, from player one. Defaults: confirm ACTION | START, back BACK, tabs unbound (left and
+/// right step a focused tab bar either way).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UiControls {
     pub confirm: u16,
@@ -72,7 +84,8 @@ pub struct UiEnv {
     pub locale: Locale,
     pub reduce_motion: bool,
     pub controls: UiControls,
-    /// The device's safe area as insets of the virtual screen; zero on desktop and the web.
+    /// The device's safe area as insets of the virtual screen, which the host sets from where it places
+    /// the screen; zero on desktop.
     pub safe_area: Insets,
     /// The kind of input the player used last, which picks the prompts shown; presentation only.
     pub last_input: InputKind,

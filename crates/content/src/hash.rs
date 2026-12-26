@@ -1,5 +1,6 @@
 //! Pack identity: SHA-256 over a pack's canonical form (contract rule 6).
 
+use crate::prelude::*;
 use crate::{LogicalPath, PackManifest};
 use sha2::{Digest, Sha256};
 
@@ -40,8 +41,8 @@ impl PackHash {
     }
 }
 
-impl std::fmt::Display for PackHash {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for PackHash {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(&self.to_hex())
     }
 }

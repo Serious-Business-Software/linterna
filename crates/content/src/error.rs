@@ -1,5 +1,7 @@
 //! Everything that can go wrong loading content (contract rules 4 and 31 and the error behavior table).
 
+use crate::prelude::*;
+
 /// A content failure. Its message names the pack (by id when known, else its file name), the logical path and the
 /// problem, so a host can show it as it is.
 #[derive(thiserror::Error, Clone, Debug, PartialEq, Eq)]

@@ -5,7 +5,7 @@ use crate::draw_list::{fx_units, visible};
 use crate::frame::layer;
 use crate::present::relative_units;
 use game::render::{RenderPlan, TargetContent, TargetId};
-use game::{Color, DrawItem, DrawList, Space, View};
+use game::{Color, DrawItem, DrawList, Space, View, WorldPos};
 
 /// The name of an item's kind, as `PlanWarning::MaterialIgnored` reports it.
 pub fn kind_name(item: &DrawItem) -> &'static str {
@@ -97,6 +97,38 @@ pub fn items(
     }
     order.sort_unstable();
     order.into_iter().map(|o| o.2).collect()
+}
+
+/// `order`, the indices of `list`'s items in draw order, cut into runs that draw with the same edges, each with
+/// whether its screen items show past the frame of a screen of `size` virtual pixels (`DrawList::past_frame`). It is
+/// one run unless such an item really leaves the frame, so a pad that is all inside costs nothing.
+pub fn frame_runs(list: &DrawList, order: Vec<usize>, size: [u16; 2]) -> Vec<(bool, Vec<usize>)> {
+    let past = |i: usize| list.is_past_frame(i) && list.space(i) == Space::Screen;
+    if !order
+        .iter()
+        .any(|&i| past(i) && leaves(&list.items()[i].2, size))
+    {
+        return vec![(false, order)];
+    }
+    let runs = order.chunk_by(|&a, &b| past(a) == past(b));
+    runs.map(|run| (past(run[0]), run.to_vec())).collect()
+}
+
+/// Whether `item` may show outside a screen of `size` virtual pixels: only a fill's edges are worked out.
+fn leaves(item: &DrawItem, size: [u16; 2]) -> bool {
+    let DrawItem::Fill { center, half, .. } = item else {
+        return true;
+    };
+    let from_zero = WorldPos::default().delta_to(*center);
+    [
+        (from_zero.x, half.x, size[0]),
+        (from_zero.y, half.y, size[1]),
+    ]
+    .into_iter()
+    .any(|(at, half, size)| {
+        let (at, half) = (i64::from(at.0), i64::from(half.0));
+        at - half < 0 || at + half > i64::from(size) << 16
+    })
 }
 
 /// The world lights of `list` that reach the view of a camera or target pass, in list order, culled as the light

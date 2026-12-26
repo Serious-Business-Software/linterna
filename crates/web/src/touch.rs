@@ -143,6 +143,39 @@ impl TouchQueue {
         }
     }
 
+    /// Lets go of every contact because the window changed under them. What is queued holds pixels of the old one: a
+    /// touch nobody was told of is forgotten, a whole tap too, and one that was told is canceled. A finger still on
+    /// the glass does nothing until it lands again.
+    pub fn let_go(&mut self) {
+        // Each contact by the first that is queued of it: one that starts there was never told.
+        let mut contacts: Vec<(ContactId, TouchPhase, [f32; 2])> = Vec::new();
+        let mut live = Vec::new();
+        self.capture.cancel(&mut live);
+        let queued = self.pending.drain(..).filter_map(|event| match event {
+            HostEvent::Device(event) => Some(event),
+            _ => None,
+        });
+        for event in queued.chain(live) {
+            if let DeviceEvent::Touch { id, phase, px } = event
+                && !contacts.iter().any(|(known, ..)| *known == id)
+            {
+                contacts.push((id, phase, px));
+            }
+        }
+        if let Some(pointer) = self.pointer.as_mut() {
+            pointer.let_go();
+            return;
+        }
+        let told = contacts.into_iter().filter(|c| c.1 != TouchPhase::Start);
+        self.pending.extend(told.map(|(id, _, px)| {
+            HostEvent::Device(DeviceEvent::Touch {
+                id,
+                phase: TouchPhase::Cancel,
+                px,
+            })
+        }));
+    }
+
     /// Moves the queued events into `out` and ends the current touch tick.
     pub fn drain(&mut self, out: &mut Vec<HostEvent>) {
         out.append(&mut self.pending);

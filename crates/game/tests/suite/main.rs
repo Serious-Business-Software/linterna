@@ -30,6 +30,8 @@ mod content_saves;
 mod content_sessions;
 #[path = "../core.rs"]
 mod core;
+#[path = "../crank_input.rs"]
+mod crank_input;
 #[path = "../default_font_has_the_ui_sizes.rs"]
 mod default_font_has_the_ui_sizes;
 #[path = "../draw_3d_api.rs"]
@@ -100,6 +102,10 @@ mod net_inputs;
 mod netplay_declaration;
 #[path = "../nineslice.rs"]
 mod nineslice;
+#[path = "../no_std.rs"]
+mod no_std;
+#[path = "../one_bit_look.rs"]
+mod one_bit_look;
 #[path = "../parallax.rs"]
 mod parallax;
 #[path = "../parallax_cover.rs"]
@@ -172,6 +178,8 @@ mod rumble_event;
 mod run_trace;
 #[path = "../safe_view.rs"]
 mod safe_view;
+#[path = "../save_drafts.rs"]
+mod save_drafts;
 #[path = "../save_files.rs"]
 mod save_files;
 #[path = "../save_launch.rs"]
@@ -186,6 +194,8 @@ mod save_slots;
 mod scene_transitions;
 #[path = "../screen_shake.rs"]
 mod screen_shake;
+#[path = "../screen_whole.rs"]
+mod screen_whole;
 #[path = "../screens_place_exactly.rs"]
 mod screens_place_exactly;
 #[path = "../serde_3d.rs"]
@@ -220,10 +230,16 @@ mod shell_settings;
 mod shell_signals;
 #[path = "../shell_title.rs"]
 mod shell_title;
+#[path = "../shell_watched_runs_report_nothing.rs"]
+mod shell_watched_runs_report_nothing;
 #[path = "../signal_book.rs"]
 mod signal_book;
 #[path = "../signals.rs"]
 mod signals;
+#[path = "../social.rs"]
+mod social;
+#[path = "../social_text.rs"]
+mod social_text;
 #[path = "../sprite_items.rs"]
 mod sprite_items;
 #[path = "../state_diff.rs"]
@@ -236,6 +252,8 @@ mod text_font;
 mod text_items;
 #[path = "../text_layout.rs"]
 mod text_layout;
+#[path = "../text_layout_room.rs"]
+mod text_layout_room;
 #[path = "../text_scaled_sizes.rs"]
 mod text_scaled_sizes;
 #[path = "../tick_ctx_seed.rs"]
@@ -250,6 +268,10 @@ mod time_scale_ticks;
 mod touch_adjust_api;
 #[path = "../touch_controls_layout.rs"]
 mod touch_controls_layout;
+#[path = "../touch_controls_strip.rs"]
+mod touch_controls_strip;
+#[path = "../touch_controls_window.rs"]
+mod touch_controls_window;
 #[path = "../touches.rs"]
 mod touches;
 #[path = "../transformed_items.rs"]
@@ -282,3 +304,5 @@ mod widget_ids_are_fixed_names;
 mod widget_tree_declares_structure;
 #[path = "../widget_values.rs"]
 mod widget_values;
+#[path = "../window_view.rs"]
+mod window_view;

@@ -1,12 +1,14 @@
 //! Content sets: the ordered packs a session runs with, and the manifest replays and saves record (contract rules 9
 //! to 12).
 
+use crate::once::{Cache, Once};
+use crate::prelude::*;
 use crate::{ContentError, Limits, LogicalPath, ModEntry, Pack};
+use alloc::sync::Arc;
+use core::any::Any;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::any::Any;
-use std::sync::{Arc, LazyLock, Mutex};
 
 /// The mod runtime identity: the host ABI version and the pinned interpreter (rules 12 and 23). The `mods` crate's
 /// `RUNTIME` must equal it.
@@ -32,8 +34,6 @@ pub struct ContentRef {
     pub hash: String,
 }
 
-type Cache = Mutex<Vec<Arc<dyn Any + Send + Sync>>>;
-
 struct Inner {
     packs: Vec<Pack>,
     cache: Cache,
@@ -45,8 +45,8 @@ pub struct ContentSet {
     inner: Arc<Inner>,
 }
 
-impl std::fmt::Debug for ContentSet {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ContentSet {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_tuple("ContentSet").field(&self.manifest()).finish()
     }
 }
@@ -60,19 +60,18 @@ impl Default for ContentSet {
 impl ContentSet {
     /// No packs: what every session without content runs with. A clone of one shared value, so it never allocates.
     pub fn empty() -> ContentSet {
-        static EMPTY: LazyLock<ContentSet> = LazyLock::new(|| ContentSet {
-            inner: Arc::new(Inner {
-                packs: Vec::new(),
-                cache: Mutex::new(Vec::new()),
-            }),
-        });
-        EMPTY.clone()
+        ContentSet::empty_ref().clone()
     }
 
     /// The shared empty set, by reference.
     pub fn empty_ref() -> &'static ContentSet {
-        static EMPTY: LazyLock<ContentSet> = LazyLock::new(ContentSet::empty);
-        &EMPTY
+        static EMPTY: Once<ContentSet> = Once::new();
+        EMPTY.get_or_init(|| ContentSet {
+            inner: Arc::new(Inner {
+                packs: Vec::new(),
+                cache: Cache::default(),
+            }),
+        })
     }
 
     /// Whether two sets are the same shared value.
@@ -123,7 +122,7 @@ impl ContentSet {
         Ok(ContentSet {
             inner: Arc::new(Inner {
                 packs,
-                cache: Mutex::new(Vec::new()),
+                cache: Cache::default(),
             }),
         })
     }
@@ -184,7 +183,7 @@ impl ContentSet {
             return Ok(None);
         };
         let bytes = pack.file(path).unwrap_or_default();
-        std::str::from_utf8(bytes)
+        core::str::from_utf8(bytes)
             .map(Some)
             .map_err(|e| ContentError::Parse {
                 pack: pack.id().to_string(),
@@ -224,12 +223,6 @@ impl ContentSet {
     /// A value of type `T` computed once from this set and shared by every clone (rule 11). `make` must be a pure
     /// function of the set.
     pub fn cached<T: Any + Send + Sync>(&self, make: impl FnOnce(&ContentSet) -> T) -> Arc<T> {
-        let mut cache = self.inner.cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(found) = cache.iter().find_map(|v| v.clone().downcast::<T>().ok()) {
-            return found;
-        }
-        let made = Arc::new(make(self));
-        cache.push(made.clone());
-        made
+        self.inner.cache.get_or(|| make(self))
     }
 }

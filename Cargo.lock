@@ -231,6 +231,7 @@ name = "android_native"
 version = "0.15.0"
 dependencies = [
  "jni",
+ "services",
  "winit",
 ]
 
@@ -348,6 +349,8 @@ dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "services",
+ "social",
  "store",
 ]
 
@@ -753,6 +756,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_playdate"
+version = "0.15.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "devtools",
+ "serde_json",
+]
+
+[[package]]
 name = "build_web"
 version = "0.15.0"
 dependencies = [
@@ -1005,6 +1018,7 @@ name = "content"
 version = "0.15.0"
 dependencies = [
  "miniz_oxide 0.8.9",
+ "once_cell",
  "proptest",
  "schemars",
  "serde",
@@ -1265,6 +1279,18 @@ name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+
+[[package]]
+name = "dropline"
+version = "0.15.0"
+dependencies = [
+ "anyhow",
+ "handheld",
+ "linterna",
+ "schemars",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "dunce"
@@ -1732,6 +1758,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "handheld"
+version = "0.15.0"
+dependencies = [
+ "fixed",
+ "game",
+ "render_mono",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2108,6 +2145,7 @@ dependencies = [
  "services",
  "skel",
  "skel3d",
+ "social",
  "store",
  "ui",
  "world",
@@ -2929,6 +2967,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "phone_speed"
+version = "0.15.0"
+dependencies = [
+ "anyhow",
+ "linterna",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "physics"
 version = "0.15.0"
 dependencies = [
@@ -3342,6 +3391,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "render_mono"
+version = "0.15.0"
+dependencies = [
+ "fixed",
+ "game",
+ "miniz_oxide 0.8.9",
+ "png",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3418,10 +3477,12 @@ dependencies = [
  "pollster",
  "pong",
  "render",
+ "render_mono",
  "serde",
  "serde_json",
  "services",
  "sim",
+ "social",
  "store",
  "thiserror 2.0.21",
  "tools",
@@ -3862,6 +3923,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "social"
+version = "0.15.0"
+dependencies = [
+ "game",
+ "serde",
+ "serde_json",
+ "services",
+ "sha2",
+ "social",
 ]
 
 [[package]]
@@ -4666,6 +4739,7 @@ dependencies = [
  "serde",
  "serde_json",
  "services",
+ "social",
  "store",
  "teatime",
  "ui",
@@ -5272,6 +5346,7 @@ dependencies = [
  "build_android",
  "build_apple",
  "build_linux",
+ "build_playdate",
  "build_web",
  "build_windows",
  "builders",

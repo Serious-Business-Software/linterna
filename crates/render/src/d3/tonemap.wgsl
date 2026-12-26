@@ -53,7 +53,8 @@ fn fs_main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let c = textureLoad(hdr_tex, ip, 0);
     let mode = view.mode.x;
     if (mode >= 1.5) { return vec4<f32>(tonemap_rgb(c.rgb, mode), c.a); }
-    let glow = glow_at(ip);
+    var glow = vec3<f32>(0.0);
+    if (view.mode.y < 0.5) { glow = glow_at(ip); }
     let here = tonemap_rgb(max(c.rgb, vec3<f32>(0.0)) + glow, mode);
     // Edge smoothing (FXAA): where brightness jumps, blend towards the neighbour across the edge.
     let e = vec2<i32>(1, 0);

@@ -12,6 +12,7 @@ pub mod compose;
 pub mod d3;
 pub mod from_sim;
 pub mod gpu;
+pub mod gpu_time;
 mod light;
 pub mod material;
 pub mod normals;

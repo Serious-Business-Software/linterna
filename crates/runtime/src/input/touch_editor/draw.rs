@@ -35,7 +35,8 @@ impl TouchEditor {
             right,
             bottom,
         } = self.view;
-        let half = [(right - left) / 2 + 1, (bottom - top) / 2 + 1];
+        // Twice as high as the view, which can end above the window's bottom edge.
+        let half = [(right - left) / 2 + 1, bottom - top];
         let middle = [(left + right) / 2, (top + bottom) / 2];
         pen.fill((middle, half), FillShape::Rect, SHADE);
         let controls = self.controls();

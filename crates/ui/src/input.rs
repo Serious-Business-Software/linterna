@@ -74,6 +74,8 @@ pub struct Resolver {
     repeat: nav::Repeat,
     /// Player one's buttons last tick.
     buttons: u16,
+    /// Player one's buttons the UI has taken, which the game does not get until each is let go.
+    taken: u16,
     touch: touch::Touch,
     /// The text field being edited.
     editing: Option<WidgetId>,
@@ -109,6 +111,7 @@ impl Resolver {
             mouse: pointer::Mouse::default(),
             repeat: nav::Repeat::default(),
             buttons: 0,
+            taken: 0,
             touch: touch::Touch::default(),
             editing: None,
             dropped: Vec::new(),
@@ -155,12 +158,29 @@ impl Resolver {
         }
         self.keys(tree, layout, env, inputs);
         if self.text(tree, view, text) {
+            self.taken = self.buttons;
             inputs.players[0] = PlayerInput::default();
         }
         present::keep_visible(&cx, view, self.focus(tree));
         inputs.ui = self.queue.pop_front();
         cx.cues.append(&mut self.dropped);
         cx.cues
+    }
+
+    /// One due tick with no widgets on the screen. What the player holds is kept track of, so the press that closed
+    /// the last menu does not reach the game, and the one that opens the next menu does nothing in it.
+    pub fn idle(&mut self, view: &mut UiView, pointer: UiPointer, inputs: &mut Inputs) {
+        self.follow(inputs);
+        self.mouse.idle(pointer.buttons);
+        if let Some(mouse) = inputs.mouse.as_mut() {
+            mouse.buttons &= !self.mouse.consumed();
+        }
+        self.touch = touch::Touch::default();
+        self.editing = None;
+        view.edit = None;
+        view.drag = None;
+        view.tooltip = None;
+        view.pressed = None;
     }
 
     /// The window lost focus: the queue, presses, drags, repeats and the tooltip are cleared.
@@ -176,10 +196,14 @@ impl Resolver {
         view.pressed = None;
     }
 
-    /// Agent sugar: the `Focus` a press of `dir` would record from the tree's focus on `layout` (Fixed rule 11),
-    /// or `None` when it would move nothing.
+    /// Agent sugar: what a press of `dir` would record from the tree's focus on `layout` (Fixed rule 11): another tab on a
+    /// focused tabs widget, else the `Focus` it moves to, or `None` when it would move nothing.
     pub fn navigate(tree: &UiTree, layout: &Layout, dir: UiDir) -> Option<UiAction> {
         let focus = tree.focus();
+        let tabs = focus.and_then(|id| Some((id, tree.get(id)?.value)));
+        if let Some(set) = tabs.and_then(|(id, now)| nav::turn(tree, id, now, dir)) {
+            return Some(set);
+        }
         nav::search(tree, layout, focus, dir)
             .filter(|&to| Some(to) != focus)
             .map(UiAction::Focus)

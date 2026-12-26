@@ -5,23 +5,25 @@
 use crate::chain::Chain;
 use crate::draw_list::camera_for_view_in;
 use crate::frame::{
-    Frame, build_frame_items_on_with, build_frame_on_with, screen_camera, screen_camera_in,
+    Frame, build_frame_items_on_with, build_frame_on_with, draw_order, screen_camera,
+    screen_camera_in,
 };
 use crate::gpu::Gpu;
-use crate::light::begin;
+use crate::gpu_time::GpuTimer;
+use crate::light::begin_timed;
 use crate::material::Materials;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
 use crate::plan::uniforms::{fx_to_f32, rgba_linear_premultiplied};
 use crate::plan::{
-    BackendKind, DeviceCaps, Owner, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
-    occluders, resolve_for, target_lists,
+    BackendKind, DeviceCaps, Owner, Pass, PlanWarning, WarnOnce, default_quality, frame_runs,
+    items, lights_in, occluders, resolve_for, target_lists,
 };
 use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
 use crate::scope::Made;
 use crate::shader::{ShaderError, ShaderSet, ShaderState};
 use crate::video::{VideoDraw, VideoSlots, video_slots};
-use game::render::{Filter, Quality, ShaderSource, TargetContent, TargetId};
+use game::render::{Detail, Filter, Quality, ShaderSource, TargetContent, TargetId};
 use game::{DrawList, Fx, Screen, ScreenSetup, WorldPos};
 pub use render_core::game_frame::{FrameReport, GameFrame};
 use wgpu::util::DeviceExt;
@@ -79,6 +81,10 @@ pub fn effect_format(caps: &DeviceCaps) -> wgpu::TextureFormat {
 pub struct Composer {
     format: wgpu::TextureFormat,
     quality: Quality,
+    /// The override it was made with.
+    #[cfg(feature = "d3")]
+    asked: Option<Quality>,
+    detail: Detail,
     caps: DeviceCaps,
     /// Draws legacy frames straight to the output, and everything else when the output is `OFFSCREEN_FORMAT`.
     renderer: SpriteRenderer,
@@ -112,6 +118,7 @@ pub struct Composer {
     safe: [f32; 4],
     /// The game's screen and the device's insets (`set_screen`).
     screen: ScreenSetup,
+    timer: Option<GpuTimer>,
 }
 
 impl Composer {
@@ -124,6 +131,8 @@ impl Composer {
         quality: Option<Quality>,
     ) -> Composer {
         let caps = device_caps(gpu);
+        #[cfg(feature = "d3")]
+        let asked = quality;
         let quality = quality.unwrap_or_else(|| default_quality(&caps, std::env::consts::OS));
         let device = &gpu.device;
         let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -162,6 +171,9 @@ impl Composer {
         let mut composer = Composer {
             format: output_format,
             quality,
+            #[cfg(feature = "d3")]
+            asked,
+            detail: Detail::Full,
             caps,
             renderer: SpriteRenderer::new(gpu, output_format),
             #[cfg(feature = "d3")]
@@ -183,6 +195,7 @@ impl Composer {
             unread: Vec::new(),
             safe: [0.0; 4],
             screen: ScreenSetup::default(),
+            timer: None,
         };
         composer.renderer.set_quality(quality);
         composer.chain.sync(gpu, &composer.shaders);
@@ -255,6 +268,21 @@ impl Composer {
         self.safe = safe;
     }
 
+    /// Times the GPU's work on each frame from now on, except legacy frames. Reads the times with
+    /// [`Composer::take_gpu_times`]. Does nothing on a device without timestamps (`gpu_time::features`).
+    pub fn time_frames(&mut self, gpu: &Gpu) {
+        self.timer = GpuTimer::new(gpu);
+    }
+
+    /// Moves the GPU times of the frames that have finished since the last call into `into`, oldest first, in
+    /// nanoseconds. False when this composer does not time frames.
+    pub fn take_gpu_times(&mut self, gpu: &Gpu, into: &mut Vec<u64>) -> bool {
+        if let Some(timer) = self.timer.as_mut() {
+            timer.take(gpu, into);
+        }
+        self.timer.is_some()
+    }
+
     #[cfg(feature = "d3")]
     pub fn d3(&self) -> &crate::d3::Renderer3d {
         &self.d3
@@ -295,6 +323,19 @@ impl Composer {
     /// What plan resolution knows about this composer's device.
     pub fn caps(&self) -> DeviceCaps {
         self.caps
+    }
+
+    /// How much of the 3D picture to draw from the next frame on. `Full` until this is called.
+    pub fn set_detail(&mut self, detail: Detail) {
+        self.detail = detail;
+        #[cfg(feature = "d3")]
+        {
+            self.d3.detail = detail;
+        }
+    }
+
+    pub fn detail(&self) -> Detail {
+        self.detail
     }
 
     /// The quality tier chosen when the composer was made.
@@ -363,6 +404,12 @@ impl Composer {
             let quality = frame.plan.quality_override().unwrap_or(self.quality);
             self.renderer.set_quality(quality);
             self.renderer.target_size = size;
+            if self.past_frame(gpu, output, size, frame, &camera) {
+                return FrameReport {
+                    legacy_path: true,
+                    ..FrameReport::default()
+                };
+            }
             let f = &self.frame;
             self.renderer
                 .draw_frame(gpu, encoder, output, &camera, f, clear);
@@ -385,11 +432,17 @@ impl Composer {
         let Some(scene) = self.scene.clone() else {
             return FrameReport::default();
         };
-        fill(gpu, &scene.view, clear);
+        if let Some(timer) = self.timer.as_mut() {
+            timer.begin(gpu);
+        }
+        let first = self.timer.as_ref().and_then(GpuTimer::first);
+        fill_timed(gpu, &scene.view, clear, first);
         #[cfg(feature = "d3")]
         if frame.has_3d() {
+            let asked = frame.plan.quality_override().or(self.asked);
+            let reduced = asked == Some(Quality::Reduced);
             self.d3
-                .render_game_frame(gpu, &scene.view, scene_size, frame);
+                .render_game_frame(gpu, &scene.view, scene_size, frame, reduced);
         }
         let mut current = scene.clone();
         let out_size = [i64::from(size[0]), i64::from(size[1]), 0, 0];
@@ -494,9 +547,14 @@ impl Composer {
                 }
                 Pass::Screen { rect } => {
                     let idx = items(&resolved, pass, frame.curr, &mut warnings);
-                    if !idx.is_empty() && rect[2] > 0 && rect[3] > 0 {
+                    let runs = self.runs(frame.curr, idx, size);
+                    for (past, idx) in runs {
+                        if idx.is_empty() || rect[2] == 0 || rect[3] == 0 {
+                            continue;
+                        }
                         let hud = current.size;
-                        let setup = self.screen.scaled(size, hud);
+                        let mut setup = self.screen.scaled(size, hud);
+                        setup.screen.bleed |= past;
                         let (screen, viewport) = screen_camera_in(&setup, hud);
                         let bleed = setup.screen.bleed.then_some([0, 0, hud[0], hud[1]]);
                         let areas = match bleed {
@@ -521,7 +579,8 @@ impl Composer {
                     let [r, g, b, a] = clear;
                     let (pipeline, bars) = (&self.upscale, wgpu::Color { r, g, b, a });
                     let place = [*rect, out_size];
-                    self.copy_into(gpu, &mut enc, pipeline, &out.view, &current, place, bars);
+                    let to = (&out.view, None);
+                    self.copy_into(gpu, &mut enc, pipeline, to, &current, place, bars);
                     gpu.queue.submit([enc.finish()]);
                     current = out;
                 }
@@ -545,7 +604,11 @@ impl Composer {
                 Pass::Output { .. } => {
                     let whole = [[0, 0, out_size[0], out_size[1]], out_size];
                     let black = wgpu::Color::BLACK;
-                    self.copy_into(gpu, encoder, &self.copy, output, &current, whole, black);
+                    let to = (output, self.timer.as_ref().and_then(GpuTimer::last));
+                    self.copy_into(gpu, encoder, &self.copy, to, &current, whole, black);
+                    if let Some(timer) = self.timer.as_mut() {
+                        timer.finish();
+                    }
                 }
             }
         }
@@ -606,6 +669,7 @@ impl Composer {
         let views: Vec<_> = drawn.iter().map(|(id, s, f)| (*id, &s.view, *f)).collect();
         r.set_quality(self.chain.quality);
         r.set_targets(gpu, &views);
+        r.set_video_sharp(game.videos.is_some_and(|v| v.sharp()));
         r.set_video_textures(gpu, &self.video.frames);
         r.shade = Some(shade);
         r.target_size = target.size;
@@ -624,6 +688,61 @@ impl Composer {
         self.frame = f;
     }
 
+    /// The runs `order` is drawn in on an output of `size` (`frame_runs`): one when the game's frame ends nowhere
+    /// that shows, because it bleeds or fills the output.
+    fn runs(&self, list: &DrawList, order: Vec<usize>, size: [u32; 2]) -> Vec<(bool, Vec<usize>)> {
+        let whole = self.screen.place(size).rect == [0, 0, size[0], size[1]];
+        if self.screen.screen.bleed || whole {
+            return vec![(false, order)];
+        }
+        frame_runs(list, order, self.screen.screen.size)
+    }
+
+    /// Draws a legacy frame whose touch controls leave the game's frame, each run submitted by itself because they
+    /// share the renderer's buffers. False, with nothing drawn, for any other frame.
+    fn past_frame(
+        &mut self,
+        gpu: &Gpu,
+        output: &wgpu::TextureView,
+        size: [u32; 2],
+        frame: &GameFrame,
+        camera: &Camera,
+    ) -> bool {
+        let list = frame.curr;
+        if !(0..list.items().len()).any(|i| list.is_past_frame(i)) {
+            return false;
+        }
+        let runs = self.runs(list, draw_order(list), size);
+        if runs.len() < 2 {
+            return false;
+        }
+        let whole = [0, 0, size[0], size[1]];
+        for (n, (past, idx)) in runs.into_iter().enumerate() {
+            let mut setup = self.screen;
+            setup.screen.bleed |= past;
+            let (screen, viewport) = screen_camera_in(&setup, size);
+            let (lists, cameras) = ([frame.prev, list], [camera, &screen]);
+            let f = &mut self.frame;
+            build_frame_items_on_with(lists, &idx, frame.alpha, cameras, frame.videos, f);
+            let undrawn = std::mem::take(&mut f.undrawn_text);
+            f.ambient = if n == 0 { frame.ambient } else { 255 };
+            f.ambient_scale = frame.plan.ambient_scale_mode();
+            f.light_height = fx_to_f32(frame.plan.light_height_fraction());
+            self.report_undrawn(&undrawn);
+            let clear = (n == 0).then(|| clear_color(frame.background));
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let (r, f) = (&mut self.renderer, &self.frame);
+            r.clip_frame = Some((
+                setup.place(size).rect,
+                setup.screen.size,
+                past.then_some(whole),
+            ));
+            r.draw_in(gpu, &mut enc, output, camera, f, clear, [whole, viewport]);
+            gpu.queue.submit([enc.finish()]);
+        }
+        true
+    }
+
     /// Records `source` drawn nearest into `rect` (`[x, y, w, h]`, which may reach past the edges) of `output`,
     /// a view of `size` (`[w, h, 0, 0]`), over `clear`. A rectangle of the source's own size at the origin
     /// is the copy into the window surface or the readback (Fixed rule 14).
@@ -633,7 +752,10 @@ impl Composer {
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         pipeline: &wgpu::RenderPipeline,
-        output: &wgpu::TextureView,
+        (output, times): (
+            &wgpu::TextureView,
+            Option<wgpu::RenderPassTimestampWrites<'_>>,
+        ),
         source: &Slot,
         [rect, size]: [[i64; 4]; 2],
         clear: wgpu::Color,
@@ -660,7 +782,8 @@ impl Composer {
                 },
             ],
         });
-        let mut pass = begin(encoder, output, wgpu::LoadOp::Clear(clear), "copy");
+        let load = wgpu::LoadOp::Clear(clear);
+        let mut pass = begin_timed(encoder, output, load, "copy", times);
         // Only the part of the rectangle inside the output draws.
         let [x0, y0] = [rect[0].clamp(0, size[0]), rect[1].clamp(0, size[1])];
         let [x1, y1] = [
@@ -739,9 +862,18 @@ fn same_chain(a: &Pass, b: &Pass) -> bool {
 
 /// Clears `view` to `c` (linear RGBA) and submits.
 pub(crate) fn fill(gpu: &Gpu, view: &wgpu::TextureView, c: [f64; 4]) {
+    fill_timed(gpu, view, c, None);
+}
+
+fn fill_timed(
+    gpu: &Gpu,
+    view: &wgpu::TextureView,
+    c: [f64; 4],
+    times: Option<wgpu::RenderPassTimestampWrites<'_>>,
+) {
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let [r, g, b, a] = c;
     let clear = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
-    drop(begin(&mut enc, view, clear, "clear"));
+    drop(begin_timed(&mut enc, view, clear, "clear", times));
     gpu.queue.submit([enc.finish()]);
 }

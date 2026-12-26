@@ -130,6 +130,11 @@ impl CanvasTouch {
         self.queue.borrow_mut().cancel();
     }
 
+    /// See [`TouchQueue::let_go`].
+    pub fn let_go(&self) {
+        self.queue.borrow_mut().let_go();
+    }
+
     pub fn is_live(&self, id: ContactId) -> bool {
         self.queue.borrow().is_live(id)
     }

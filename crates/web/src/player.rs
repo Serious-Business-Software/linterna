@@ -9,13 +9,14 @@ use crate::launch::{BrowserClock, WebProfile};
 use crate::progress::WebProgress;
 use crate::services::EntryServices;
 use crate::settings::LocalStorage;
-use crate::text::{FieldListeners, FieldQueue};
+use crate::text::{FieldFocus, FieldListeners, FieldQueue, FocusMove};
 use crate::touch::CanvasTouch;
 use crate::touch_controls::{Finger, PageTouchLayout, WebTouchControls};
 use audio::{AudioBackend, AudioPlayer};
 use game::d3::{DrawList3d, PointerMode3d};
 use game::platform::{InputKind, Platform, TouchMode};
 use game::progress::{DrawCtx, Record};
+use game::render::Detail;
 use game::touch_controls::{ADJUST_TOUCH, TouchControls};
 use game::{DrawList, Game};
 use render::plan::{listener_camera_in, pointer_camera};
@@ -33,6 +34,7 @@ use runtime::plans::Plans;
 use runtime::progress::ProgressKeeper;
 use runtime::runner_ui::{RunnerUi, merge_announcements};
 use runtime::toast::Toasts;
+use runtime::window::{WindowChange, WindowPlace};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -55,6 +57,7 @@ struct Status {
     checkpoint: Option<String>,
     ended: Option<crate::Ended>,
     sleeping: bool,
+    editing: bool,
     /// A moment's verdict while one plays (`"valid"` or `"invalid"`).
     verdict: Option<&'static str>,
 }
@@ -116,6 +119,7 @@ pub fn status() -> String {
             s.ended,
             s.sleeping,
         );
+        let base = crate::status_with_editing(&base, s.editing);
         crate::moment::status_with_moment(&base, crate::paused(), s.verdict)
     })
 }
@@ -136,6 +140,8 @@ pub fn start_moment(
 
 /// Shows the fallback message when the page has an element with this id.
 const FALLBACK_ID: &str = "fallback";
+/// Frames the page's insets are read again after a resize or a turn.
+const SETTLING: u8 = 60;
 
 fn show_fallback(message: &str) {
     web_sys::console::error_1(&message.into());
@@ -215,7 +221,9 @@ struct Player<G: Game> {
     motion: MotionSampler,
     /// The page's motion events: only for a game with `Game::MOTION` that is being played, not a moment.
     motion_sensor: Option<crate::motion::MotionSensor>,
-    _text: Option<FieldListeners>,
+    /// The page's text field, focused while the game edits text.
+    text: Option<FieldListeners>,
+    text_focus: FieldFocus,
     text_queue: FieldQueue,
     use_shell_bindings: bool,
     bindings_rev: u64,
@@ -256,13 +264,15 @@ struct Player<G: Game> {
     /// F6 rewind and branch, in development builds only (`rewind::AVAILABLE`, the `rewind` feature here).
     rewind: Option<runtime::rewind::Rewind<G>>,
     /// The page's safe-area insets in drawable pixels (left, top, right, bottom) and whether it is a phone, read
-    /// again after every resize (E5 rule 9).
+    /// again after a resize or a turn (E5 rule 9).
     insets: Option<([u32; 4], bool)>,
-    /// The drawable size and insets the game's screen was last placed for.
-    placed_for: Option<([u32; 2], [u32; 4])>,
-    /// The device as the game sees it, and the visible part of its screen.
+    /// How the screen was turned when they were read, and for how many more frames they are read again.
+    angle: Option<i32>,
+    settling: u8,
+    /// The window as the game's screen was last placed in it.
+    place: WindowPlace,
+    /// The device and its window as the game sees them.
     platform: Platform,
-    screen_view: Option<game::ScreenView>,
     /// The game's save slots in `localStorage`, for a game registered with saves (`GameEntry::with_saves`).
     saves: Option<crate::saves::PageSaves<G>>,
 }
@@ -364,34 +374,57 @@ impl<G: Game> Player<G> {
         }
     }
 
-    /// Places the game's screen in a drawable of `size` with the page's insets, when either changed: the composer,
-    /// the input, the touch controls and the UI take the setup, and the platform's safe area and the screen's view come
-    /// from it.
-    fn place_screen(&mut self, size: [u32; 2]) {
-        let (insets, phone) = *self.insets.get_or_insert_with(read_insets);
-        if self.placed_for == Some((size, insets)) {
-            return;
+    /// The page's insets and whether it is on a phone. They are read again for a while after a resize or a turn of the
+    /// screen, because a half turn resizes nothing and a browser may say the new ones some frames late.
+    fn page_insets(&mut self) -> ([u32; 4], bool) {
+        let angle = crate::motion::screen_angle();
+        if angle != self.angle {
+            (self.angle, self.settling) = (angle, SETTLING);
         }
-        let Some(g) = self.gfx.borrow_mut().as_mut().map(|g| {
-            let setup = game::ScreenSetup {
-                screen: G::SCREEN,
-                insets,
-                phone,
-            };
-            g.composer.set_screen(setup);
-            setup
-        }) else {
+        match self.insets {
+            Some(known) if self.settling == 0 => known,
+            _ => {
+                self.settling = self.settling.saturating_sub(1);
+                *self.insets.insert(read_insets())
+            }
+        }
+    }
+
+    /// Takes in the window as it is now: the only path for a resize, insets and a turn (resize and fold contract, rule
+    /// 4). The composer, the input, the touch controls and the UI get the game's screen as it is placed, the fingers
+    /// let go if it moved under them, and the state is drawn again without a tick. Call it before input is read.
+    fn follow_window(&mut self) {
+        let Some(size) = self.gfx.borrow().as_ref().map(|g| g.size) else {
             return;
         };
-        self.input.set_screen(g);
-        self.ui.set_screen(g);
+        let (insets, phone) = self.page_insets();
+        let setup = game::ScreenSetup {
+            screen: G::SCREEN,
+            insets,
+            phone,
+        };
+        let change = self.place.update(setup, size, None);
+        if change == WindowChange::None {
+            return;
+        }
+        if let Some(g) = self.gfx.borrow_mut().as_mut() {
+            g.composer.set_screen(setup);
+        }
+        self.input.set_screen(setup);
+        self.ui.set_viewport(size);
+        self.ui.set_screen(setup);
         self.controls.desk.set_viewport(size);
-        self.controls.desk.set_screen(g);
+        self.controls.desk.set_screen(setup);
         self.controls.on_device(phone, &mut self.platform);
-        let placed = g.place(size);
-        self.platform.safe_area = placed.safe;
-        self.screen_view = Some(placed.view);
-        self.placed_for = Some((size, insets));
+        self.platform.safe_area = self.place.safe_area();
+        if change == WindowChange::Moved {
+            if let Some(touch) = self.touch.as_ref() {
+                touch.let_go();
+            }
+            self.controls.let_go();
+            self.look_touch = None;
+            self.motion.drop_turning();
+        }
         self.redraw_in_place();
     }
 
@@ -424,7 +457,7 @@ impl<G: Game> Player<G> {
             self.progress.progress(),
             (
                 self.platform,
-                self.screen_view,
+                self.place.view(),
                 self.live.service_text(),
                 self.controls.desk.controls(),
             ),
@@ -487,6 +520,7 @@ impl<G: Game> Player<G> {
                 checkpoint: None,
                 ended: None,
                 sleeping,
+                editing: false,
                 verdict: self.moment.verdict(),
             }
         });
@@ -499,7 +533,7 @@ impl<G: Game> Player<G> {
             self.progress.progress(),
             (
                 self.platform,
-                self.screen_view,
+                self.place.view(),
                 self.live.service_text(),
                 self.controls.desk.controls(),
             ),
@@ -583,6 +617,43 @@ impl<G: Game> Player<G> {
         }
     }
 
+    /// Whether the canvas has the page's focus, or what stands in for it: the text field or the screen-reader mirror.
+    fn has_focus(&self) -> bool {
+        let in_field = self.text.as_ref().is_some_and(|text| text.is_focused());
+        self.focused || in_field || self.a11y.is_focused()
+    }
+
+    /// Moves the page's focus to the text field while the game edits text and back to the canvas after. The
+    /// screen-reader mirror has fields of its own.
+    fn follow_editing(&mut self) {
+        let editing = self.ui.host().editing();
+        STATUS.with(|s| s.borrow_mut().editing = editing);
+        let Some(text) = self.text.as_ref().filter(|_| !crate::screen_reader_on()) else {
+            return;
+        };
+        text.set_areas(self.ui.text_areas::<G>(self.live.session().state()));
+        match self.text_focus.step(text.focus_at(self.focused), editing) {
+            Some(FocusMove::ToField) => text.take_focus(),
+            Some(FocusMove::ToCanvas) => text.give_focus(),
+            Some(FocusMove::Submit) => {
+                for down in [true, false] {
+                    let enter = DeviceEvent::Key(runtime::input::KeyCode::Enter, down);
+                    self.host.device(enter);
+                }
+                text.give_focus();
+            }
+            Some(FocusMove::Leave) => {
+                self.background(true);
+                self.host.focus(false);
+            }
+            Some(FocusMove::Back) => {
+                self.background(false);
+                self.host.focus(true);
+            }
+            None => {}
+        }
+    }
+
     /// The page lost focus or was hidden (`true`), or is back (`false`): E4 rule 12's background.
     fn background(&mut self, away: bool) {
         if away {
@@ -639,9 +710,9 @@ impl<G: Game> Player<G> {
         BINDINGS.with(|b| {
             let slot = b.borrow();
             if slot.0 != self.bindings_rev {
-                let map =
-                    crate::live_bindings(&slot.1, self.use_shell_bindings).unwrap_or_else(|_| {
-                        crate::live_bindings(&ActionMap::default(), false)
+                let map = crate::game_live_bindings::<G>(&slot.1, self.use_shell_bindings)
+                    .unwrap_or_else(|_| {
+                        crate::game_live_bindings::<G>(&ActionMap::default(), false)
                             .expect("built-in bindings import")
                     });
                 self.input.set_map(map);
@@ -659,6 +730,9 @@ impl<G: Game> Player<G> {
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
         let wall_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        self.follow_window();
+        self.follow_editing();
+        let size = self.place.size().unwrap_or([1280, 720]);
         self.controls.desk.advance(wall_ns);
         let adjusting = self.controls.desk.holds_off();
         let suppress = self.dev.take_clear_keys() || scrubbing;
@@ -679,8 +753,6 @@ impl<G: Game> Player<G> {
                 gamepads.resync_pads();
             }
         }
-        let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
-        self.place_screen(size);
         // The touch controls' keys mean the player touched.
         if let Some(kind) = used.filter(|_| !clear_inputs) {
             let kind = if touched { InputKind::Touch } else { kind };
@@ -703,9 +775,7 @@ impl<G: Game> Player<G> {
         self.announcer
             .advance(u32::try_from(wall_ns / 1_000_000).unwrap_or(u32::MAX));
         self.caption_buf.advance(wall_ns);
-        let ns = if crate::runs(self.attended, self.focused || self.a11y.is_focused())
-            && !crate::paused()
-        {
+        let ns = if crate::runs(self.attended, self.has_focus()) && !crate::paused() {
             wall_ns
         } else {
             0
@@ -850,7 +920,7 @@ impl<G: Game> Player<G> {
             let touch = self.controls.desk.controls();
             let on = (
                 self.platform,
-                self.screen_view,
+                self.place.view(),
                 self.live.service_text(),
                 touch,
             );
@@ -936,10 +1006,7 @@ impl<G: Game> Player<G> {
                 for warning in self.ui.draw::<G>(state, &mut self.overlay) {
                     web_sys::console::warn_1(&format!("ui: {warning:?}").into());
                 }
-                let strings = self.ui.strings();
-                let word = |key: &str| strings.optional(key, &Default::default());
-                self.controls.desk.draw(&word, &mut self.overlay);
-                drop(strings);
+                self.ui.draw_touch(&self.controls.desk, &mut self.overlay);
                 let items = self.curr.items().len();
                 let stats = self.meter.stats(tick, self.live.session().hash(), items);
                 self.dev
@@ -985,6 +1052,8 @@ impl<G: Game> Player<G> {
             if let Some(videos) = videos.as_ref() {
                 frame = frame.with_videos(videos);
             }
+            g.composer
+                .set_detail(G::drawing(state).detail.level(Detail::Full));
             match g.present_game(&frame) {
                 // A frame of a page that is not running passes no time, so the meter does not count it.
                 Ok(_) if ns > 0 => {
@@ -1164,10 +1233,15 @@ impl<G: Game> ApplicationHandler for Player<G> {
                     g.resize([s.width, s.height]);
                 }
                 self.host.viewport([s.width, s.height]);
-                self.insets = None;
+                self.settling = SETTLING;
             }
             WindowEvent::RedrawRequested => self.frame(),
             WindowEvent::Occluded(hidden) => self.background(hidden),
+            // The text field took the focus, so the game still has it.
+            WindowEvent::Focused(false) if self.text.as_ref().is_some_and(|t| t.is_focused()) => {
+                self.focused = false;
+                self.dev.reset_modifiers();
+            }
             WindowEvent::Focused(focused) => {
                 self.background(!focused);
                 self.focused = focused;
@@ -1295,16 +1369,6 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 .device(DeviceEvent::RawMouseDelta([dx as f32, dy as f32]));
         }
     }
-}
-
-/// The optional DOM field that receives browser text and composition reports.
-const TEXT_FIELD_ID: &str = "linterna-text";
-
-fn text_field() -> Option<web_sys::HtmlInputElement> {
-    web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id(TEXT_FIELD_ID))
-        .and_then(|element| element.dyn_into::<web_sys::HtmlInputElement>().ok())
 }
 
 /// [`run`] for one game type, as a registered game keeps it.
@@ -1456,15 +1520,15 @@ fn run_with<G: Game + 'static>(
             checkpoint: None,
             ended: None,
             sleeping: G::tick_scale(session.state()) > 1,
+            editing: false,
             verdict: moment.verdict(),
         }
     });
     let (bindings_rev, map) = BINDINGS.with(|b| b.borrow().clone());
     let saves = saves.map(|hook| crate::saves::PageSaves::new(hook, &map));
-    let map = crate::live_bindings(&map, use_shell_bindings)?;
+    let map = crate::game_live_bindings::<G>(&map, use_shell_bindings)?;
     let text_queue: FieldQueue = Rc::new(RefCell::new(Vec::new()));
-    let text =
-        text_field().and_then(|field| FieldListeners::attach(&field, Rc::clone(&text_queue)).ok());
+    let text = FieldListeners::attach(&canvas, Rc::clone(&text_queue)).ok();
     let touch = CanvasTouch::attach(&canvas, G::TOUCH).ok();
     let audio = audio.map(|mut audio| {
         if let Some(settings) = G::audio_settings(session.state()) {
@@ -1533,7 +1597,8 @@ fn run_with<G: Game + 'static>(
         controls,
         motion: MotionSampler::default(),
         motion_sensor,
-        _text: text,
+        text,
+        text_focus: FieldFocus::default(),
         text_queue,
         use_shell_bindings,
         bindings_rev,
@@ -1565,9 +1630,10 @@ fn run_with<G: Game + 'static>(
         moment,
         rewind: runtime::rewind::AVAILABLE.then(runtime::rewind::Rewind::new),
         insets: None,
-        placed_for: None,
+        angle: None,
+        settling: SETTLING,
+        place: WindowPlace::default(),
         platform: Platform::default(),
-        screen_view: None,
         saves,
     };
     let el = EventLoop::new()?;
@@ -1592,11 +1658,11 @@ fn web_driver<G: Game>() -> Option<LaunchDriver<WebProfile<LocalStorage>, Browse
     Some(driver)
 }
 
-/// What a picture needs from the page: the platform, the visible part of the game's screen, and what the game's
+/// What a picture needs from the page: the platform, the window in the game's pixels, and what the game's
 /// services know, and where the touch controls are.
 type OnPage<'a> = (
     Platform,
-    Option<game::ScreenView>,
+    Option<game::WindowView>,
     Option<&'a dyn game::signal::ServiceText>,
     Option<TouchControls>,
 );
@@ -1605,14 +1671,15 @@ type OnPage<'a> = (
 fn draw<G: Game>(
     state: &G::State,
     record: &dyn Record,
-    (platform, screen, services, touch): OnPage,
+    (platform, window, services, touch): OnPage,
     tick: u32,
     out: &mut DrawList,
 ) {
     let ctx = DrawCtx {
         record,
         platform,
-        screen,
+        screen: window.map(|w| w.shown),
+        window,
         services,
         tick,
         touch,
@@ -1624,14 +1691,15 @@ fn draw<G: Game>(
 fn draw_3d<G: Game>(
     state: &G::State,
     record: &dyn Record,
-    (platform, screen, services, touch): OnPage,
+    (platform, window, services, touch): OnPage,
     tick: u32,
     out: &mut DrawList3d,
 ) {
     let ctx = DrawCtx {
         record,
         platform,
-        screen,
+        screen: window.map(|w| w.shown),
+        window,
         services,
         tick,
         touch,

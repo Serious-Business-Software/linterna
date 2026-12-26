@@ -1,7 +1,8 @@
 //! Atlas pages as pixels.
 
-use anyhow::ensure;
+use anyhow::{Context, ensure};
 use game::Atlas;
+use game::one_bit::BitPage;
 
 /// One decoded page: its size in pixels and its RGBA bytes (straight alpha).
 pub struct Page {
@@ -9,13 +10,18 @@ pub struct Page {
     pub rgba: Vec<u8>,
 }
 
-/// Decodes every page of `atlas`; pages must be 8-bit RGBA PNGs, as `cargo xtask assets` writes them.
+/// Decodes every page of `atlas`; pages must be as `cargo xtask assets` writes them: 8-bit RGBA PNGs or [`BitPage`]s.
 pub fn decode_pages(atlas: &Atlas) -> anyhow::Result<Vec<Page>> {
     atlas.pages.iter().map(|bytes| decode_page(bytes)).collect()
 }
 
-/// Decodes one page's PNG bytes, which must be 8-bit RGBA.
+/// Decodes one page's bytes: a PNG, which must be 8-bit RGBA, or a [`BitPage`].
 pub fn decode_page(bytes: &[u8]) -> anyhow::Result<Page> {
+    if BitPage::is(bytes) {
+        let page = BitPage::read(bytes).context("a one-bit atlas page is not all there")?;
+        let (size, rgba) = (page.size(), page.rgba());
+        return Ok(Page { size, rgba });
+    }
     let mut reader = png::Decoder::new(bytes).read_info()?;
     let mut rgba = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut rgba)?;

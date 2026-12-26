@@ -1,7 +1,8 @@
 //! `cargo xtask store <game>` (HS-15): writes `Products.storekit`, the file Xcode tests purchases with, into the
-//! game's Xcode project folders, and prints what is left to enter in App Store Connect. It creates nothing in any
+//! game's Xcode project folders, and prints what is left to enter in App Store Connect and Play Console. It creates nothing in any
 //! account. The products come from the game's own binary (`linterna::STORE_PRODUCTS_ENV`).
 
+use crate::android::application_id_from_metadata;
 use crate::apple_store::{self, STOREKIT_FILE};
 use crate::ios::{cargo_metadata, display_name, ios_bundle_identifier, package_entry};
 use anyhow::{Context, Result, bail, ensure};
@@ -141,28 +142,54 @@ pub fn checklist(identifier: &str, products: &[Sold]) -> String {
     text
 }
 
-/// The product list of `package`, asked of its binary.
-fn products_of(root: &Path, package: &str) -> Result<Vec<Sold>> {
-    let file = std::env::temp_dir().join(format!(
-        "linterna-store-{}-{package}.json",
-        std::process::id()
-    ));
+/// What is left to enter in Play Console for the app `application`.
+pub fn play_checklist(application: &str, products: &[Sold]) -> String {
+    let mut text = format!(
+        "In Play Console, for the app {application} (Monetize with Play > Products), enter these, with the product ids \
+         exactly as written, and activate each:\n"
+    );
+    for sold in products.iter().filter(|p| !p.retired) {
+        let kind = match sold.kind.as_str() {
+            // Google does not tell the two apart: the game says which one is used up.
+            "unlock" | "consumable" => "One-time product with one purchase option, Buy".to_string(),
+            _ => format!(
+                "Subscription with one auto-renewing base plan, {}",
+                period(sold).1
+            ),
+        };
+        // Writing into a String cannot fail.
+        let _ = writeln!(
+            text,
+            "  {} ({kind}): {:?}, {:?}",
+            sold.id, sold.title, sold.about
+        );
+    }
+    text.push_str(
+        "Play Console takes products only after a build with the billing library is on a track; internal testing is \
+         enough. Add your testers as license testers too, or they pay real money. Nothing was created in any account.\n",
+    );
+    text
+}
+
+/// A list of `package`'s, asked of its binary: with the variable `env` set to a file, the binary writes it there.
+pub(crate) fn list_of(root: &Path, package: &str, env: &str) -> Result<String> {
+    let file = std::env::temp_dir().join(format!("{env}-{}-{package}.json", std::process::id()));
     let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .current_dir(root)
         .args(["run", "--locked", "-p", package, "--bin", package])
-        .env(ENV, &file)
+        .env(env, &file)
         .env("LINTERNA_NO_DEVICES", "1")
         .status()
         .context("could not start cargo")?;
     ensure!(
         status.success(),
-        "{package} did not give its products ({status})"
+        "{package} did not give its list ({status})"
     );
     let text = fs::read_to_string(&file).with_context(|| {
-        format!("{package} wrote no product list; does it play with `linterna::Play::run`?")
+        format!("{package} wrote no list; does it play with `linterna::Play::run`?")
     })?;
     fs::remove_file(&file)?;
-    Ok(serde_json::from_str(&text)?)
+    Ok(text)
 }
 
 /// Writes the `.storekit` file into `ios/<Name>/`, and into `mac/<Name>/` if the game has one. Returns the files.
@@ -170,7 +197,7 @@ pub fn run(root: &Path, package: &str) -> Result<Vec<PathBuf>> {
     let metadata = cargo_metadata(root)?;
     let services = &package_entry(&metadata, package)?["metadata"]["linterna"]["services"];
     let sells = apple_store::sells(Some(services));
-    let products = products_of(root, package)?;
+    let products: Vec<Sold> = serde_json::from_str(&list_of(root, package, ENV)?)?;
     ensure!(
         !products.is_empty(),
         "{package} sells nothing: `Game::products` is empty"
@@ -199,5 +226,7 @@ pub fn run(root: &Path, package: &str) -> Result<Vec<PathBuf>> {
         "Now write the project again, so that its scheme uses the file: `cargo xtask ios {package} --xcode`."
     );
     print!("{}", checklist(&ios_bundle_identifier(package), &products));
+    let application = application_id_from_metadata(&metadata, package)?;
+    print!("\n{}", play_checklist(&application, &products));
     Ok(written)
 }

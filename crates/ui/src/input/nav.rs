@@ -3,7 +3,7 @@
 
 use super::Resolver;
 use crate::{Layout, UiEnv};
-use game::widget::{Role, UiTree};
+use game::widget::{Role, UiTree, Widget};
 use game::{Inputs, PlayerInput, UiAction, UiDir, WidgetId};
 
 /// Ticks a direction is held before it repeats, then ticks between repeats.
@@ -136,9 +136,41 @@ pub(crate) fn search(
     None
 }
 
+/// The tab a press of left or right picks on the tabs widget `focus`, whose value is `now`: `None` for any other widget
+/// or direction, past either end, and where the game set the direction's own target.
+pub(super) fn turn(tree: &UiTree, focus: WidgetId, now: i32, dir: UiDir) -> Option<UiAction> {
+    let step = match dir {
+        UiDir::Left => -1,
+        UiDir::Right => 1,
+        UiDir::Up | UiDir::Down => return None,
+    };
+    let own = |w: &&Widget| w.role == Role::Tabs && w.nav[dir as usize].is_none();
+    tree.get(focus).filter(own)?;
+    set_tab(tree, focus, now, step)
+}
+
+/// `Set` of the tab `step` on from `now`, when that is another tab.
+fn set_tab(tree: &UiTree, id: WidgetId, now: i32, step: i32) -> Option<UiAction> {
+    match tree.check(UiAction::Set(id, now + step)).ok()? {
+        UiAction::Set(_, v) if v != now => Some(UiAction::Set(id, v)),
+        _ => None,
+    }
+}
+
 impl Resolver {
+    /// Takes in player one's buttons and axes and keeps the buttons the UI has taken from `inputs`. Returns the
+    /// buttons that went down and the directions that fire.
+    pub(super) fn follow(&mut self, inputs: &mut Inputs) -> (u16, Vec<UiDir>) {
+        let p = &mut inputs.players[0];
+        let pressed = p.buttons & !self.buttons;
+        self.buttons = p.buttons;
+        self.taken &= p.buttons;
+        p.buttons &= !self.taken;
+        (pressed, self.repeat.fire(p.axis))
+    }
+
     /// Player one's directions, confirm, back and tab bits drive the UI when the tree captures navigation, and
-    /// are then cleared from the recorded input (Fixed rule 10).
+    /// are then cleared from the recorded input (Fixed rule 10), the buttons until they are let go.
     pub(super) fn keys(
         &mut self,
         tree: &UiTree,
@@ -146,16 +178,18 @@ impl Resolver {
         env: &UiEnv,
         inputs: &mut Inputs,
     ) {
-        let p = inputs.players[0];
-        let pressed = p.buttons & !self.buttons;
-        self.buttons = p.buttons;
-        let dirs = self.repeat.fire(p.axis);
+        let (pressed, dirs) = self.follow(inputs);
         if !tree.captures_navigation() || self.editing.is_some() {
             return;
         }
         let c = env.controls;
         let mut focus = self.focus(tree);
         for dir in dirs {
+            let tab = focus.and_then(|at| turn(tree, at, self.value(tree, at), dir));
+            if let Some(set) = tab {
+                self.push(set);
+                continue;
+            }
             let to = search(tree, layout, focus, dir);
             if let Some(to) = to.filter(|&to| Some(to) != focus) {
                 focus = Some(to);
@@ -179,9 +213,10 @@ impl Resolver {
             }
         }
         let used = c.confirm | c.back | c.next_tab | c.prev_tab;
+        self.taken |= self.buttons & used;
         inputs.players[0] = PlayerInput {
             axis: [0, 0],
-            buttons: p.buttons & !used,
+            buttons: self.buttons & !self.taken,
         };
     }
 
@@ -194,14 +229,15 @@ impl Resolver {
                     .is_some_and(|id| tree.check(UiAction::Focus(id)).is_ok())
         })?;
         let id = w.id?;
+        set_tab(tree, id, self.value(tree, id), step)
+    }
+
+    /// The value of the widget `id` after the queued actions.
+    fn value(&self, tree: &UiTree, id: WidgetId) -> i32 {
         let queued = self.queue.iter().rev().find_map(|a| match *a {
             UiAction::Set(to, v) if to == id => Some(v),
             _ => None,
         });
-        let now = queued.unwrap_or(w.value);
-        match tree.check(UiAction::Set(id, now + step)).ok()? {
-            UiAction::Set(_, v) if v != now => Some(UiAction::Set(id, v)),
-            _ => None,
-        }
+        queued.unwrap_or_else(|| tree.get(id).map_or(0, |w| w.value))
     }
 }

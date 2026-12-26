@@ -1,4 +1,5 @@
 use crate::{Service, Sheet};
+use game::progress::Report;
 use game::signal::{ASK, ServiceText, SignalBook};
 use game::{Event, Signal};
 use std::collections::VecDeque;
@@ -82,7 +83,8 @@ impl ServiceHost {
         self.now_ms
     }
 
-    /// Hands each request among a tick's events to the service it names. One that names no service is ignored.
+    /// Hands each request among a tick's events to the service it names, and each achievement and score to every
+    /// service. A request that names no service is ignored.
     pub fn events(&mut self, events: &[Event], now_ms: u64) {
         let now_ms = self.at(now_ms);
         for event in events {
@@ -90,6 +92,11 @@ impl ServiceHost {
                 && let Some(s) = self.services.iter_mut().find(|s| s.name() == service)
             {
                 s.handle(event, now_ms);
+            }
+            if let Some(report) = Report::from_event(event) {
+                self.services
+                    .iter_mut()
+                    .for_each(|s| s.report(report, now_ms));
             }
         }
     }

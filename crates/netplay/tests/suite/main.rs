@@ -10,6 +10,8 @@ mod control_roles;
 mod control_validate;
 #[path = "../counter_conformance.rs"]
 mod counter_conformance;
+#[path = "../crank_stays_local.rs"]
+mod crank_stays_local;
 #[path = "../desync_report.rs"]
 mod desync_report;
 #[path = "../event_positions_3d_rollback.rs"]

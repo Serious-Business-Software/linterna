@@ -508,6 +508,17 @@ pub(crate) fn begin<'a>(
     load: wgpu::LoadOp<wgpu::Color>,
     label: &str,
 ) -> wgpu::RenderPass<'a> {
+    begin_timed(encoder, view, load, label, None)
+}
+
+/// `begin` with the timestamps the pass writes.
+pub(crate) fn begin_timed<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+    label: &str,
+    timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+) -> wgpu::RenderPass<'a> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -519,6 +530,7 @@ pub(crate) fn begin<'a>(
                 store: wgpu::StoreOp::Store,
             },
         })],
+        timestamp_writes,
         ..Default::default()
     })
 }

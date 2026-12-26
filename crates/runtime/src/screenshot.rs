@@ -1,9 +1,11 @@
 //! Headless screenshots of any game: render a session's current state to an image or a PNG file with no window,
 //! through the composer the window draws with: the game's draw list and render plan (cameras, targets, post passes
 //! and materials, with its shaders), background and ambient light. Games reach it as `linterna::screenshot` from
-//! their own tests and examples; bug reports and `linterna game-capture` use it too.
+//! their own tests and examples; bug reports and `linterna game-capture` use it too. A game with `Game::ONE_BIT` is
+//! taken as its handheld shows it ([`crate::one_bit`]), whatever the device asked for.
 
 use crate::video::{VideoCache, VideoStore};
+use anyhow::Context;
 use game::Game;
 use game::platform::Platform;
 use game::render::Quality;
@@ -31,30 +33,54 @@ pub fn size_for(screen: game::Screen) -> [u32; 2] {
 fn capture_ctx(
     setup: game::ScreenSetup,
     size: [u32; 2],
+    fold: Option<([i32; 4], bool)>,
     platform: Platform,
     tick: u32,
 ) -> game::progress::DrawCtx<'static> {
+    let window = setup.window(size, fold);
     game::progress::DrawCtx {
         platform,
         screen: Some(setup.place(size).view),
+        window: Some(window),
         tick,
         ..game::progress::DrawCtx::plain()
+    }
+}
+
+/// What a game's captures need besides its state: `linterna::Play` fills it from its own settings, and `None` or a
+/// folder of clips turns into one.
+#[derive(Clone, Copy, Default)]
+pub struct Look<'a> {
+    /// Clips read before the default folders ([`Screenshots::video_dir`]).
+    pub videos: Option<&'a Path>,
+    /// The theme and strings of the game's widgets ([`Screenshots::set_ui`]).
+    pub ui: Option<&'a ui::Host>,
+}
+
+impl<'a> From<Option<&'a Path>> for Look<'a> {
+    fn from(videos: Option<&'a Path>) -> Look<'a> {
+        Look { videos, ui: None }
     }
 }
 
 /// A headless GPU kept open for any number of screenshots. Opening one takes a moment, so a test or example that
 /// takes several shots should keep one. It is rebuilt only when a game with its own shaders follows another game.
 pub struct Screenshots {
-    capturer: Capturer,
+    /// `None` until a game needs it: a one-bit picture is drawn without a GPU.
+    capturer: Option<Capturer>,
     quality: Option<Quality>,
     /// The game whose shaders the composer holds, or `None` for none.
     shaders_of: Option<&'static str>,
     /// The device's insets in drawable pixels (left, top, right, bottom) and whether it is a phone.
     device: ([u32; 4], bool),
+    /// The device's fold strip in drawable pixels and whether it is bent.
+    fold: Option<([i32; 4], bool)>,
     /// The videos folder `video_dir` set.
     videos_dir: Option<PathBuf>,
     /// The frame cache and the set it serves.
     videos: Option<(&'static VideoSet, VideoCache)>,
+    /// What draws the widgets, or `None` for the default theme and no strings.
+    ui: Option<ui::Host>,
 }
 
 impl Screenshots {
@@ -62,25 +88,30 @@ impl Screenshots {
     /// machine has none.
     pub fn new() -> anyhow::Result<Screenshots> {
         Ok(Screenshots {
-            capturer: Capturer::with_shaders(&[], None)?,
+            capturer: Some(Capturer::with_shaders(&[], None)?),
             quality: None,
             shaders_of: None,
             device: ([0; 4], false),
+            fold: None,
             videos_dir: None,
             videos: None,
+            ui: None,
         })
     }
 
-    /// Opens a headless GPU with `G`'s shaders already built, at a quality tier (`Full` when `None`), as a window
+    /// Opens a headless GPU (none for a one-bit game) with `G`'s shaders already built, at a quality tier (`Full` when `None`), as a window
     /// at that tier draws.
     pub fn for_game<G: Game>(quality: Option<Quality>) -> anyhow::Result<Screenshots> {
+        let gpu = || Capturer::with_shaders(G::shaders(), quality);
         Ok(Screenshots {
-            capturer: Capturer::with_shaders(G::shaders(), quality)?,
+            capturer: G::ONE_BIT.is_none().then(gpu).transpose()?,
             quality,
             shaders_of: (!G::shaders().is_empty()).then(std::any::type_name::<G>),
             device: ([0; 4], false),
+            fold: None,
             videos_dir: None,
             videos: None,
+            ui: None,
         })
     }
 
@@ -91,11 +122,35 @@ impl Screenshots {
         self.device = (insets, phone);
     }
 
+    /// Captures from now on as on a folding phone whose fold is `strip` (drawable pixels: left, top, right, bottom),
+    /// `bent` or lying flat, so `DrawCtx::window_view` has a fold. `None`, the default, is a screen that does not
+    /// fold. The strip must run right across the captured size, as on a phone.
+    pub fn set_fold(&mut self, fold: Option<([i32; 4], bool)>) {
+        self.fold = fold;
+    }
+
     /// Loads clips from `path` before the default videos folders (`LINTERNA_VIDEO_DIR`, the packaged `videos`
     /// folder, `videos/` in the current folder). Decoded frames are kept between captures of one game.
     pub fn video_dir(&mut self, path: impl Into<PathBuf>) {
         self.videos_dir = Some(path.into());
         self.videos = None;
+    }
+
+    /// Draws the game's widgets from now on with this host's theme, strings and settings, such as
+    /// `linterna::play::<MyGame>(config).ui_theme("ui-theme.json").ui_host()`. Without one a capture has the default theme
+    /// and no strings.
+    pub fn set_ui(&mut self, host: ui::Host) {
+        self.ui = Some(host);
+    }
+
+    /// Takes the clips folder and the widgets' look that `look` has.
+    pub(crate) fn dress(&mut self, look: Look<'_>) {
+        if let Some(videos) = look.videos {
+            self.video_dir(videos);
+        }
+        if let Some(ui) = look.ui {
+            self.set_ui(ui.for_captures());
+        }
     }
 
     /// The frame cache for `set`, kept while the set and the folder stay the same.
@@ -152,7 +207,13 @@ impl Screenshots {
         size: [u32; 2],
         platform: &Platform,
     ) -> anyhow::Result<RgbaImage> {
-        let ctx = capture_ctx(self.setup::<G>(), size, *platform, session.tick_index());
+        let ctx = capture_ctx(
+            self.setup::<G>(),
+            size,
+            self.fold,
+            *platform,
+            session.tick_index(),
+        );
         let draw = |state: &G::State, list: &mut game::DrawList| G::draw_with(state, &ctx, list);
         Ok(self.drawn_with(session, size, &ctx, draw)?.0)
     }
@@ -167,6 +228,7 @@ impl Screenshots {
         let ctx = capture_ctx(
             self.setup::<G>(),
             size,
+            self.fold,
             self.device_platform::<G>(size),
             session.tick_index(),
         );
@@ -186,23 +248,29 @@ impl Screenshots {
         ctx: &game::progress::DrawCtx<'_>,
         draw: impl FnOnce(&G::State, &mut game::DrawList),
     ) -> anyhow::Result<(RgbaImage, Option<String>)> {
+        if let Some(taken) = crate::one_bit::described_at(session, size) {
+            return Ok(taken);
+        }
         let game = std::any::type_name::<G>();
         let wanted = (!G::shaders().is_empty()).then_some(game);
-        if wanted != self.shaders_of {
-            self.capturer = Capturer::with_shaders(G::shaders(), self.quality)?;
+        if wanted != self.shaders_of || self.capturer.is_none() {
+            self.capturer = Some(Capturer::with_shaders(G::shaders(), self.quality)?);
             self.shaders_of = wanted;
         }
         let state = session.state();
         let (mut list, mut list_3d) = (game::DrawList::default(), game::d3::DrawList3d::new());
         draw(state, &mut list);
         G::draw_3d_with(state, ctx, &mut list_3d);
-        // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
-        ui::draw_capture_on(
-            &game::UiTree::of::<G>(state),
-            &G::view(state),
-            G::SCREEN,
-            &mut list,
-        );
+        // The widgets as every capture draws them: settled (UI contract, Fixed rule 18).
+        let (tree, view) = (game::UiTree::of::<G>(state), G::view(state));
+        let safe = self.setup::<G>().place(size).safe.into();
+        match &mut self.ui {
+            Some(host) => {
+                (host.env.screen, host.env.safe_area) = (G::SCREEN, safe);
+                host.draw_settled(&tree, &view, &mut list)
+            }
+            None => ui::draw_capture_in(&tree, &view, G::SCREEN, safe, &mut list),
+        };
         let mut plan = game::RenderPlan::default();
         G::render(state, &mut plan);
         let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
@@ -219,9 +287,11 @@ impl Screenshots {
             G::TICK_RATE,
         )
         .with_videos(&videos);
-        self.capturer.set_screen(self.setup::<G>());
-        let (image, report) = self.capturer.capture_frame(&frame, size)?;
-        let draws = self.capturer.composer().videos();
+        let setup = self.setup::<G>();
+        let capturer = self.capturer.as_mut().context("no GPU was opened")?;
+        capturer.set_screen(setup);
+        let (image, report) = capturer.capture_frame(&frame, size)?;
+        let draws = capturer.composer().videos();
         let mut described = (!plan.is_default()).then(|| describe_plan(&plan, &report));
         if draws.iter().any(|draw| draw.omitted.is_some()) {
             let mut text = describe_with(&list, G::videos(), draws);
@@ -247,5 +317,5 @@ impl Screenshots {
 /// Opens a headless GPU, draws `session`'s current state at `size` and writes it to `path` as a PNG. For more
 /// than one shot, keep a [`Screenshots`].
 pub fn save_png<G: Game>(session: &Session<G>, size: [u32; 2], path: &Path) -> anyhow::Result<()> {
-    Screenshots::new()?.save_png(session, size, path)
+    Screenshots::for_game::<G>(None)?.save_png(session, size, path)
 }

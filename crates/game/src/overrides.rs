@@ -1,6 +1,7 @@
 //! `--set <json-pointer>=<json>` overrides applied to a game config before it is validated.
 
-use std::fmt;
+use crate::prelude::*;
+use core::fmt;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum OverrideError {
@@ -31,7 +32,7 @@ impl fmt::Display for OverrideError {
     }
 }
 
-impl std::error::Error for OverrideError {}
+impl core::error::Error for OverrideError {}
 
 /// Replaces the value at each pointer. The first bad item stops the run, leaving earlier ones applied.
 pub fn apply_overrides(
@@ -67,7 +68,7 @@ pub fn apply_patches(config: &mut serde_json::Value, ops: &[String]) -> Result<(
             Some(b'+') => (true, &op[1..]),
             Some(b'-') => (false, &op[1..]),
             _ => {
-                apply_overrides(config, std::slice::from_ref(op))?;
+                apply_overrides(config, core::slice::from_ref(op))?;
                 continue;
             }
         };
