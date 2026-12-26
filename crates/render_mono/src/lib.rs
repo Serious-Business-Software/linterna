@@ -18,6 +18,7 @@ mod png;
 mod renderer;
 mod report;
 mod shape;
+mod sprite;
 
 pub use canvas::Work;
 pub use frame::Frame;

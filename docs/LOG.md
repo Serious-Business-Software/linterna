@@ -16016,3 +16016,14 @@ First failing test: `crates/render_mono/tests/images_are_read_small.rs` (does no
 Results: its 2 tests pass, over pages cut short, empty, missing and not pictures at all. The whole crate passes 24.
 
 Gate flags: none.
+
+### [PD-13] Sprites in black and white
+Plan: `render_mono` draws sprites and parts of them, at any size, mirrored, tinted, flashed, clipped and blended. Art of only black, white and clear pixels at its own size goes 32 pixels at a time. A grey sprite carries its pattern with it as it moves.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/sprites_in_black_and_white.rs` (its pictures differ on the parent, where sprites are not drawn).
+
+Results: its 6 tests pass. One compares the fast way with the slow way for 40 places, both ways round; one checks every pixel at 115 places; a golden page of sprites was looked at.
+
+Gate flags: none.
