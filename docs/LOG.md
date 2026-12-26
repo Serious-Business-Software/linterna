@@ -16137,3 +16137,14 @@ First failing test: `crates/handheld/tests/pad_and_pace.rs` (the crate does not 
 Results: its 9 tests pass, among them an hour of refreshes at four rates to within one tick, and a jittering clock.
 
 Gate flags: `--allow-new-member handheld`, `--allow-protected-edits crates/handheld/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-24] A pretend handheld
+Plan: `handheld::pretend::Pretend` is a device in memory for tests: buttons, a crank and a clock the test moves, files that can break half way, and a display put together from the rows it was given.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/pretend_device.rs` (does not compile on the parent: no `pretend`).
+
+Results: its 3 tests pass.
+
+Gate flags: none.

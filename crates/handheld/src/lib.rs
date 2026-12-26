@@ -12,5 +12,6 @@ extern crate alloc;
 pub mod device;
 pub mod pace;
 pub mod pad;
+pub mod pretend;
 
 pub use device::{Buttons, CrankReading, Device, Files, RowSpans, keys};
