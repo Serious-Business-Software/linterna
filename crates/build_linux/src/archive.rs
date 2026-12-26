@@ -34,12 +34,18 @@ pub fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-/// Writes a deterministic USTAR `.tar.gz` archive containing `entries` (sorted by normalized path) to `dest`.
-pub fn write_tar_gz(dest: &Path, entries: &[TarEntry]) -> Result<()> {
+/// Encodes `entries` (sorted by path) as a deterministic `.tar.gz` for a package manager: unlike an unpacking
+/// `tar`, `dpkg` makes no folder that the archive does not list, so each one comes before what is in it.
+pub fn encode_with_folders(entries: &[TarEntry]) -> Result<Vec<u8>> {
+    encode(entries, true)
+}
+
+fn encode(entries: &[TarEntry], folders: bool) -> Result<Vec<u8>> {
     let mut prepared: Vec<(String, &TarEntry)> = Vec::with_capacity(entries.len());
     let mut seen = BTreeSet::new();
     for entry in entries {
         let normalized = normalize_path(&entry.path)?;
+        let dedup_key = normalized.strip_prefix("./").unwrap_or(&normalized);
         ensure!(
             entry.mode <= 0o7777,
             "invalid Unix file mode {:#o} for {}",
@@ -47,7 +53,7 @@ pub fn write_tar_gz(dest: &Path, entries: &[TarEntry]) -> Result<()> {
             normalized
         );
         ensure!(
-            seen.insert(normalized.clone()),
+            seen.insert(dedup_key.to_string()),
             "duplicate archive entry path: {normalized}"
         );
         prepared.push((normalized, entry));
@@ -55,13 +61,24 @@ pub fn write_tar_gz(dest: &Path, entries: &[TarEntry]) -> Result<()> {
     prepared.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut tar = Vec::new();
+    let mut listed = BTreeSet::new();
     for (path, entry) in prepared {
-        write_ustar_entry(&mut tar, &path, &entry.bytes, entry.mode)?;
+        for (slash, _) in path.match_indices('/').filter(|_| folders) {
+            if listed.insert(path[..slash].to_string()) {
+                write_ustar_entry(&mut tar, &path[..slash], &[], 0o755, b'5')?;
+            }
+        }
+        write_ustar_entry(&mut tar, &path, &entry.bytes, entry.mode, b'0')?;
     }
     // Two 512-byte zero blocks terminate a USTAR archive.
     tar.resize(tar.len() + BLOCK_SIZE * 2, 0);
 
-    let gz = encode_gzip(&tar);
+    Ok(encode_gzip(&tar))
+}
+
+/// Writes a deterministic USTAR `.tar.gz` archive containing `entries` (sorted by normalized path) to `dest`.
+pub fn write_tar_gz(dest: &Path, entries: &[TarEntry]) -> Result<()> {
+    let gz = encode(entries, false)?;
     if let Some(parent) = dest.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -78,11 +95,12 @@ fn normalize_path(raw: &str) -> Result<String> {
         "archive entry path must not contain NUL bytes"
     );
     let normalized = raw.replace('\\', "/");
+    let rest = normalized.strip_prefix("./").unwrap_or(&normalized);
     ensure!(
-        !normalized.starts_with('/') && !normalized.ends_with('/'),
+        !rest.is_empty() && !rest.starts_with('/') && !rest.ends_with('/'),
         "archive entry path must be relative without leading or trailing slash: {normalized}"
     );
-    for part in normalized.split('/') {
+    for part in rest.split('/') {
         ensure!(
             !part.is_empty() && part != "." && part != "..",
             "archive entry path has invalid component {part:?}: {normalized}"
@@ -113,7 +131,13 @@ fn split_ustar_path(path: &str) -> Result<(&str, &str)> {
     bail!("archive path exceeds USTAR limits (155-byte prefix + 100-byte name): {path}");
 }
 
-fn write_ustar_entry(tar: &mut Vec<u8>, path: &str, bytes: &[u8], mode: u32) -> Result<()> {
+fn write_ustar_entry(
+    tar: &mut Vec<u8>,
+    path: &str,
+    bytes: &[u8],
+    mode: u32,
+    kind: u8,
+) -> Result<()> {
     let size = u64::try_from(bytes.len()).context("archive entry size overflow")?;
     ensure!(
         size <= MAX_TAR_SIZE,
@@ -123,13 +147,17 @@ fn write_ustar_entry(tar: &mut Vec<u8>, path: &str, bytes: &[u8], mode: u32) -> 
 
     let mut header = [0u8; BLOCK_SIZE];
     header[..name.len()].copy_from_slice(name.as_bytes());
+    // A folder's name ends in a slash by custom. Its kind says the same where there is no room.
+    if kind == b'5' && name.len() < MAX_NAME_LEN {
+        header[name.len()] = b'/';
+    }
     write_octal(&mut header[100..108], u64::from(mode), 7);
     write_octal(&mut header[108..116], 0, 7);
     write_octal(&mut header[116..124], 0, 7);
     write_octal(&mut header[124..136], size, 11);
     write_octal(&mut header[136..148], 0, 11);
     header[148..156].fill(b' ');
-    header[156] = b'0';
+    header[156] = kind;
     header[257..263].copy_from_slice(b"ustar\0");
     header[263..265].copy_from_slice(b"00");
     write_octal(&mut header[329..337], 0, 7);

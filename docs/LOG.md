@@ -16604,3 +16604,14 @@ First failing test: `crates/store_http/tests/checkout.rs` (does not compile on t
 Results: all tests of `store_http` passed, `store::conformance::check` among them, over HTTP against a small server on this machine; clippy is clean. Not tested: the browser really opening (macOS `open`, `xdg-open`, `rundll32`), a real server and a real payment provider.
 
 Gate flags: none.
+
+### [PP-L1] A Debian package dpkg can unpack
+Plan: `build_linux::deb` writes a `.deb` in Rust alone: the program under `/usr/lib`, a small starter in `/usr/bin`, the menu entry, the icon and the videos. In pull request 18 the archive inside listed only files, and `dpkg` makes no folder it is not told about, so nothing could be installed. Now every folder is listed before what is in it, as `0755` and owned by root. The portable `.tar.gz` is as it was. The `steam_appid.txt` of pull request 18 is gone (see PP-L2).
+
+Hypothesis: none.
+
+First failing test: `crates/build_linux/tests/deb.rs` (does not compile on the parent: no `deb`). `every_folder_is_listed_before_what_is_in_it` is the one for this fault.
+
+Results: all tests of `build_linux` passed; clippy is clean. The Mac's `ar` and `tar` list and unpack a package, folders first. Not tested: `dpkg` itself, which this machine does not have.
+
+Gate flags: none.

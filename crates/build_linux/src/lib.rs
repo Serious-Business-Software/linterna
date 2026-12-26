@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod archive;
+pub mod deb;
 pub mod sysroot;
 mod tools;
 
