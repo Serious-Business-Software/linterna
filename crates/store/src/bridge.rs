@@ -4,29 +4,7 @@
 use crate::{Listing, StoreAnswer, StoreBackend, StoreRequest, TransactionId};
 use game::purchases::Outcome;
 use serde::{Deserialize, Serialize};
-
-/// A channel to the platform code. Neither method may block.
-pub trait Link: Send {
-    /// Names the store, such as `app-store`.
-    fn name(&self) -> &'static str;
-    fn send(&mut self, message: String);
-    /// The next message the platform code sent.
-    fn receive(&mut self) -> Option<String>;
-}
-
-impl Link for Box<dyn Link> {
-    fn name(&self) -> &'static str {
-        (**self).name()
-    }
-
-    fn send(&mut self, message: String) {
-        (**self).send(message);
-    }
-
-    fn receive(&mut self) -> Option<String> {
-        (**self).receive()
-    }
-}
+pub use services::Link;
 
 /// A [`StoreBackend`] that talks to platform code over a [`Link`].
 pub struct BridgeStore<L>(L);

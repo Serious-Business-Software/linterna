@@ -9,9 +9,14 @@
 
 pub mod conformance;
 mod host;
+mod link;
+mod retry;
 
 pub use host::ServiceHost;
+pub use link::Link;
+pub use retry::Retry;
 
+use game::progress::Report;
 use game::{Event, Signal};
 
 /// A question a service puts over the game, for one that has no screen of its own, such as the pretend store. The
@@ -34,6 +39,12 @@ pub trait Service: Send {
     /// A request the game made on the tick that just ran. `now_ms` is the time in milliseconds since 1970, which
     /// never goes back while the game runs.
     fn handle(&mut self, event: &Event, now_ms: u64);
+
+    /// An achievement or a score the game reported on the tick that just ran. Every service hears each one, whatever
+    /// its name; the device's own record keeps them too.
+    fn report(&mut self, report: Report, now_ms: u64) {
+        let _ = (report, now_ms);
+    }
 
     /// The next answer, or `None` when there is nothing to say now. A service that keeps a status
     /// (`SignalKind::status`) says it as 0 first, then its other state, then the status it has reached; and it says

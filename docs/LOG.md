@@ -15631,3 +15631,14 @@ Hypothesis: none.
 Results: read against Apple's Xcode 27.1 headers and Apple's and Google's current documentation on 2026-12-25, and reviewed by fresh adversarial reviewers (the contract's review notes say what they found).
 
 Gate flags: `--no-test-reason "contract only, no code"`.
+
+### [GS-2] Services hear achievements and scores
+Plan: move `Link` (the line-by-line channel to Swift or Kotlin) and `Retry` from `store` to `services`, so the social service can use them; `store::bridge::Link` stays as a re-export. Add `Service::report`, which does nothing by default, and have `ServiceHost::events` call it for each achievement and score a tick reports.
+
+Hypothesis: none.
+
+First failing test: `crates/services/tests/reports.rs` (it does not compile on the parent, E0407: `Service` has no `report`).
+
+Results: `cargo test -p services -p store` passed, with 1 new test. Clippy is clean on `services`, `store` and `apple_services`.
+
+Gate flags: none.
