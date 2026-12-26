@@ -15796,3 +15796,14 @@ First failing test: `crates/store/tests/play_catalog.rs` (does not compile on th
 Results: all tests of `store` passed; clippy is clean on it and on `apple_services`.
 
 Gate flags: none.
+
+### [GS-17] Google Play in the Android project
+Plan: a game with `services = ["store"]` gets, in its Android project, `com.android.billingclient:billing:9.2.1`, `LinternaStore.kt`, which speaks `store::bridge` with a catalog, and three hooks in `MainActivity`: messages go to the file and back, and it hears when the activity comes to the front and when it ends. The file keeps the contract's rules for Google Play: a pending or suspended purchase is never given, an error never removes an unlock, a purchase is acknowledged or consumed only when the Rust side says it is recorded, its name says which of the two, "not owned" counts only after a fresh list, a change of subscription names the old one, and a suspended subscription opens Google's page. A file is taken away when its service is.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_store.rs` (does not compile on the parent: no `android_services`).
+
+Results: the Android tests of `devtools` (11) passed and clippy is clean. The Android and iOS projects of a game with no services, written by this version and by the one before the Game Center step, are the same byte for byte. Not tested: the Kotlin was not compiled and no purchase was made, since the Android libraries, Gradle and a Kotlin compiler are not on this Mac and Play Console holds no app for it.
+
+Gate flags: none.
