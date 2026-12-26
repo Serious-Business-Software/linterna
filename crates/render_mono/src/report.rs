@@ -1,0 +1,45 @@
+//! What a frame could not draw, by name, so nothing goes missing in silence.
+
+/// Something a one-bit picture leaves out or draws plainly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An item this renderer has no way to draw.
+    Item,
+    /// A light, or something that casts a shadow in one.
+    Light,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 2] = [Kind::Item, Kind::Light];
+
+    /// What a person is told.
+    pub fn message(self) -> &'static str {
+        match self {
+            Kind::Item => "an item that a one-bit picture cannot show was left out",
+            Kind::Light => "lights and shadows are left out of a one-bit picture",
+        }
+    }
+}
+
+/// How many of each [`Kind`] the last frame had.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    counts: [u32; Kind::ALL.len()],
+}
+
+impl Report {
+    /// The kinds the frame had, with how many.
+    pub fn found(&self) -> impl Iterator<Item = (Kind, u32)> + '_ {
+        let all = Kind::ALL.into_iter().zip(self.counts);
+        all.filter(|(_, count)| *count > 0)
+    }
+
+    pub fn count(&self, kind: Kind) -> u32 {
+        self.counts[kind as usize]
+    }
+
+    /// Adds one, also for what a host leaves out before the renderer sees it.
+    pub fn add(&mut self, kind: Kind) {
+        self.counts[kind as usize] += 1;
+    }
+}

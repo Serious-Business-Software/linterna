@@ -15983,3 +15983,14 @@ First failing test: `crates/render_mono/tests/frame_and_tone.rs` (the crate does
 Results: its 4 tests pass; it also checks with `--no-default-features`.
 
 Gate flags: `--allow-new-member render_mono`, `--allow-protected-edits crates/render_mono/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-10] Boxes in black and white
+Plan: `render_mono` places boxes in the world and on the screen, in order, with clips, alpha and blends. The camera is brought to a whole pixel first and every edge is then rounded on its own, so neighbours never gap or overlap and a box keeps its size as things move. The patterns of the ground stay on the ground. What a picture leaves out is counted by kind.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/blocks_land_on_pixels.rs` (does not compile on the parent: no `Kind`).
+
+Results: its 10 tests pass, one of them over 240 cameras and views.
+
+Gate flags: none.
