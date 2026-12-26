@@ -15370,3 +15370,14 @@ First failing test: `crates/game/tests/touch_controls_strip.rs` (both tests fail
 Results: `cargo test` passed for game, runtime and web (1,526 tests, 2 of them new), and clippy is clean. On the iOS 27.1 iPhone Duo simulator the `samples` app ran through closed, open and bent, on its side and upright, in one process, and showed the fold and the safe part each time. The `starter` app's stick worked in three of four tries after opening and once after closing; the miss followed a touch the simulator tool had refused for want of a screen size, and it did not come back. A finger held through a fold left nothing pressed, and the moment it let go was not seen. The black picture came from `simctl io screenshot` of the display that is off: the app of `2becd8a1` draws correctly on the display that is on. The runtime runs only the iPhone Duo, so no ordinary iPhone was looked at, and nothing ran on a device.
 
 Gate flags: `--allow-protected-edits crates/game/tests/touch_controls_window.rs`.
+
+### [RD-12] Widgets at `Place::safe` keep clear of what the device covers
+Plan: `UiEnv::safe_area` was there from the UI contract, and no host ever set it, so `Place::safe` was the same as `Place::screen` on every device. `RunnerUi`, which the phone, desktop and browser hosts share, now sets it from where the screen is placed, each time the window or its size changes, and `Screenshots` lays widgets out the same way. Layout and hit testing belong to the host and a widget action is recorded by id, so nothing of it reaches a tick or a hash. Captions use the same area. `UiFeed` keeps the screen's place when the window loses focus. It fell back to a plain landscape screen, which would drop the safe area until the next resize, and which already sent touches in portrait and custom screens to the wrong spot. The phone sample's row of buttons is narrower, so it fits beside the strip of a closed iPhone Duo. In a landscape game on an ordinary iPhone, a widget at the bottom of the safe area now sits above the home indicator, about 38 pixels of the 720 higher.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/widgets_safe_area.rs` (it does not compile on the parent, E0599: `RunnerUi` has no `set_viewport`); `crates/samples/tests/phone_widgets.rs` fails its assertion there.
+
+Results: `cargo test` passed for ui, runtime, web, samples, agent, linterna and teatime (1,485 tests, 3 of them new), and clippy is clean. On the iOS 27.1 iPhone Duo simulator the buttons and scores of `samples` and the dialog of `teatime` were clear of the strip, at either end of the phone, went back to the whole width when it was opened, and a tap landed on the button drawn there. An ordinary iPhone was looked at in a capture only.
+
+Gate flags: none.

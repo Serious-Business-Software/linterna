@@ -256,8 +256,20 @@ pub fn draw_capture_on(
     screen: game::Screen,
     out: &mut DrawList,
 ) -> Vec<UiWarning> {
+    draw_capture_in(tree, view, screen, crate::Insets::default(), out)
+}
+
+/// `draw_capture_on` as on a device that covers `safe_area` of the screen's sides.
+pub fn draw_capture_in(
+    tree: &UiTree,
+    view: &View,
+    screen: game::Screen,
+    safe_area: crate::Insets,
+    out: &mut DrawList,
+) -> Vec<UiWarning> {
     let env = UiEnv {
         screen,
+        safe_area,
         ..UiEnv::headless()
     };
     let strings = Strings::new(None, &env.locale);

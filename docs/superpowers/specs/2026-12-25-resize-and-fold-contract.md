@@ -124,7 +124,7 @@ fn window_view<G: Game>(&self) -> WindowView   // falls back to `screen`, then t
 2. Set `Screen::LANDSCAPE.bleed(true)` and place the HUD from `ctx.window_view::<Self>().safe` in `draw_with`.
 3. Look at `window_view().shown.is_upright()` to lay the HUD out in two ways, and at `fold` to put a map or a score on one half.
 
-What a player taps must stay in the frame, because widgets are laid out in the tick, which does not know the window.
+What a player taps must stay in the frame, because widgets are laid out on the game's screen. The host lays them out, outside the tick, and gives them `UiEnv::safe_area` from where it places the screen, so a panel at `Place::safe` keeps clear of the part of the frame that the device covers: the camera strip of a closed iPhone Duo on its side, and the home indicator of a phone on its side, which puts a widget at the bottom of a landscape game about 38 of the 720 pixels higher on an ordinary iPhone. `Place::screen` keeps the whole frame. A widget action is recorded by the widget's id, so a replay does not depend on it. Captions are placed the same way, and `Screenshots::set_device` captures it.
 
 ## The black screen
 
@@ -147,6 +147,7 @@ Each is one gated commit of at most 300 changed source lines, with a test that f
 | RD-9 | The stick and Action measured from the bottom of the safe part |
 | RD-10 | The `phone` sample shows the window, the safe part and the fold; the documentation |
 | RD-11 | The stick and Action keep clear of the camera strip; what the simulator showed |
+| RD-12 | Widgets at `Place::safe` keep clear of what the device covers |
 
 RD-3 only wires a runner that needs a window, so it declares that no test can fail before it.
 

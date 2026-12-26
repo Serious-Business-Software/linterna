@@ -20,7 +20,7 @@ fn tick(state: &mut TacticsState, inputs: &Inputs, ctx: &mut TickCtx) {
 
 fn ui(state: &TacticsState, ui: &mut UiTree) {
     ui.begin(&state.ui);
-    // A panel in the safe area's top left corner, clear of notches.
+    // A panel in the safe area's top left corner, clear of cameras and the home indicator.
     ui.screen(PANEL, Place::safe(Anchor::TopLeft).offset(16, 16), |n| {
         n.column(|n| {
             n.label(unit.name).class("heading");

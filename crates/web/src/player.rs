@@ -406,6 +406,7 @@ impl<G: Game> Player<G> {
             g.composer.set_screen(setup);
         }
         self.input.set_screen(setup);
+        self.ui.set_viewport(size);
         self.ui.set_screen(setup);
         self.controls.desk.set_viewport(size);
         self.controls.desk.set_screen(setup);

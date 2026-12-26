@@ -218,10 +218,11 @@ impl Screenshots {
         draw(state, &mut list);
         G::draw_3d_with(state, ctx, &mut list_3d);
         // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
-        ui::draw_capture_on(
+        ui::draw_capture_in(
             &game::UiTree::of::<G>(state),
             &G::view(state),
             G::SCREEN,
+            self.setup::<G>().place(size).safe.into(),
             &mut list,
         );
         let mut plan = game::RenderPlan::default();

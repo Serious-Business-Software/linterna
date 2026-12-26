@@ -1416,6 +1416,7 @@ impl<G: Game> GameRunner<G> {
         self.input.set_screen(setup);
         self.touch.set_viewport(size);
         self.touch.set_screen(setup);
+        self.ui.set_viewport(size);
         self.ui.set_screen(setup);
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         if let Some(tools) = self.tools.as_mut() {

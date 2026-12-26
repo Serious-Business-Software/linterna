@@ -149,10 +149,17 @@ impl RunnerUi {
             .dispatch_a11y(&tree, &G::view(state), target, action, &mut self.tab_focus)
     }
 
-    /// Lays out on `setup`'s screen and maps pointers through its frame from now on (E5 rules 7 and 12).
+    /// The drawable's size in pixels, for a host that places the screen before it reads a frame's events.
+    pub fn set_viewport(&mut self, viewport: [u32; 2]) {
+        self.feed.set_viewport(viewport);
+    }
+
+    /// Lays out on `setup`'s screen, clear of what the device covers, and maps pointers through its frame from now on
+    /// (E5 rules 7 and 12).
     pub fn set_screen(&mut self, setup: game::ScreenSetup) {
         self.feed.set_screen(setup);
         self.host.env.screen = setup.screen;
+        self.host.env.safe_area = self.feed.safe_area();
     }
 
     pub fn host(&self) -> &ui::Host {
@@ -168,6 +175,7 @@ impl RunnerUi {
         self.pointer_suppressed = false;
         self.feed.set_viewport(viewport);
         self.feed.ingest(events, self.host.editing());
+        self.host.env.safe_area = self.feed.safe_area();
         if self.feed.take_blur() {
             self.host.blur();
         }

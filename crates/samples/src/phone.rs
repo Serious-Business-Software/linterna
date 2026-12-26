@@ -313,19 +313,19 @@ impl Game for Phone {
                 n.label("Upright is down 0, -64, 0").class("small");
             });
         });
-        let buttons = Place::safe(Anchor::Bottom).offset(0, -16);
+        let buttons = Place::safe(Anchor::Bottom).offset(0, -4);
         ui.screen(WidgetId::of("phone.buttons", 0), buttons, |n| {
             n.grid(5, |n| {
                 let mut big = |id, label: &'static str| {
                     let height = Size::Px(Screen::LANDSCAPE.points(44));
-                    n.button(id, label).width(Size::Px(232)).height(height);
+                    n.button(id, label).width(Size::Px(212)).height(height);
                 };
                 for (i, (_, label)) in HAPTICS.into_iter().enumerate() {
                     big(haptic_button(i), label);
                 }
                 big(CENTER, "Centre");
             })
-            .gap(10);
+            .gap(8);
         });
     }
 }
