@@ -445,12 +445,13 @@ fn is_aseprite(path: &str) -> bool {
 
 /// Whether the crate at `dir` depends on the `linterna` facade (a `linterna` key in its `Cargo.toml`).
 pub fn uses_facade(dir: &Path) -> bool {
+    depends_on(dir, "linterna")
+}
+
+fn depends_on(dir: &Path, name: &str) -> bool {
     std::fs::read_to_string(dir.join("Cargo.toml")).is_ok_and(|toml| {
-        toml.lines().any(|line| {
-            line.split('=')
-                .next()
-                .is_some_and(|key| key.trim() == "linterna")
-        })
+        toml.lines()
+            .any(|line| line.split('=').next().is_some_and(|key| key.trim() == name))
     })
 }
 
@@ -575,7 +576,10 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
         skeletons,
         videos: probe_videos(dir, &manifest.videos)?,
         models: pack_models(dir, &manifest.models)?,
-        engine: if uses_facade(dir) {
+        // A game for a handheld may have the facade too, for its window, but builds without it.
+        engine: if depends_on(dir, "handheld") {
+            "handheld::game"
+        } else if uses_facade(dir) {
             "linterna::game"
         } else {
             "game"

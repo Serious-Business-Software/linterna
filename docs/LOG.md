@@ -16203,3 +16203,14 @@ First failing test: `crates/handheld/tests/sound_bank.rs` (does not compile on t
 Results: its 4 tests pass, one of them hearing a sound on the device exactly where the button was pressed.
 
 Gate flags: `--allow-protected-edits crates/handheld/Cargo.toml`. The line is the `std` feature, which gains a dependency.
+
+### [PD-30] One line for a handheld game
+Plan: `handheld::prelude` has what a one-bit game uses, under the names it has in `linterna::prelude`, and `cargo xtask assets` writes a sprite table that imports through `handheld` for a crate that depends on it, so such a game builds without the facade and the standard library.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/assets_handheld.rs` (fails on the parent: the table imports through `linterna`) and `crates/handheld/tests/prelude.rs` (does not compile there).
+
+Results: both pass, with the other asset tests.
+
+Gate flags: none.

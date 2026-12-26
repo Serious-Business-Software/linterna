@@ -9,9 +9,12 @@
 
 extern crate alloc;
 
+pub use {fixed, game, render_mono};
+
 pub mod device;
 pub mod pace;
 pub mod pad;
+pub mod prelude;
 pub mod pretend;
 mod runner;
 pub mod sound;
