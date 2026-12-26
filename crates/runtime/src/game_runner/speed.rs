@@ -70,7 +70,9 @@ impl<G: Game> GameRunner<G> {
                 engine: game::repro::ENGINE_VERSION.into(),
                 adapter: g.gpu.adapter_summary(),
                 pixels: g.size,
-                screen_hz: hz.map(|mhz| (mhz + 500) / 1000),
+                screen_hz: hz
+                    .map(|mhz| (mhz + 500) / 1000)
+                    .or(self.limits.fastest_hz()),
                 optimized: !cfg!(debug_assertions),
             };
         }

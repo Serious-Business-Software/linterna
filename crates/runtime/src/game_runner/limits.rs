@@ -3,7 +3,7 @@
 
 use super::{GameRunner, nanos_since};
 use crate::drawing::{Forced, Governor};
-use crate::pacer::{Pacer, pace};
+use crate::pacer::{Pacer, PhoneScreen, ScreenWatch, Told, pace};
 use crate::power::{PowerState, PowerWatch, device};
 use game::Game;
 use std::time::Duration;
@@ -17,8 +17,10 @@ pub(super) struct Limits {
     pacer: Pacer,
     /// The start of the pacer's time.
     started: Instant,
-    /// The frames a second a phone draws now.
+    /// The frames a second a phone draws now, and what the window was last told.
     hz: u32,
+    told: Told,
+    screen: ScreenWatch,
     /// When the app left the screen. The wall clock, since others stop while a phone sleeps.
     left: Option<SystemTime>,
 }
@@ -26,11 +28,13 @@ pub(super) struct Limits {
 /// Phones and tablets draw at a rate the engine picks; everything else at its screen's.
 const PHONE: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
-/// The rate the screen shows when left alone, where the system says; the fastest it can show; and whether there is a
-/// link to it (`pacer::pace`).
-fn screen() -> (Option<u32>, u32, bool) {
+/// What the phone's screen does now.
+fn phone_screen() -> PhoneScreen {
+    #[cfg(target_os = "android")]
+    return PhoneScreen::from_rates(android_native::screen::refresh());
     // An iPhone app shows no more than 60 unless its Info.plist asks.
-    (cfg!(target_os = "ios").then_some(60), 60, false)
+    #[cfg(not(target_os = "android"))]
+    PhoneScreen::from_rates(cfg!(target_os = "ios").then_some((60, 60)))
 }
 
 impl Limits {
@@ -42,6 +46,8 @@ impl Limits {
             pacer: Pacer::default(),
             started: Instant::now(),
             hz: 60,
+            told: Told::default(),
+            screen: ScreenWatch::new(phone_screen()),
             left: None,
         };
         limits.governor.advance(limits.power.state(), 0);
@@ -57,12 +63,20 @@ impl Limits {
         PHONE.then_some(self.hz)
     }
 
+    /// The phone's fastest rate, where the system says; `None` elsewhere.
+    pub(super) fn fastest_hz(&self) -> Option<u32> {
+        let screen = self.screen.screen();
+        screen.now_hz.map(|_| screen.fastest_hz)
+    }
+
     pub(super) fn left_screen(&mut self) {
         self.left = Some(SystemTime::now());
     }
 
     pub(super) fn came_back(&mut self) {
         self.pacer.restart(nanos_since(self.started));
+        // Android gives the app a new window, which has not been told.
+        self.told.new_window();
         let Some(left) = self.left.take() else {
             return;
         };
@@ -100,12 +114,21 @@ impl<G: Game> GameRunner<G> {
         limits.governor.advance(state, elapsed_ns);
         let drawing = G::drawing(self.live.session().state());
         if PHONE {
-            let (screen_hz, fastest_hz, link) = screen();
-            limits.hz = limits.forced.hz(drawing, &limits.governor, fastest_hz);
+            let screen = limits.screen.advance(elapsed_ns, phone_screen);
+            let forced = limits.forced;
+            limits.hz = forced.hz(drawing, &limits.governor, screen.fastest_hz);
             let now = nanos_since(limits.started);
-            limits.pacer.set(pace(limits.hz, screen_hz, link), now);
+            limits
+                .pacer
+                .set(pace(limits.hz, screen.now_hz, screen.link), now);
         }
         if let Some(g) = self.gfx.as_mut() {
+            #[cfg(target_os = "android")]
+            if limits.told.tell(limits.hz) {
+                let heard = android_native::screen::ask_rate(&g.window, limits.hz);
+                let line = format!("asked for {} frames a second: {heard}", limits.hz);
+                android_native::app::log_info(&line);
+            }
             g.composer
                 .set_detail(limits.forced.detail(drawing, &limits.governor));
         }

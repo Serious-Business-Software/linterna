@@ -31,6 +31,75 @@ pub fn pace(hz: u32, screen_hz: Option<u32>, link: bool) -> Pace {
     }
 }
 
+/// What a phone's screen does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhoneScreen {
+    /// The rate it shows now, where the system says.
+    pub now_hz: Option<u32>,
+    pub fastest_hz: u32,
+    /// Whether there is a link to it.
+    pub link: bool,
+}
+
+impl PhoneScreen {
+    /// A screen with no link that says its rate now and its fastest, or says nothing and is taken to stop at 60.
+    pub fn from_rates(rates: Option<(u32, u32)>) -> PhoneScreen {
+        let (now_hz, fastest_hz) = rates.unzip();
+        PhoneScreen {
+            now_hz,
+            fastest_hz: fastest_hz.unwrap_or(60),
+            link: false,
+        }
+    }
+}
+
+/// How often the screen is asked: the system changes its rate by itself.
+const SCREEN_EVERY_NS: u64 = SECOND;
+
+/// The phone's screen, asked for once a second.
+#[derive(Clone, Debug)]
+pub struct ScreenWatch {
+    screen: PhoneScreen,
+    since_ns: u64,
+}
+
+impl ScreenWatch {
+    pub fn new(screen: PhoneScreen) -> ScreenWatch {
+        let since_ns = 0;
+        ScreenWatch { screen, since_ns }
+    }
+
+    pub fn screen(&self) -> PhoneScreen {
+        self.screen
+    }
+
+    /// Counts a frame's time and gives the screen, asked for with `read` when a second has passed.
+    pub fn advance(&mut self, elapsed_ns: u64, read: impl FnOnce() -> PhoneScreen) -> PhoneScreen {
+        self.since_ns = self.since_ns.saturating_add(elapsed_ns);
+        if self.since_ns >= SCREEN_EVERY_NS {
+            self.since_ns = 0;
+            self.screen = read();
+        }
+        self.screen
+    }
+}
+
+/// The rate a window was told it is drawn at. Android wants to hear it once, not every frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Told(Option<u32>);
+
+impl Told {
+    /// Whether to tell the window `hz` now.
+    pub fn tell(&mut self, hz: u32) -> bool {
+        self.0.replace(hz) != Some(hz)
+    }
+
+    /// The next window has not been told anything.
+    pub fn new_window(&mut self) {
+        self.0 = None;
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Pacer {
     pace: Pace,

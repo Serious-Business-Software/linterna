@@ -15491,3 +15491,14 @@ First failing test: `crates/runtime/tests/pacer.rs` (`runtime::pacer` does not e
 Results: `cargo test -p runtime --test pacer --test drawing_governor` passed 15 tests; `linterna` with `d3` passes clippy for both phones. Not run on a phone.
 
 Gate flags: none.
+
+### [PS-11] The rate of an Android screen
+Plan: `android_native::screen` reads the display's refresh rate and the fastest of its modes, and tells the window the rate it is drawn at with `ANativeWindow_setFrameRate`, found at run time because it came with Android 11 and the engine supports Android 8. The runner asks for the rate once a second, paces frames by the clock while the screen is faster than the game, and tells the window again when the rate changes or Android gives it a new window. Which rate, when to ask and when to tell are pure, in `runtime::pacer`.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/screen_rate.rs` (`PhoneScreen` does not exist on the parent).
+
+Results: `cargo test -p runtime --test screen_rate --test pacer` passed 8 tests; `android_native` and `linterna` with `d3` pass clippy for `aarch64-linux-android`. Not run on an Android phone or emulator: there is none here.
+
+Gate flags: none.
