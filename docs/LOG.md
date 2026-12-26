@@ -16291,3 +16291,14 @@ First failing test: `xtask/tests/assets_one_bit_pages.rs` (fails on the parent: 
 Results: it passes. The tour's pictures differ in at most 10 pixels, all of them in the glint of a jellyfish that swims to the left, whose pattern is now mirrored with it. I looked at them and took the four new numbers in `crates/dropline/tests/pictures.rs`. The floor of the sea is the same to the pixel.
 
 Gate flags: `--allow-protected-edits crates/dropline/tests/pictures.rs`, for those four numbers.
+
+### [PD-38] The default font needs no unpacking
+Plan: `cargo xtask fonts` also writes the atlas as ink or no ink, a bit a pixel, and `render_mono` draws the engine's own letters from it where it is in the program. Its PNG took a small processor 50 million instructions, most of the first frame of a game. A game's own fonts are read from their PNG as before.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/the_default_font_needs_no_unpacking.rs` (fails on the parent: the letters take 90,368 bytes of memory). It draws every letter at the eight packed sizes and two others from the bits and from the PNG and compares them.
+
+Results: it passes. `text_in_black_and_white.rs` measured the memory of the default font, which is now 0, and measures the same letters as a game's own font instead. `fonts_committed.rs` counted two files for a font, now three.
+
+Gate flags: `--allow-protected-edits crates/render_mono/tests/text_in_black_and_white.rs xtask/tests/fonts_committed.rs`.

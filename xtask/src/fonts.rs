@@ -184,6 +184,19 @@ pub fn atlas_png(font: &PackedFont) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The atlas as ink or no ink, as `game::text::DEFAULT_FONT_BITS` describes it.
+pub fn atlas_bits(font: &PackedFont) -> Vec<u8> {
+    let wide = (font.width as usize).div_ceil(32) * 4;
+    let mut out = vec![0; wide * font.height as usize];
+    for (i, coverage) in font.coverage.iter().enumerate() {
+        let (y, x) = (i / font.width as usize, i % font.width as usize);
+        if *coverage >= 128 {
+            out[y * wide + x / 8] |= 1 << (7 - x % 8);
+        }
+    }
+    out
+}
+
 /// The metrics table as JSON, one glyph per line:
 /// `[codepoint, advance_q16, left, top, width, height, atlas_x, atlas_y]`.
 pub fn metrics_json(font: &PackedFont) -> String {
@@ -219,8 +232,8 @@ pub fn metrics_json(font: &PackedFont) -> String {
 /// Where the engine declares its fonts, relative to the repository root.
 pub const MANIFEST: &str = "assets/fonts/fonts.json";
 
-/// One font declared in the manifest. Paths are relative to the repository root; `out` gets `.png` (the atlas)
-/// and `.json` (the metrics) appended. `chars` defaults to [`default_chars`].
+/// One font declared in the manifest. Paths are relative to the repository root; `out` gets `.png` (the atlas),
+/// `.bits` (the same as ink or no ink) and `.json` (the metrics) appended. `chars` defaults to [`default_chars`].
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FontEntry {
@@ -246,8 +259,8 @@ pub fn load_manifest(repo: &Path) -> Result<Vec<FontEntry>> {
         .collect())
 }
 
-/// Packs one manifest entry, returning the atlas PNG and the metrics JSON.
-pub fn pack_entry(repo: &Path, entry: &FontEntry) -> Result<(Vec<u8>, String)> {
+/// Packs one manifest entry.
+fn pack_font(repo: &Path, entry: &FontEntry) -> Result<PackedFont> {
     let ttf = std::fs::read(repo.join(&entry.ttf))
         .with_context(|| format!("reading {}", entry.ttf.display()))?;
     let spec = FontSpec {
@@ -260,7 +273,12 @@ pub fn pack_entry(repo: &Path, entry: &FontEntry) -> Result<(Vec<u8>, String)> {
             .map_or_else(default_chars, |c| c.chars().collect()),
         replacement: entry.replacement,
     };
-    let font = pack(&spec)?;
+    pack(&spec)
+}
+
+/// Packs one manifest entry, returning the atlas PNG and the metrics JSON.
+pub fn pack_entry(repo: &Path, entry: &FontEntry) -> Result<(Vec<u8>, String)> {
+    let font = pack_font(repo, entry)?;
     Ok((atlas_png(&font)?, metrics_json(&font)))
 }
 
@@ -268,15 +286,16 @@ pub fn pack_entry(repo: &Path, entry: &FontEntry) -> Result<(Vec<u8>, String)> {
 fn outputs(repo: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>> {
     let mut out = Vec::new();
     for entry in load_manifest(repo)? {
-        let (png, json) = pack_entry(repo, &entry)?;
+        let font = pack_font(repo, &entry)?;
         let base = entry.out.as_os_str().to_owned();
         let with = |ext: &str| {
             let mut p = base.clone();
             p.push(ext);
             PathBuf::from(p)
         };
-        out.push((with(".png"), png));
-        out.push((with(".json"), json.into_bytes()));
+        out.push((with(".png"), atlas_png(&font)?));
+        out.push((with(".bits"), atlas_bits(&font)));
+        out.push((with(".json"), metrics_json(&font).into_bytes()));
     }
     Ok(out)
 }

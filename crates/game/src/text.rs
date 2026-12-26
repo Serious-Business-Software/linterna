@@ -18,6 +18,9 @@ pub use layout::{Align, LayoutRoom, Line, PlacedGlyph, TextLayout, layout, layou
 pub const DEFAULT_FONT_JSON: &str = include_str!("../fonts/default.json");
 /// The default font's glyph atlas: an 8-bit grayscale PNG of coverage.
 pub const DEFAULT_FONT_ATLAS: &[u8] = include_bytes!("../fonts/default.png");
+/// The same atlas as ink or no ink, which a one-bit renderer draws from without unpacking anything: rows from the top, a
+/// bit a pixel, set from half its coverage up, the leftmost in the top bit of a byte, each row padded to 32 pixels.
+pub const DEFAULT_FONT_BITS: &[u8] = include_bytes!("../fonts/default.bits");
 
 /// One glyph at one size. `left` and `top` place the bitmap's top-left corner relative to the pen on the baseline
 /// (`top` counts up from the baseline); `atlas` is that corner in the atlas. A glyph with no pixels (a space) has

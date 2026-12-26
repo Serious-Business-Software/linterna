@@ -1,19 +1,29 @@
 //! Rectangles of pixels at one bit each, read 32 at a time from any place.
 
-use alloc::{vec, vec::Vec};
+use alloc::borrow::Cow;
+use alloc::vec;
 
 pub(crate) struct Plane {
     size: [i32; 2],
-    /// Rows of whole words, the leftmost pixel in the top bit.
-    words: Vec<u32>,
+    /// Rows of whole words, the leftmost pixel in the top bit of the first byte.
+    rows: Cow<'static, [u8]>,
 }
 
 impl Plane {
     /// A plane with no pixel set.
     pub fn new(size: [i32; 2]) -> Plane {
-        let count = (size[0] as usize).div_ceil(32) * size[1] as usize;
-        let words = vec![0; count];
-        Plane { size, words }
+        let rows = Cow::Owned(vec![0; Plane::bytes(size)]);
+        Plane { size, rows }
+    }
+
+    /// A plane in the program, which stays there, or `None` when the bytes are not as many as its size says.
+    pub fn of(size: [i32; 2], rows: &'static [u8]) -> Option<Plane> {
+        let rows = Cow::Borrowed(rows);
+        (rows.len() == Plane::bytes(size)).then_some(Plane { size, rows })
+    }
+
+    fn bytes(size: [i32; 2]) -> usize {
+        (size[0] as usize).div_ceil(32) * 4 * size[1] as usize
     }
 
     fn wide(&self) -> i32 {
@@ -22,8 +32,8 @@ impl Plane {
 
     /// Sets a pixel inside the plane.
     pub fn set(&mut self, x: i32, y: i32) {
-        let at = y * self.wide() + x / 32;
-        self.words[at as usize] |= 1 << (31 - x % 32);
+        let at = y * self.wide() * 4 + x / 8;
+        self.rows.to_mut()[at as usize] |= 1 << (7 - x % 8);
     }
 
     /// Whether a pixel is set; `false` outside.
@@ -36,15 +46,15 @@ impl Plane {
         if !(0..self.size[1]).contains(&y) {
             return 0;
         }
+        let wide = self.wide();
         let word = |n: i32| {
-            let inside = (0..self.wide()).contains(&n);
-            if inside {
-                self.words[(y * self.wide() + n) as usize]
-            } else {
-                0
-            }
+            let inside = (0..wide).contains(&n);
+            let at = (y * wide + n) as usize * 4;
+            let word = self.rows.get(at..).filter(|_| inside);
+            word.and_then(|word| word.first_chunk())
+                .map_or(0, |word| u32::from_be_bytes(*word))
         };
-        let (n, off) = (x.div_euclid(32), x.rem_euclid(32) as u32);
+        let (n, off) = (x >> 5, (x & 31) as u32);
         let next = if off == 0 {
             0
         } else {
@@ -53,9 +63,12 @@ impl Plane {
         word(n) << off | next
     }
 
-    /// Bytes of pixels.
+    /// Bytes of working memory.
     pub fn memory(&self) -> usize {
-        self.words.len() * 4
+        match &self.rows {
+            Cow::Owned(rows) => rows.len(),
+            Cow::Borrowed(_) => 0,
+        }
     }
 }
 

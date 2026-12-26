@@ -7,7 +7,7 @@ use crate::plane::{Plane, near};
 use crate::png;
 use alloc::collections::BTreeMap;
 use fixed::{Fx, WorldPos};
-use game::text::{Align, FontAsset, FontId, LayoutRoom};
+use game::text::{Align, DEFAULT_FONT, DEFAULT_FONT_BITS, FontAsset, FontId, LayoutRoom};
 use game::{BlendMode, Rgba, TextEffect};
 
 /// A text item, whichever kind it is.
@@ -36,6 +36,11 @@ impl Fonts {
         for asset in font.assets() {
             self.atlases.entry(key(asset)).or_insert_with(|| {
                 let [w, h] = asset.font().atlas_size.map(|v| v as i32);
+                if core::ptr::eq(asset, &DEFAULT_FONT)
+                    && let Some(plane) = Plane::of([w, h], DEFAULT_FONT_BITS)
+                {
+                    return Some(plane);
+                }
                 let mut plane = Plane::new([w, h]);
                 let size = png::rows(asset.atlas, |y, row, bytes| {
                     for (x, pixel) in (0..w).zip(row.chunks_exact(bytes)) {
