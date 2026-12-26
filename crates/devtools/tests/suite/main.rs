@@ -26,6 +26,8 @@ mod dragonbones_import_review_r2;
 mod dragonbones_import_skins;
 #[path = "../ios_camera_text.rs"]
 mod ios_camera_text;
+#[path = "../ios_game_center.rs"]
+mod ios_game_center;
 #[path = "../ios_motion_text.rs"]
 mod ios_motion_text;
 #[path = "../ios_store_downgrade.rs"]

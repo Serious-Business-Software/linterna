@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result};
 use builders::{GameInfo, Release};
+use devtools::apple_social::{self, GameCenter};
 use devtools::apple_store::{self, StoreParts};
 use devtools::ios::ios_bundle_identifier;
 use std::fs;
@@ -39,7 +40,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.games
         NSHighResolutionCapable: true
-    settings:
+{FRIENDS}    settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: {ID}
         PRODUCT_NAME: {NAME}
@@ -121,8 +122,14 @@ const ENTITLEMENTS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 ";
 
 /// Writes the project for `game` into `dir`, everything but what XcodeGen makes from it. The entitlements are written
-/// once and then the game's own. `sells` adds the store's framework.
-pub fn write(game: &GameInfo, release: &Release, dir: &Path, sells: bool) -> Result<()> {
+/// once and then the game's own. `sells` adds the App Store to the project, and `game_center` Game Center.
+pub fn write(
+    game: &GameInfo,
+    release: &Release,
+    dir: &Path,
+    sells: bool,
+    game_center: Option<&GameCenter>,
+) -> Result<()> {
     let (sources, assets) = if dir.join("Assets.xcassets").is_dir() {
         (
             "    sources:\n      - path: Assets.xcassets\n",
@@ -136,7 +143,14 @@ pub fn write(game: &GameInfo, release: &Release, dir: &Path, sells: bool) -> Res
         .context("the project must be inside the repository")?;
     let up = vec![".."; inside.components().count()].join("/");
     let identifier = ios_bundle_identifier(&game.package);
-    let store = StoreParts::new(sells, dir, "macOS", "13.0", &identifier);
+    let store = StoreParts::new(
+        sells || game_center.is_some(),
+        dir,
+        "macOS",
+        "13.0",
+        &identifier,
+    );
+    let friends = game_center.map_or(String::new(), GameCenter::plist_line);
     let fill = |template: &str| {
         template
             .replace("{DEPENDENCIES}", &store.dependencies)
@@ -155,10 +169,11 @@ pub fn write(game: &GameInfo, release: &Release, dir: &Path, sells: bool) -> Res
     };
     let config = dir.join("Config");
     fs::create_dir_all(&config)?;
-    fs::write(dir.join("project.yml"), fill(PROJECT_YML))?;
-    if sells {
-        apple_store::write_source(dir)?;
-    }
+    // Filled last, so nothing in the text is taken for a placeholder.
+    let yml = fill(PROJECT_YML).replace("{FRIENDS}", &friends);
+    fs::write(dir.join("project.yml"), yml)?;
+    apple_store::write_source(dir, sells)?;
+    apple_social::write_source(dir, game_center)?;
     let script = dir.join("build-rust.sh");
     let videos = game.dir.join("videos");
     let clips = devtools::assets::video_files_in(&game.dir)?
@@ -191,7 +206,14 @@ pub fn write(game: &GameInfo, release: &Release, dir: &Path, sells: bool) -> Res
         LOCAL_XCCONFIG_EXAMPLE,
     )?;
     let entitlements = config.join(format!("{}.entitlements", game.name()));
-    if !entitlements.exists() {
+    if game_center.is_some() {
+        // Apple asks a sandboxed game with Game Center to allow connections both ways.
+        let keys = [
+            "com.apple.security.network.server",
+            apple_social::ENTITLEMENT,
+        ];
+        apple_social::write_entitlements(&entitlements, ENTITLEMENTS, &keys)?;
+    } else if !entitlements.exists() {
         fs::write(entitlements, ENTITLEMENTS)?;
     }
     Ok(())

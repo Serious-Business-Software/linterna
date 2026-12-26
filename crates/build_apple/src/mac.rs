@@ -4,6 +4,7 @@ use crate::mac_xcode;
 use crate::xcode::{Project, STORE, Tools};
 use anyhow::{Result, bail};
 use builders::{Artifact, Builder, GameInfo, Need, Release};
+use devtools::apple_social::GameCenter;
 use devtools::apple_store;
 use std::path::Path;
 
@@ -56,9 +57,11 @@ impl Builder for Mac {
 
     fn prepare(&self, game: &GameInfo, release: &Release) -> Result<()> {
         let project = project(game)?;
-        // StoreKit serves only the Mac App Store's copy.
-        let sells = project.method == STORE && apple_store::sells(game.setting("services"));
-        mac_xcode::write(game, release, &project.dir, sells)?;
+        // StoreKit and Game Center serve only the Mac App Store's copy.
+        let listed = project.method == STORE;
+        let sells = listed && apple_store::sells(game.setting("services"));
+        let game_center = GameCenter::of(|key| game.setting(key).filter(|_| listed))?;
+        mac_xcode::write(game, release, &project.dir, sells, game_center.as_ref())?;
         self.tools.generate(&project)
     }
 
