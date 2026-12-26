@@ -1,5 +1,7 @@
 //! Integer hashing, counter-based random numbers and an order-independent state hash.
 
+use alloc::string::String;
+
 /// The lowbias32 integer mixer, wrapping.
 pub const fn mix32(mut x: u32) -> u32 {
     x ^= x >> 16;

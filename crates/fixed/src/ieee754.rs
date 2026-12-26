@@ -23,7 +23,7 @@ impl fmt::Display for Ieee754Error {
     }
 }
 
-impl std::error::Error for Ieee754Error {}
+impl core::error::Error for Ieee754Error {}
 
 fn unpack_binary32_bits(bits: u32) -> Result<Option<(u32, u64, i32)>, Ieee754Error> {
     let sign = bits >> 31;

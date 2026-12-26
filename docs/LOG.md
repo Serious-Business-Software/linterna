@@ -15906,3 +15906,14 @@ First failing test: `xtask/tests/gate_approves_once_cell.rs` (on the parent `onc
 Results: the three new tests pass, with the 11 other tests about floats and the gate epoch.
 
 Gate flags: none. This is a gate change: it must merge to `develop` before PD-4, and the reviewer raises `GATE_EPOCH`.
+
+### [PD-3] The numbers need no standard library
+Plan: `fixed` is built from `core` and `alloc` only. It gets a default `std` feature that changes nothing in it, so the three core crates are asked for the same way and the gate checks the build without it.
+
+Hypothesis: none.
+
+First failing test: `crates/fixed/tests/no_std.rs` (it scans the source: on the parent the crate is not `no_std`).
+
+Results: all 132 tests of `fixed` pass, and it builds with and without default features. No number, name or signature changed.
+
+Gate flags: `--allow-protected-edits crates/fixed/Cargo.toml`, `--allow-protected-edits crates/fixed/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.

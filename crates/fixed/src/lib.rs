@@ -1,4 +1,10 @@
 #![forbid(unsafe_code)]
+// `core` and `alloc` only, so the same numbers run on a handheld with no operating system. The `std` feature is on by
+// default and changes nothing here; it exists so every core crate is asked for the same way.
+#![no_std]
+
+#[macro_use]
+extern crate alloc;
 
 pub mod affine;
 pub mod affine3;
