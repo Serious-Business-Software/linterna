@@ -16626,3 +16626,14 @@ First failing test: `crates/build_linux/tests/linux_formats.rs` (fails on the pa
 Results: all tests of `build_linux` passed, with a pretend `appimagetool` that checks for the icon as the real one does; clippy is clean. Not tested: the real `appimagetool` and `flatpak-builder`, which are not on this machine, and a finished package on Linux.
 
 Gate flags: none.
+
+### [PP-W1] A Windows program shows its icon, name and version
+Plan: `build_windows::resources` writes the `.res` file that the linker puts into the program: the version, the names and an icon from `windows_icon` (`.ico` or `.png`), `windows_company` and `windows_description`. This is step PP-W1 of pull request 18, unchanged.
+
+Hypothesis: none.
+
+First failing test: `crates/build_windows/tests/resources.rs` (does not compile on the parent: no `resources`).
+
+Results: all tests of `build_windows` passed; clippy is clean. Not tested: a program built this way on Windows.
+
+Gate flags: none.
