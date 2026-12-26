@@ -16177,3 +16177,14 @@ First failing test: `crates/handheld/tests/saves_on_a_device.rs` (does not compi
 Results: its 6 tests pass: a save from a plain session loads on the device and the device writes the same bytes; a disk that breaks at each step keeps the old save.
 
 Gate flags: none.
+
+### [PD-27] Sound files and a channel for sound
+Plan: `handheld::sound::Wave` reads 8 and 16-bit WAV files where they lie, and `channel` joins the game loop to a device's sound callback with a ring of atomics, so neither waits for the other; samples that are not there in time are silence and are counted.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/sound_in_and_out.rs` (does not compile on the parent: no `sound`).
+
+Results: its 4 tests pass, one of them sending 100,000 samples between two threads.
+
+Gate flags: none.
