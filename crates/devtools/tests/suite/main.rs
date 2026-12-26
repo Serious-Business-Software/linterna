@@ -80,3 +80,5 @@ mod models3d_opt;
 mod models3d_l3d2_cook;
 #[path = "../tex_encode_bcn.rs"]
 mod tex_encode_bcn;
+#[path = "../tex_encode_etc2.rs"]
+mod tex_encode_etc2;

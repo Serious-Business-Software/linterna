@@ -3,7 +3,7 @@
 
 use crate::models3d_opt::optimize_submesh;
 use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins};
-use crate::models3d_tex::cook_textures_portable;
+use crate::models3d_tex::cook_textures;
 use assets3d::l3d2_meta::{L3d2Meta, L3d2SubmeshMeta, LodRange3d};
 use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2};
 use assets3d::l3d2_sim::{L3dSimBundle, encode_sim0};
@@ -125,8 +125,6 @@ fn render_fingerprint(
 ///
 /// `sim_fingerprint`, `sim_sha256`, and `SIM0` bytes depend only on simulation-relevant data
 /// (never on `profile`, `max_texture_size`, `lod_ratios`, or `keep_edges`).
-/// Non-`Portable` profiles currently emit portable pixel formats accurately in `L3d2TexDesc`
-/// until hardware block encoders are added.
 /// When `opts.keep_edges` is set, the `EDGE` chunk stores `submesh_count: u32` (LE) followed
 /// for each submesh `0..submesh_count` by `edge_index_count: u32` (LE, `= 2 * unique_edges`)
 /// and that many LE `u32` vertex indices.
@@ -242,7 +240,7 @@ pub fn cook_model_to_l3d2(
         });
     }
 
-    let (materials, textures, tex_bytes) = cook_textures_portable(model, max_tex);
+    let (materials, textures, tex_bytes) = cook_textures(model, opts.profile, max_tex);
     let geometry_codec = pick_codec(&vertex_bytes, opts.profile, false);
     let tex_codec = pick_codec(&tex_bytes, opts.profile, true);
     encode_l3d2(&L3d2CookedInput {

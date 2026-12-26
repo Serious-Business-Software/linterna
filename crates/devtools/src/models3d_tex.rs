@@ -1,18 +1,20 @@
 //! Offline portable texture specialization and mipmap chain cooking for `L3D2`.
 
+use crate::tex_encode;
 use assets3d::l3d2_meta::{L3d2MaterialMeta, L3d2MipSlice, L3d2TexDesc};
-use assets3d::l3d2_types::{MipKind, TexFormat};
+use assets3d::l3d2_types::{L3d2Profile, MipKind, TexFormat};
 use assets3d::material::DecodedTexture3d;
 use assets3d::model::ModelAsset3d;
 use game::d3::AlphaMode3d;
 
 const ROLE_BASE_OPAQUE: u8 = 1 << 0;
-const ROLE_BASE_ALPHA: u8 = 1 << 1;
+const ROLE_BASE_MASK: u8 = 1 << 1;
 const ROLE_EMISSIVE: u8 = 1 << 2;
 const ROLE_NORMAL: u8 = 1 << 3;
 const ROLE_MR: u8 = 1 << 4;
 const ROLE_AO: u8 = 1 << 5;
-const ROLE_COLOR_MASK: u8 = ROLE_BASE_OPAQUE | ROLE_BASE_ALPHA | ROLE_EMISSIVE;
+const ROLE_BASE_BLEND: u8 = 1 << 6;
+const ROLE_COLOR_MASK: u8 = ROLE_BASE_OPAQUE | ROLE_BASE_MASK | ROLE_BASE_BLEND | ROLE_EMISSIVE;
 
 fn srgb_to_linear(b: u8) -> f32 {
     let s = f32::from(b) / 255.0;
@@ -95,10 +97,10 @@ fn collect_roles(model: &ModelAsset3d) -> Vec<u8> {
         }
     };
     for m in &model.materials {
-        let base_bit = if m.alpha_mode == AlphaMode3d::Opaque {
-            ROLE_BASE_OPAQUE
-        } else {
-            ROLE_BASE_ALPHA
+        let base_bit = match m.alpha_mode {
+            AlphaMode3d::Opaque => ROLE_BASE_OPAQUE,
+            AlphaMode3d::Mask { .. } => ROLE_BASE_MASK,
+            AlphaMode3d::Blend => ROLE_BASE_BLEND,
         };
         mark(m.base_color_tex, base_bit);
         mark(m.emissive_tex, ROLE_EMISSIVE);
@@ -109,20 +111,49 @@ fn collect_roles(model: &ModelAsset3d) -> Vec<u8> {
     roles
 }
 
-fn classify_image(roles: u8) -> (TexFormat, MipKind, bool) {
+fn classify_image(roles: u8, profile: L3d2Profile) -> (TexFormat, MipKind, bool, bool) {
+    let pick = |p, b, e| match profile {
+        L3d2Profile::Portable => p,
+        L3d2Profile::DesktopBc => b,
+        L3d2Profile::MobileEtc2 => e,
+    };
     match roles {
-        ROLE_AO => (TexFormat::R8, MipKind::Linear, false),
-        ROLE_NORMAL => (TexFormat::Rg8, MipKind::Normal, false),
-        ROLE_MR => (TexFormat::Rg8, MipKind::Linear, true),
+        ROLE_AO => (
+            pick(TexFormat::R8, TexFormat::Bc4, TexFormat::EacR11),
+            MipKind::Linear,
+            false,
+            false,
+        ),
+        ROLE_NORMAL => (
+            pick(TexFormat::Rg8, TexFormat::Bc5, TexFormat::EacRg11),
+            MipKind::Normal,
+            false,
+            false,
+        ),
+        ROLE_MR => (
+            pick(TexFormat::Rg8, TexFormat::Bc5, TexFormat::EacRg11),
+            MipKind::Linear,
+            true,
+            false,
+        ),
         r if r & ROLE_COLOR_MASK != 0 => {
-            let kind = if r & ROLE_BASE_ALPHA != 0 {
+            let (is_blend, is_mask) = (r & ROLE_BASE_BLEND != 0, r & ROLE_BASE_MASK != 0);
+            let kind = if is_blend || is_mask {
                 MipKind::CutOut
             } else {
                 MipKind::Color
             };
-            (TexFormat::Rgba8Srgb, kind, false)
+            let (fmt, punch) = match (profile, is_blend, is_mask) {
+                (L3d2Profile::Portable, _, _) => (TexFormat::Rgba8Srgb, false),
+                (L3d2Profile::DesktopBc, true, _) => (TexFormat::Bc3Srgb, false),
+                (L3d2Profile::DesktopBc, false, m) => (TexFormat::Bc1Srgb, m),
+                (L3d2Profile::MobileEtc2, true, _) => (TexFormat::Etc2Rgba8Srgb, false),
+                (L3d2Profile::MobileEtc2, false, true) => (TexFormat::Etc2Rgb8A1Srgb, true),
+                (L3d2Profile::MobileEtc2, false, false) => (TexFormat::Etc2Rgb8Srgb, false),
+            };
+            (fmt, kind, false, punch)
         }
-        _ => (TexFormat::Rgba8, MipKind::Linear, false),
+        _ => (TexFormat::Rgba8, MipKind::Linear, false, false),
     }
 }
 
@@ -141,33 +172,61 @@ fn normalize_rgba(tex: &DecodedTexture3d) -> (u32, u32, Vec<u8>) {
     (w, h, rgba)
 }
 
-fn pack_mip(rgba: &[u8], format: TexFormat, mr_swizzle: bool, out: &mut Vec<u8>) {
+fn pack_r(rgba: &[u8]) -> Vec<u8> {
+    rgba.chunks_exact(4).map(|p| p[0]).collect()
+}
+
+fn pack_rg(rgba: &[u8], mr_swizzle: bool) -> Vec<u8> {
+    let (a, b) = if mr_swizzle { (1, 2) } else { (0, 1) };
+    rgba.chunks_exact(4).flat_map(|p| [p[a], p[b]]).collect()
+}
+
+fn pack_mip(
+    rgba: &[u8],
+    w: u32,
+    h: u32,
+    format: TexFormat,
+    mr: bool,
+    punch: bool,
+    out: &mut Vec<u8>,
+) {
     match format {
         TexFormat::R8 => out.extend(rgba.chunks_exact(4).map(|p| p[0])),
-        TexFormat::Rg8 if mr_swizzle => {
-            out.reserve((rgba.len() / 4) * 2);
-            for p in rgba.chunks_exact(4) {
-                out.extend_from_slice(&[p[1], p[2]]);
-            }
+        TexFormat::Rg8 => out.extend_from_slice(&pack_rg(rgba, mr)),
+        TexFormat::Bc1Srgb => {
+            out.extend_from_slice(&tex_encode::encode_bc1_rgba(rgba, w, h, punch))
         }
-        TexFormat::Rg8 => {
-            out.reserve((rgba.len() / 4) * 2);
-            for p in rgba.chunks_exact(4) {
-                out.extend_from_slice(&[p[0], p[1]]);
-            }
+        TexFormat::Bc3Srgb => out.extend_from_slice(&tex_encode::encode_bc3_rgba(rgba, w, h)),
+        TexFormat::Bc4 => out.extend_from_slice(&tex_encode::encode_bc4_r(&pack_r(rgba), w, h)),
+        TexFormat::Bc5 => {
+            out.extend_from_slice(&tex_encode::encode_bc5_rg(&pack_rg(rgba, mr), w, h))
         }
-        _ => out.extend_from_slice(rgba),
+        TexFormat::Etc2Rgb8Srgb => out.extend_from_slice(&tex_encode::encode_etc2_rgb8(rgba, w, h)),
+        TexFormat::Etc2Rgb8A1Srgb => {
+            out.extend_from_slice(&tex_encode::encode_etc2_rgb8a1(rgba, w, h))
+        }
+        TexFormat::Etc2Rgba8Srgb => {
+            out.extend_from_slice(&tex_encode::encode_etc2_rgba8(rgba, w, h))
+        }
+        TexFormat::EacR11 => {
+            out.extend_from_slice(&tex_encode::encode_eac_r11(&pack_r(rgba), w, h))
+        }
+        TexFormat::EacRg11 => {
+            out.extend_from_slice(&tex_encode::encode_eac_rg11(&pack_rg(rgba, mr), w, h))
+        }
+        TexFormat::Rgba8Srgb | TexFormat::Rgba8 => out.extend_from_slice(rgba),
     }
 }
 
-/// Specializes each image by material role, caps dimensions to `max_size`, and cooks full
-/// 4-byte-aligned mip chains into a portable `TEXD` payload.
+/// Specializes each image by material role for `profile`, caps dimensions to `max_size`, and
+/// cooks full 4-byte-aligned mip chains into a `TEXD` payload.
 ///
 /// Images shared across `occlusion_tex` and `metallic_roughness_tex` (packed ORM) or across
 /// incompatible roles stay a single unstripped `Rgba8` / `Rgba8Srgb` texture with
 /// `normal_is_rg = false` and `mr_is_rg = false`.
-pub fn cook_textures_portable(
+pub fn cook_textures(
     model: &ModelAsset3d,
+    profile: L3d2Profile,
     max_size: u32,
 ) -> (Vec<L3d2MaterialMeta>, Vec<L3d2TexDesc>, Vec<u8>) {
     let roles = collect_roles(model);
@@ -189,7 +248,7 @@ pub fn cook_textures_portable(
     let mut descs = Vec::with_capacity(model.textures.len());
     let mut texd = Vec::new();
     for (tex, &role) in model.textures.iter().zip(&roles) {
-        let (format, mip_kind, mr_swizzle) = classify_image(role);
+        let (format, mip_kind, mr_swizzle, punch) = classify_image(role, profile);
         let (mut w, mut h, mut cur) = normalize_rgba(tex);
         while w > cap || h > cap {
             (w, h, cur) = half_size(&cur, w, h, mip_kind);
@@ -202,7 +261,7 @@ pub fn cook_textures_portable(
                 texd.push(0);
             }
             let byte_offset = texd.len() as u32;
-            pack_mip(&cur, format, mr_swizzle, &mut texd);
+            pack_mip(&cur, w, h, format, mr_swizzle, punch, &mut texd);
             let byte_len = (texd.len() as u32) - byte_offset;
             mips.push(L3d2MipSlice {
                 byte_offset,
@@ -223,4 +282,12 @@ pub fn cook_textures_portable(
         });
     }
     (materials, descs, texd)
+}
+
+/// Portable-profile wrapper over [`cook_textures`].
+pub fn cook_textures_portable(
+    model: &ModelAsset3d,
+    max_size: u32,
+) -> (Vec<L3d2MaterialMeta>, Vec<L3d2TexDesc>, Vec<u8>) {
+    cook_textures(model, L3d2Profile::Portable, max_size)
 }
