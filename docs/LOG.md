@@ -15173,3 +15173,12 @@ Hypothesis: none.
 Results: the owner ran the `samples` app on an iPhone 17 Pro on 2026-12-25, and all six checks passed: upright, tilt, both landscape positions, shake, five fingers and the nine haptics. The app was built before TC-1 to TC-11, so the adjusting screen was not part of it. `cargo xtask docs check` found 0 problems.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [PH-14] The docs test asks for advice, not for what has been tried
+Plan: PH-13 rewrote "Tilt, shake and haptics" after the motion sensors, the haptics and five fingers were tried on an iPhone 17 Pro, but `docs_phone_input` still asked that page to say that none of it had been tried on a real phone. The page is right and the test is not. It now asks for "Try your game on a device before you rely on it", which stays true however many devices have been tried.
+
+Hypothesis: `a_phone_game_can_be_set_up_from_the_page` fails on the parent, because the page no longer has the old sentence, and passes here.
+
+Results: it failed on the parent for that reason and passes now, with the other `docs_` tests of `xtask`. `cargo xtask docs check` finds no problem. The other pages that say what was tried on a phone, and that the Kotlin has been compiled and never run, agree with PH-13.
+
+Gate flags: `--allow-protected-edits xtask/tests/docs_phone_input.rs`, whose sentence about real phones is no longer true.

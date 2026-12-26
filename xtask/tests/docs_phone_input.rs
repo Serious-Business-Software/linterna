@@ -47,7 +47,7 @@ fn a_phone_game_can_be_set_up_from_the_page() {
             "https",
             "allow=\"accelerometer; gyroscope\"",
             "must be generated again",
-            "None of this has been tried on a real phone",
+            "Try your game on a device before you rely on it",
             "has been compiled and never run",
             "cargo xtask ios samples --xcode",
         ],
