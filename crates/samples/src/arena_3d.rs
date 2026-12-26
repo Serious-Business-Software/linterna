@@ -494,7 +494,7 @@ impl Game for Arena3d {
                 field: "models".into(),
                 problem: e.to_string(),
             })?;
-            scene.bind_sim(&[beacon]);
+            scene.bind_named_sim(&[("beacon_prop", &beacon)]);
             if let Some(beacon_id) = scene.node_by_name("beacon_prop")
                 && let Some(sock_id) = scene.socket_node(beacon_id, "prop_top")
                 && let Some(orb_id) = scene.node_by_name("beacon_orb")

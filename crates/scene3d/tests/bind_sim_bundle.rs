@@ -157,3 +157,51 @@ fn bind_sim_matches_bind_models_for_sockets_colliders_and_equipment() {
     by_sim.draw_models(&mut dl_s_trim, |_| Some(mesh));
     assert_eq!(dl_s_trim.items(), dl_m_trim.items());
 }
+
+#[test]
+fn bind_named_sim_only_binds_matching_model_id() {
+    let model = sample_model();
+    let bundle = L3dSimBundle {
+        sim_fingerprint: model.fingerprint,
+        sim: model.sim.clone(),
+        skins: Vec::new(),
+        clips: Vec::new(),
+        morph_count: 0,
+        default_morph_weights: Vec::new(),
+    };
+    let doc = Scene3dDoc::from_json_str(
+        r#"{
+  "nodes": {
+    "beacon": {
+      "pos": ["1", "0", "2"],
+      "payload": { "kind": "Model", "id": "beacon_prop" }
+    },
+    "other": {
+      "pos": ["5", "0", "2"],
+      "payload": { "kind": "Model", "id": "other_prop" }
+    }
+  }
+}"#,
+    )
+    .expect("valid scene doc");
+    let mut by_model = Scene3d::from_doc(&doc, ContentSet::empty_ref()).expect("load model scene");
+    let mut by_sim = Scene3d::from_doc(&doc, ContentSet::empty_ref()).expect("load sim scene");
+    by_model.bind_named_models(&[("beacon_prop", &model)]);
+    by_sim.bind_named_sim(&[("beacon_prop", &bundle)]);
+
+    assert_eq!(by_sim, by_model);
+    assert_eq!(scene_hash(&by_sim), scene_hash(&by_model));
+
+    let beacon_id = by_sim.node_by_name("beacon").expect("beacon");
+    let other_id = by_sim.node_by_name("other").expect("other");
+    assert_eq!(by_sim.equipment_mask(beacon_id), Some(0b11));
+    assert!(by_sim.socket_node(beacon_id, "back_holster").is_some());
+    assert_eq!(by_sim.equipment_mask(other_id), None);
+    assert!(by_sim.bound_model(other_id).is_none());
+    assert!(by_sim.socket_node(other_id, "back_holster").is_none());
+
+    let mut sp = SpatialWorld3d::new();
+    by_sim.describe_spatial(&mut sp);
+    assert!(sp.bodies.iter().any(|b| b.draw_id == beacon_id.0));
+    assert!(!sp.bodies.iter().any(|b| b.draw_id == other_id.0));
+}

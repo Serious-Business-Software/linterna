@@ -130,6 +130,15 @@ impl Scene3d {
         }
     }
 
+    /// Binds named `(model_id, &L3dSimBundle)` pairs onto matching `NodePayload::Model` nodes.
+    pub fn bind_named_sim(&mut self, bundles: &[(&str, &L3dSimBundle)]) {
+        for (id, node_name, mid) in self.model_nodes() {
+            if let Some((_, b)) = bundles.iter().find(|(name, _)| *name == mid) {
+                self.bind_node_sim(id, &node_name, &b.sim);
+            }
+        }
+    }
+
     fn bind_node_sim(&mut self, id: Node3dId, node_name: &str, sim: &ModelSimData) {
         let mut mask = 1u64;
         for es in &sim.equipment_sets {
