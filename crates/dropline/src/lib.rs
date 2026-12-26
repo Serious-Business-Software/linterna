@@ -2,15 +2,19 @@
 //! turn it one way to let the line down into the dark, the other way to bring up what bit. Big fish live deep and are
 //! heavy to reel in; a jellyfish on the way up costs you the catch. Without a crank, up and down do the same.
 //!
-//! The crate has no standard library, so the same code runs on a computer and on a device.
+//! The crate has no standard library, so the same code runs on a computer and on a device. [`runner`] is all a device
+//! needs; the window for a computer is in `main.rs`, behind the feature `desktop`.
 //!
 //! Lengths are in parts of a pixel, [`SUB`] to one, down from the surface and from the left.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[macro_use]
 extern crate alloc;
 
+pub mod look;
+pub mod sprites;
 pub mod tour;
 
 use alloc::string::String;
@@ -367,8 +371,34 @@ impl Game for DropLine {
         state.clicks.hash(h);
         state.edges.hash_into(h);
     }
+
+    fn draw(state: &State, out: &mut DrawList) {
+        look::draw(state, out);
+    }
 }
 
 impl SaveGame for DropLine {
     const SLOTS: &'static [&'static str] = &["put_away"];
+}
+
+/// The game's sounds, as the device mixes them.
+pub fn sounds() -> Result<Bank, String> {
+    Bank::new(include_str!("../audio.json"), SOUND_FILES)
+}
+
+/// Every sound file by its path in `audio.json`.
+pub const SOUND_FILES: &[(&str, &[u8])] = &[
+    ("assets/bite.wav", include_bytes!("../assets/bite.wav")),
+    ("assets/click.wav", include_bytes!("../assets/click.wav")),
+    ("assets/end.wav", include_bytes!("../assets/end.wav")),
+    ("assets/land.wav", include_bytes!("../assets/land.wav")),
+    ("assets/sting.wav", include_bytes!("../assets/sting.wav")),
+];
+
+/// The game for a device, whose crate calls this and nothing else of ours.
+pub fn runner(seed: u32) -> Result<Runner<DropLine>, StartError> {
+    let bank = sounds().map_err(StartError::Config)?;
+    Ok(Runner::new(Config::default(), seed)?
+        .with_saves()
+        .with_sounds(bank))
 }
