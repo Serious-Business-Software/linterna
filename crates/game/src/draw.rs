@@ -895,6 +895,21 @@ impl DrawList {
         self.push_in(space, id, snap, item);
     }
 
+    /// Adds a sprite drawn with `material` and then flashed as [`DrawList::push_flashed`] does: what the material
+    /// returns moves toward `flash.rgb` by `flash.a`, keeping its alpha.
+    pub fn push_material_flashed(
+        &mut self,
+        space: Space,
+        id: u32,
+        snap: bool,
+        item: DrawItem,
+        material: MaterialUse,
+        flash: Rgba,
+    ) {
+        self.materials.push((self.items.len(), material));
+        self.push_flashed(space, id, snap, item, flash);
+    }
+
     /// The material of item `index`: `None` for a plain item or past the end.
     pub fn material(&self, index: usize) -> Option<MaterialUse> {
         let i = self.materials.binary_search_by_key(&index, |m| m.0).ok()?;
@@ -935,7 +950,8 @@ impl DrawList {
     /// Adds a sprite (`Sprite`, `SpriteRect` or `SpriteEx`) drawn with a flash in `space`: after its tint, its
     /// colour moves toward `flash.rgb` by `flash.a` (0 keeps the sprite, 255 is solid `flash`), in linear light,
     /// keeping the sprite's own alpha, so a hit flash is `Rgba::rgb(255, 255, 255)`. A flash with alpha 0 is no
-    /// flash; any other item draws as if pushed plainly, and so does a sprite drawn with a material.
+    /// flash, and any other item draws as if pushed plainly. For a sprite with a material, see
+    /// [`DrawList::push_material_flashed`].
     pub fn push_flashed(&mut self, space: Space, id: u32, snap: bool, item: DrawItem, flash: Rgba) {
         if flash.a != 0 {
             self.flashes.push((self.items.len(), flash));

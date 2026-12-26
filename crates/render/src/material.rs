@@ -280,8 +280,12 @@ impl Materials {
         let device = &gpu.device;
         let params = wgpu::vertex_attr_array![5 => Float32x4];
         let step_mode = wgpu::VertexStepMode::Instance;
-        // The atlas families also read each instance's colour word (`Frame::sprite_colors`) from slot 2.
-        let color = crate::pipeline::color_word_attribute(6);
+        // The atlas families also read each instance's colour word (`Frame::sprite_colors`) from slot 2 and its flash
+        // word (`Frame::sprite_flashes`) from slot 3.
+        let words = [6, 7].map(crate::pipeline::color_word_attribute);
+        let word = |i: usize| {
+            (vs != "ln_target_vs").then(|| crate::pipeline::color_word_layout(&words[i]))
+        };
         let buffers = [
             Some(wgpu::VertexBufferLayout {
                 array_stride: stride,
@@ -293,7 +297,8 @@ impl Materials {
                 step_mode,
                 attributes: &params,
             }),
-            (vs != "ln_target_vs").then(|| crate::pipeline::color_word_layout(&color)),
+            word(0),
+            word(1),
         ];
         let target = wgpu::ColorTargetState {
             format: OFFSCREEN_FORMAT,

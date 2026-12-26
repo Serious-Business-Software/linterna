@@ -22,6 +22,8 @@ struct LnFamilyVary {
     @location(4) local: vec2<f32>,
     // 2 for an ellipse fill, else 0.
     @location(5) @interpolate(flat) shape: u32,
+    // A sprite's flash (`r | g << 8 | b << 16 | a << 24`), 0 for none.
+    @location(6) @interpolate(flat) flash: u32,
 };
 
 fn ln_corner(vi: u32) -> vec2<f32> {
@@ -42,7 +44,7 @@ fn ln_srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 
 // Atlas sprites and fills (`AtlasInstance`), placed and snapped as `atlas.wgsl` places them.
 @vertex
-fn ln_atlas_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(5) custom: vec4<f32>, @location(6) color: u32) -> LnFamilyVary {
+fn ln_atlas_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(5) custom: vec4<f32>, @location(6) color: u32, @location(7) flash: u32) -> LnFamilyVary {
     let corner = ln_corner(vi);
     var t = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
     if (((packed >> 16u) & 1u) == 1u) { t.x = 1.0 - t.x; }
@@ -71,6 +73,7 @@ fn ln_atlas_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @lo
     o.custom = custom;
     o.local = corner;
     o.shape = select(0u, 2u * min(rect.y, 1u), fill);
+    o.flash = flash;
     return o;
 }
 
@@ -78,7 +81,12 @@ fn ln_atlas_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @lo
 fn ln_family_fs(v: LnFamilyVary) -> @location(0) vec4<f32> {
     let d = length(v.local);
     let edge = clamp((1.0 - d) / max(fwidth(d), 0.0001), 0.0, 1.0);
-    let c = material(LnMaterialIn(v.uv, v.source_uv, v.tint, v.custom, v.pos.xy - ln_draw.xy));
+    var c = material(LnMaterialIn(v.uv, v.source_uv, v.tint, v.custom, v.pos.xy - ln_draw.xy));
+    if (v.flash != 0u) {
+        // As `atlas.wgsl`: toward the flash by its alpha, in linear light, keeping the material's own alpha.
+        let f = ln_unpack(v.flash);
+        c = vec4(mix(c.rgb, ln_srgb_to_linear(f.rgb) * c.a, f.a), c.a);
+    }
     return c * select(1.0, edge, v.shape == 2u);
 }
 
@@ -92,7 +100,7 @@ fn ln_turn(v: vec2<f32>, angle: u32) -> vec2<f32> {
 
 // Turned and scaled atlas sprites (`AtlasInstance` with the transformed packing), as `atlas_transform.wgsl`.
 @vertex
-fn ln_transformed_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(5) custom: vec4<f32>, @location(6) color: u32) -> LnFamilyVary {
+fn ln_transformed_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(5) custom: vec4<f32>, @location(6) color: u32, @location(7) flash: u32) -> LnFamilyVary {
     let corner = ln_corner(vi);
     var t = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
     if (((packed >> 12u) & 1u) == 1u) { t.x = 1.0 - t.x; }
@@ -109,6 +117,7 @@ fn ln_transformed_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32
     o.custom = custom;
     o.local = corner;
     o.shape = 0u;
+    o.flash = flash;
     return o;
 }
 
@@ -133,5 +142,6 @@ fn ln_target_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @l
     o.custom = custom;
     o.local = corner;
     o.shape = 0u;
+    o.flash = 0u;
     return o;
 }

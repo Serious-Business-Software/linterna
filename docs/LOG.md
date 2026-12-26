@@ -16506,3 +16506,14 @@ First failing test: `crates/ui/tests/arrows_step_a_focused_tab_bar.rs` (on the p
 Results: reproduced: with the default controls no key or pad button changed a tab. All tests of `ui` passed. No replay hash changes: a recording holds the action, not the arrow.
 
 Gate flags: none.
+
+### [HG-9] A sprite with a material can flash
+Plan: `DrawList::push_material_flashed` gives a sprite both, and the material pipelines move what the material returns toward the flash colour, as the plain sprite pipelines do.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/sprites_with_materials_flash.rs` (does not compile on the parent: no `push_material_flashed`).
+
+Results: reproduced: a list could give a sprite a material or a flash, not both, as the docs said. All tests of `render` passed, with the pixels checked on Metal and the shader translated for WebGL2, not run in a browser. No replay hash changes.
+
+Gate flags: none.

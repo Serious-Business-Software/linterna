@@ -22,7 +22,7 @@ Draw an image with `DrawItem::Sprite`, giving its `SpriteId`, which `frame` of i
 
 Three related items take the same fields. `DrawItem::SpriteRect` draws only a `source` rectangle of the frame. `DrawItem::SpriteEx` adds `angle`, a `scale` on each axis and `flip_y`, with `half` the size before the turn. `DrawItem::Mesh { origin, sprite, frame, points, uvs, indices, tint, layer }` draws a triangle mesh textured from a frame (`indices` is a `Vec<u16>` and `tint` an `Rgba`); materials do not apply to it, and it is what skeletal animation draws (see [Skeletal animation](skeletal-animation.md)).
 
-To flash a sprite a solid colour (a hit flash), push it with `DrawList::push_flashed(space, id, snap, item, Rgba)`, which works on `Sprite`, `SpriteRect` and `SpriteEx`. Alpha 0 means no flash. A sprite drawn with a material draws plainly, without the flash.
+To flash a sprite a solid colour (a hit flash), push it with `DrawList::push_flashed(space, id, snap, item, Rgba)`, which works on `Sprite`, `SpriteRect` and `SpriteEx`. Alpha 0 means no flash. For a sprite with a [material](split-screen-and-shaders.md), `DrawList::push_material_flashed(space, id, snap, item, material, Rgba)` flashes what the material returns.
 
 A repack rewrites only files whose pixels or text changed, so committing after it never picks up another game's files. `cargo xtask assets --all` repacks every game in the workspace, and `cargo xtask assets --check` reports any game whose packed files are out of date and fails if there is one. Run with no game name and no flag, the command refuses to write, so one game's repack cannot touch another's.
 

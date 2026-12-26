@@ -292,6 +292,8 @@ mod sprite_flash_frames;
 mod sprite_tints_draw;
 #[path = "../sprites.rs"]
 mod sprites;
+#[path = "../sprites_with_materials_flash.rs"]
+mod sprites_with_materials_flash;
 #[path = "../surface_copy_equals_the_readback.rs"]
 mod surface_copy_equals_the_readback;
 #[path = "../targets_render_in_id_order_and_never_cycle.rs"]
