@@ -16236,3 +16236,14 @@ First failing test: `crates/dropline/tests/pictures.rs` and `crates/dropline/tes
 Results: all 14 tests pass in both builds, and the pictures along the replay are the same bytes in both; the pictures of a whole game were looked at. The game was not opened in a window.
 
 Gate flags: `--allow-protected-edits crates/dropline/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-33] A guide to black and white handhelds
+Plan: the page `docs/site/platforms/one-bit-handhelds.md` says how to make, play and test a one-bit game with a crank on a computer, how to set its crate up for a device, and plainly what is missing: no adapter, no export, and nothing run on a device. The known gaps say the same in short.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: `cargo xtask docs check` finds no problem.
+
+Gate flags: `--no-test-reason "documentation only"`.

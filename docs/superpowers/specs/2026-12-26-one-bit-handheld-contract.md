@@ -127,7 +127,7 @@ impl Renderer {
 - `render_mono::Painter` draws a game's state, on every host the same way, and names everything the picture leaves out. `runtime::one_bit` uses it to turn a session into an image without a GPU, for tests, examples and `linterna::one_bit::save_png`.
 - `Screenshots`, and so the agent's `game-capture`, clips and bug reports, use it for a game with `ONE_BIT`. The picture is scaled by the largest whole number that fits the asked size and centred on black; the default size is the screen's own.
 - The window draws the same frame as one image (`runtime::one_bit::Display`), scaled the same way through `ScreenFit::Whole`, so the pointer and the overlays land where the pixels are, under the engine's overlays (console, toasts, captions). Items are not blended between ticks, because a handheld does not do so either.
-- Every host fills the list with `Game::draw_with` and one context, `render_mono::draw_ctx::<G>(tick)`: a plain device, no saved record, and a view that is exactly the screen. Widgets are left out on the computer as they are on the device, so a menu never vanishes only on the hardware; a game draws its menus itself or uses `Shell`.
+- Every host fills the list with `Game::draw_with` and one context, `render_mono::draw_ctx::<G>(tick)`: a plain device, no saved record, and a view that is exactly the screen. Widgets are left out on the computer as they are on the device, so a menu never vanishes only on the hardware; a game draws its menus itself. (`Shell` is laid out for the landscape screen and does not fit this one.)
 - The first time a kind of item cannot be drawn, the window prints one line naming it. A capture carries the same line in its description.
 
 ## The portable runner
@@ -150,7 +150,7 @@ pub trait Device {
 - **Loop.** The adapter calls `Runner::frame(&mut device)` once per display refresh. `Runner::new` refuses a game without `ONE_BIT` or with a tick rate the display cannot follow. The display refreshes 50 or 30 times a second, `Runner::refresh_rate()` says which, and a game runs at that rate, at twice it, or at a whole fraction of it: 100, 50, 25, 10, or 60, 30, 15 and so on.
 - **Pacing.** Time is counted in whole microseconds. A frame that comes within an eighth of a tick of its time runs its tick, and the difference is carried, so clock jitter neither skips nor doubles a tick. One frame runs at most two ticks more than its share, and time beyond that is dropped. `Game::tick_scale` is honoured, up to 8.
 - **Buttons.** `Buttons` has the four directions, `a`, `b` and `menu`. The directions set the axis of player one, `a` is `ACTION`, `b` is `SECONDARY`, and `menu` is `START`. A press between two ticks reaches one tick even if it was let go. Many handhelds keep their menu button for the system, so a game must not need `START`.
-- **Crank.** The device gives an angle. The runner takes the shortest way round from the last one, so a turn of more than half a circle between two refreshes reads as the other way. After docking, undocking or resuming, the first reading only sets the angle.
+- **Crank.** The device gives an angle. The runner takes the shortest way round from the last one, so a turn of more than half a circle between two refreshes reads as the other way. After docking, undocking or resuming, the first reading only sets the angle. More than one tick can be told is given to the next.
 - **Drawing.** Drawn once per frame that ran a tick. The new picture is compared with the last one row by row and only the changed spans are shown. The first frame, and the first after a resume, shows every row, since the system may have drawn over the screen.
 - **Suspend and resume.** `Runner::suspend(&mut device)` clears held input and runs one tick with `BACKGROUNDED`, as a phone does, and carries out what that tick saves. The first tick after `Runner::resume` has `RESUMED`, and the time in between is dropped. The adapter also calls `suspend` when the system ends the program.
 - **Memory.** The session is unrecorded, so a long game costs nothing for its length, and it stays so after a save is loaded. `Runner::recorded` is the same runner keeping a replay for a bug report while making a game; loading a save ends its recording.
@@ -212,4 +212,4 @@ Its author must also measure the stack: parsing a config or a save as JSON recur
 | then | `render_mono`: frame and tone, fills and shapes, images, meshes and turned sprites, text, budget |
 | then | `runtime::one_bit`: headless pictures, captures, the window |
 | then | `handheld`: loop and input, pretend device, files and saves, sound |
-| last | The sample game and the guide |
+| last | The sample game (`crates/dropline`) and the guide (`docs/site/platforms/one-bit-handhelds.md`) |
