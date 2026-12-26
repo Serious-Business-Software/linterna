@@ -179,3 +179,17 @@ impl SocialBackend for NoSocial {
         ))
     }
 }
+
+/// The pretend platform, or none in an optimized build without the `test-social` feature.
+pub fn pretend(
+    achievements: &'static [game::progress::Achievement],
+    tables: &'static [game::progress::ScoreTable],
+) -> Box<dyn SocialBackend> {
+    #[cfg(any(debug_assertions, feature = "test-social"))]
+    return Box::new(TestSocial::new(achievements, tables));
+    #[cfg(not(any(debug_assertions, feature = "test-social")))]
+    {
+        let _ = (achievements, tables);
+        Box::new(NoSocial)
+    }
+}

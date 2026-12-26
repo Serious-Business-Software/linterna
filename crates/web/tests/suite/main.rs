@@ -118,6 +118,8 @@ mod web_rumble;
 mod web_saves;
 #[path = "../web_services.rs"]
 mod web_services;
+#[path = "../web_social.rs"]
+mod web_social;
 #[path = "../web_window_change.rs"]
 mod web_window_change;
 #[path = "../web_window_events.rs"]
