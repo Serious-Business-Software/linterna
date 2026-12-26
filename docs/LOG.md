@@ -15664,3 +15664,14 @@ First failing test: `crates/game/tests/social.rs` (it does not compile on the pa
 Results: `cargo test -p game --test game_tests` passed, with 7 new tests.
 
 Gate flags: none.
+
+### [GS-5] Remember what each player earned
+Plan: add the crate `social` with `Earned`, what each player on a device has earned and how much of it their platform has taken. What is earned before the platform says who is there waits for its answer; a later player starts from nothing, a guest leaves nothing, and what one player has taken no other can get. Players are kept under a hash of the platform's id.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/earned.rs` (a new crate, so it does not compile on the parent).
+
+Results: `cargo test -p social` passed 12 tests. One of them is a fault found in review: what waited went to one player and, after a guest, to a second one too.
+
+Gate flags: `--allow-new-member social`. The new crate depends on `game`, `services`, `serde`, `serde_json` and `sha2`, all in the workspace already.

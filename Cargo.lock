@@ -3874,6 +3874,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "social"
+version = "0.15.0"
+dependencies = [
+ "game",
+ "serde",
+ "serde_json",
+ "services",
+ "sha2",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

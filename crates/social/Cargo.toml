@@ -1,0 +1,22 @@
+[package]
+name = "social"
+description = "Leaderboards, achievements and friends for Linterna games: the interface every platform's adapter implements, and the record of what still has to be sent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+game = { path = "../game" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+services = { path = "../services" }
+sha2 = { version = "0.11", default-features = false }
