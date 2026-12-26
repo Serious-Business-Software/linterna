@@ -1,6 +1,6 @@
 # Releasing a game on every platform
 
-One command builds a game for the web, iPhone and iPad, the Mac and Android, at one version and one build number:
+One command builds a game for the web, iPhone and iPad, the Mac, Android, Linux and Windows, at one version and one build number:
 
 ```sh
 cargo xtask release coin_rush --bump minor
@@ -30,6 +30,8 @@ If a build fails after a bump, the manifest is already at the new version: fix t
 | `ios` | An `.ipa` for the App Store | A Mac with Xcode and XcodeGen, `ios/<Name>/Config/Local.xcconfig` with your team id, and an app icon in `ios/<Name>/Assets.xcassets`. See [ios.md](ios.md) |
 | `mac` | A `.pkg` for the Mac App Store, or a zip | The same, in `mac/<Name>/`, and both Mac targets |
 | `android` | An `.aab` for Google Play | The Android SDK and NDK, and `android/<Name>/signing.properties`. See [android.md](android.md) |
+| `linux` | A portable `.tar.gz` per target (`x86_64` by default), with the binary, `version.json` and `videos/` | The Linux Rust target (`x86_64-unknown-linux-gnu`); on macOS/Windows (or to pin glibc on Linux), `zig`, `cargo-zigbuild` and `pkg-config`/`pkgconf` (on matching-arch Linux without Zig, `libasound2-dev` and `libudev-dev`) |
+| `windows` | A portable `.zip` per target (`x86_64` by default), with the `.exe`, `version.json` and `videos/` | The Windows MSVC Rust target (`x86_64-pc-windows-msvc`); on macOS/Linux, `cargo-xwin` and LLVM (`lld-link` and `clang-cl`, e.g. `brew install llvm`) |
 
 A release writes each platform's project the first time and brings it up to date after that. Commit those folders, and `Cargo.lock`, which a release makes if the game has none yet. Your team id and `signing.properties` are ignored by git, and signing itself is done by Xcode and Gradle: the command never reads a password.
 
@@ -37,11 +39,15 @@ A release writes each platform's project the first time and brings it up to date
 
 **Mac.** `mac_distribution = "direct"` makes a Developer ID app in a zip in place of a Mac App Store package. It is signed but not notarized, so a player's Mac refuses it until you notarize it with `xcrun notarytool`. `mac/<Name>/Config/<Name>.entitlements` is written once and then yours: it starts with the sandbox, the network and game controllers.
 
+**Linux.** No project folder is written into the repository. When cross-compiling (or when `zig` and `cargo-zigbuild` are installed on Linux), `build_linux` synthesizes cached, ABI-versioned link stubs for `libasound.so.2` and `libudev.so.1` inside `target/` so no Docker container or manual sysroot is needed. Two optional keys under `[package.metadata.linterna]` configure it: `linux_targets` (default `["x86_64-unknown-linux-gnu"]`; also accepts `"aarch64-unknown-linux-gnu"`) and `linux_glibc` (default `"2.28"` in Zig mode; explicitly setting it requires Zig so the glibc floor is not silently dropped).
+
+**Windows.** No project folder is written into the repository. On macOS and Linux, `build_windows` cross-compiles MSVC binaries with `cargo-xwin` and automatically finds keg-only Homebrew LLVM (`/opt/homebrew/opt/llvm/bin`, `/usr/local/opt/llvm/bin`). By default it builds a GUI executable with no console window and a statically linked MSVC CRT (no `VCRUNTIME140.dll` redistributable required). Three optional keys under `[package.metadata.linterna]` configure it: `windows_targets` (default `["x86_64-pc-windows-msvc"]`; also accepts `"aarch64-pc-windows-msvc"`), `windows_console` (default `false`; set `true` to keep a console window) and `windows_crt` (`"static"`, the default, or `"dynamic"`).
+
 **Store settings.** What a game needs to sell things or sign players in goes with the platform's project: entitlements and a StoreKit configuration for iOS and the Mac, the Play Billing dependency and permission for Android.
 
 ## Write a builder
 
-Each platform is a builder: a crate of its own that implements `builders::Builder`. The four above are `build_web`, `build_apple` and `build_android`, and nothing in the engine or the release treats them specially. A builder for another system depends only on `builders`, so it can live in any repository, a private one included.
+Each platform is a builder: a crate of its own that implements `builders::Builder`. The six above are `build_web`, `build_apple`, `build_android`, `build_linux` and `build_windows`, and nothing in the engine or the release treats them specially. A builder for another system depends only on `builders`, so it can live in any repository, a private one included.
 
 ```rust
 use anyhow::Result;

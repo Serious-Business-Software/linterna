@@ -186,6 +186,8 @@ pub fn platform_builders() -> builders::Builders {
         .with(build_apple::Ios::default())
         .with(build_apple::Mac::default())
         .with(build_android::Android)
+        .with(build_linux::Linux::default())
+        .with(build_windows::Windows::default())
 }
 
 pub mod bundle;
