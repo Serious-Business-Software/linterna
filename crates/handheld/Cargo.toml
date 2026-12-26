@@ -24,3 +24,6 @@ fixed = { path = "../fixed", default-features = false }
 game = { path = "../game", default-features = false }
 render_mono = { path = "../render_mono", default-features = false }
 
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }

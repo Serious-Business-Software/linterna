@@ -1740,6 +1740,7 @@ dependencies = [
  "fixed",
  "game",
  "render_mono",
+ "serde",
 ]
 
 [[package]]
