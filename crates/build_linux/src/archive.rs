@@ -96,7 +96,10 @@ fn split_ustar_path(path: &str) -> Result<(&str, &str)> {
         return Ok(("", path));
     }
     let search_end = path.len().min(MAX_PREFIX_LEN + 1);
-    if let Some(slash) = path[..search_end].rfind('/') {
+    if let Some(slash) = path.as_bytes()[..search_end]
+        .iter()
+        .rposition(|&b| b == b'/')
+    {
         let prefix = &path[..slash];
         let name = &path[slash + 1..];
         if !prefix.is_empty()

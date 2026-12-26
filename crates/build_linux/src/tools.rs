@@ -76,7 +76,10 @@ impl Tools {
                 .env("PKG_CONFIG_ALLOW_CROSS", "1")
                 .env(format!("PKG_CONFIG_LIBDIR_{key}"), &sys.pkgconfig_dir);
             for k in ["PKG_CONFIG_PATH", "PKG_CONFIG_SYSROOT_DIR"] {
-                cmd.env_remove(k).env_remove(format!("{k}_{key}"));
+                cmd.env_remove(k)
+                    .env_remove(format!("{k}_{key}"))
+                    .env_remove(format!("{k}_{target}"))
+                    .env_remove(format!("TARGET_{k}"));
             }
             ("zigbuild", format!("{target}.{glibc}"))
         } else {
