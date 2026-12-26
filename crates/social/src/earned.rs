@@ -1,8 +1,11 @@
 use game::progress::{Achievement, Report, ScoreTable};
+use game::save::{SaveStore, seal, sealed_hash};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+/// The slot of the device's own record, which hosts keep (`runtime::progress::PROGRESS_SLOT`).
+const RECORD_SLOT: &str = "linterna-progress";
 /// How many players of one device are remembered.
 const PLAYERS: usize = 8;
 
@@ -108,7 +111,89 @@ fn hash(key: &str) -> String {
     digest[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The parts of the device's own record that a first player starts from.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct DeviceRecord {
+    achievements: BTreeMap<String, DeviceGoal>,
+    scores: BTreeMap<String, Vec<DeviceScore>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct DeviceGoal {
+    unlocked: bool,
+    progress: u32,
+}
+
+#[derive(Deserialize)]
+struct DeviceScore {
+    score: i32,
+}
+
 impl Earned {
+    /// The slot of `game`'s document: games that share a saves folder never share one.
+    pub fn slot(game: &str) -> String {
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+        let name = game.chars().map(|c| if plain(c) { c } else { '_' });
+        format!("linterna-social-{}", name.collect::<String>())
+    }
+
+    /// `game`'s document in `slots`. The first time, it starts from the device's own record, so that what was earned
+    /// before the game had a platform is sent too. A damaged one is set aside, which the text says, and starts empty,
+    /// since the device's record does not say who earned what. An error means there is one that must not be replaced.
+    pub fn load(
+        slots: &mut dyn SaveStore,
+        game: &str,
+        tables: &[ScoreTable],
+    ) -> Result<(Earned, Option<String>), String> {
+        let slot = Earned::slot(game);
+        let Some(text) = slots.read(&slot)? else {
+            let record = slots.read(RECORD_SLOT).ok().flatten();
+            let record = record.and_then(|text| serde_json::from_str(&text).ok());
+            let earned = Earned::from_record(record.unwrap_or_default(), tables);
+            return Ok((earned, None));
+        };
+        if sealed_hash(&text).is_some()
+            && let Ok(mut earned) = serde_json::from_str::<Earned>(&text)
+        {
+            earned.ask_again();
+            return Ok((earned, None));
+        }
+        let aside = format!("{slot}-unreadable");
+        slots.write(&aside, &text)?;
+        let problem = format!("the record is damaged and was set aside as {aside}");
+        Ok((Earned::default(), Some(problem)))
+    }
+
+    fn from_record(record: DeviceRecord, tables: &[ScoreTable]) -> Earned {
+        let mut unassigned = Tally::default();
+        for (id, old) in record.achievements {
+            let goal = Goal {
+                progress: old.progress,
+                done: old.unlocked,
+                ..Goal::default()
+            };
+            unassigned.achievements.insert(id, goal);
+        }
+        for table in tables {
+            if let Some(best) = record.scores.get(table.id).and_then(|s| s.first()) {
+                unassigned.score(table.id, best.score, table.beats(0, 1));
+            }
+        }
+        Earned {
+            before: Some(unassigned.clone()),
+            unassigned,
+            ..Earned::default()
+        }
+    }
+
+    /// Replaces `game`'s document in `slots` in one step.
+    pub fn save(&self, slots: &mut dyn SaveStore, game: &str) -> Result<(), String> {
+        let body = serde_json::to_string(self).map_err(|e| e.to_string())?;
+        slots.write(&Earned::slot(game), &seal(&body))
+    }
+
     /// The player the platform knows as `key` is signed in: what waited is theirs, and so is everything from here on.
     pub fn signed_in(&mut self, key: &str) {
         let player = hash(key);

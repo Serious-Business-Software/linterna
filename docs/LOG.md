@@ -15675,3 +15675,14 @@ First failing test: `crates/social/tests/earned.rs` (a new crate, so it does not
 Results: `cargo test -p social` passed 12 tests. One of them is a fault found in review: what waited went to one player and, after a guest, to a second one too.
 
 Gate flags: `--allow-new-member social`. The new crate depends on `game`, `services`, `serde`, `serde_json` and `sha2`, all in the workspace already.
+
+### [GS-6] What was earned is kept in a slot
+Plan: keep `Earned` in a sealed slot of its own, `linterna-social-<game>`. The first time it starts from the device's own record, so a game that adds this in an update loses nothing; a damaged one is set aside and starts empty; one that can't be read is never replaced.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/earned_slot.rs` (it does not compile on the parent, E0599: no `Earned::load`).
+
+Results: `cargo test -p social` passed 15 tests, 3 of them new. One gives the device's record to one player, then a guest and another player, who gets nothing.
+
+Gate flags: none.
