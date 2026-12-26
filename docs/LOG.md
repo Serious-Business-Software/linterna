@@ -16258,3 +16258,14 @@ First failing test: `crates/render_mono/tests/copies_match_single_pixels.rs` (do
 Results: it passes, with every older test of `render_mono`.
 
 Gate flags: none.
+
+### [PD-35] One-bit art is enlarged by the word
+Plan: art at exactly twice its size, the usual way to show a close-up, is made 32 pixels at a time. Any other size goes over the row once without a division for each pixel, and finding the nearest row takes a 32-bit division instead of a 64-bit one, which a small processor has no instruction for. The pictures do not change.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/enlarged_art_is_copied.rs` (fails on the parent: the pixels of enlarged art are worked out one by one). It compares 7,500 random cases with the plain rule, which the renderer before PD-34 passes too.
+
+Results: it passes, with every older test of `render_mono`.
+
+Gate flags: none.

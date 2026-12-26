@@ -94,12 +94,27 @@ fn read(row: &[u8], x: i32) -> Pair {
     joined(pair(row, n), pair(row, n + 1), off)
 }
 
+/// The 16 pixels in the top half of `bits`, each twice.
+#[inline]
+fn doubled(bits: u32) -> u32 {
+    let mut v = bits >> 16;
+    v = (v | v << 8) & 0x00FF_00FF;
+    v = (v | v << 4) & 0x0F0F_0F0F;
+    v = (v | v << 2) & 0x3333_3333;
+    v = (v | v << 1) & 0x5555_5555;
+    v | v << 1
+}
+
 /// The pixel of `size` that is at the middle of pixel `i` of `count`.
 pub(crate) fn near(i: i32, count: i32, size: i32) -> i32 {
+    // Dividing 64 bits takes a small processor a hundred instructions.
+    if (0..1 << 14).contains(&i) && (0..1 << 16).contains(&size) {
+        return ((2 * i as u32 + 1) * size as u32 / (2 * count as u32)) as i32;
+    }
     ((i64::from(i) * 2 + 1) * i64::from(size) / (i64::from(count) * 2)) as i32
 }
 
-/// A part of a row, and how it is mirrored on the way to the frame.
+/// A part of a row, and how it is stretched and mirrored on the way to the frame.
 #[derive(Clone, Copy)]
 pub(crate) struct Stretch {
     /// The first pixel and how many there are.
@@ -110,26 +125,66 @@ pub(crate) struct Stretch {
 }
 
 impl Stretch {
-    /// Whether [`Stretch::read`] can do it: it cannot enlarge anything.
-    pub fn is_copy(&self) -> bool {
-        self.to[1] - self.to[0] == self.from[1]
-    }
-
     /// Reads what goes to the pixels from `first * 32` on, 32 for each place of `line`. What is outside `to` may be
     /// anything.
     pub fn read(&self, row: &[u8], first: i32, line: &mut [Pair]) {
-        let ([x, count], [left, _]) = (self.from, self.to);
-        let start = first * 32 - left;
-        if self.flip {
-            mirrored(line, count - 32 - start, |at| read(row, x + at));
+        let ([x, count], [left, right]) = (self.from, self.to);
+        let (start, wide) = (first * 32 - left, right - left);
+        // 32 pixels from the place `at` of the row as it is when stretched.
+        let one = |at| read(row, x + at);
+        let two = |at: i32| {
+            let bits = read(row, x + (at >> 1));
+            let odd = (at & 1) as u32;
+            bits.map(|bits| doubled(bits) << odd | (bits >> 15 & odd))
+        };
+        match (wide == count, wide == 2 * count, self.flip) {
+            (true, _, false) => {
+                let (n, off) = ((x + start) >> 5, ((x + start) & 31) as u32);
+                let mut before = pair(row, n);
+                for (to, n) in line.iter_mut().zip(n + 1..) {
+                    let next = pair(row, n);
+                    *to = joined(before, next, off);
+                    before = next;
+                }
+            }
+            (true, _, true) => mirrored(line, wide - 32 - start, one),
+            (_, true, false) => {
+                for (to, at) in line.iter_mut().zip((start..).step_by(32)) {
+                    *to = two(at);
+                }
+            }
+            (_, true, true) => mirrored(line, wide - 32 - start, two),
+            _ => self.nearest(row, first, line),
+        }
+    }
+
+    /// Any other width: the nearest pixel for each.
+    fn nearest(&self, row: &[u8], first: i32, line: &mut [Pair]) {
+        line.fill([0; 2]);
+        let ([x, count], [left, right]) = (self.from, self.to);
+        let wide = right - left;
+        let (start, end) = (first * 32, (first + line.len() as i32) * 32);
+        let (start, end) = (start.max(left), end.min(right));
+        if start >= end {
             return;
         }
-        let (n, off) = ((x + start) >> 5, ((x + start) & 31) as u32);
-        let mut before = pair(row, n);
-        for (to, n) in line.iter_mut().zip(n + 1..) {
-            let next = pair(row, n);
-            *to = joined(before, next, off);
-            before = next;
+        // The places from the row's own left on, and `near` of each without a division: its value and what is over.
+        let i = if self.flip { right - end } else { start - left };
+        let mut at = near(i, wide, count);
+        let twice = 2 * i64::from(wide);
+        let mut over = (i64::from(i) * 2 + 1) * i64::from(count) - i64::from(at) * twice;
+        let (whole, part) = (count / wide, 2 * i64::from(count % wide));
+        for k in 0..end - start {
+            let to = if self.flip { end - 1 - k } else { start + k };
+            let [shows, white] = pair(row, (x + at) >> 5).map(|bits| bits << ((x + at) & 31) >> 31);
+            let (word, down) = ((to / 32 - first) as usize, 31 - to % 32);
+            line[word][0] |= shows << down;
+            line[word][1] |= white << down;
+            at += whole;
+            over += part;
+            if over >= twice {
+                (at, over) = (at + 1, over - twice);
+            }
         }
     }
 }
