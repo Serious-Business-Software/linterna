@@ -1,5 +1,6 @@
 //! `pack.json`, pack format 1 (contract rule 5).
 
+use crate::prelude::*;
 use crate::{ContentError, Limits, LogicalPath};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

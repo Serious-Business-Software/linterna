@@ -8,6 +8,8 @@ mod folder_packs;
 mod logical_paths;
 #[path = "../lpak.rs"]
 mod lpak;
+#[path = "../no_std.rs"]
+mod no_std;
 #[path = "../pack_hash.rs"]
 mod pack_hash;
 #[path = "../pack_manifest.rs"]

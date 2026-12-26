@@ -1007,6 +1007,7 @@ name = "content"
 version = "0.15.0"
 dependencies = [
  "miniz_oxide 0.8.9",
+ "once_cell",
  "proptest",
  "schemars",
  "serde",

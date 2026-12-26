@@ -1,6 +1,7 @@
 //! Logical paths: the names of files inside a pack, independent of any filesystem (contract rule 2).
 
 use crate::ContentError;
+use crate::prelude::*;
 
 /// Bytes in a whole path, at most.
 pub const MAX_PATH_BYTES: usize = 200;
@@ -46,8 +47,8 @@ impl LogicalPath {
     }
 }
 
-impl std::fmt::Display for LogicalPath {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for LogicalPath {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(&self.0)
     }
 }
