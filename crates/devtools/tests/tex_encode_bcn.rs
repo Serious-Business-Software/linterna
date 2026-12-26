@@ -3,114 +3,65 @@ use devtools::tex_encode::{
 };
 
 fn rgb565_to_rgb8(c: u16) -> [u8; 3] {
-    let r5 = ((c >> 11) & 0x1F) as u8;
-    let g6 = ((c >> 5) & 0x3F) as u8;
-    let b5 = (c & 0x1F) as u8;
+    let [r, g, b] = [
+        ((c >> 11) & 31) as u8,
+        ((c >> 5) & 63) as u8,
+        (c & 31) as u8,
+    ];
     [
-        (r5 << 3) | (r5 >> 2),
-        (g6 << 2) | (g6 >> 4),
-        (b5 << 3) | (b5 >> 2),
+        (r << 3) | (r >> 2),
+        (g << 2) | (g >> 4),
+        (b << 3) | (b >> 2),
     ]
 }
 
-fn decode_bc1_block(block: &[u8]) -> [[u8; 4]; 16] {
-    let c0 = u16::from_le_bytes([block[0], block[1]]);
-    let c1 = u16::from_le_bytes([block[2], block[3]]);
-    let bits = u32::from_le_bytes([block[4], block[5], block[6], block[7]]);
-    let p0 = rgb565_to_rgb8(c0);
-    let p1 = rgb565_to_rgb8(c1);
-    let palette = if c0 > c1 {
-        [
-            [p0[0], p0[1], p0[2], 255],
-            [p1[0], p1[1], p1[2], 255],
-            [
-                ((2 * u16::from(p0[0]) + u16::from(p1[0]) + 1) / 3) as u8,
-                ((2 * u16::from(p0[1]) + u16::from(p1[1]) + 1) / 3) as u8,
-                ((2 * u16::from(p0[2]) + u16::from(p1[2]) + 1) / 3) as u8,
-                255,
-            ],
-            [
-                ((u16::from(p0[0]) + 2 * u16::from(p1[0]) + 1) / 3) as u8,
-                ((u16::from(p0[1]) + 2 * u16::from(p1[1]) + 1) / 3) as u8,
-                ((u16::from(p0[2]) + 2 * u16::from(p1[2]) + 1) / 3) as u8,
-                255,
-            ],
-        ]
+fn decode_bc1_block(blk: &[u8]) -> [[u8; 4]; 16] {
+    let c0 = u16::from_le_bytes([blk[0], blk[1]]);
+    let c1 = u16::from_le_bytes([blk[2], blk[3]]);
+    let bits = u32::from_le_bytes([blk[4], blk[5], blk[6], blk[7]]);
+    let (p0, p1) = (rgb565_to_rgb8(c0), rgb565_to_rgb8(c1));
+    let rgba = |c: [u8; 3]| [c[0], c[1], c[2], 255];
+    let pal = if c0 > c1 {
+        let p2 = [0, 1, 2].map(|c| ((2 * u16::from(p0[c]) + u16::from(p1[c]) + 1) / 3) as u8);
+        let p3 = [0, 1, 2].map(|c| ((u16::from(p0[c]) + 2 * u16::from(p1[c]) + 1) / 3) as u8);
+        [rgba(p0), rgba(p1), rgba(p2), rgba(p3)]
     } else {
-        [
-            [p0[0], p0[1], p0[2], 255],
-            [p1[0], p1[1], p1[2], 255],
-            [
-                (u16::from(p0[0]) + u16::from(p1[0])).div_ceil(2) as u8,
-                (u16::from(p0[1]) + u16::from(p1[1])).div_ceil(2) as u8,
-                (u16::from(p0[2]) + u16::from(p1[2])).div_ceil(2) as u8,
-                255,
-            ],
-            [0, 0, 0, 0],
-        ]
+        let p2 = [0, 1, 2].map(|c| ((u16::from(p0[c]) + u16::from(p1[c])) / 2) as u8);
+        [rgba(p0), rgba(p1), rgba(p2), [0, 0, 0, 0]]
     };
-    let mut out = [[0u8; 4]; 16];
-    for (i, px) in out.iter_mut().enumerate() {
-        *px = palette[((bits >> (i * 2)) & 3) as usize];
-    }
-    out
+    core::array::from_fn(|i| pal[((bits >> (i * 2)) & 3) as usize])
 }
 
-fn decode_bc4_block(block: &[u8]) -> [u8; 16] {
-    let a0 = u16::from(block[0]);
-    let a1 = u16::from(block[1]);
-    let mut bits = 0u64;
-    for i in 0..6 {
-        bits |= u64::from(block[2 + i]) << (i * 8);
-    }
-    let palette = if a0 > a1 {
-        [
-            a0 as u8,
-            a1 as u8,
-            ((6 * a0 + a1 + 3) / 7) as u8,
-            ((5 * a0 + 2 * a1 + 3) / 7) as u8,
-            ((4 * a0 + 3 * a1 + 3) / 7) as u8,
-            ((3 * a0 + 4 * a1 + 3) / 7) as u8,
-            ((2 * a0 + 5 * a1 + 3) / 7) as u8,
-            ((a0 + 6 * a1 + 3) / 7) as u8,
-        ]
+fn decode_bc4_block(blk: &[u8]) -> [u8; 16] {
+    let (a0, a1) = (u16::from(blk[0]), u16::from(blk[1]));
+    let bits = (0..6).fold(0u64, |acc, i| acc | (u64::from(blk[2 + i]) << (i * 8)));
+    let pal = if a0 > a1 {
+        let l = |k: u16| (((7 - k) * a0 + k * a1 + 3) / 7) as u8;
+        [a0 as u8, a1 as u8, l(1), l(2), l(3), l(4), l(5), l(6)]
     } else {
-        [
-            a0 as u8,
-            a1 as u8,
-            ((4 * a0 + a1 + 2) / 5) as u8,
-            ((3 * a0 + 2 * a1 + 2) / 5) as u8,
-            ((2 * a0 + 3 * a1 + 2) / 5) as u8,
-            ((a0 + 4 * a1 + 2) / 5) as u8,
-            0,
-            255,
-        ]
+        let l = |k: u16| (((5 - k) * a0 + k * a1 + 2) / 5) as u8;
+        [a0 as u8, a1 as u8, l(1), l(2), l(3), l(4), 0, 255]
     };
-    let mut out = [0u8; 16];
-    for (i, px) in out.iter_mut().enumerate() {
-        *px = palette[((bits >> (i * 3)) & 7) as usize];
-    }
-    out
+    core::array::from_fn(|i| pal[((bits >> (i * 3)) & 7) as usize])
 }
 
-fn decode_bc1_image(data: &[u8], w: u32, h: u32) -> Vec<u8> {
-    let bw = w.div_ceil(4) as usize;
-    let mut out = vec![0u8; (w * h * 4) as usize];
-    for by in 0..(h.div_ceil(4) as usize) {
+fn decode_tiles<const N: usize>(
+    data: &[u8],
+    w: u32,
+    h: u32,
+    bsz: usize,
+    f: impl Fn(&[u8]) -> [[u8; N]; 16],
+) -> Vec<u8> {
+    let (bw, bh) = (w.div_ceil(4) as usize, h.div_ceil(4) as usize);
+    let (ws, hs) = (w as usize, h as usize);
+    let mut out = vec![0u8; ws * hs * N];
+    for by in 0..bh {
         for bx in 0..bw {
-            let block = decode_bc1_block(&data[(by * bw + bx) * 8..][..8]);
-            for dy in 0..4usize {
-                let y = by * 4 + dy;
-                if y >= h as usize {
-                    continue;
-                }
-                for dx in 0..4usize {
-                    let x = bx * 4 + dx;
-                    if x >= w as usize {
-                        continue;
-                    }
-                    let dst = (y * w as usize + x) * 4;
-                    out[dst..dst + 4].copy_from_slice(&block[dy * 4 + dx]);
+            for (i, px) in f(&data[(by * bw + bx) * bsz..][..bsz]).iter().enumerate() {
+                let (x, y) = (bx * 4 + i % 4, by * 4 + i / 4);
+                if x < ws && y < hs {
+                    let dst = (y * ws + x) * N;
+                    out[dst..dst + N].copy_from_slice(px);
                 }
             }
         }
@@ -118,209 +69,123 @@ fn decode_bc1_image(data: &[u8], w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-fn decode_bc3_image(data: &[u8], w: u32, h: u32) -> Vec<u8> {
-    let bw = w.div_ceil(4) as usize;
-    let mut out = vec![0u8; (w * h * 4) as usize];
-    for by in 0..(h.div_ceil(4) as usize) {
-        for bx in 0..bw {
-            let base = (by * bw + bx) * 16;
-            let alpha = decode_bc4_block(&data[base..base + 8]);
-            let rgb = decode_bc1_block(&data[base + 8..base + 16]);
-            for dy in 0..4usize {
-                let y = by * 4 + dy;
-                if y >= h as usize {
-                    continue;
-                }
-                for dx in 0..4usize {
-                    let x = bx * 4 + dx;
-                    if x >= w as usize {
-                        continue;
-                    }
-                    let dst = (y * w as usize + x) * 4;
-                    let idx = dy * 4 + dx;
-                    out[dst] = rgb[idx][0];
-                    out[dst + 1] = rgb[idx][1];
-                    out[dst + 2] = rgb[idx][2];
-                    out[dst + 3] = alpha[idx];
-                }
-            }
-        }
-    }
-    out
+fn dec_bc1(d: &[u8], w: u32, h: u32) -> Vec<u8> {
+    decode_tiles(d, w, h, 8, decode_bc1_block)
 }
-
-fn decode_bc4_image(data: &[u8], w: u32, h: u32) -> Vec<u8> {
-    let bw = w.div_ceil(4) as usize;
-    let mut out = vec![0u8; (w * h) as usize];
-    for by in 0..(h.div_ceil(4) as usize) {
-        for bx in 0..bw {
-            let block = decode_bc4_block(&data[(by * bw + bx) * 8..][..8]);
-            for dy in 0..4usize {
-                let y = by * 4 + dy;
-                if y >= h as usize {
-                    continue;
-                }
-                for dx in 0..4usize {
-                    let x = bx * 4 + dx;
-                    if x >= w as usize {
-                        continue;
-                    }
-                    out[y * w as usize + x] = block[dy * 4 + dx];
-                }
-            }
-        }
-    }
-    out
+fn dec_bc3(d: &[u8], w: u32, h: u32) -> Vec<u8> {
+    decode_tiles(d, w, h, 16, |b| {
+        let (a, rgb) = (decode_bc4_block(&b[..8]), decode_bc1_block(&b[8..]));
+        core::array::from_fn(|i| [rgb[i][0], rgb[i][1], rgb[i][2], a[i]])
+    })
 }
-
-fn decode_bc5_image(data: &[u8], w: u32, h: u32) -> Vec<u8> {
-    let bw = w.div_ceil(4) as usize;
-    let mut out = vec![0u8; (w * h * 2) as usize];
-    for by in 0..(h.div_ceil(4) as usize) {
-        for bx in 0..bw {
-            let base = (by * bw + bx) * 16;
-            let r = decode_bc4_block(&data[base..base + 8]);
-            let g = decode_bc4_block(&data[base + 8..base + 16]);
-            for dy in 0..4usize {
-                let y = by * 4 + dy;
-                if y >= h as usize {
-                    continue;
-                }
-                for dx in 0..4usize {
-                    let x = bx * 4 + dx;
-                    if x >= w as usize {
-                        continue;
-                    }
-                    let dst = (y * w as usize + x) * 2;
-                    let idx = dy * 4 + dx;
-                    out[dst] = r[idx];
-                    out[dst + 1] = g[idx];
-                }
-            }
-        }
-    }
-    out
+fn dec_bc4(d: &[u8], w: u32, h: u32) -> Vec<u8> {
+    decode_tiles(d, w, h, 8, |b| decode_bc4_block(b).map(|v| [v]))
+}
+fn dec_bc5(d: &[u8], w: u32, h: u32) -> Vec<u8> {
+    decode_tiles(d, w, h, 16, |b| {
+        let (r, g) = (decode_bc4_block(&b[..8]), decode_bc4_block(&b[8..]));
+        core::array::from_fn(|i| [r[i], g[i]])
+    })
 }
 
 fn psnr(src: &[u8], dst: &[u8]) -> f64 {
     assert_eq!(src.len(), dst.len());
     let sse: f64 = src
         .iter()
-        .zip(dst.iter())
-        .map(|(&a, &b)| {
-            let d = f64::from(a) - f64::from(b);
-            d * d
-        })
+        .zip(dst)
+        .map(|(&a, &b)| (f64::from(a) - f64::from(b)).powi(2))
         .sum();
     if sse == 0.0 {
-        return f64::INFINITY;
+        f64::INFINITY
+    } else {
+        10.0 * (65025.0 / (sse / src.len() as f64)).log10()
     }
-    let mse = sse / src.len() as f64;
-    10.0 * ((255.0 * 255.0) / mse).log10()
 }
 
-fn make_albedo_fixture(w: u32, h: u32) -> Vec<u8> {
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
+fn img<const N: usize>(w: u32, h: u32, f: impl Fn(u32, u32, f32, f32) -> [u8; N]) -> Vec<u8> {
+    let mut out = Vec::with_capacity((w * h) as usize * N);
     for y in 0..h {
         for x in 0..w {
-            let u = x as f32 / w as f32;
-            let v = y as f32 / h as f32;
-            let grain = (u * 18.0 + (v * 9.0).sin() * 1.4).sin() * 14.0;
-            let panel = if ((x / 16) + (y / 16)) % 2 == 0 {
-                22.0
-            } else {
-                -18.0
-            };
-            let r = (135.0 + 70.0 * u + grain + panel).clamp(0.0, 255.0) as u8;
-            let g = (108.0 + 60.0 * v + grain * 0.8 + panel * 0.6).clamp(0.0, 255.0) as u8;
-            let b = (82.0 + 48.0 * (1.0 - u) + 32.0 * v + panel * 0.4).clamp(0.0, 255.0) as u8;
-            out.extend_from_slice(&[r, g, b, 255]);
+            out.extend_from_slice(&f(x, y, x as f32 / w as f32, y as f32 / h as f32));
         }
     }
     out
 }
 
-fn make_cutout_fixture(w: u32, h: u32) -> Vec<u8> {
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let dx = x as f32 - (w as f32 * 0.5);
-            let dy = y as f32 - (h as f32 * 0.5);
-            let dist = (dx * dx + dy * dy).sqrt();
-            let lobe = 20.0 + 6.0 * (dx.atan2(dy) * 5.0).sin();
-            if dist <= lobe {
-                let u = x as f32 / w as f32;
-                let v = y as f32 / h as f32;
-                let r = (60.0 + 70.0 * u).clamp(0.0, 255.0) as u8;
-                let g = (110.0 + 95.0 * v).clamp(0.0, 255.0) as u8;
-                let b = (40.0 + 50.0 * (1.0 - v)).clamp(0.0, 255.0) as u8;
-                out.extend_from_slice(&[r, g, b, 255]);
-            } else {
-                out.extend_from_slice(&[0, 0, 0, 0]);
-            }
-        }
-    }
-    out
+fn b8(f: f32) -> u8 {
+    f.clamp(0.0, 255.0) as u8
 }
 
-fn make_smooth_alpha_fixture(w: u32, h: u32) -> Vec<u8> {
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let u = x as f32 / w as f32;
-            let v = y as f32 / h as f32;
-            let dx = u - 0.5;
-            let dy = v - 0.5;
-            let rad = (dx * dx + dy * dy).sqrt();
-            let r = (90.0 + 130.0 * u + 20.0 * (v * 12.0).sin()).clamp(0.0, 255.0) as u8;
-            let g = (120.0 + 100.0 * v + 18.0 * (u * 10.0).cos()).clamp(0.0, 255.0) as u8;
-            let b = (170.0 - 90.0 * u + 50.0 * v).clamp(0.0, 255.0) as u8;
-            let a = ((1.0 - rad * 2.1) * 290.0).clamp(0.0, 255.0) as u8;
-            out.extend_from_slice(&[r, g, b, a]);
-        }
-    }
-    out
+fn albedo_fx(w: u32, h: u32) -> Vec<u8> {
+    img(w, h, |x, y, u, v| {
+        let g = (u * 18.0 + (v * 9.0).sin() * 1.4).sin() * 14.0;
+        let p = if ((x / 16) + (y / 16)).is_multiple_of(2) {
+            22.0
+        } else {
+            -18.0
+        };
+        [
+            b8(135.0 + 70.0 * u + g + p),
+            b8(108.0 + 60.0 * v + g * 0.8 + p * 0.6),
+            b8(82.0 + 48.0 * (1.0 - u) + 32.0 * v + p * 0.4),
+            255,
+        ]
+    })
 }
 
-fn make_normal_rg_fixture(w: u32, h: u32) -> Vec<u8> {
-    let mut out = Vec::with_capacity((w * h * 2) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let u = x as f32 / w as f32;
-            let v = y as f32 / h as f32;
-            let tau = std::f32::consts::TAU;
-            let nx =
-                0.45 * (u * tau * 2.0).cos() * (v * tau * 2.0).sin() + 0.12 * (u * tau * 5.0).sin();
-            let ny =
-                0.45 * (u * tau * 2.0).sin() * (v * tau * 2.0).cos() + 0.12 * (v * tau * 5.0).cos();
-            let nz = (1.0 - (nx * nx + ny * ny).min(0.95)).sqrt();
-            let len = (nx * nx + ny * ny + nz * nz).sqrt();
-            let r = ((nx / len * 0.5 + 0.5) * 255.0).clamp(0.0, 255.0) as u8;
-            let g = ((ny / len * 0.5 + 0.5) * 255.0).clamp(0.0, 255.0) as u8;
-            out.extend_from_slice(&[r, g]);
+fn cutout_fx(w: u32, h: u32) -> Vec<u8> {
+    img(w, h, |x, y, u, v| {
+        let (dx, dy) = (x as f32 - w as f32 * 0.5, y as f32 - h as f32 * 0.5);
+        if (dx * dx + dy * dy).sqrt() <= 20.0 + 6.0 * (dx.atan2(dy) * 5.0).sin() {
+            [
+                b8(60.0 + 70.0 * u),
+                b8(110.0 + 95.0 * v),
+                b8(40.0 + 50.0 * (1.0 - v)),
+                255,
+            ]
+        } else {
+            [0; 4]
         }
-    }
-    out
+    })
 }
 
-fn make_ao_fixture(w: u32, h: u32) -> Vec<u8> {
-    let mut out = Vec::with_capacity((w * h) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let u = x as f32 / w as f32;
-            let v = y as f32 / h as f32;
-            let cavity = 180.0 + 90.0 * (u * 6.0).sin() * (v * 6.0).cos() - 60.0 * (u - 0.5).abs();
-            let val = if (28..=31).contains(&x) && (28..=31).contains(&y) {
-                0
-            } else if (x < 6) && (y < 6) {
-                255
-            } else {
-                cavity.clamp(0.0, 255.0) as u8
-            };
-            out.push(val);
-        }
-    }
-    out
+fn smooth_fx(w: u32, h: u32) -> Vec<u8> {
+    img(w, h, |_, _, u, v| {
+        let rad = ((u - 0.5).powi(2) + (v - 0.5).powi(2)).sqrt();
+        [
+            b8(90.0 + 130.0 * u + 20.0 * (v * 12.0).sin()),
+            b8(120.0 + 100.0 * v + 18.0 * (u * 10.0).cos()),
+            b8(170.0 - 90.0 * u + 50.0 * v),
+            b8((1.0 - rad * 2.1) * 290.0),
+        ]
+    })
+}
+
+fn normal_fx(w: u32, h: u32) -> Vec<u8> {
+    let t = std::f32::consts::TAU;
+    img(w, h, |_, _, u, v| {
+        let nx = 0.45 * (u * t * 2.0).cos() * (v * t * 2.0).sin() + 0.12 * (u * t * 5.0).sin();
+        let ny = 0.45 * (u * t * 2.0).sin() * (v * t * 2.0).cos() + 0.12 * (v * t * 5.0).cos();
+        let nz = (1.0 - (nx * nx + ny * ny).min(0.95)).sqrt();
+        let l = (nx * nx + ny * ny + nz * nz).sqrt();
+        [
+            b8((nx / l * 0.5 + 0.5) * 255.0),
+            b8((ny / l * 0.5 + 0.5) * 255.0),
+        ]
+    })
+}
+
+fn ao_fx(w: u32, h: u32) -> Vec<u8> {
+    img(w, h, |x, y, u, v| {
+        let c = 180.0 + 90.0 * (u * 6.0).sin() * (v * 6.0).cos() - 60.0 * (u - 0.5).abs();
+        [if (28..=31).contains(&x) && (28..=31).contains(&y) {
+            0
+        } else if x < 6 && y < 6 {
+            255
+        } else {
+            b8(c)
+        }]
+    })
 }
 
 #[test]
@@ -330,29 +195,19 @@ fn quality_enum_variant_exists() {
 
 #[test]
 fn bcn_encoding_is_byte_deterministic() {
-    let albedo = make_albedo_fixture(64, 64);
-    let cutout = make_cutout_fixture(64, 64);
-    let smooth = make_smooth_alpha_fixture(64, 64);
-    let normal = make_normal_rg_fixture(64, 64);
-    let ao = make_ao_fixture(64, 64);
-
+    let (alb, cut, sm) = (albedo_fx(64, 64), cutout_fx(64, 64), smooth_fx(64, 64));
+    let (nrm, ao) = (normal_fx(64, 64), ao_fx(64, 64));
     assert_eq!(
-        encode_bc1_rgba(&albedo, 64, 64, false),
-        encode_bc1_rgba(&albedo, 64, 64, false)
+        encode_bc1_rgba(&alb, 64, 64, false),
+        encode_bc1_rgba(&alb, 64, 64, false)
     );
     assert_eq!(
-        encode_bc1_rgba(&cutout, 64, 64, true),
-        encode_bc1_rgba(&cutout, 64, 64, true)
+        encode_bc1_rgba(&cut, 64, 64, true),
+        encode_bc1_rgba(&cut, 64, 64, true)
     );
-    assert_eq!(
-        encode_bc3_rgba(&smooth, 64, 64),
-        encode_bc3_rgba(&smooth, 64, 64)
-    );
+    assert_eq!(encode_bc3_rgba(&sm, 64, 64), encode_bc3_rgba(&sm, 64, 64));
     assert_eq!(encode_bc4_r(&ao, 64, 64), encode_bc4_r(&ao, 64, 64));
-    assert_eq!(
-        encode_bc5_rg(&normal, 64, 64),
-        encode_bc5_rg(&normal, 64, 64)
-    );
+    assert_eq!(encode_bc5_rg(&nrm, 64, 64), encode_bc5_rg(&nrm, 64, 64));
 }
 
 #[test]
@@ -361,125 +216,73 @@ fn bcn_non_multiple_of_4_and_empty_dimensions() {
     assert!(encode_bc3_rgba(&[], 0, 4).is_empty());
     assert!(encode_bc4_r(&[], 4, 0).is_empty());
     assert!(encode_bc5_rg(&[], 0, 0).is_empty());
-
     for (w, h) in [(1u32, 1u32), (2, 2), (3, 5), (67, 69)] {
         let blocks = w.div_ceil(4) as usize * h.div_ceil(4) as usize;
-        let albedo = make_albedo_fixture(w, h);
-        let smooth = make_smooth_alpha_fixture(w, h);
-        let ao = make_ao_fixture(w, h);
-        let normal = make_normal_rg_fixture(w, h);
-
-        let bc1 = encode_bc1_rgba(&albedo, w, h, false);
-        let bc3 = encode_bc3_rgba(&smooth, w, h);
+        let alb = albedo_fx(w, h);
+        let sm = smooth_fx(w, h);
+        let ao = ao_fx(w, h);
+        let nrm = normal_fx(w, h);
+        let bc1 = encode_bc1_rgba(&alb, w, h, false);
+        let bc3 = encode_bc3_rgba(&sm, w, h);
         let bc4 = encode_bc4_r(&ao, w, h);
-        let bc5 = encode_bc5_rg(&normal, w, h);
-
+        let bc5 = encode_bc5_rg(&nrm, w, h);
         assert_eq!(bc1.len(), blocks * 8);
         assert_eq!(bc3.len(), blocks * 16);
         assert_eq!(bc4.len(), blocks * 8);
         assert_eq!(bc5.len(), blocks * 16);
-
-        let p1 = psnr(&albedo, &decode_bc1_image(&bc1, w, h));
-        let p3 = psnr(&smooth, &decode_bc3_image(&bc3, w, h));
-        let p4 = psnr(&ao, &decode_bc4_image(&bc4, w, h));
-        let p5 = psnr(&normal, &decode_bc5_image(&bc5, w, h));
-        if w == 1 && h == 1 {
-            assert!(p1 >= 40.0 && p3 >= 40.0 && p4 >= 40.0 && p5 >= 40.0);
+        let d1 = dec_bc1(&bc1, w, h);
+        let p = [
+            psnr(&alb, &d1),
+            psnr(&sm, &dec_bc3(&bc3, w, h)),
+            psnr(&ao, &dec_bc4(&bc4, w, h)),
+            psnr(&nrm, &dec_bc5(&bc5, w, h)),
+        ];
+        if (w, h) == (1, 1) {
+            assert!(p.iter().all(|&v| v >= 40.0));
         } else if w >= 64 {
-            assert!(p1 >= 32.0, "BC1 {w}x{h} PSNR {p1:.2} dB");
-            assert!(p3 >= 32.0, "BC3 {w}x{h} PSNR {p3:.2} dB");
-            assert!(p4 >= 36.0, "BC4 {w}x{h} PSNR {p4:.2} dB");
-            assert!(p5 >= 36.0, "BC5 {w}x{h} PSNR {p5:.2} dB");
+            assert!(p[0] >= 32.0 && p[1] >= 32.0 && p[2] >= 36.0 && p[3] >= 36.0);
         } else {
-            assert!(p1 >= 20.0 && p3 >= 20.0 && p4 >= 20.0 && p5 >= 20.0);
-            assert!(
-                decode_bc1_image(&bc1, w, h)
-                    .chunks_exact(4)
-                    .all(|px| px[3] == 255)
-            );
+            assert!(p.iter().all(|&v| v >= 20.0) && d1.chunks_exact(4).all(|px| px[3] == 255));
         }
-        eprintln!("DIMS {w}x{h}: BC1={p1:.2} BC3={p3:.2} BC4={p4:.2} BC5={p5:.2}");
     }
 }
 
 #[test]
 fn bcn_meets_psnr_floors_on_pbr_fixtures() {
-    let albedo = make_albedo_fixture(64, 64);
-    let bc1 = encode_bc1_rgba(&albedo, 64, 64, false);
-    let bc1_dec = decode_bc1_image(&bc1, 64, 64);
-    let albedo_psnr = psnr(&albedo, &bc1_dec);
-    assert!(
-        albedo_psnr >= 32.0,
-        "BC1 albedo PSNR too low: {albedo_psnr:.2} dB"
-    );
-
-    let cutout = make_cutout_fixture(64, 64);
-    let bc1_cut = encode_bc1_rgba(&cutout, 64, 64, true);
-    let bc1_cut_dec = decode_bc1_image(&bc1_cut, 64, 64);
-    let cutout_psnr = psnr(&cutout, &bc1_cut_dec);
-    assert!(
-        cutout_psnr >= 32.0,
-        "BC1 cutout PSNR too low: {cutout_psnr:.2} dB"
-    );
-    for (s, d) in cutout.chunks_exact(4).zip(bc1_cut_dec.chunks_exact(4)) {
-        assert_eq!(s[3] >= 128, d[3] >= 128, "cutout alpha mismatch");
-    }
-
-    let smooth = make_smooth_alpha_fixture(64, 64);
-    let bc3 = encode_bc3_rgba(&smooth, 64, 64);
-    let bc3_dec = decode_bc3_image(&bc3, 64, 64);
-    let smooth_psnr = psnr(&smooth, &bc3_dec);
-    assert!(
-        smooth_psnr >= 32.0,
-        "BC3 smooth-alpha PSNR too low: {smooth_psnr:.2} dB"
-    );
-
-    let normal = make_normal_rg_fixture(64, 64);
-    let bc5 = encode_bc5_rg(&normal, 64, 64);
-    let bc5_dec = decode_bc5_image(&bc5, 64, 64);
-    let normal_psnr = psnr(&normal, &bc5_dec);
-    assert!(
-        normal_psnr >= 36.0,
-        "BC5 normal PSNR too low: {normal_psnr:.2} dB"
-    );
-
-    let ao = make_ao_fixture(64, 64);
-    let bc4 = encode_bc4_r(&ao, 64, 64);
-    let bc4_dec = decode_bc4_image(&bc4, 64, 64);
-    let ao_psnr = psnr(&ao, &bc4_dec);
-    assert!(ao_psnr >= 36.0, "BC4 AO PSNR too low: {ao_psnr:.2} dB");
-
-    eprintln!(
-        "MEASURED PSNRs: BC1 albedo={albedo_psnr:.2} dB, BC1 cutout={cutout_psnr:.2} dB, \
-         BC3 smooth={smooth_psnr:.2} dB, BC5 normal={normal_psnr:.2} dB, BC4 AO={ao_psnr:.2} dB"
-    );
+    let (a, b, c) = (albedo_fx(64, 64), cutout_fx(64, 64), smooth_fx(64, 64));
+    let (d, e) = (normal_fx(64, 64), ao_fx(64, 64));
+    let dc = dec_bc1(&encode_bc1_rgba(&b, 64, 64, true), 64, 64);
+    let da = dec_bc1(&encode_bc1_rgba(&a, 64, 64, false), 64, 64);
+    let ok = b
+        .chunks_exact(4)
+        .zip(dc.chunks_exact(4))
+        .all(|(s, t)| (s[3] >= 128) == (t[3] >= 128));
+    assert!(psnr(&a, &da) >= 32.0 && psnr(&b, &dc) >= 32.0 && ok);
+    assert!(psnr(&c, &dec_bc3(&encode_bc3_rgba(&c, 64, 64), 64, 64)) >= 32.0);
+    assert!(psnr(&d, &dec_bc5(&encode_bc5_rg(&d, 64, 64), 64, 64)) >= 36.0);
+    assert!(psnr(&e, &dec_bc4(&encode_bc4_r(&e, 64, 64), 64, 64)) >= 36.0);
 }
 
 #[test]
-fn bcn_constant_equal_endpoints_and_bc4_six_value_mode() {
+fn bcn_edge_cases_and_six_value_mode() {
     let solid = [120u8, 64, 200, 255].repeat(16);
-    let bc1_solid = encode_bc1_rgba(&solid, 4, 4, false);
-    let dec_solid = decode_bc1_image(&bc1_solid, 4, 4);
-    assert!(dec_solid.chunks_exact(4).all(|p| p[3] == 255));
-    assert!(psnr(&solid, &dec_solid) >= 38.0);
-
+    let d_solid = dec_bc1(&encode_bc1_rgba(&solid, 4, 4, false), 4, 4);
+    assert!(d_solid.chunks_exact(4).all(|p| p[3] == 255) && psnr(&solid, &d_solid) >= 38.0);
     let clear = [90u8, 40, 10, 0].repeat(16);
-    let bc1_clear = encode_bc1_rgba(&clear, 4, 4, true);
-    let dec_clear = decode_bc1_image(&bc1_clear, 4, 4);
-    assert!(dec_clear.chunks_exact(4).all(|p| p == [0, 0, 0, 0]));
-
-    let extreme_ao = [
+    let d_clear = dec_bc1(&encode_bc1_rgba(&clear, 4, 4, true), 4, 4);
+    assert!(d_clear.chunks_exact(4).all(|p| p == [0; 4]));
+    let rg = [
+        [255u8, 0, 0, 255],
+        [0, 255, 0, 255],
+        [170, 85, 0, 255],
+        [85, 170, 0, 255],
+    ];
+    let rg_img: Vec<u8> = rg.into_iter().cycle().take(16).flatten().collect();
+    let d_rg = dec_bc1(&encode_bc1_rgba(&rg_img, 4, 4, false), 4, 4);
+    assert!(psnr(&rg_img, &d_rg) >= 42.0);
+    let ext = [
         0u8, 255, 120, 124, 128, 132, 136, 140, 144, 148, 152, 156, 122, 130, 146, 154,
     ];
-    let bc4 = encode_bc4_r(&extreme_ao, 4, 4);
-    assert!(
-        bc4[0] <= bc4[1],
-        "expected 6-value+0/255 mode when 0 and 255 extremes dominate"
-    );
-    let dec_ao = decode_bc4_image(&bc4, 4, 4);
-    let extreme_psnr = psnr(&extreme_ao, &dec_ao);
-    assert!(
-        extreme_psnr >= 42.0,
-        "BC4 6-value mode PSNR too low: {extreme_psnr:.2} dB"
-    );
+    let bc4 = encode_bc4_r(&ext, 4, 4);
+    assert!(bc4[0] <= bc4[1] && psnr(&ext, &dec_bc4(&bc4, 4, 4)) >= 42.0);
 }

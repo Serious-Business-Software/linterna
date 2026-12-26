@@ -59,7 +59,7 @@ fn fit_bc1(px: &[[u8; 4]; 16], mut c0: u16, mut c1: u16, is_punch: bool) -> (u64
     }
     let (p0, p1) = (unpack_565(c0), unpack_565(c1));
     let (pal, count) = if is_punch {
-        let p2 = [0, 1, 2].map(|c| (u16::from(p0[c]) + u16::from(p1[c])).div_ceil(2) as u8);
+        let p2 = [0, 1, 2].map(|c| ((u16::from(p0[c]) + u16::from(p1[c])) / 2) as u8);
         ([p0, p1, p2, [0; 3]], 3)
     } else if c0 == c1 {
         ([p0; 4], 1)
@@ -104,10 +104,22 @@ fn pca_endpoints(active: &[[f32; 3]], lo: [f32; 3], hi: [f32; 3]) -> (u16, u16) 
             }
         }
     }
+    let mul =
+        |d: [f32; 3]| [0, 1, 2].map(|r| cov[r][0] * d[0] + cov[r][1] * d[1] + cov[r][2] * d[2]);
     let mut dir = [0, 1, 2].map(|i| hi[i] - lo[i]);
-    for _ in 0..6 {
-        let v = [0, 1, 2].map(|r| cov[r][0] * dir[0] + cov[r][1] * dir[1] + cov[r][2] * dir[2]);
-        let m = v[0].abs().max(v[1].abs()).max(v[2].abs());
+    for step in 0..6 {
+        let mut v = mul(dir);
+        let mut m = v[0].abs().max(v[1].abs()).max(v[2].abs());
+        if m < 1e-6 && step == 0 {
+            let norm =
+                |c: usize| cov[0][c] * cov[0][c] + cov[1][c] * cov[1][c] + cov[2][c] * cov[2][c];
+            let k = [0, 1, 2]
+                .into_iter()
+                .max_by(|&a, &b| norm(a).total_cmp(&norm(b)))
+                .unwrap_or(0);
+            v = mul([cov[0][k], cov[1][k], cov[2][k]]);
+            m = v[0].abs().max(v[1].abs()).max(v[2].abs());
+        }
         if m < 1e-6 {
             break;
         }
