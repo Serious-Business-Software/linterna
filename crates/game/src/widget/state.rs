@@ -1,6 +1,7 @@
 //! Turning a checked UI action into one event and one simulation event (Fixed rules 5 and 6).
 
 use super::{Role, UiState, UiTree};
+use crate::prelude::*;
 use crate::{Game, Inputs, StateHasher, TickCtx, UiAction, WidgetId};
 
 /// What an accepted UI action did, for the game to act on.

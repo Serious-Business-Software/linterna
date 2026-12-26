@@ -1,7 +1,8 @@
 //! The tree's stable description: one line per widget.
 
 use super::{Arg, Frame, Place, Role, Size, Span, TextRef, UiTree, Widget};
-use std::fmt::Write;
+use crate::prelude::*;
+use core::fmt::Write;
 
 /// `t:key` with its arguments, or raw text quoted.
 pub(crate) fn text_ref(r: &TextRef) -> String {

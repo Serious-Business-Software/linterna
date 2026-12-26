@@ -15928,3 +15928,14 @@ First failing test: `crates/content/tests/no_std.rs` (it scans the source: on th
 Results: every test of `content` passes, and it builds with and without default features.
 
 Gate flags: `--allow-protected-edits crates/content/Cargo.toml`, `--allow-protected-edits crates/content/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`. PD-2 has to be merged to `develop` first.
+
+### [PD-5] The game API needs no standard library
+Plan: `game` is built from `core` and `alloc`: the same `Game` trait, `Session`, inputs, hashes, replays, moments, saves, text and draw list. Its default `std` feature adds what needs a file system or a lock: `BugBundle::file_in`, `regression::write` and `save::SharedStore`. Everything else is a change of path (`std::` to `core::` or `alloc::`) and one import per file. `DrawList::duplicate_ids` uses a `BTreeMap` in place of a `HashSet`, with the same answer.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/no_std.rs` (it scans the source: on the parent the crate is not `no_std`). Its second test pins the answer of `duplicate_ids` and also passes on the parent.
+
+Results: all 667 tests of `game` pass, it builds with and without default features, and clippy is clean on the whole workspace. As further evidence, a library outside the repository with its own panic handler and allocator, which cannot link if the standard library is anywhere in the tree, builds with a small game, a session, text and the replay reader in it. That was for this Mac's processor: it is not proof for a handheld's.
+
+Gate flags: `--allow-protected-edits crates/game/Cargo.toml`, `--allow-protected-edits crates/game/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.

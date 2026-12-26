@@ -4,6 +4,7 @@
 //! `n` has its top at `n * line_height` and its baseline at `top + ascent`.
 
 use super::FontChain;
+use crate::prelude::*;
 use fixed::Fx;
 
 /// Where each line sits inside the box: the `max_width` given to [`layout`], or else the widest line.

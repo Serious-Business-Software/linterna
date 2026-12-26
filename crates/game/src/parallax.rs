@@ -1,5 +1,6 @@
 //! Background layers that scroll slower than the camera and repeat to cover the view.
 
+use crate::prelude::*;
 use crate::{Camera, View};
 use fixed::{CHUNK_MASK, CHUNK_SHIFT, Fx, Vec2Fx, WorldPos};
 
@@ -150,7 +151,7 @@ fn raw_vec(v: Vec2Fx) -> [i64; 2] {
 
 fn raw(pos: WorldPos) -> [i64; 2] {
     let pos = pos.rebase();
-    std::array::from_fn(|i| {
+    core::array::from_fn(|i| {
         (i64::from(pos.chunk[i]) << CHUNK_SHIFT) + i64::from(pos.local[i].raw())
     })
 }

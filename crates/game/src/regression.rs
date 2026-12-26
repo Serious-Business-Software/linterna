@@ -1,10 +1,13 @@
 //! Regression tests written from bug reports (BR-3): the source of a test file that loads a bundle, steps it to
 //! the report tick and asserts a property there, and the writer that puts it and its bundle in a `tests/` folder.
 
+use crate::prelude::*;
 use crate::query::Condition;
 use crate::repro::BugBundle;
 use fixed::StateHash;
+#[cfg(feature = "std")]
 use std::io::Write;
+#[cfg(feature = "std")]
 use std::path::{Path, PathBuf};
 
 /// Where generated tests find `hash_at`, `state_at` and `expect`: the facade's re-export of `game::repro`.
@@ -22,6 +25,7 @@ pub struct TestSpec<'a> {
 }
 
 /// The files [`write`] made.
+#[cfg(feature = "std")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Written {
     pub test: PathBuf,
@@ -180,6 +184,7 @@ fn fill(template: &str, values: &[(&str, String)]) -> String {
 /// Writes the test and its bundle into `tests_dir` as `bug_<game>_t<tick>.rs` and `data/bug_<game>_t<tick>.json`,
 /// with `_2`, `_3`, ... when either name is taken; never overwrites a file. A merged harness at
 /// `tests_dir/suite/main.rs` gets the test's `#[path]` and `mod` lines appended.
+#[cfg(feature = "std")]
 pub fn write(tests_dir: &Path, spec: &TestSpec) -> std::io::Result<Written> {
     let base = format!("bug_{}_t{}", ident(&spec.bundle.game), spec.bundle.tick);
     let data_dir = tests_dir.join("data");

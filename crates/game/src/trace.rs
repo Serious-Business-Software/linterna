@@ -2,6 +2,7 @@
 //! events, [`diff_runs`] names the first tick two traces differ, and [`compare_runs`] runs two sessions in lockstep.
 
 use crate::overrides::apply_patches;
+use crate::prelude::*;
 use crate::replay::EventRecord;
 use crate::session::{Session, SessionError};
 use crate::state_diff::{Change, MAX_DIFF_ENTRIES, StateDiff, diff};

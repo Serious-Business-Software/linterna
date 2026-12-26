@@ -2,6 +2,7 @@
 //! Use the same IDs and rectangles in both calls. The game's state supplies the previous
 //! recorded inputs, starting with idle inputs, and owns each widget's value.
 
+use crate::prelude::*;
 use crate::text::{Align, FontId};
 use crate::{
     Color, DrawItem, DrawList, Inputs, NineSlice, SCREEN_SIZE, Space, SpriteId, StateHasher,

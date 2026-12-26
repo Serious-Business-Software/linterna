@@ -1,6 +1,7 @@
 //! Deterministic fixed-point particles for games that keep their effects in the simulation.
 
-use std::borrow::Borrow;
+use crate::prelude::*;
+use alloc::borrow::Borrow;
 
 use fixed::{Fx, Vec2Fx, WorldPos, rand, rand_below};
 use schemars::JsonSchema;
@@ -89,7 +90,7 @@ pub struct EmitterConfig {
     /// `true` blends each particle's colour smoothly between the two neighbouring stops (integer arithmetic on the
     /// sRGB bytes and alpha, age 0 the first stop and the last age the last stop); `false`, the default, steps from
     /// one stop to the next. Written only when `true`.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
     pub smooth_colors: bool,
     /// Maximum live particles. New particles are dropped when every slot is full.
     pub cap: u32,

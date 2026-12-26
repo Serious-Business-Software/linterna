@@ -1,5 +1,11 @@
 #![forbid(unsafe_code)]
+#![no_std]
 //! The game API: a deterministic `Game` trait, its inputs, tick context, state hasher and draw list.
+
+#[macro_use]
+extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
 
 pub mod a11y;
 pub mod anim;
@@ -23,6 +29,7 @@ pub mod parallax;
 pub mod particles;
 pub mod platform;
 pub mod platformer;
+mod prelude;
 pub mod probe;
 pub mod profile;
 pub mod progress;
@@ -57,6 +64,7 @@ pub mod ui;
 pub mod video;
 pub mod widget;
 
+use crate::prelude::*;
 pub use anim::{Clip, ClipFrame, Playback, millis_to_ticks};
 pub use camera::Camera;
 pub use content::{self, ContentLibrary, ContentSet};
@@ -105,7 +113,7 @@ pub enum ConfigError {
 
 impl ConfigError {
     /// `value` when it lies in `min..=max`, otherwise an error naming `field` and the range ("must be 1 to 40").
-    pub fn range<T: PartialOrd + std::fmt::Display>(
+    pub fn range<T: PartialOrd + core::fmt::Display>(
         field: &str,
         value: T,
         min: T,

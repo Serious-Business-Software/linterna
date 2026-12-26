@@ -3,6 +3,7 @@
 //! `docs/superpowers/specs/2026-12-12-launch-context-contract.md`.
 
 use crate::TickCtx;
+use crate::prelude::*;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

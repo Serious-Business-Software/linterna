@@ -101,8 +101,8 @@ impl Camera {
         self.bounds = corners.map(|corners| {
             let [a, b] = corners.map(raw_position);
             Bounds {
-                min: std::array::from_fn(|i| a[i].min(b[i])),
-                max: std::array::from_fn(|i| a[i].max(b[i])),
+                min: core::array::from_fn(|i| a[i].min(b[i])),
+                max: core::array::from_fn(|i| a[i].max(b[i])),
             }
         });
     }
@@ -231,7 +231,7 @@ impl Camera {
     /// visible area stays within the world bounds.
     pub fn view(&self) -> View {
         let offset = self.shake.raw_offset();
-        let center = std::array::from_fn(|i| self.center[i] + offset[i]);
+        let center = core::array::from_fn(|i| self.center[i] + offset[i]);
         let (half_height, center) = match self.framing() {
             Some((height, limits)) => (height, limits.clamp(center)),
             None => (self.requested_height(), center),
@@ -263,7 +263,7 @@ fn follow_step(excess: i64, rate: Fx) -> i64 {
 
 fn raw_position(pos: WorldPos) -> [i64; 2] {
     let pos = pos.rebase();
-    std::array::from_fn(|i| {
+    core::array::from_fn(|i| {
         (i64::from(pos.chunk[i]) << CHUNK_SHIFT) + i64::from(pos.local[i].raw())
     })
 }
@@ -286,7 +286,7 @@ struct Bounds {
 
 impl Bounds {
     fn clamp(self, center: [i64; 2]) -> [i64; 2] {
-        std::array::from_fn(|i| center[i].clamp(self.min[i], self.max[i]))
+        core::array::from_fn(|i| center[i].clamp(self.min[i], self.max[i]))
     }
 
     /// The half height shown and the rectangle the centre may move in. Unless `keep`, the height shrinks so the
@@ -303,8 +303,8 @@ impl Bounds {
         let inset =
             ratios.map(|[num, den]| (height * num).div_ceil(den).min(i64::MAX as u128) as i64);
         let mut limits = Self {
-            min: std::array::from_fn(|i| self.min[i].saturating_add(inset[i])),
-            max: std::array::from_fn(|i| self.max[i].saturating_sub(inset[i])),
+            min: core::array::from_fn(|i| self.min[i].saturating_add(inset[i])),
+            max: core::array::from_fn(|i| self.max[i].saturating_sub(inset[i])),
         };
         for i in 0..2 {
             if limits.min[i] > limits.max[i] {

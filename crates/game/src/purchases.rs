@@ -4,11 +4,12 @@
 
 mod owned;
 
+use crate::prelude::*;
 pub use owned::*;
 
 use crate::widget::TextRef;
 use crate::{ConfigError, Game};
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 
 /// How a product is bought and kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 //! The wrapped game's clips under the shell's menus: they pause with the pause menu, resume with play and stop
 //! when the run is left. The shell records its own `video.*` events, so replays and rewinds agree.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use super::ShellPhase;
 use crate::TickCtx;

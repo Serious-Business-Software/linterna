@@ -3,6 +3,7 @@
 //! emits them as events. They are output, never state: the window and web runners record them in the device's saves
 //! (see `runtime::progress`), and headless runs, replays and the agent tools never write anything.
 
+use crate::prelude::*;
 use crate::{Event, TickCtx};
 
 /// The event kind [`TickCtx::unlock`] emits: `id` is the achievement's index in `Game::achievements`.

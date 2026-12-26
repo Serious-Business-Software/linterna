@@ -1,5 +1,6 @@
 use super::{Signal, SignalKind};
 use crate::StateHasher;
+use crate::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// The last value of every state signal, by kind and `id`: enough to tell a game that starts or loads now what it

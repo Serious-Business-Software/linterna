@@ -1,5 +1,6 @@
 //! Nine-slice panels: a sprite frame stretched to any size without distorting its corners.
 
+use crate::prelude::*;
 use crate::{Color, DrawItem, SourceRect, SpriteId, WorldPos};
 use fixed::Fx;
 use fixed::Vec2Fx;
@@ -48,7 +49,7 @@ impl NineSlice {
             split(frame[0], self.columns.map(i64::from)),
             split(frame[1], self.rows.map(i64::from)),
         ];
-        std::array::from_fn(|i| {
+        core::array::from_fn(|i| {
             let (col, row) = (i % 3, i / 3);
             NineSlicePiece {
                 source: SourceRect::new(

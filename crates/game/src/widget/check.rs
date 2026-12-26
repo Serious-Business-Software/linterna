@@ -1,6 +1,7 @@
 //! Scope, focus order and the check every recorded UI action passes before a tick (Fixed rules 3, 6 and 7).
 
 use super::{Role, UiTree, Widget};
+use crate::prelude::*;
 use crate::{UiAction, WidgetId};
 
 /// Why a UI action was dropped before the tick.
@@ -43,7 +44,7 @@ impl UiTree {
     /// The widget at `index` and each of its ancestors, nearest first.
     fn chain(&self, index: usize) -> impl Iterator<Item = &Widget> + '_ {
         let mut at = Some(index);
-        std::iter::from_fn(move || {
+        core::iter::from_fn(move || {
             let w = &self.widgets()[at?];
             at = w.parent;
             Some(w)
@@ -57,9 +58,8 @@ impl UiTree {
     fn in_scope(&self, index: usize) -> bool {
         match self.scope_index() {
             None => true,
-            Some(root) => {
-                std::iter::successors(Some(index), |&i| self.widgets()[i].parent).any(|i| i == root)
-            }
+            Some(root) => core::iter::successors(Some(index), |&i| self.widgets()[i].parent)
+                .any(|i| i == root),
         }
     }
 
