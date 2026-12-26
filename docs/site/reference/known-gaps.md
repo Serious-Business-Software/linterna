@@ -82,5 +82,6 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Screenshots and clips need a GPU, and their pixels are not byte-stable across GPUs.
 - A session made with `Session::resume` cannot produce a replay.
 - The agent `verify` refuses a replay of more than 10,000,000 ticks, and `load` one of more than 1,000,000.
+- The engine lowers 3D detail and frame rate for heat, Low Power Mode and Battery Saver only on iPhone, iPad and Android. It does not lower them because frames are late on a cool phone, and a browser reports no heat. None of this, nor drawing at 120 frames a second, has run on a phone yet. See [Detail and frame rate on a phone](../3d/drawing.md#detail-and-frame-rate-on-a-phone).
 - The cast shadows of lights are limited per frame: 16 shadow-casting lights and 2048 occluder edges, and soft penumbra only on `Quality::Full`. See [Normal maps and shadows](../build/normal-maps-and-shadows.md).
 - Skeletal animation draws between ticks along straight lines from one tick's pose to the next, so a fast limb swing at a low tick rate is drawn along chords. See [Skeletal animation](../build/skeletal-animation.md).

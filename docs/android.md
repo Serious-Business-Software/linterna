@@ -65,6 +65,10 @@ Screenshots are written to `dist/play-store/<Name>/` for phone (`1080x1920`), 7-
 
 The motion sensors (`Game::MOTION`, `Inputs::motion`) and the named haptics (`ctx.haptic`) live in the generated `MainActivity`. A project generated before they existed still builds, but has no motion and gives a plain vibration for every haptic, so generate it again with `cargo xtask android <package> --gradle`. No new permission is needed. The generated project for `samples` has been built with Gradle 9.4.1, debug and release, but the engine's tests only read the Kotlin's text, and nothing has been tried on a device or an emulator. `cargo xtask android samples --run` installs an app to check a phone with.
 
+## Heat, battery saver and frame rate
+
+The engine draws less 3D detail and fewer frames when Android says the phone is hot (`PowerManager.getCurrentThermalStatus`, Android 10 and later) or Battery Saver is on. A game is drawn at 60 frames a second unless it asks for `FrameRate::Fastest`; the engine tells Android the rate with `ANativeWindow_setFrameRate` (Android 11 and later) and reads the screen's own rate once a second. An older project needs no new `MainActivity` for this. None of it has run on an Android phone. See `docs/speed-test.md` for measuring and `docs/site/3d/drawing.md` for the levels.
+
 ## Architecture
 
 - `crates/android_native`: the Android native bridge crate (`#![cfg(target_os = "android")]`, `#![deny(unsafe_op_in_unsafe_fn)]`) handling `GameActivity` bootstrap, logcat output & panic hook, app-private `internal_data_dir()`, JNI callbacks (`WindowInsetsCompat` display cutouts, audio route/focus events, gamepad snapshots), haptics (`vibrate` and `haptic`), motion sensors, and JVM time zone offset.

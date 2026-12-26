@@ -192,6 +192,58 @@ The game ticks at its own rate and the screen may be faster. The renderer blends
 - Never reuse an id for another thing in the next tick, or the new one slides in from the old one's place.
 - For a jump that should not slide, such as a teleport, use `out.push_snapped(id, item)` in that tick.
 
+## Detail and frame rate on a phone
+
+A 3D frame is drawn at one of four levels of detail. The engine starts at `Full`, on every platform:
+
+| Level | Pixels along each side | Shadow map | Glow of `Agx` and `Aces` |
+|---|---|---|---|
+| `Full` | 100% | 2048 | yes |
+| `High` | 85% | 1024 | yes |
+| `Medium` | 70% | 1024 | no |
+| `Low` | 50% | 512 | no |
+
+The 3D picture is enlarged to the screen, and the HUD and other 2D parts are always drawn at full size.
+
+The engine lowers the level by itself when a phone asks for it:
+
+- **Hot** (iOS says serious, Android severe): one level at once, another each 15 seconds while it stays hot, down to `Medium`, and at most 60 frames a second.
+- **Critically hot**: `Low` at once, and 30 frames a second.
+- **Low Power Mode or Battery Saver**: at most `High` and 60 frames a second.
+
+It goes up one level after a minute under hot. If the phone gets hot again soon after, the next wait is twice as long, up to 8 minutes, so the picture does not swing between two levels. Computers and browsers report no heat and stay at `Full`.
+
+A game says what it wants with `Game::drawing`, read from the state every frame:
+
+```rust
+use linterna::game::drawing::{DetailChoice, Drawing, FrameRate};
+use linterna::game::render::Detail;
+
+struct State {
+    detail_setting: Detail,
+    in_menu: bool,
+}
+
+// `Game::drawing`, in your `impl Game`.
+fn drawing(state: &State) -> Drawing {
+    Drawing {
+        // The player's own setting: never better than this, and less when the phone is hot.
+        detail: DetailChoice::AtMost(state.detail_setting),
+        frame_rate: match state.in_menu {
+            true => FrameRate::Standard,
+            false => FrameRate::Fastest,
+        },
+    }
+}
+```
+
+- `DetailChoice::Auto` (the default) leaves it to the engine. `Always(level)` turns the engine's choice off, and then the phone's system slows a hot phone down instead.
+- `FrameRate::Standard` (the default) is 60 frames a second on phones and tablets, even on a 120 Hz screen: twice the frames is nearly twice the GPU's work, which costs battery and heats the phone. `FrameRate::Fastest` draws as many as the screen shows, up to 120, while the phone is not hot or saving power. Ask for it only where it shows, such as fast play, and go back to `Standard` in menus. An iPhone app also needs `frame-rate = "fastest"` under `[package.metadata.linterna]` (see [Linterna on iPhone and iPad](../platforms/ios.md)).
+
+Ticks keep the game's own rate whatever is drawn. At 120 frames a second a game that ticks 60 times a second has one frame between two ticks, placed halfway (see [Smooth motion](#smooth-motion)). Detail, frame rate, heat and power saving never reach a tick or a replay.
+
+These numbers were chosen without a phone to measure on. To measure your own game, see `docs/speed-test.md` in the engine's repository.
+
 ## Limits
 
 | | |

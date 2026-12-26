@@ -62,6 +62,7 @@ The build writes the APK or bundle into `dist/android/<Name>/` and prints its pa
 - `versionCode` is `android_version_code` under `[package.metadata.linterna]` (1 when unset), and Google Play needs a higher one for each upload. `cargo xtask android coin_rush --bump-build` adds one and regenerates the project.
 - The application id defaults to `dev.seriousbusiness.<package>`. Set `android_application_id` under `[package.metadata.linterna]` to change it (at least two dot-separated parts, each starting with a letter).
 - `orientation = "landscape"` or `"portrait"` under `[package.metadata.linterna]` sets the orientation, as on iOS. Set `Game::ORIENTATION` to match.
+- The game draws 60 frames a second and tells Android so, which may then slow a faster screen down (Android 11 and later). `FrameRate::Fastest` asks for up to 120 and needs nothing in the manifest (see [Detail and frame rate on a phone](../3d/drawing.md#detail-and-frame-rate-on-a-phone)).
 - To sign a release, copy `android/<Name>/signing.properties.example` to `signing.properties` and fill in the path, alias and passwords of your upload keystore. The file is ignored by git, and so are `*.keystore` and `*.jks` files. Keep the keystore outside the repository. Without `signing.properties`, a release build is not signed.
 - Release libraries are linked with 16 KB page alignment, as Google Play now requires.
 

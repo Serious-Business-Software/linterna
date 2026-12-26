@@ -60,3 +60,18 @@ Run the optimized build on a phone: a debug build measures the compiler. Start w
 ```sh
 xcrun devicectl device copy from --device <name or id> --domain-type appDataContainer --domain-identifier dev.seriousbusiness.PhoneSpeed --source "Library/Application Support/phone_speed/speed.json" --destination speed.json
 ```
+
+## Measured so far
+
+**On a phone: nothing yet.** Whether an iPhone 17 Pro holds 60 at `Full`, what each level saves there, how fast a phone heats and cools, whether iOS gives 120 when asked, and everything on Android are unmeasured. The levels are in `crates/render/src/d3/detail.rs` and the times and limits are constants at the top of `crates/runtime/src/drawing.rs`, so a measurement can change them in one place each.
+
+**On a Mac**, only to compare the levels with each other: Apple M4 Pro, optimized build, no window, 2622 by 1206 pixels, 2026-12-25, with one other compiler running. The GPU's median milliseconds on a frame, the middle of three runs:
+
+| Section | Before the levels | `Full` | `High` | `Medium` | `Low` |
+|---|---|---|---|---|---|
+| small | 0.54 | 0.55 | 0.44 | 0.34 | 0.26 |
+| courtyard | 0.77 | 0.78 | 0.62 | 0.37 | 0.37 |
+| seven lamps | 1.05 | 1.07 | 0.83 | 0.51 | 0.33 |
+| crowd | 0.95 to 1.01 | 0.96 | 1.08 | 1.05 | 1.03 |
+
+`Full` costs what it did before there were levels. In the courtyard `High` saves about a fifth and `Medium` about half. `Low` shows no more than `Medium` there because the GPU slows its clock when it has this little to do. The levels save nothing in the crowd, whose cost is its 600 blocks and not its pixels: a game with that many separate things has to draw fewer of them.

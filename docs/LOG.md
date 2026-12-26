@@ -15524,3 +15524,14 @@ First failing test: `xtask/tests/ios_frame_rate.rs` (`devtools::frame_rate` does
 Results: `cargo test -p xtask ios_` passed, 3 new tests among them; clippy passes for `devtools` and `xtask`. Not tried on a phone.
 
 Gate flags: none.
+
+### [PS-14] What the levels save, and how to use them
+Plan: measure again as before, and write down how detail, heat, power saving and 120 frames a second work for a game on a phone, and what is still unmeasured.
+
+Hypothesis: `Full` costs what a frame did before there were levels, and each level below it costs the GPU less.
+
+First failing test: none, docs only.
+
+Results: on an Apple M4 Pro without a window, three runs of each level: `Full` is within 0.02 ms of the numbers before the levels, `High` saves about a fifth of the courtyard's GPU time and `Medium` about half. The second half of the hypothesis is wrong for two cases: `Low` is no cheaper than `Medium` in the courtyard on this Mac, and no level saves anything in the crowd. The tables are in `docs/speed-test.md`. Nothing has run on a phone: installing on the owner's iPhone needs the owner's approval, no iOS simulator is installed, and there is no Android device.
+
+Gate flags: none.
