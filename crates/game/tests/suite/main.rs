@@ -30,6 +30,8 @@ mod content_saves;
 mod content_sessions;
 #[path = "../core.rs"]
 mod core;
+#[path = "../crank_input.rs"]
+mod crank_input;
 #[path = "../default_font_has_the_ui_sizes.rs"]
 mod default_font_has_the_ui_sizes;
 #[path = "../draw_3d_api.rs"]

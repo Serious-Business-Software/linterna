@@ -128,6 +128,7 @@ fn arb_merged_inputs() -> impl Strategy<Value = Inputs> {
                 motion: None,
                 fingers: [None; 5],
                 face: None,
+                crank: None,
             }
         })
 }

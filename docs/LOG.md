@@ -15939,3 +15939,14 @@ First failing test: `crates/game/tests/no_std.rs` (it scans the source: on the p
 Results: all 667 tests of `game` pass, it builds with and without default features, and clippy is clean on the whole workspace. As further evidence, a library outside the repository with its own panic handler and allocator, which cannot link if the standard library is anywhere in the tree, builds with a small game, a session, text and the replay reader in it. That was for this Mac's processor: it is not proof for a handheld's.
 
 Gate flags: `--allow-protected-edits crates/game/Cargo.toml`, `--allow-protected-edits crates/game/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-6] A crank in the recorded inputs
+Plan: `Inputs` gains an optional `crank`: its angle, how far it turned since the last tick and whether it is folded away, in hundredths of a degree. It is left out of a recording when there is none, so old recordings and their hashes do not change, and old replays load. `Game::CRANK` asks for it and is false by default; `Shell` passes it on. `Notches` counts whole clicks and keeps what is left over. Online play drops it, as it drops motion.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/crank_input.rs` and `crates/netplay/tests/crank_stays_local.rs` (neither compiles on the parent: no `game::crank`).
+
+Results: all 673 tests of `game` and 147 of `netplay` pass, with the coordinator contract tests of `runtime`.
+
+Gate flags: `--allow-protected-edits crates/netplay/tests/control.rs --allow-protected-edits crates/netplay/tests/desync_report.rs --allow-protected-edits crates/netplay/tests/rn10c_fuzz.rs --allow-protected-edits crates/netplay/tests/rn10c_hardening.rs --allow-protected-edits crates/netplay/tests/wire.rs --allow-protected-edits crates/netplay/tests/wire_confirmed.rs --allow-protected-edits crates/netplay/tests/wire_runs.rs --allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs` (each gains only `crank: None` in `Inputs` it lists in full).
