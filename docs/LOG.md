@@ -15444,3 +15444,6 @@ First failing test: `crates/phone_speed/tests/sections.rs` (the package does not
 Results: `cargo test -p phone_speed` passed 3 tests. Offscreen on an Apple M4 Pro at 2622 by 1206 pixels, optimized, two runs with other builds going on gave the same GPU medians within 0.06 ms: small 0.54 ms, courtyard 0.77, no shadows 0.74, no glow 0.50, size 75% 0.51, size 50% 0.38, seven lamps 1.05, crowd 0.95 and 1.01, one minute 0.77. These are a Mac's numbers and say nothing about a phone's speed.
 
 Gate flags: `--allow-new-member phone_speed`.
+
+### [PS-6] The phone speed plan
+`docs/superpowers/plans/2026-12-25-phone-speed.md`: four levels of 3D detail and what each costs, when heat and power saving lower and raise them, what the game and the player control, 120 Hz with 60 ticks, and why phones draw at 60 unless a game asks for more. Reviewed twice by a fresh reviewer. Documentation only.
