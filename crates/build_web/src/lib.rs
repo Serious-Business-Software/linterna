@@ -10,12 +10,15 @@
 //! - `web_sounds`: the function that returns the game's sounds, such as `"sounds::sounds"`; silent when unset.
 //! - `web_features`: the game's own features to turn on, such as `["audio"]`. Its default features are off in the browser,
 //!   as they open a window.
+//!
+//! Three more say how the site is packaged, for every game ([`package`]): `web_precompress`, `web_zip` and `web_portal`.
 #![forbid(unsafe_code)]
 
+pub mod package;
 pub mod wrapper;
 
 use anyhow::{Context, Result, ensure};
-use builders::{Artifact, Builder, GameInfo, Need, Release, Signing, tools};
+use builders::{Artifact, Builder, GameInfo, Need, Release, tools};
 use devtools::web::{TARGET, WebBuild};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -75,10 +78,17 @@ impl Builder for Web {
                 "Add the page that starts the game.",
             ));
         }
+        if let Err(err) = package::parse_options(game) {
+            needs.push(Need::new(
+                err.to_string(),
+                "Correct it under [package.metadata.linterna] in the game's manifest.",
+            ));
+        }
         needs
     }
 
     fn prepare(&self, game: &GameInfo, _: &Release) -> Result<()> {
+        package::parse_options(game)?;
         let source = source(game);
         if source.generated {
             wrapper::write(game, &source.root, &source.page)?;
@@ -87,6 +97,7 @@ impl Builder for Web {
     }
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
+        package::parse_options(game)?;
         let source = source(game);
         if source.generated {
             complete_lock(&source.root)?;
@@ -101,7 +112,7 @@ impl Builder for Web {
         devtools::web::build(&source.root, &build)?;
         stage_videos(game, &site)?;
         finish_site(&source.page, &site, release)?;
-        Ok(vec![Artifact::new("site", "site", Signing::NotNeeded)])
+        package::package_site(game, release, &site, out)
     }
 }
 

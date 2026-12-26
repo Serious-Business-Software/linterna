@@ -16539,3 +16539,13 @@ First failing test: `crates/linterna/tests/captures_wear_the_games_theme.rs` (do
 Results: reproduced for captures. Two reported gaps were not real: the browser player already takes a theme (`GameEntry::ui_theme`), which one guide page denied, and a landscape screen can already draw past 16:9 with `Screen::bleed` and `DrawCtx::window_view`. `game-capture` and the agent's `capture` still use the default theme, since they do not see the game's `Play`. All tests of `linterna` passed. Store screenshots and clips of a game with its own theme look different from now on. No replay hash changes.
 
 Gate flags: none.
+### [PP-B1] A web release as an archive, and compressed beside itself
+Plan: three optional keys for a web release. `web_precompress` writes a `.gz` beside each compressible file that shrinks, for a host that serves them; `web_zip` writes the site as one archive with `index.html` at its root; `web_portal = "itch"` writes that archive under a name for itch.io, which needs nothing in the page. Both formats are written in Rust and come out the same every time. A wrong value is a need before the build. This and the PP steps after it rebuild pull request 18 with the faults its review found put right in the step that made them.
+
+Hypothesis: none.
+
+First failing test: `crates/build_web/tests/web_polish.rs` (does not compile on the parent: no `package`).
+
+Results: all tests of `build_web` passed; clippy is clean on it. Not tested: an upload to itch.io.
+
+Gate flags: none. `miniz_oxide`, new to `build_web`, is in the workspace already.
