@@ -5,11 +5,13 @@ pub mod models;
 pub mod pipelines;
 pub mod skin;
 pub mod terrain;
+pub mod tex_decode;
 pub mod upload;
 pub use aov::*;
 pub use models::*;
 pub use pipelines::*;
 pub use skin::*;
+pub use tex_decode::decode_block_mip;
 pub use upload::*;
 
 use crate::gpu::Gpu;
