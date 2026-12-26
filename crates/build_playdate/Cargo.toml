@@ -1,0 +1,20 @@
+[package]
+name = "build_playdate"
+description = "The Playdate builder: a one-bit Linterna game as a Playdate .pdx folder, for `cargo xtask release`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+builders = { path = "../builders" }
+serde_json = "1"
