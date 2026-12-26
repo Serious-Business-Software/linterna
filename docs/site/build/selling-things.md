@@ -1,11 +1,11 @@
 ---
 title: "Selling things and host services"
 weight: 47
-description: "Sell unlocks, consumables and subscriptions from a game, with restore, refunds and a ready-made shop, and ask any other host service for answers that replays record. The App Store is the only real store so far."
+description: "Sell unlocks, consumables and subscriptions from a game, with restore, refunds and a ready-made shop, and ask any other host service for answers that replays record. On the App Store and, not yet tried, Google Play."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page covers purchases and host services, new in v0.10.0. The App Store (iPhone, iPad and Mac) arrived in v0.11.0 and is **tested only against Xcode's test store in the iOS simulator:** not on a device, in the Apple sandbox or in a launched Mac app. Google Play and web payments are not written.
+This page covers purchases and host services, new in v0.10.0. The App Store (iPhone, iPad and Mac) arrived in v0.11.0 and is **tested only against Xcode's test store in the iOS simulator:** not on a device, in the Apple sandbox or in a launched Mac app. Google Play is newer still: its rules are tested on the engine's side, but **its Kotlin has not been compiled and no purchase has been made**. Web payments are not written.
 
 A game lists what it sells, keeps a `Purchases` in its state, and hands `Play` a store. The engine does the rest: it asks the store, delivers each purchase once even when the game stops halfway, remembers what is owned while offline, and takes back what was refunded. `crates/samples/src/garden.rs` is a whole game with a shop (`cargo run -p samples --bin garden`).
 
@@ -51,7 +51,7 @@ Then give the game a store:
 linterna::play::<MyGame>(config).store(linterna::store::on_device::<MyGame>()).run()
 ```
 
-In an iPhone, iPad or Mac app whose Xcode project has the `LinternaServices` framework, that is the App Store; as below. Elsewhere on a desktop a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build without the App Store, and an iPhone or iPad app without the framework, say that the shop is unavailable. Adapters for Google Play and web payments are still to come. Each is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
+In an iPhone, iPad or Mac app whose Xcode project has the `LinternaServices` framework, that is the App Store, and in an Android app whose project has `LinternaStore.kt` it is Google Play; see below. Elsewhere on a desktop a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build without a store, and a phone or tablet app without its part, say that the shop is unavailable. An adapter for web payments is still to come. Each store is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
 
 To sell through the App Store, say so in the game's manifest:
 
@@ -61,6 +61,14 @@ services = ["store"]
 ```
 
 `cargo xtask ios <game> --xcode` then adds the framework, which holds the only Swift in the app, and `cargo xtask release` does the same for the Mac App Store (a direct download cannot use the App Store). `cargo xtask store <game>` writes `Products.storekit` from `Game::products` and lists what is left to enter in App Store Connect. Write the project again after that, and pressing Run in Xcode buys from the file: no App Store Connect set-up, no network and no money. Sandbox and TestFlight purchases need the products in App Store Connect. A project generated before a change to the framework must be written again.
+
+To sell through Google Play, the same `services = ["store"]` is enough: `cargo xtask android <game>` adds Google's billing library, a Kotlin file and its hooks to the Android project, and the library adds the billing permission. A game that sells nothing gets none of them. `cargo xtask store <game>` also prints what to enter in Play Console. Three things differ from the App Store:
+
+- A purchase can wait for a cash payment for days. Nothing is given until it is paid, and it is delivered at the next start if the game was closed.
+- Changing to another subscription of the same group happens at once, and what is left of the old one becomes time on the new one. A subscription whose payment failed is not owned, and buying it again opens Google's page to put the payment right.
+- A consumable that was used and refunded later keeps its units, since only a server can hear of that refund. Free trials and introductory offers are not shown (queued).
+
+What the owner makes in each console, in order, is in [Set up the stores](../platforms/store-setup.md).
 
 In the browser, name the store in the game's entry: `web::GameEntry::new::<MyGame>(name, config).store(web::services::pretend::<MyGame>)`, and any other integration with `.services(|| vec![..])`. What the player bought is kept in the page's `localStorage`. Browser builds are always optimized, so the pretend store is in one only when you ask for it: `cargo xtask web garden --test-store` builds the sample's page in `dist/web/garden/`, with a banner that says nothing costs money. A game's own web crate turns on the feature `web/test-store` for that, and `cargo xtask release` and `cargo xtask bundle` refuse such a build. A release command of your own should call `devtools::web::refuse_pretend_store` too.
 

@@ -556,7 +556,7 @@ leaderboards = { points = "CgkI_from_the_console" }
 | | Game Center | Google Play Games |
 |---|---|---|
 | Library | GameKit in the system; the app's deployment target stays iOS 16 and macOS 13 | `play-services-games-v2` 22.1.0, which needs `minSdk` 23 (ours is 26) |
-| `Start` | Sets `authenticateHandler`. The first sign-in screen it hands over is shown; a later one is held until `SignIn`. The handler is set once. A later `Start` is answered from `GKLocalPlayer` after a second, so that a change of account made in the system's settings is seen first. Until the handler has answered once, nobody signed in means only that nobody knows yet, so nothing is said unless a player is signed in; `GKPlayerAuthenticationDidChange` reports any change after that | The library signs in by itself at launch, and may offer to make a profile; `isAuthenticated()` reports the end |
+| `Start` | Sets `authenticateHandler`. The first sign-in screen it hands over is shown; a later one is held until `SignIn`. The handler is set once. A later `Start` is answered from `GKLocalPlayer` after a second, so that a change of account made in the system's settings is seen first. Until the handler has answered once, nobody signed in means only that nobody knows yet, so nothing is said unless a player is signed in; `GKPlayerAuthenticationDidChange` reports any change after that | The library signs in by itself at launch, and may offer to make a profile; `isAuthenticated()` reports the end. An error there, or when asking who the player is, is `Unavailable` and never signed out, so what waits is not given to the last player |
 | `SignIn` | Shows the held screen, or answers `Done` if signed in. Otherwise `Failed` after a connection error, `Unavailable` when the player has no lasting id, and else `InSettings`: Apple has no call for asking again | `signIn()` |
 | Player key | `gamePlayerID`, only when `scopedIDsArePersistent()`; otherwise signed out | `getCurrentPlayerId()` |
 | Achievement | `GKAchievement.percentComplete`, a whole number: 100 when done, else at most 99. The system's banner is off, since the game shows its own | No target, or a target of 1: `unlockImmediate`. Otherwise `setStepsImmediate`, one step for each unit up to 10,000. Above that it is scaled and rounded down, a total of 0 steps is answered `Taken` without a call, and the last step is sent only when it is done |
@@ -713,17 +713,18 @@ Each step is one gated commit of at most 300 source lines, and any that grows pa
 | GS-12 | `social::conformance` | none |
 | GS-13 | The runners host it; `Play::social`, `GameEntry::social` | protected edits to the `linterna`, `runtime` and `web` manifests |
 | **E2: Game Center** | | |
-| GS-14 | `apple_services` can load a second class; `social::on_device()` on Apple systems | none |
+| GS-14 | `apple_services` can load a second class; `social::on_device()` on Apple systems | protected edits to the `apple_services` and `linterna` manifests |
 | GS-15 | The Swift file, the entitlement and the ids in the generated projects | none |
 | **C: Google Play** (was HS-16 and HS-17) | | |
 | GS-16 | The catalog message; an old consumable does not end a new buy | none |
-| GS-17 | `android_native` carries service messages | none |
-| GS-18 | `LinternaStore.kt` and its lines in the generated project | none |
-| GS-19 | `store::on_device()` on Android | protected manifest edits |
+| GS-17 | `LinternaStore.kt` and its lines in the generated project | none |
+| GS-18 | `services::Mail`; `android_native` carries messages; `store::on_device()` on Android | protected edit to the `android_native` manifest |
 | **E3: Play Games** | | |
-| GS-20 | `LinternaPlayGames.kt` and its lines in the generated project | none |
-| GS-21 | `social::on_device()` on Android | none |
-| GS-22 | `cargo xtask social`, the guide, the owner's setup list and the known gaps | none |
+| GS-19 | `LinternaPlayGames.kt` and its lines in the generated project | none |
+| GS-20 | `social::on_device()` on Android; a game's lists as JSON | none |
+| GS-21 | `cargo xtask social` | none |
+| GS-22 | `cargo xtask store` lists Play Console too | none |
+| GS-23 | The guide, the owner's setup list and the known gaps | docs only |
 | **D: accounts and the web** | | |
 | HS-18 | `game::account`; then `accounts` with `TestAccounts`; then the panel (three steps) | `--allow-new-member accounts`, protected edit to the `linterna` manifest |
 | HS-19 | The protocol documents, player deletion, an adapter over today's players and link codes | none |

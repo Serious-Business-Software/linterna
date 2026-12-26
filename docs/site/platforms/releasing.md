@@ -50,7 +50,7 @@ A release writes each platform's project the first time and brings it up to date
 
 **Windows.** No project folder is written into the repository. On macOS and Linux, `build_windows` cross-compiles MSVC binaries with `cargo-xwin` and automatically finds keg-only Homebrew LLVM (`/opt/homebrew/opt/llvm/bin`, `/usr/local/opt/llvm/bin`). By default it builds a GUI executable with no console window and a statically linked MSVC CRT (no `VCRUNTIME140.dll` redistributable required). Three optional keys under `[package.metadata.linterna]` configure it: `windows_targets` (default `["x86_64-pc-windows-msvc"]`; also accepts `"aarch64-pc-windows-msvc"`), `windows_console` (default `false`; set `true` to keep a console window) and `windows_crt` (`"static"`, the default, or `"dynamic"`).
 
-**Store settings.** What a game needs to sell things or sign players in goes with the platform's project: entitlements and a StoreKit configuration for iOS and the Mac, the Play Billing dependency and permission for Android.
+**Store settings.** What a game needs to sell things or sign players in goes with the platform's project: entitlements and a StoreKit configuration for iOS and the Mac, Google's libraries for Android. [Set up the stores](store-setup.md) lists what to make in each console first.
 
 ## Write a builder
 
