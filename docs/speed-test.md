@@ -1,0 +1,33 @@
+# Speed tests
+
+A speed test is a game that goes through sections by itself while the engine measures what each one costs to draw. It is for measuring on the device that matters: a phone.
+
+The game says where it is, from its tick:
+
+```rust
+if state.tick % 600 == 0 {
+    ctx.speed_section(state.tick / 600); // starts section 0, 1, 2, ...
+}
+// and after the last one:
+ctx.speed_done();
+```
+
+and its `main` names the sections:
+
+```rust
+linterna::play::<MyTest>(config).speed_test(&["plain", "many lights"]).run()
+```
+
+The tick never learns a time, so a speed test is as deterministic as any other game.
+
+## What it reports
+
+For each section, leaving out its first second: frames a second, the median, 99th percentile and longest time from one frame to the next, the processor's work on a frame (without the wait for the screen), the GPU's work on a frame, the refreshes that showed an old frame again (`dropped`), the rate the engine aimed for, the device's heat at the start and the end, whether the player was saving power, and how the frame was drawn. The report also names the device's GPU, the screen's size in pixels, the screen's fastest refresh rate where the system says, and whether the build was optimized.
+
+The GPU's time is missing on a device whose driver cannot time a frame. A frame's GPU time runs from the start of its first pass to the end of its last, less any part in which the frame before it was still being drawn. The GPU slows itself down when it has little to do, so a light scene can take longer than it would at full speed. Compare heavy scenes, or the same scene with one thing changed.
+
+The numbers are in three places: on the screen while it runs, with every section at the end; on standard output (the log on Android), as one line of JSON after each section; and in `speed.json` in the game's data folder, written again after each section.
+
+## Without a window
+
+With `LINTERNA_SPEED_TEST` set to a file, the same binary opens no window. It draws every section offscreen at 2622 by 1206 pixels (an iPhone 17 Pro held sideways) as fast as the computer can and writes the report there. Use it to compare scenes and settings with each other. The numbers are the computer's, never a phone's.

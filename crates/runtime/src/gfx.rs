@@ -111,6 +111,25 @@ impl Gfx {
         shaders: &[ShaderSource],
         quality: Option<Quality>,
     ) -> anyhow::Result<Gfx> {
+        Gfx::open(window, uncapped, shaders, quality, false)
+    }
+
+    /// `with_shaders`, capped, on a device whose composer times the GPU where it can (`Composer::take_gpu_times`).
+    pub fn timed(
+        window: Arc<Window>,
+        shaders: &[ShaderSource],
+        quality: Option<Quality>,
+    ) -> anyhow::Result<Gfx> {
+        Gfx::open(window, false, shaders, quality, true)
+    }
+
+    fn open(
+        window: Arc<Window>,
+        uncapped: bool,
+        shaders: &[ShaderSource],
+        quality: Option<Quality>,
+        timed: bool,
+    ) -> anyhow::Result<Gfx> {
         let desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(window.clone()));
         // `VK_EXT_debug_utils` (`vkSetDebugUtilsObjectNameEXT`) crashes inside Android's `vulkan.ranchu.so`
         // and some vendor Vulkan drivers when labeling objects.
@@ -128,6 +147,10 @@ impl Gfx {
         }))
         .context("no GPU adapter can draw to the window")?;
         let descriptor = wgpu::DeviceDescriptor {
+            required_features: match timed {
+                true => render::gpu_time::features(adapter.features()),
+                false => wgpu::Features::empty(),
+            },
             required_limits: device_limits(&adapter.limits()),
             ..Default::default()
         };
@@ -162,6 +185,9 @@ impl Gfx {
         android_native::app::log_info(&adapter_msg);
         let mut composer = Composer::new(&gpu, config.format, shaders, quality);
         composer.renderer().target_size = [config.width, config.height];
+        if timed {
+            composer.time_frames(&gpu);
+        }
         Ok(Gfx {
             window,
             surface,

@@ -151,6 +151,11 @@ pub const PLAY_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_PLAY_STORE_SCREENSHOTS";
 #[cfg(all(feature = "window", feature = "store"))]
 pub const STORE_PRODUCTS_ENV: &str = "LINTERNA_STORE_PRODUCTS";
 
+/// Set to a file, this makes [`Play::run`] draw a game's speed test ([`Play::speed_test`]) offscreen on this computer, at an
+/// iPhone's size, and write the report there without opening a window.
+#[cfg(feature = "window")]
+pub const SPEED_TEST_ENV: &str = "LINTERNA_SPEED_TEST";
+
 /// Progress saves: a game that implements [`SaveGame`](saves::SaveGame) saves its state to named slots and loads it
 /// back into a session that plays on exactly like the original run. [`Saves`](saves::Saves) keeps one game's slots in
 /// a [`SaveStore`](saves::SaveStore); with the `window` feature [`on_device`](saves::on_device) keeps them in the
@@ -361,6 +366,7 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         store: None,
         services: None,
         videos: None,
+        speed_test: &[],
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -413,6 +419,7 @@ pub struct Play<G: game::Game> {
     services: Option<::services::ServiceHost>,
     /// `video_dir`'s folder.
     videos: Option<std::path::PathBuf>,
+    speed_test: &'static [&'static str],
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -479,6 +486,14 @@ impl<G: game::Game> Play<G> {
     /// The quality tier `run` asks for, if any (see [`Play::quality`]).
     pub fn quality_tier(&self) -> Option<game::render::Quality> {
         self.quality
+    }
+
+    /// Measures a game that goes through `sections` by itself (`TickCtx::speed_section`): each section's frame, processor
+    /// and GPU times, dropped frames and the device's heat, on the screen, as JSON on standard output and in
+    /// `speed.json` in the game's data folder ([`data_dir`]). See `docs/speed-test.md`.
+    pub fn speed_test(mut self, sections: &'static [&'static str]) -> Self {
+        self.speed_test = sections;
+        self
     }
 
     /// The shader watch `run` starts: on whenever [`Play::shader_dir`] is set and is a folder, like the config
@@ -846,6 +861,18 @@ impl<G: game::Game> Play<G> {
             }
             return Ok(());
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(out) = std::env::var_os(SPEED_TEST_ENV) {
+            use runtime::speed_test::{SpeedTest, headless};
+            let test = SpeedTest {
+                sections: self.speed_test,
+                file: Some(out.into()),
+            };
+            let report =
+                headless::run::<G>(&mut self.session()?, test, headless::SIZE, 6, u32::MAX)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
         let session = self.session()?;
         #[cfg(feature = "audio")]
         let opens_audio = self.opens_audio();
@@ -875,6 +902,10 @@ impl<G: game::Game> Play<G> {
             launch: self.launch_driver(),
             services: self.take_services(),
             videos: self.videos,
+            speed_test: (!self.speed_test.is_empty()).then(|| runtime::speed_test::SpeedTest {
+                sections: self.speed_test,
+                file: data_dir(G::NAME).map(|dir| dir.join(runtime::speed_test::FILE)),
+            }),
             #[cfg(feature = "audio")]
             audio: match opens_audio {
                 // A game with video and no audio config of its own plays its clips through an empty one.

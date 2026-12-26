@@ -52,6 +52,8 @@ use winit::window::{Window, WindowId};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 mod tools;
 
+mod speed;
+
 /// Why the live session refused a loaded save, in the player's words: the reason alone, without an error kind.
 fn refusal(e: game::session::SessionError) -> String {
     match e {
@@ -115,6 +117,8 @@ pub struct PlayOptions {
     pub services: Option<services::ServiceHost>,
     /// A folder of the game's clips, searched before the default ones.
     pub videos: Option<std::path::PathBuf>,
+    /// Measures a game that goes through sections by itself (`TickCtx::speed_section`), with the numbers on the screen.
+    pub speed_test: Option<crate::speed_test::SpeedTest>,
 }
 
 /// A recording's inputs, one per tick, played back `speed` times faster than real time (F-86).
@@ -325,6 +329,7 @@ struct GameRunner<G: Game> {
     a11y: crate::a11y::Bridge,
     #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
     a11y_proxy: Option<winit::event_loop::EventLoopProxy<RunnerEvent>>,
+    speed: Option<speed::Speed>,
     error: Option<anyhow::Error>,
 }
 
@@ -527,6 +532,7 @@ impl<G: Game> GameRunner<G> {
             let tick_ns = nanos_since(started);
             self.meter.tick(tick_ns);
             self.print_launch_warnings();
+            self.speed_events();
             if self.replay.is_none() {
                 self.send_haptics();
                 let events = self.live.session().events();
@@ -615,7 +621,9 @@ impl<G: Game> GameRunner<G> {
         }
         self.push_a11y_tree();
         let started = Instant::now();
-        match self.draw(frac) {
+        let drawn = self.draw(frac);
+        self.speed_frame(now, elapsed_ns, matches!(drawn, Ok(true)));
+        match drawn {
             Ok(true) => {
                 self.meter.draw(nanos_since(started));
                 self.stats.record(elapsed_ns);
@@ -831,6 +839,7 @@ impl<G: Game> GameRunner<G> {
             || self.rewind.as_ref().is_some_and(|r| r.shows())
             || self.toasts.is_shown()
             || !captions.is_empty()
+            || self.speed.is_some()
             || tools_open;
         let curr = if shown || self.ui.shows() {
             copy_frame(&self.curr, &mut self.overlay);
@@ -854,6 +863,9 @@ impl<G: Game> GameRunner<G> {
             }
             if self.console.is_open() {
                 self.console.draw_on(&mut self.overlay, G::SCREEN.size);
+            }
+            if let Some(speed) = self.speed.as_ref() {
+                speed.draw_on(&mut self.overlay, G::SCREEN.size);
             }
             if let Some(rewind) = self.rewind.as_ref() {
                 rewind.draw_on(&mut self.overlay, G::SCREEN.size);
@@ -1778,7 +1790,10 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                     w.set_visible(true);
                     w.focus_window();
                 }
-                Gfx::with_shaders(w, false, G::shaders(), self.quality)
+                match self.speed {
+                    Some(_) => Gfx::timed(w, G::shaders(), self.quality),
+                    None => Gfx::with_shaders(w, false, G::shaders(), self.quality),
+                }
             });
         match made {
             Ok(g) => {
@@ -2366,6 +2381,7 @@ fn play_configured<G: Game>(
         },
         #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
         a11y_proxy: None,
+        speed: opts.speed_test.map(speed::Speed::new),
         error: None,
     };
     #[cfg(target_os = "ios")]
@@ -2604,6 +2620,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             launch: None,
             services: None,
             videos: None,
+            speed_test: None,
         },
     )
 }

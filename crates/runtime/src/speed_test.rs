@@ -9,6 +9,9 @@ use game::speed_test::{DONE, SECTION};
 use serde::Serialize;
 use std::path::PathBuf;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod headless;
+
 /// What to measure and where to write it.
 #[derive(Clone, Debug, Default)]
 pub struct SpeedTest {

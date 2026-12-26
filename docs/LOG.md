@@ -15422,3 +15422,14 @@ First failing test: `crates/runtime/tests/speed_test_report.rs` (it does not com
 Results: `cargo test -p runtime --test speed_test_report` passed 3 tests.
 
 Gate flags: none.
+
+### [PS-4] The window measures a speed test
+Plan: `Play::speed_test` names a game's sections. The window then opens a device that can time the GPU, takes the wait for the screen out of the processor's time, reads the device's heat once a second, shows the numbers on the screen, and writes them as JSON to standard output (the log on Android) and to `speed.json` in the data folder. With `LINTERNA_SPEED_TEST` set to a file no window opens: the sections are drawn offscreen at an iPhone 17 Pro's size, for comparing scenes and settings on a computer. A game without a speed test opens the same device as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_headless.rs` (it does not compile on the parent, E0433: there is no `runtime::speed_test::headless`).
+
+Results: `cargo test -p runtime --test speed_test_headless` passed: both sections of a small game are timed and its hash is the one it has without the test. `linterna` with `d3` passes clippy for `aarch64-apple-ios` and `aarch64-linux-android`, and `web` type-checks for wasm.
+
+Gate flags: none.
