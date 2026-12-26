@@ -15884,3 +15884,14 @@ First failing test: none, documentation only.
 Results: with the owner's permission to download them, Gradle 9.4.1, Android Gradle plugin 9.2.0, Play Billing 9.2.1, Play Games 22.1.0 and what they need built a game that sells and has leaderboards: a debug app, and a release app shrunk by R8, both with the engine's library for arm64. The Kotlin compiled at once, with no error or warning. After that, `LinternaPlayGames.kt` was changed in GS-19: a list is asked for and answered with a ticket. That version has not been compiled, and the documents say so; `LinternaStore.kt` is the one that was. Debug and shrunk release apps also build for a game with only one of the two services and for one with neither (those without the engine's library, which is the same). In all four shrunk apps every method of `MainActivity` that the Rust side calls by name is still there, except the service hooks in the game with neither service, which the Rust side takes as a no; and the number from Play Console is text in it. In the merged manifests, the billing library adds the permissions for billing, internet and network state, the Play Games library none, and a game with neither service has no new one. Not tested: a device or an emulator (this Mac has no Android system image), a signed-in player, a purchase.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+### [PD-1] One-bit handheld contract
+Plan: the contract for making and running games on a small one-bit handheld, Playdate first: how a game says so, what of `game` works without the standard library, the crank as recorded input, the one-bit renderer, sound, saves, and the seam between the portable runner and the few lines that talk to a device. Every shared part is platform neutral. It also lists exactly what the device crate must do and what the owner's packaging can rely on.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: one adversarial review found one blocker and eight major problems (saves need a wall clock and a `SaveGame` bound, a loaded save records again, a phone runs a tick as it goes to the background, a safe save needs a rename, no gate check covers two of the crates, widgets, text layout that allocates, font memory, tick rates that cannot be kept). Each is answered in the text.
+
+Gate flags: `--no-test-reason "documentation only"`.
