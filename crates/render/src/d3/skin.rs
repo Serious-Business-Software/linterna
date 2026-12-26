@@ -1,6 +1,7 @@
 use super::models::{
-    CachedMaterial3d, MeshJob, ModelPipelines, MorphBaseVertices, compact_skin_vertex_layout,
-    encode_qtangent_render, mesh_uniform,
+    CachedMaterial3d, MeshJob, ModelPipelines, MorphBaseVertices, cam_dist_of,
+    compact_skin_vertex_layout, encode_qtangent_render, frame_proj_scale_px, lod_draw_range,
+    mesh_uniform, select_lod_index,
 };
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
@@ -490,11 +491,12 @@ impl super::Renderer3d {
         gpu: &Gpu,
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
-        draws: &mut Vec<DrawUniform3d>,
-        blend_draws: &mut Vec<(f32, BlendDraw)>,
-        mesh_jobs: &mut Vec<MeshJob>,
+        reduced_quality: bool,
+        out: (&mut Vec<DrawUniform3d>, &mut Vec<(f32, BlendDraw)>, &mut Vec<MeshJob>),
     ) -> (Vec<SkinnedJob>, Vec<SkinUniform3d>) {
+        let (draws, blend_draws, mesh_jobs) = out;
         let (mut jobs, mut skins) = (Vec::new(), Vec::new());
+        let proj_scale = frame_proj_scale_px(f3d);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::SkinnedMesh { mesh, .. } = inst.kind {
                 self.ensure_model(gpu, mesh);
@@ -522,6 +524,7 @@ impl super::Renderer3d {
                 _ => None,
             };
             let (mm, nc) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
+            let cam_dist = cam_dist_of(inst.cam_rel_pos);
             let pal = f3d
                 .skin_palettes
                 .get(palette_index as usize)
@@ -539,12 +542,14 @@ impl super::Renderer3d {
                 let (du, dbl, is_blend) = mesh_uniform(mm, nc, cmat, ov);
                 let draw_idx = draws.len() as u32;
                 let cast = inst.cast_shadows && !is_blend;
+                let lod_idx = select_lod_index(&sm.lods, cam_dist, proj_scale, reduced_quality);
                 draws.push(du);
                 if skin_fmt_idx(sm.vertex_format).is_none() {
                     let mj = MeshJob {
                         draw_idx,
                         mesh,
                         submesh: si,
+                        lod_idx,
                         mat_idx: mi,
                         dbl,
                         cast,
@@ -565,6 +570,7 @@ impl super::Renderer3d {
                     morph_key,
                     mesh,
                     submesh: si,
+                    lod_idx,
                     mat_idx: mi,
                     dbl,
                     cast,
@@ -597,7 +603,7 @@ impl super::Renderer3d {
         du_base: DrawUniform3d,
         draws: &mut Vec<DrawUniform3d>,
         skins: &mut Vec<SkinUniform3d>,
-        m_jobs: &mut Vec<(u32, Mesh3dId, usize, bool)>,
+        m_jobs: &mut Vec<(u32, Mesh3dId, usize, bool, usize)>,
         s_jobs: &mut Vec<SkinnedJob>,
     ) {
         let DrawKind3d::SkinnedMesh {
@@ -618,6 +624,8 @@ impl super::Renderer3d {
             } => material_override,
             _ => None,
         };
+        let proj_scale = frame_proj_scale_px(f3d);
+        let cam_dist = cam_dist_of(inst.cam_rel_pos);
         let pal = f3d
             .skin_palettes
             .get(palette_index as usize)
@@ -638,10 +646,11 @@ impl super::Renderer3d {
                 },
                 |m| m.double_sided,
             );
+            let lod_idx = select_lod_index(&sm.lods, cam_dist, proj_scale, false);
             let draw_idx = draws.len() as u32;
             draws.push(du_base);
             if skin_fmt_idx(sm.vertex_format).is_none() {
-                m_jobs.push((draw_idx, mesh, si, dbl));
+                m_jobs.push((draw_idx, mesh, si, dbl, lod_idx));
                 continue;
             }
             let skin_idx = skins.len() as u32;
@@ -653,6 +662,7 @@ impl super::Renderer3d {
                 morph_key,
                 mesh,
                 submesh: si,
+                lod_idx,
                 mat_idx: sm.material.map(usize::from),
                 dbl,
                 cast: false,
@@ -734,6 +744,7 @@ pub(super) struct SkinnedJob {
     pub morph_key: Option<MorphKey>,
     pub mesh: Mesh3dId,
     pub submesh: usize,
+    pub lod_idx: usize,
     pub mat_idx: Option<usize>,
     pub dbl: bool,
     pub cast: bool,
@@ -797,18 +808,21 @@ fn draw_skinned_geom(
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
-    let (ib, cnt, ifmt) = if wire {
+    let (ib, range, ifmt) = if wire {
         let Some(eb) = sm.edge_buffer.as_ref() else {
             return;
         };
-        (eb, sm.edge_count, wgpu::IndexFormat::Uint32)
+        if sm.edge_count == 0 {
+            return;
+        }
+        (eb, 0..sm.edge_count, wgpu::IndexFormat::Uint32)
     } else {
-        (&sm.index_buffer, sm.index_count, sm.index_format)
+        let Some(range) = lod_draw_range(sm, job.lod_idx) else {
+            return;
+        };
+        (&sm.index_buffer, range, sm.index_format)
     };
-    if cnt == 0 {
-        return;
-    }
     pass.set_vertex_buffer(0, vb.slice(..));
     pass.set_index_buffer(ib.slice(..), ifmt);
-    pass.draw_indexed(0..cnt, 0, 0..1);
+    pass.draw_indexed(range, 0, 0..1);
 }

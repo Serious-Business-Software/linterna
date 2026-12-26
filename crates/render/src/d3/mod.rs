@@ -181,18 +181,14 @@ impl Renderer3d {
         size: [u32; 2],
         frame: &GameFrame,
     ) {
-        let s_res = if frame.plan.quality_override() == Some(Quality::Reduced) {
-            1024
-        } else {
-            2048
-        };
+        let reduced_quality = frame.plan.quality_override() == Some(Quality::Reduced);
         let frames = build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, size);
         self.last_tonemap_passes = 0;
         if frames.is_empty() {
             return;
         }
         for (i, f3d) in frames.iter().enumerate() {
-            self.render_one(gpu, size, frame.curr_3d, f3d, s_res, i == 0);
+            self.render_one(gpu, size, frame.curr_3d, f3d, reduced_quality, i == 0);
         }
         self.ensure_tonemap_views(gpu, &frames);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -217,9 +213,10 @@ impl Renderer3d {
         size: [u32; 2],
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
-        s_res: u32,
+        reduced_quality: bool,
         clear_hdr: bool,
     ) {
+        let s_res = if reduced_quality { 1024 } else { 2048 };
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
         let (mut draws, mut opaque_jobs) = (Vec::new(), Vec::new());
         let mut pack_prim = |inst: &render_core::frame3d::Instance3d| {
@@ -263,14 +260,20 @@ impl Renderer3d {
                 blend_draws.push((inst.cam_space_z, BlendDraw::Prim(idx, shape, dbl)));
             }
         }
-        let mut mesh_jobs = self.pack_meshes(gpu, curr_3d, f3d, &mut draws, &mut blend_draws);
+        let mut mesh_jobs = self.pack_meshes(
+            gpu,
+            curr_3d,
+            f3d,
+            reduced_quality,
+            &mut draws,
+            &mut blend_draws,
+        );
         let (skin_jobs, skins) = self.pack_skinned(
             gpu,
             curr_3d,
             f3d,
-            &mut draws,
-            &mut blend_draws,
-            &mut mesh_jobs,
+            reduced_quality,
+            (&mut draws, &mut blend_draws, &mut mesh_jobs),
         );
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {

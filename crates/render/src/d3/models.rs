@@ -1,6 +1,7 @@
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
+use assets3d::l3d2_meta::LodRange3d;
 use assets3d::l3d2_morph::{SparseMorphDelta, SparseMorphTarget};
 use assets3d::l3d2_types::{
     L3dSkinnedUv1Vertex, L3dSkinnedVertex, L3dStaticUv1Vertex, L3dStaticVertex, VertexFormatId,
@@ -9,6 +10,7 @@ use assets3d::material::MaterialAsset3d;
 use assets3d::model::ModelAsset3d;
 use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
+use fixed::Fx;
 use game::d3::{AlphaMode3d, DrawItem3d, DrawList3d, Material3d, Mesh3dId, Shading3d};
 use render_core::frame3d::{DrawKind3d, Frame3d};
 use render_core::palette::srgb_to_linear;
@@ -284,6 +286,7 @@ pub struct CachedSubmesh3d {
     pub edge_buffer: Option<Buffer>,
     pub vertex_count: u32,
     pub index_count: u32,
+    pub lods: Vec<LodRange3d>,
     pub edge_count: u32,
     pub vertex_format: VertexFormatId,
     pub material: Option<u16>,
@@ -787,6 +790,12 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                 edge_buffer: Some(gpu_buf(dev, bytemuck::cast_slice(&edge_idx), Usages::INDEX)),
                 vertex_count: sm.vertices.len() as u32,
                 index_count: sm.indices.len() as u32,
+                lods: vec![LodRange3d {
+                    index_offset: 0,
+                    index_count: sm.indices.len() as u32,
+                    max_screen_error_px: 0,
+                    min_distance_fx: Fx::ZERO,
+                }],
                 edge_count: edge_idx.len() as u32,
                 vertex_format,
                 material: sm.material,
@@ -803,11 +812,78 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
     }
 }
 
+/// Selects the coarsest non-empty LOD whose distance threshold is met at the current projection.
+///
+/// `proj_scale_px` is the camera focal length in pixels (`0.5 * viewport_h / tan(fov_y / 2)`),
+/// normalized against a 720 px reference height; when `reduced_quality` is `true`, distance
+/// thresholds scale by `0.6` so coarser LODs engage earlier.
+pub fn select_lod_index(
+    lods: &[LodRange3d],
+    cam_dist: f32,
+    proj_scale_px: f32,
+    reduced_quality: bool,
+) -> usize {
+    if lods.len() <= 1 {
+        return 0;
+    }
+    let scale = if proj_scale_px.is_finite() && proj_scale_px > 0.0 {
+        720.0 / proj_scale_px.max(1.0)
+    } else {
+        1.0
+    };
+    let eff_dist = if cam_dist.is_finite() {
+        cam_dist.abs().max(1e-3) * scale
+    } else {
+        0.0
+    };
+    let thresh_scale = if reduced_quality { 0.6 } else { 1.0 };
+    let mut best = 0usize;
+    for (i, lod) in lods.iter().enumerate() {
+        if lod.index_count == 0 {
+            continue;
+        }
+        let threshold = (lod.min_distance_fx.0 as f32 / 65536.0).max(0.0) * thresh_scale;
+        if eff_dist >= threshold {
+            best = i;
+        }
+    }
+    best
+}
+
+pub(super) fn frame_proj_scale_px(f3d: &Frame3d) -> f32 {
+    let (cvp, crot, vp_h) = (
+        f3d.camera_view_proj,
+        f3d.camera_rot,
+        f3d.viewport_px[3] as f32,
+    );
+    if cvp[3][3] > 0.5 || vp_h <= 0.0 {
+        return 720.0;
+    }
+    let p11: f32 = (0..4).map(|k| cvp[k][1] * crot[1][k]).sum();
+    0.5 * vp_h * p11.abs()
+}
+
+pub(super) fn cam_dist_of(pos: [f32; 3]) -> f32 {
+    (pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]).sqrt()
+}
+
+pub(super) fn lod_draw_range(sm: &CachedSubmesh3d, lod_idx: usize) -> Option<std::ops::Range<u32>> {
+    let (start, count) = match sm.lods.get(lod_idx) {
+        Some(l) if l.index_count > 0 => (l.index_offset, l.index_count),
+        _ => (0, sm.index_count),
+    };
+    if count == 0 {
+        return None;
+    }
+    Some(start..start.checked_add(count)?)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct MeshJob {
     pub draw_idx: u32,
     pub mesh: Mesh3dId,
     pub submesh: usize,
+    pub lod_idx: usize,
     pub mat_idx: Option<usize>,
     pub dbl: bool,
     pub cast: bool,
@@ -898,10 +974,12 @@ impl super::Renderer3d {
         gpu: &Gpu,
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
+        reduced_quality: bool,
         draws: &mut Vec<DrawUniform3d>,
         blend_draws: &mut Vec<(f32, BlendDraw)>,
     ) -> Vec<MeshJob> {
         let mut jobs = Vec::new();
+        let proj_scale = frame_proj_scale_px(f3d);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::Mesh { mesh, .. } = inst.kind {
                 self.ensure_model(gpu, mesh);
@@ -921,18 +999,22 @@ impl super::Renderer3d {
                 _ => None,
             };
             let (mm, nc) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
+            let cam_dist = cam_dist_of(inst.cam_rel_pos);
             let rng = submesh.map_or(0..cm.submeshes.len(), |s| {
                 let i = usize::from(s).min(cm.submeshes.len());
                 i..(i + usize::from(i < cm.submeshes.len()))
             });
             for si in rng {
-                let mi = cm.submeshes[si].material.map(usize::from);
+                let sm = &cm.submeshes[si];
+                let mi = sm.material.map(usize::from);
                 let (du, dbl, is_blend) =
                     mesh_uniform(mm, nc, mi.and_then(|i| cm.materials.get(i)), ov);
+                let lod_idx = select_lod_index(&sm.lods, cam_dist, proj_scale, reduced_quality);
                 let job = MeshJob {
                     draw_idx: draws.len() as u32,
                     mesh,
                     submesh: si,
+                    lod_idx,
                     mat_idx: mi,
                     dbl,
                     cast: inst.cast_shadows && !is_blend,
@@ -969,10 +1051,10 @@ pub(super) fn draw_mesh_pass(
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
-    if sm.index_count == 0 {
+    let Some(range) = lod_draw_range(sm, job.lod_idx) else {
         return;
-    }
+    };
     pass.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
     pass.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
-    pass.draw_indexed(0..sm.index_count, 0, 0..1);
+    pass.draw_indexed(range, 0, 0..1);
 }

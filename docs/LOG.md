@@ -15263,3 +15263,36 @@ Results:
   - `beacon_prop.l3d`: `L3dSimBundle::decode` 268.0 us cold (14.6 us median50); first-draw `ModelCache3d::ensure` 1572.8 us.
   - `hero_actor.l3d`: `L3dSimBundle::decode` 81.0 us cold (61.7 us median50); first-draw `ModelCache3d::ensure` 765.5 us.
 
+### [L3D2-14] Runtime screen-error LOD selection and final L3D2 benchmark verification
+Plan: add `select_lod_index` in `crates/render/src/d3/models.rs` (re-exported from `crates/render/src/d3`), store `lods: Vec<LodRange3d>` on `CachedSubmesh3d`, upload full submesh LOD index chains in `crates/render/src/d3/upload.rs` (while keeping `LOD0` for lazy wireframe edges), and wire selected LOD ranges through `pack_meshes`, `pack_skinned`, `pack_skinned_aov`, `draw_mesh_pass`, `draw_skinned_geom`, shadow passes, and AOV passes using `frame.plan.quality_override() == Some(Quality::Reduced)` (`0.6x` distance threshold scaling).
+
+Hypothesis: none (runtime LOD wiring and final verification).
+
+First failing test: `crates/render/tests/d3_l3d2_lod_selection.rs` (added to `crates/render/tests/suite/main.rs`). On the parent it does not compile: `unresolved import render::d3::select_lod_index`.
+
+Results:
+- Measured `L3D1` vs. `L3D2` (`Portable`, `DesktopBc`, `MobileEtc2`) sizes, buffer bytes, LOD triangle chains, `SIM0` `sim_sha256` invariance, and decode timings (`dev` profile, pure-Rust `cook_model_to_l3d2` benchmark):
+
+| Asset | Format / Profile | File bytes (vs L3D1) | `VERT` raw (stored) | `INDX` raw (stored) | `TEXD` raw (stored) | LOD tris | `sim_sha256` prefix | Decode us (`dev`) |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- | ---: |
+| `beacon_prop.glb` | `L3D1` | 5,503 | 3,456 | 288 | 1,024 | `[12,12]` | n/a | 108.6 (`decode_l3d`) |
+| `beacon_prop.glb` | `L3D2 Portable` | 1,540 (3.57x) | 1,536 (247) | 144 (54) | 1,364 (68) | `[12,12]` | `f13caa3194a7416f` | 25.4 (`L3dSimBundle`) |
+| `beacon_prop.glb` | `L3D2 DesktopBc` | 1,529 (3.60x) | 1,536 (247) | 144 (54) | 184 (57) | `[12,12]` | `f13caa3194a7416f` | 18.7 (`L3dSimBundle`) |
+| `beacon_prop.glb` | `L3D2 MobileEtc2` | 1,545 (3.56x) | 1,536 (247) | 144 (54) | 184 (73) | `[12,12]` | `f13caa3194a7416f` | 17.3 (`L3dSimBundle`) |
+| `hero_actor.glb` | `L3D1` | 32,222 | 25,920 | 2,160 | 0 | `[156,24]` | n/a | 482.5 (`decode_l3d`) |
+| `hero_actor.glb` | `L3D2 Portable` | 5,088 (6.33x) | 15,840 (1,800) | 1,080 (619) | 0 (0) | `[156,24]` | `5fe656d95e8e48c0` | 67.8 (`L3dSimBundle`) |
+| `hero_actor.glb` | `L3D2 DesktopBc` | 5,088 (6.33x) | 15,840 (1,800) | 1,080 (619) | 0 (0) | `[156,24]` | `5fe656d95e8e48c0` | 71.0 (`L3dSimBundle`) |
+| `hero_actor.glb` | `L3D2 MobileEtc2` | 5,088 (6.33x) | 15,840 (1,800) | 1,080 (619) | 0 (0) | `[156,24]` | `5fe656d95e8e48c0` | 67.0 (`L3dSimBundle`) |
+| `synth_ico1280_1k_pbr` | `L3D1` | 12,644,761 | 46,224 | 15,360 | 12,582,912 | `[1280]` | n/a | 149,151.7 (`decode_l3d`) |
+| `synth_ico1280_1k_pbr` | `L3D2 Portable` | 744,686 (16.98x) | 20,544 (10,288) | 13,440 (7,616) | 9,786,709 (725,774) | `[1280/640/320]` | `6a518c39595dda2f` | 11.6 (`L3dSimBundle`) |
+| `synth_ico1280_1k_pbr` | `L3D2 DesktopBc` | 338,475 (37.36x) | 20,544 (10,288) | 13,440 (7,616) | 2,796,256 (319,563) | `[1280/640/320]` | `6a518c39595dda2f` | 10.5 (`L3dSimBundle`) |
+| `synth_ico1280_1k_pbr` | `L3D2 MobileEtc2` | 358,248 (35.30x) | 20,544 (10,288) | 13,440 (7,616) | 2,796,256 (339,336) | `[1280/640/320]` | `6a518c39595dda2f` | 11.5 (`L3dSimBundle`) |
+
+- Note: `synth_ico1280_1k_pbr` is a synthetic 1,280-tri icosphere with 3x 1024x1024 PBR maps (albedo, normal, AO) and `lods: [1.0, 0.5, 0.25]` (1280/640/320 tris sharing one 20,544 B vertex buffer). On `beacon_prop.glb`, `L3D2 Portable` `TEXD` raw includes the full mip chain (1,364 B vs. 1,024 B unmipped `L3D1`) while `DesktopBc`/`MobileEtc2` drop to 184 B raw. All three profiles produce identical `sim_sha256` per asset.
+- `CARGO_INCREMENTAL=0 cargo test -p assets3d -p skel3d -p scene3d -p devtools --locked`: passed 215 tests (`assets3d`: 42, `devtools`: 144, `scene3d`: 15, `skel3d`: 14), 0 failed.
+- `CARGO_INCREMENTAL=0 cargo test -p render --features d3 --locked`: passed 512 tests (including 2 new `d3_l3d2_lod_selection` tests), 0 failed.
+- `CARGO_INCREMENTAL=0 cargo test -p samples --features d3 --locked`: passed 88 tests, 0 failed.
+- `CARGO_INCREMENTAL=0 cargo clippy -p assets3d -p skel3d -p scene3d -p devtools -p render -p samples --all-targets --all-features -- -D warnings`: passed (0 warnings, 0 errors).
+
+Gate flags: none.
+

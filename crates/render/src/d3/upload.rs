@@ -125,12 +125,20 @@ fn decode_morph_base(v_slice: &[u8], fmt: VertexFormatId, vertex_count: u32) -> 
     Some(MorphBaseVertices { pos, normal, tangent, base_bytes: v_slice.to_vec() })
 }
 
-fn lod0_slice<'a>(indx: &'a [u8], sm: &L3d2SubmeshMeta) -> Option<(&'a [u8], u32)> {
+fn index_slice<'a>(indx: &'a [u8], sm: &L3d2SubmeshMeta, all_lods: bool) -> Option<(&'a [u8], u32)> {
     let Some(lod0) = sm.lods.first() else { return Some((&[], 0)) };
     let stride = sm.index_width.byte_stride();
-    let start = (sm.index_byte_offset as usize).checked_add((lod0.index_offset as usize).checked_mul(stride)?)?;
-    let len = (lod0.index_count as usize).checked_mul(stride)?;
-    Some((indx.get(start..start.checked_add(len)?)?, lod0.index_count))
+    let (off, end_elems) = if all_lods {
+        let max_end = sm.lods.iter().try_fold(0usize, |m, l| {
+            (l.index_offset as usize).checked_add(l.index_count as usize).map(|e| m.max(e))
+        })?;
+        (0usize, max_end)
+    } else {
+        (lod0.index_offset as usize, (lod0.index_offset as usize).checked_add(lod0.index_count as usize)?)
+    };
+    let start = (sm.index_byte_offset as usize).checked_add(off.checked_mul(stride)?)?;
+    let end = (sm.index_byte_offset as usize).checked_add(end_elems.checked_mul(stride)?)?;
+    Some((indx.get(start..end)?, lod0.index_count))
 }
 
 /// Uploads a validated `L3D2` view directly to GPU buffers and pre-mipped textures.
@@ -177,7 +185,7 @@ pub fn upload_l3d2_model(gpu: &Gpu, pipes: &ModelPipelines, view: &L3dView<'_>) 
         let v_start = sm.vertex_offset as usize;
         let v_len = (sm.vertex_count as usize).checked_mul(sm.vertex_format.byte_stride())?;
         let v_slice = vert_bytes.get(v_start..v_start.checked_add(v_len)?)?;
-        let (i_slice, index_count) = lod0_slice(&indx_bytes, sm)?;
+        let (i_slice, index_count) = index_slice(&indx_bytes, sm, true)?;
         let index_format = match sm.index_width {
             IndexWidth::U16 => IndexFormat::Uint16,
             IndexWidth::U32 => IndexFormat::Uint32,
@@ -195,6 +203,7 @@ pub fn upload_l3d2_model(gpu: &Gpu, pipes: &ModelPipelines, view: &L3dView<'_>) 
             edge_buffer: None,
             vertex_count: sm.vertex_count,
             index_count,
+            lods: sm.lods.clone(),
             edge_count: 0,
             vertex_format: sm.vertex_format,
             material: sm.material,
@@ -272,7 +281,7 @@ impl CachedSubmesh3d {
                 } else {
                     let (meta, indx) = (view.meta().ok()?, view.chunk_bytes(*b"INDX").ok()?);
                     let sm = meta.submeshes.get(submesh_idx)?;
-                    let (slice, _) = lod0_slice(&indx, sm)?;
+                    let (slice, _) = index_slice(&indx, sm, false)?;
                     let tris: Vec<u32> = match sm.index_width {
                         IndexWidth::U16 => slice.chunks_exact(2).map(|b| u32::from(u16::from_le_bytes([b[0], b[1]]))).collect(),
                         IndexWidth::U32 => slice.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),

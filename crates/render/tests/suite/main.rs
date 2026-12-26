@@ -340,3 +340,5 @@ mod web_requests_texture_sizes_the_adapter_allows;
 mod d3_l3d2_upload_and_draw;
 #[path = "../d3_l3d2_compressed_textures.rs"]
 mod d3_l3d2_compressed_textures;
+#[path = "../d3_l3d2_lod_selection.rs"]
+mod d3_l3d2_lod_selection;

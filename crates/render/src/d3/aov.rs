@@ -1,6 +1,7 @@
 //! Diagnostic 3D AOV capture types, portable WGSL shader, pipelines, and readback decoders.
 
 use super::Renderer3d;
+use super::models::{cam_dist_of, frame_proj_scale_px, lod_draw_range, select_lod_index};
 use super::pipelines::{CameraUniform3d, DRAW_STRIDE, DrawUniform3d, vertex_layout_3d};
 use super::skin::{draw_skinned_pass, draw_skinned_wire};
 use super::{model_and_normal, ops, set_vp};
@@ -303,6 +304,7 @@ impl Renderer3d {
                     DrawKind3d::Primitive(_) => {}
                 }
             }
+            let proj_scale = frame_proj_scale_px(&f3d);
             let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs, mut skins) = (
                 Vec::new(),
                 Vec::new(),
@@ -343,7 +345,13 @@ impl Renderer3d {
                                         .and_then(|mi| cm.materials.get(usize::from(mi)))
                                         .is_some_and(|m| m.mat.double_sided),
                                 };
-                                m_jobs.push((draws.len() as u32, mesh, si, dbl));
+                                let lod_idx = select_lod_index(
+                                    &cm.submeshes[si].lods,
+                                    cam_dist_of(inst.cam_rel_pos),
+                                    proj_scale,
+                                    false,
+                                );
+                                m_jobs.push((draws.len() as u32, mesh, si, dbl, lod_idx));
                                 draws.push(du);
                             }
                         }
@@ -400,7 +408,7 @@ impl Renderer3d {
             if pass_kind == P::Wireframe {
                 let wire_targets = m_jobs
                     .iter()
-                    .map(|&(_, id, si, _)| (id, si))
+                    .map(|&(_, id, si, _, _)| (id, si))
                     .chain(s_jobs.iter().map(|j| (j.mesh, j.submesh)));
                 for (id, si) in wire_targets {
                     if let Some(blob) = id.pack.blobs.get(usize::from(id.index))
@@ -447,7 +455,7 @@ impl Renderer3d {
                     p.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
                 self.draw_ter(&mut p, &t_jobs, Some([&ap.solid_cull, &ap.solid_nocull]));
-                for &(di, mesh_id, si, dbl) in &m_jobs {
+                for &(di, mesh_id, si, dbl, lod_idx) in &m_jobs {
                     if let Some(cm) = self.model_cache.get(mesh_id) {
                         let sm = &cm.submeshes[si];
                         let fi = sm.vertex_format as usize;
@@ -455,10 +463,10 @@ impl Renderer3d {
                             [&ap.model_cull[fi], &ap.model_nocull[fi]][usize::from(dbl)],
                         );
                         p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                        if sm.index_count > 0 {
+                        if let Some(range) = lod_draw_range(sm, lod_idx) {
                             p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
                             p.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
-                            p.draw_indexed(0..sm.index_count, 0, 0..1);
+                            p.draw_indexed(range, 0, 0..1);
                         }
                     }
                 }
@@ -476,7 +484,7 @@ impl Renderer3d {
                         p.set_index_buffer(mesh.edge_buffer.slice(..), wgpu::IndexFormat::Uint16);
                         p.draw_indexed(0..mesh.edge_count, 0, 0..1);
                     }
-                    for &(di, mesh_id, si, _) in &m_jobs {
+                    for &(di, mesh_id, si, _, _) in &m_jobs {
                         if let Some(cm) = self.model_cache.get(mesh_id) {
                             let sm = &cm.submeshes[si];
                             if let Some(eb) = sm.edge_buffer.as_ref()
