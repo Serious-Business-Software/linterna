@@ -1,10 +1,10 @@
 //! Drawing images: any part of one, at any size, mirrored, turned, bent, tinted and flashed.
 
-use crate::canvas::{Canvas, inside, put};
+use crate::canvas::Canvas;
 use crate::image::Image;
-use crate::ink::{FULL, NONE, Tones, luma};
+use crate::ink::{Ink, Tones, luma};
 use crate::place::FINE;
-use crate::plane::Plane;
+use crate::plane::{Stretch, near};
 use crate::shape::{Point, rows_of, run_at};
 use game::{BlendMode, Rgba};
 
@@ -35,15 +35,6 @@ impl Shade {
             part(u32::from(alpha), self.alpha) as u8,
         ]
     }
-
-    /// Whether solid black and solid white become white, when both stay solid.
-    fn solid(&self) -> Option<[bool; 2]> {
-        let all = [0, 255].map(|light| self.of([light, 255]));
-        let pure = |[light, alpha]: [u8; 2]| (light <= NONE || light >= FULL) && alpha >= FULL;
-        all.into_iter()
-            .all(pure)
-            .then(|| all.map(|[light, _]| light >= FULL))
-    }
 }
 
 /// An image to draw: the part `from` of it, as left, top, width and height, and how.
@@ -56,47 +47,7 @@ pub(crate) struct Stamp<'a> {
     pub blend: BlendMode,
 }
 
-/// The middle of pixel `i` of `count`, as a pixel of `size`.
-pub(crate) fn near(i: i32, count: i32, size: i32) -> i32 {
-    ((i64::from(i) * 2 + 1) * i64::from(size) / (i64::from(count) * 2)) as i32
-}
-
 impl Canvas {
-    /// Draws one row of an image without greys at its own width, 32 pixels at a time. `black` and `white` say whether
-    /// those come out white.
-    fn bits(
-        &mut self,
-        row: i32,
-        [left, right]: [i32; 2],
-        (stamp, planes): (&Stamp, &[Plane; 2]),
-        [x, y]: [i32; 2],
-        [black, white]: [bool; 2],
-    ) {
-        let Some([x0, x1]) = self.run(left, right) else {
-            return;
-        };
-        let line = self.frame.row_mut(row);
-        for word in x0 / 32..=(x1 - 1) / 32 {
-            let first = word * 32;
-            let [shows, light] = planes.each_ref().map(|plane| {
-                if stamp.flip[0] {
-                    plane.run(x + right - first - 32, y).reverse_bits()
-                } else {
-                    plane.run(x + first - left, y)
-                }
-            });
-            let all = |on: bool| if on { u32::MAX } else { 0 };
-            let light = light & all(white) | !light & all(black);
-            put(
-                line,
-                word as usize,
-                shows & inside(word, x0, x1),
-                light,
-                stamp.blend,
-            );
-        }
-    }
-
     /// Stretches a stamp over the box `to`, whose top left pixel its pattern starts at, taking the nearest pixels.
     pub fn stamp(&mut self, tones: &Tones, stamp: &Stamp, to: [i32; 4]) {
         let [left, top, right, bottom] = to;
@@ -104,7 +55,21 @@ impl Canvas {
         if w <= 0 || h <= 0 || from_w <= 0 || from_h <= 0 {
             return;
         }
-        let solid = stamp.shade.solid().filter(|_| w == from_w);
+        let how = Stretch {
+            from: [x, from_w],
+            to: [left, right],
+            flip: stamp.flip[0],
+        };
+        // A pattern starts at the box's top left pixel.
+        let ink = |light| {
+            Ink::of(
+                tones,
+                stamp.shade.of([light, 255]),
+                stamp.blend,
+                [left, top],
+            )
+        };
+        let inks = [0, 255].map(ink);
         for row in self.rows(top, bottom) {
             let line = if stamp.flip[1] {
                 bottom - 1 - row
@@ -112,8 +77,8 @@ impl Canvas {
                 row - top
             };
             let from_y = y + near(line, h, from_h);
-            if let (Some(solid), Some(planes)) = (solid, stamp.image.bits()) {
-                self.bits(row, [left, right], (stamp, planes), [x, from_y], solid);
+            if let Some(bits) = stamp.image.bits(from_y).filter(|_| how.is_copy()) {
+                self.bits(row, bits, &how, &inks);
                 continue;
             }
             self.dots(row, left, right, stamp.blend, |at| {
