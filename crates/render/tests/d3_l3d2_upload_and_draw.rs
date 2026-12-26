@@ -264,6 +264,7 @@ fn l3d2_portable_upload_parity_sparse_morphs_and_lazy_edges() {
     let (lk1, lk2) = (scene_list(Mesh3dId { pack: pk1, index: 0 }, true, 2.8), scene_list(Mesh3dId { pack: pk2, index: 0 }, true, 2.8));
     let sk1 = cap.capture_3d(&lk1, &DrawList::default(), [64, 64]).expect("skinned l3d1");
     let sk2 = cap.capture_3d(&lk2, &DrawList::default(), [64, 64]).expect("skinned l3d2");
+    assert!(sk2.pixels.chunks_exact(4).any(|p| p[0] > 20 || p[1] > 20 || p[2] > 20), "skinned l3d2 frame is blank");
     let (k_max, k_mean) = diff_stats(&sk1.pixels, &sk2.pixels);
     assert!(k_max <= 3 && k_mean < 0.5, "skinned diff max={k_max} mean={k_mean}");
     let smk = &cap.composer().d3().cached_model(Mesh3dId { pack: pk2, index: 0 }).expect("cached k2").submeshes[0];
@@ -272,6 +273,11 @@ fn l3d2_portable_upload_parity_sparse_morphs_and_lazy_edges() {
     let blended = blend_sparse_morphs(base, stride, &smk.morph_targets, &[(0, 0.8)]);
     assert_eq!(&blended[2 * stride..8 * stride], &base.base_bytes[2 * stride..8 * stride]);
     assert_ne!(&blended[0..20], &base.base_bytes[0..20]);
+    let zero_scale_mt = SparseMorphTarget {
+        name: "zs".into(), pos_scale: [0; 3], nrm_scale: [0; 3], tan_scale: [0; 3],
+        entries: vec![SparseMorphDelta { vertex_index: 0, dpos: [0; 3], dnrm: Some([100, 0, 0]), dtan: None }],
+    };
+    assert_eq!(blend_sparse_morphs(base, stride, &[zero_scale_mt], &[(0, 1.0)]), base.base_bytes);
 
     let Ok(gpu) = Gpu::new_headless() else { return };
     let pipes = render::d3::ModelPipelines::new(&render::d3::Renderer3d::new(&gpu, TextureFormat::Rgba8UnormSrgb), &gpu);

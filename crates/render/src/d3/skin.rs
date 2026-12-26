@@ -175,7 +175,9 @@ pub fn blend_sparse_morphs(
                 let next = cur + f32::from(d.dpos[a]) * scale * weight;
                 out[p_off..p_off + 4].copy_from_slice(&next.to_le_bytes());
             }
-            if d.dnrm.is_some() || d.dtan.is_some() {
+            let has_nrm = d.dnrm.is_some() && ns != [0.0; 3];
+            let has_tan = d.dtan.is_some() && ts != [0.0; 3];
+            if has_nrm || has_tan {
                 let (word, mask) = (vi / 64, 1u64 << (vi % 64));
                 let slot = if (dirty_bits[word] & mask) == 0 {
                     dirty_bits[word] |= mask;
@@ -187,12 +189,16 @@ pub fn blend_sparse_morphs(
                 } else {
                     frame_slot[vi] as usize
                 };
-                if let Some(dn) = d.dnrm {
+                if has_nrm
+                    && let Some(dn) = d.dnrm
+                {
                     for a in 0..3 {
                         dirty_frames[slot].0[a] += f32::from(dn[a]) * ns[a] * weight;
                     }
                 }
-                if let Some(dt) = d.dtan {
+                if has_tan
+                    && let Some(dt) = d.dtan
+                {
                     for a in 0..3 {
                         dirty_frames[slot].1[a] += f32::from(dt[a]) * ts[a] * weight;
                     }
