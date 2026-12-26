@@ -9,9 +9,9 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 ## Platforms and services
 
-- The App Store is the only real store, and it is tested only against Xcode's test store in the iOS simulator: not on a device, in the Apple sandbox or in a launched Mac app. There is no Google Play or web payments. See [Selling things](../build/selling-things.md).
+- The App Store is tested only against Xcode's test store in the iOS simulator: not on a device, in the Apple sandbox or in a launched Mac app. Google Play is written but untried: its Kotlin has not been compiled, and no purchase was made. A consumable that is refunded after it was used keeps its units. There are no web payments. See [Selling things](../build/selling-things.md).
 - Video is a preview. Only the desktop has been watched and heard; the web, iOS and Android have not. The web player decodes on its one thread, so long or large clips can stall a frame. A paused clip's captions stay drawn over the `Shell` pause menu. Windows is untested and has no packaging step for clips. See [Video](../build/video.md).
-- Game Center is not connected: nothing in the engine talks to it, so achievements and high scores are kept on the device only.
+- Game Center and Google Play Games are new, and nobody has signed in with either. Game Center was built and spoken to with no player signed in; the Kotlin for Play Games has not been compiled. Daily and weekly lists, Game Center challenges and a friends screen on Android are missing. See [Leaderboards and friends](../build/leaderboards-and-friends.md).
 - In the browser, saves work only for a game registered with `web::GameEntry::with_saves`; they live in `localStorage` (one entry per slot), which browsers limit (often about 5 MiB) and may clear (Safari after seven days without a visit). See [Saves](../build/saves.md).
 - Cloud saves do not run in the web player. Where they do run, the HTTP backend keeps its device token in the game's own save store (the reserved slot `linterna-cloud-auth`), not in the system keychain.
 - Saves have no screenshot thumbnails.

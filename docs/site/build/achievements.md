@@ -56,6 +56,8 @@ Each table keeps its best `size` scores, best first. A score equal to one alread
 
 On the desktop and on iOS the record is the file `linterna-progress.json` in the `saves` folder of the game's data folder (`linterna::data_dir`, see [Saves](saves.md#where-saves-live); it is not one of the game's `saves/slots`, and cloud sync does not send it anywhere); `linterna::play(config).progress_saves(Some(dir))` keeps it elsewhere and `.progress_saves(None)` keeps nothing. `linterna play` keeps it in `saves/` beside the config, with the shell's save slots. The web player keeps it in the browser's `localStorage` under `linterna.progress.<game>`. A record that cannot be read is moved aside (to `linterna-progress-unreadable.json`, or the same key with `.unreadable` added), reported, and play starts a new one.
 
+To send them to Game Center or Google Play Games as well, see [Leaderboards and friends](leaderboards-and-friends.md).
+
 To show the table or the list, draw them in `draw_with`, which the window, the iPhone and iPad app and the web player call with a `DrawCtx`: the `platform` and safe `view` that `draw_on` and `draw_in` get, and `record`, the device's saved achievements and high scores, read-only. Drawing is not simulation, so reading the record there changes no state, hash or replay; `tick` never gets it. A replay draws the record as it was loaded, and headless screenshots draw with an empty one. Keep the game's other drawing in `draw` (or `draw_on`, `draw_in`) and draw it first with `ctx.draw_without_record::<Self>`, which picks the one the runner would have called:
 
 ```rust,fragment

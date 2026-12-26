@@ -94,6 +94,7 @@ The window, rendering and input are the same runner as on iOS, with these differ
 ## What is not done or not checked
 
 - The Kotlin for motion and named haptics compiles, in debug and in shrunk release builds, but the engine's tests only read the generated text, so a later change to it is not compiled by the gate. Motion, haptics and `TouchMode::Fingers` have not been tried on a device or an emulator.
+- With `services = ["store", "social"]` in its manifest a game sells through Google Play and has Google Play Games, which also needs the `play_games` table; the project of a game that asks for neither has no trace of them. The Kotlin for both has not been compiled, and nothing was bought or sent. See [Selling things](../build/selling-things.md), [Leaderboards and friends](../build/leaderboards-and-friends.md) and [Set up the stores](store-setup.md).
 - No real device was used in the engine's checks. Emulator behaviour of the graphics driver, audio focus, gamepads, haptics, cutouts and TalkBack are untested on hardware.
 - There is no Play Console upload, signing-by-Google setup, privacy form or listing automation. The generated project has a placeholder launcher icon that you replace.
 - The browser, a Windows build and a Linux build are separate; see [Run in the browser](web.md) for the web.

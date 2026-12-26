@@ -15862,3 +15862,14 @@ First failing test: `crates/devtools/tests/android_store_checklist.rs` (does not
 Results: all 126 tests of `devtools` passed; clippy is clean on it and on `xtask`.
 
 Gate flags: none.
+
+### [GS-23] The guide and the owner's setup list
+Plan: the guide and the documentation site say how a game sends scores and achievements to Game Center and Google Play Games and sells through Google Play, and what was and was not checked. A new page, Set up the stores, is the owner's list: what to make in App Store Connect and Play Console, in order, before a game can use each part. The known gaps and the contract's table of steps are brought up to date.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: `cargo xtask docs check` found no problems. Of the 47 `docs_` tests of `xtask`, 46 pass. `docs_phone_input::a_phone_game_can_be_set_up_from_the_page` fails, as it does on the base commit: it looks for a sentence that PH-13 removed from `motion-and-haptics.md`, which this step does not touch.
+
+Gate flags: `--no-test-reason "documentation only"`.

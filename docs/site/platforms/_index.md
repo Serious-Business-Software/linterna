@@ -11,4 +11,5 @@ Release for the web, iPhone, iPad, Mac and Android, and what each platform suppo
 - [Run in the browser](web.md): Build a Linterna game for the browser, serve it locally, register your own game with the web player, and what the browser build supports and does not.
 - [Linterna on iPhone and iPad](ios.md): How to make an Xcode project for a Linterna game, run it on an iPhone or iPad, and what the engine does and does not do there.
 - [Linterna on Android](android.md): Preview: build a Linterna game as an Android APK or Google Play bundle with cargo xtask android, run it on a device or emulator, and what is untested.
+- [Set up the stores](store-setup.md): What the owner of a game must make in App Store Connect and Play Console before purchases, leaderboards and achievements work, step by step, and what each step unlocks.
 - [Platform ports](porting.md): The first part of platform ports: a system implements a whole-frame Renderer or a triangle Canvas, and games draw through it with no window or graphics library. There is no way to plug a port into the window loop yet.

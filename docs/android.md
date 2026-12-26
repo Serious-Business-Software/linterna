@@ -69,6 +69,10 @@ The motion sensors (`Game::MOTION`, `Inputs::motion`) and the named haptics (`ct
 
 The engine draws less 3D detail and fewer frames when Android says the phone is hot (`PowerManager.getCurrentThermalStatus`, Android 10 and later) or Battery Saver is on. A game is drawn at 60 frames a second unless it asks for `FrameRate::Fastest`; the engine tells Android the rate with `ANativeWindow_setFrameRate` (Android 11 and later) and reads the screen's own rate once a second. An older project needs no new `MainActivity` for this. None of it has run on an Android phone. See `docs/speed-test.md` for measuring and `docs/site/3d/drawing.md` for the levels.
 
+## Purchases and leaderboards
+
+With `services = ["store", "social"]` in its manifest a game sells through Google Play and has Google Play Games, which also needs the `play_games` table; the project of a game that asks for neither has no trace of them. The Kotlin for both has not been compiled, and nothing was bought or sent. See [Selling things](site/build/selling-things.md), [Leaderboards and friends](site/build/leaderboards-and-friends.md) and [Set up the stores](site/platforms/store-setup.md). `android_native::services` carries JSON messages between `MainActivity` and the engine's `store` and `social` services.
+
 ## Architecture
 
 - `crates/android_native`: the Android native bridge crate (`#![cfg(target_os = "android")]`, `#![deny(unsafe_op_in_unsafe_fn)]`) handling `GameActivity` bootstrap, logcat output & panic hook, app-private `internal_data_dir()`, JNI callbacks (`WindowInsetsCompat` display cutouts, audio route/focus events, gamepad snapshots), haptics (`vibrate` and `haptic`), motion sensors, and JVM time zone offset.

@@ -693,6 +693,79 @@ impl Game for CoinRush {
 
 The toast shows "Achievement unlocked" and the title at the top centre for three seconds, one at a time, drawn over the game like the debug overlay. It is small and plain, so a game with a look of its own can set `const ACHIEVEMENT_TOASTS: bool = false` on its `Game` and draw a banner itself; achievements are kept either way. A host of its own can do the same with `linterna::runtime::progress::ProgressKeeper`: `after_tick(session.events())` after each step, then `take_unlocked()` for the toasts, and `progress()` for the record (`is_unlocked`, `progress`, `scores`).
 
+## Leaderboards and friends
+
+The engine can send what a player earns to Game Center (iPhone, iPad and the Mac App Store) and Google Play Games (Android), and show leaderboards and friends. It is **new and has not run with a signed-in player:** see [what was checked](#what-was-checked).
+
+A game that already reports [achievements and high scores](#achievements-and-high-scores) keeps reporting them the same way. It says that they go to the player's platform too, and keeps a `Social` in its state for signing in, screens and lists:
+
+```rust
+use linterna::social::{List, Screen, Social};
+
+impl Game for CoinRush {
+    const SOCIAL: bool = true;
+
+    fn tick(state: &mut State, inputs: &Inputs, ctx: &mut TickCtx) {
+        state.social.update(inputs);                                  // first, on every tick
+        if state.social.covered() { return; }                         // the platform's screen is up: stand still
+        if state.just_lost { ctx.submit_score(MOST_COINS, state.coins as i32); } // once, on the tick the run ends
+        if pressed_scores { state.social.show(ctx, Screen::Board(MOST_COINS)); }
+        if pressed_friends { state.social.load(ctx, List::Friends(MOST_COINS)); }
+        if pressed_sign_in { state.social.sign_in(ctx); }
+    }
+}
+```
+
+Then give the game a platform:
+
+```rust
+linterna::play::<CoinRush>(config).social(linterna::social::on_device::<CoinRush>()).run()
+```
+
+That is Game Center in an Apple app built with it, and Play Games in an Android app built with it. Elsewhere on a desktop a debug build gets a pretend platform with made-up players, which sends nothing. Anything else says that the platform is unavailable, and `state.social.available()` is false, so hide the buttons.
+
+- **The device's own record comes first.** It is kept as before with no platform, offline and signed out. What was earned then waits in a file of its own and is sent when the player signs in or is online again. A second player on the device gets none of the first one's progress.
+- **The first sign-in sends what the record already holds**, so an update that adds Game Center does not lose what players earned.
+- **Report a finished score once**, on the tick the run ends. Every finished score is sent, not only a new best, because weekly boards need them.
+- **Sign in, show and load only on a press.** The platform asks by itself at launch. Loading friends can open its permission dialog. The answer comes in `state.social.result()`: `InSettings` means the player can only sign in from the device's settings now, and `Denied` means the player or a parent does not allow it.
+- **Names are for the screen only.** After a load, `rows()` says how many rows there are, at most 25, and `linterna::social::row_name(row)`, `row_rank`, `row_score` and `player_name()` go in a widget as text. A tick cannot read them, and no save or replay holds them.
+- **Replays and online matches ask for nothing** and send nothing.
+
+### Add it to the app
+
+```toml
+[package.metadata.linterna]
+services = ["social"]                              # with "store" too, if the game sells something
+
+[package.metadata.linterna.game_center]            # optional
+friends = "Shows how your friends did."            # without it, friend lists are unavailable on Apple devices
+achievements = { first-coin = "com.example.coinrush.first_coin" }
+leaderboards = { coins = "com.example.coinrush.coins" }
+
+[package.metadata.linterna.play_games]             # needed for Play Games: without it Android has none
+app_id = "123456789012"
+achievements = { first-coin = "CgkI_from_the_console" }
+leaderboards = { coins = "CgkI_from_the_console" }
+```
+
+An achievement or table that `game_center` does not name has the same id at Apple as in the game. Google makes its own ids, so one that `play_games` does not name is not sent.
+
+`cargo xtask social <game>` prints what to make in App Store Connect and in Play Console, says which of Google's ids are missing, and refuses an id the game does not have. It creates nothing in any account. Then write the projects again with `cargo xtask ios <game> --xcode` and `cargo xtask android <game> --gradle`. A game that asks for neither service gets the same project as before, with no new library, entitlement or permission. [Set up the stores](site/platforms/store-setup.md) has the whole list for each console.
+
+Both consoles format a score. For a time, submit milliseconds and choose a format there. A board must keep the **best** score, since a waiting score can be sent twice.
+
+### In a test
+
+`linterna::social::TestSocial` signs players in and out, goes offline and shows what was sent. `linterna::social::conformance::check` runs the checks every platform must pass, and a platform of your own is a `linterna::social::SocialBackend`.
+
+### What was checked
+
+- The rules (what waits, for whom, and what is sent again) have tests against the pretend platform.
+- Game Center: the generated framework was built by Xcode 27.1 for the simulator, and the messages between the engine and Apple's framework ran on a Mac with nobody signed in. Nobody has signed in, sent a score or opened Apple's screens, on a simulator or a device.
+- Play Games: the engine's side was compiled for Android. **The Kotlin has not been compiled or run**, and nothing was sent to Google.
+- Android has no friends screen: `Screen::Friends` answers `Unavailable` there, and `List::FriendList` works on both.
+- Times are all-time only: daily and weekly lists are queued, and so are Game Center challenges.
+
 ## Daily runs, saved profiles and fresh sessions
 
 A game can start each session from what the device knows at launch: today's local date (for a daily run), the features the device has, which entry point the player chose, and the game's own saved profile (records, unlocks, settings). Set `LAUNCH_CONTEXT` and the window, the iPhone and iPad app and the web player hand the game a `LaunchContext` when a session starts. The context is stored in the replay, so a replay, `verify`, a clip or a bug report runs exactly as the session did. `tick` never reads the clock or the device: anything that changes during a session arrives as input.
@@ -982,7 +1055,7 @@ Then give the game a store:
 linterna::play::<MyGame>(config).store(linterna::store::on_device::<MyGame>()).run()
 ```
 
-In an iPhone, iPad or Mac app whose Xcode project has the `LinternaServices` framework, that is the App Store; see below. Elsewhere on a desktop a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build without the App Store, and an iPhone or iPad app without the framework, say that the shop is unavailable. Adapters for Google Play and web payments are still to come. Each is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
+In an iPhone, iPad or Mac app whose Xcode project has the `LinternaServices` framework, that is the App Store, and in an Android app whose project has `LinternaStore.kt` it is Google Play; see below. Elsewhere on a desktop a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build without a store, and a phone or tablet app without its part, say that the shop is unavailable. An adapter for web payments is still to come. Each store is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
 
 To sell through the App Store, say so in the game's manifest:
 
@@ -992,6 +1065,14 @@ services = ["store"]
 ```
 
 `cargo xtask ios <game> --xcode` then adds the framework, which holds the only Swift in the app, and `cargo xtask release` does the same for the Mac App Store (a direct download cannot use the App Store). `cargo xtask store <game>` writes `Products.storekit` from `Game::products` and lists what is left to enter in App Store Connect. Write the project again after that, and pressing Run in Xcode buys from the file: no App Store Connect set-up, no network and no money. Sandbox and TestFlight purchases need the products in App Store Connect. A project generated before a change to the framework must be written again.
+
+To sell through Google Play, the same `services = ["store"]` is enough: `cargo xtask android <game>` adds Google's billing library, a Kotlin file and its hooks to the Android project, and the library adds the billing permission. A game that sells nothing gets none of them. `cargo xtask store <game>` also prints what to enter in Play Console. Three things differ from the App Store:
+
+- A purchase can wait for a cash payment for days. Nothing is given until it is paid, and it is delivered at the next start if the game was closed.
+- Changing to another subscription of the same group happens at once, and what is left of the old one becomes time on the new one. A subscription whose payment failed is not owned, and buying it again opens Google's page to put the payment right.
+- A consumable that was used and refunded later keeps its units, since only a server can hear of that refund. Free trials and introductory offers are not shown (queued).
+
+What the owner makes in each console, in order, is in [Set up the stores](site/platforms/store-setup.md).
 
 In the browser, name the store in the game's entry: `web::GameEntry::new::<MyGame>(name, config).store(web::services::pretend::<MyGame>)`, and any other integration with `.services(|| vec![..])`. What the player bought is kept in the page's `localStorage`. Browser builds are always optimized, so the pretend store is in one only when you ask for it: `cargo xtask web garden --test-store` builds the sample's page in `dist/web/garden/`, with a banner that says nothing costs money. A game's own web crate turns on the feature `web/test-store` for that, and `cargo xtask release` and `cargo xtask bundle` refuse such a build. A release command of your own should call `devtools::web::refuse_pretend_store` too.
 
@@ -1833,8 +1914,8 @@ Linterna's `Game` trait stays single and deterministic for 2.5D and 3D games. Ke
 
 - Content packs and mods work in sessions, replays, saves, `Shell`, the replay queries, tests and `linterna pack` (`build` and `inspect`), but the hosts do not load them yet: the window, the web player, the phone apps and the `linterna mcp` agent server have no pack folder, picker or `packs` argument. Online play does not carry content yet, so a host should not offer it for a session with packs until the room handshake includes the manifest.
 - A `TouchMode::Pointer` game ignores extra fingers while the first is down (iOS and web alike), `TouchMode::PointerAndPinch` uses two for zooming only, and `TouchMode::Fingers` gives a game up to five, which has been tried on one iPhone 17 Pro. A contact in a screen edge band is not treated differently.
-- Selling: the App Store is the only real store, and it is tested only against Xcode's test store in the iOS simulator (not on a device, in the Apple sandbox or in a launched Mac app). Google Play and web payments are not written.
-- Game Center is not connected; achievements and high scores are kept on the device only.
+- Selling: the App Store is tested only against Xcode's test store in the iOS simulator (not on a device, in the Apple sandbox or in a launched Mac app). Google Play is written, but its Kotlin has not been compiled and no purchase was made. Web payments are not written.
+- Game Center and Google Play Games are written, but nobody has signed in with either, and the Kotlin for Play Games has not been compiled.
 - Saves have no screenshot thumbnails. Cloud saves do not run in the web player yet, and the HTTP backend keeps its token in the save store rather than the system keychain.
 - Images and sounds are embedded at build time. In a debug build, `linterna::play(config).asset_dir("crates/mygame")` reloads them while the game runs: after `cargo xtask assets <game>` the window draws the new atlas pages (as long as no image changed size; that needs a rebuild), and saving a sound file named in the audio config replaces the sound from its next play. Configs and shaders reload too.
 - Video: a paused clip's captions stay drawn over the `Shell` pause menu, and only the desktop has been watched and heard. The web player decodes on its one thread, so long or large clips can stall a frame; Windows is untested for video and has no packaging step for clips.
