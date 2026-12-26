@@ -188,6 +188,7 @@ pub fn platform_builders() -> builders::Builders {
         .with(build_android::Android)
         .with(build_linux::Linux::default())
         .with(build_windows::Windows::default())
+        .with_by_name(build_playdate::Playdate::default())
 }
 
 pub mod bundle;

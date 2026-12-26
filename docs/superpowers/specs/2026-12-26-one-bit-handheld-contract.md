@@ -4,7 +4,7 @@
 
 A game written with the engine's `Game` trait can be made, run, captured and tested on a computer at 400 by 240 in black and white, and everything it needs to run on a small handheld is ready except the few lines that talk to the hardware. The first handheld is Playdate: 400 by 240 pixels, one bit each, a crank, two buttons, a direction pad and a microcontroller with no operating system for Rust's standard library to sit on.
 
-This is the runtime half. The packaging half, a `build_playdate` crate implementing `builders::Builder`, is the owner's own work (see [What the owner's packaging plugs into](#what-the-owners-packaging-plugs-into)).
+This is the runtime half. The packaging half is `crates/build_playdate`, a `builders::Builder` that asks the project with the device crate to build and pack a game (see [What the packaging plugs into](#what-the-packaging-plugs-into)).
 
 Reviewed once on 2026-12-26 by an adversarial reviewer, who found one blocker and eight major problems and approved it once they were fixed; this version answers each one.
 
@@ -185,12 +185,12 @@ One crate, waiting for the owner's approval of an unsafe crate, the SDK and the 
 
 Its author must also measure the stack: parsing a config or a save as JSON recurses, and the stack a device gives the update callback is not stated in its public documents.
 
-## What the owner's packaging plugs into
+## What the packaging plugs into
 
-`build_playdate` implements `builders::Builder` in its own crate and is added to a game's `xtask` with one `.with(...)` line. What it can rely on:
+`build_playdate` implements `builders::Builder` in its own crate and is added to a game's `xtask` with one `.with_by_name(...)` line. What it can rely on:
 
 - A game's library builds with `--no-default-features` for a target without the standard library, and exports `pub fn runner(seed: u32)`, as above.
-- The builder writes the small `staticlib` package that calls the game's `runner` and the device crate, compiles it for the device and the simulator, and hands the result to the SDK's packer. Nothing in the engine needs to change for that.
+- The builder writes one request as JSON and runs `package_game` in the project named by `LINTERNA_PLAYDATE_PROJECT`. That project writes the small package that calls the game's `runner`, compiles it for the device and the simulator, checks what the device's loader needs, and hands both to the SDK's packer. All unsafe code and everything of the SDK's stays there.
 - The game's name, version and build number are in `builders::GameInfo` and `builders::Release`; other settings go under `[package.metadata.linterna]`.
 
 ## Checks

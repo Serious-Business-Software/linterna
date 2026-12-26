@@ -8,6 +8,11 @@ license.workspace = true
 publish = false
 default-run = "dropline"
 
+[package.metadata.linterna]
+playdate_name = "Drop Line"
+playdate_description = "Turn the crank, lower the hook, bring up fish."
+playdate_bundle_id = "dev.linterna.dropline"
+
 [lints]
 workspace = true
 

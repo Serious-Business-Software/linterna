@@ -32,6 +32,7 @@ If a build fails after a bump, the manifest is already at the new version: fix t
 | `android` | An `.aab` for Google Play | The Android SDK and NDK, and `android/<Name>/signing.properties`. See [android.md](android.md) |
 | `linux` | A portable `.tar.gz` per target (`x86_64` by default), with the binary, `version.json` and `videos/` | The Linux Rust target (`x86_64-unknown-linux-gnu`); on macOS/Windows (or to pin glibc on Linux), `zig`, `cargo-zigbuild` and `pkg-config`/`pkgconf` (on matching-arch Linux without Zig, `libasound2-dev` and `libudev-dev`) |
 | `windows` | A portable `.zip` per target (`x86_64` by default), with the `.exe`, `version.json` and `videos/` | The Windows MSVC Rust target (`x86_64-pc-windows-msvc`); on macOS/Linux, `cargo-xwin` and LLVM (`lld-link` and `clang-cl`, e.g. `brew install llvm lld`) |
+| `playdate` | A `.pdx` folder for the device and its simulator, of a [one-bit game](site/platforms/one-bit-handhelds.md). Only when `--platform` names it | A Mac, the Playdate SDK, and the `linterna-playdate` project, whose folder is in `LINTERNA_PLAYDATE_PROJECT` |
 
 A release writes each platform's project the first time and brings it up to date after that. Commit those folders, and `Cargo.lock`, which a release makes if the game has none yet. Your team id and `signing.properties` are ignored by git, and signing itself is done by Xcode and Gradle: the command never reads a password.
 
@@ -43,11 +44,13 @@ A release writes each platform's project the first time and brings it up to date
 
 **Windows.** No project folder is written into the repository. On macOS and Linux, `build_windows` cross-compiles MSVC binaries with `cargo-xwin` and automatically finds keg-only Homebrew LLVM (`/opt/homebrew/opt/llvm/bin`, `/usr/local/opt/llvm/bin`). By default it builds a GUI executable with no console window and a statically linked MSVC CRT (no `VCRUNTIME140.dll` redistributable required). Three optional keys under `[package.metadata.linterna]` configure it: `windows_targets` (default `["x86_64-pc-windows-msvc"]`; also accepts `"aarch64-pc-windows-msvc"`), `windows_console` (default `false`; set `true` to keep a console window) and `windows_crt` (`"static"`, the default, or `"dynamic"`).
 
+**Playdate.** Releases a [one-bit game](site/platforms/one-bit-handhelds.md) that runs on `handheld`, with its sound, saves and pausing. Only some games can do that, so a release leaves this platform out unless `--platform playdate` names it. The code that talks to the device cannot be part of the engine: it is in a project of its own, `linterna-playdate`, which is not public. `LINTERNA_PLAYDATE_PROJECT` is its folder and `PLAYDATE_SDK_PATH` the SDK's (default `~/Developer/PlaydateSDK`). The project builds the game with the engine and the locked versions that the game has, and refuses a program the device could not load. Before anything is built, the release says whether the game draws in one bit, runs on `handheld` and does without the standard library, and which crates do not. Optional keys under `[package.metadata.linterna]`: `playdate_runner` (the function a device starts, default `<package>::runner`), `playdate_features` (the game's default features are off), `playdate_name`, `playdate_author`, `playdate_description` and `playdate_bundle_id` (default `dev.seriousbusiness.<package>`; the system keeps a game's saves under it, so do not change it later). No game released this way has run on a device yet.
+
 **Store settings.** What a game needs to sell things or sign players in goes with the platform's project: entitlements and a StoreKit configuration for iOS and the Mac, the Play Billing dependency and permission for Android.
 
 ## Write a builder
 
-Each platform is a builder: a crate of its own that implements `builders::Builder`. The six above are `build_web`, `build_apple`, `build_android`, `build_linux` and `build_windows`, and nothing in the engine or the release treats them specially. A builder for another system depends only on `builders`, so it can live in any repository, a private one included.
+Each platform is a builder: a crate of its own that implements `builders::Builder`. The seven above are `build_web`, `build_apple`, `build_android`, `build_linux`, `build_windows` and `build_playdate`, and nothing in the engine or the release treats them specially. A builder for another system depends only on `builders`, so it can live in any repository, a private one included.
 
 ```rust
 use anyhow::Result;
