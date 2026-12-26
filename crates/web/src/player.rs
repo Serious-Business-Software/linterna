@@ -260,9 +260,9 @@ struct Player<G: Game> {
     insets: Option<([u32; 4], bool)>,
     /// The drawable size and insets the game's screen was last placed for.
     placed_for: Option<([u32; 2], [u32; 4])>,
-    /// The device as the game sees it, and the visible part of its screen.
+    /// The device and its window as the game sees them.
     platform: Platform,
-    screen_view: Option<game::ScreenView>,
+    window: Option<game::WindowView>,
     /// The game's save slots in `localStorage`, for a game registered with saves (`GameEntry::with_saves`).
     saves: Option<crate::saves::PageSaves<G>>,
 }
@@ -388,9 +388,8 @@ impl<G: Game> Player<G> {
         self.controls.desk.set_viewport(size);
         self.controls.desk.set_screen(g);
         self.controls.on_device(phone, &mut self.platform);
-        let placed = g.place(size);
-        self.platform.safe_area = placed.safe;
-        self.screen_view = Some(placed.view);
+        self.platform.safe_area = g.place(size).safe;
+        self.window = Some(g.window(size, None));
         self.placed_for = Some((size, insets));
         self.redraw_in_place();
     }
@@ -424,7 +423,7 @@ impl<G: Game> Player<G> {
             self.progress.progress(),
             (
                 self.platform,
-                self.screen_view,
+                self.window,
                 self.live.service_text(),
                 self.controls.desk.controls(),
             ),
@@ -499,7 +498,7 @@ impl<G: Game> Player<G> {
             self.progress.progress(),
             (
                 self.platform,
-                self.screen_view,
+                self.window,
                 self.live.service_text(),
                 self.controls.desk.controls(),
             ),
@@ -848,12 +847,7 @@ impl<G: Game> Player<G> {
             let state = self.live.session().state();
             let record = self.progress.progress();
             let touch = self.controls.desk.controls();
-            let on = (
-                self.platform,
-                self.screen_view,
-                self.live.service_text(),
-                touch,
-            );
+            let on = (self.platform, self.window, self.live.service_text(), touch);
             let tick = self.live.session().tick_index();
             self.curr.with_profiler(&mut self.dev.recorder, |out| {
                 draw::<G>(state, record, on, tick, out)
@@ -1567,7 +1561,7 @@ fn run_with<G: Game + 'static>(
         insets: None,
         placed_for: None,
         platform: Platform::default(),
-        screen_view: None,
+        window: None,
         saves,
     };
     let el = EventLoop::new()?;
@@ -1592,11 +1586,11 @@ fn web_driver<G: Game>() -> Option<LaunchDriver<WebProfile<LocalStorage>, Browse
     Some(driver)
 }
 
-/// What a picture needs from the page: the platform, the visible part of the game's screen, and what the game's
+/// What a picture needs from the page: the platform, the window in the game's pixels, and what the game's
 /// services know, and where the touch controls are.
 type OnPage<'a> = (
     Platform,
-    Option<game::ScreenView>,
+    Option<game::WindowView>,
     Option<&'a dyn game::signal::ServiceText>,
     Option<TouchControls>,
 );
@@ -1605,14 +1599,15 @@ type OnPage<'a> = (
 fn draw<G: Game>(
     state: &G::State,
     record: &dyn Record,
-    (platform, screen, services, touch): OnPage,
+    (platform, window, services, touch): OnPage,
     tick: u32,
     out: &mut DrawList,
 ) {
     let ctx = DrawCtx {
         record,
         platform,
-        screen,
+        screen: window.map(|w| w.shown),
+        window,
         services,
         tick,
         touch,
@@ -1624,14 +1619,15 @@ fn draw<G: Game>(
 fn draw_3d<G: Game>(
     state: &G::State,
     record: &dyn Record,
-    (platform, screen, services, touch): OnPage,
+    (platform, window, services, touch): OnPage,
     tick: u32,
     out: &mut DrawList3d,
 ) {
     let ctx = DrawCtx {
         record,
         platform,
-        screen,
+        screen: window.map(|w| w.shown),
+        window,
         services,
         tick,
         touch,

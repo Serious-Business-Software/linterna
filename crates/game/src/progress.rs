@@ -242,6 +242,8 @@ pub struct DrawCtx<'a> {
     /// Where the touch controls are on this device, when the runner has any; a game that draws its own buttons reads
     /// [`DrawCtx::touch_controls`], which is never empty.
     pub touch: Option<crate::touch_controls::TouchControls>,
+    /// The window this frame is drawn in, when the runner knows it; read it with [`DrawCtx::window_view`].
+    pub window: Option<crate::WindowView>,
 }
 
 impl DrawCtx<'_> {
@@ -255,7 +257,22 @@ impl DrawCtx<'_> {
             services: None,
             tick: 0,
             touch: None,
+            window: None,
         }
+    }
+
+    /// The window as it is now: how much of the screen it shows, which part is clear of the camera and the system's
+    /// bars, and where it folds. It is the frame itself where no window is known, as in a plain capture. Lay out what
+    /// you only draw with it. Buttons are widgets, which are laid out in the tick, and stay in the frame.
+    pub fn window_view<G: crate::Game>(&self) -> crate::WindowView {
+        self.window.unwrap_or_else(|| {
+            let shown = self.screen.unwrap_or(G::SCREEN.frame_view());
+            crate::WindowView {
+                shown,
+                safe: shown,
+                fold: None,
+            }
+        })
     }
 
     /// Where `G`'s touch controls are, for a game that draws its own buttons (`TouchMode::DualControls` or

@@ -282,3 +282,5 @@ mod widget_ids_are_fixed_names;
 mod widget_tree_declares_structure;
 #[path = "../widget_values.rs"]
 mod widget_values;
+#[path = "../window_view.rs"]
+mod window_view;

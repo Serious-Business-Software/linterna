@@ -269,8 +269,8 @@ struct GameRunner<G: Game> {
     safe: [f32; 4],
     /// The window's insets in drawable pixels (top, bottom, left, right); zero off iOS.
     insets: [u32; 4],
-    /// The visible part of the game's screen, once the window is open (`DrawCtx::screen`).
-    screen_view: Option<game::ScreenView>,
+    /// The window in the game's virtual pixels, once it is open (`DrawCtx::window_view`).
+    window: Option<game::WindowView>,
     /// The next tick carries `buttons::RESUMED`: the app just came back from the background.
     resume_pending: bool,
     #[cfg(all(any(target_os = "ios", target_os = "android"), feature = "audio"))]
@@ -1267,7 +1267,8 @@ impl<G: Game> GameRunner<G> {
             platform: self.platform,
             view: Some(self.safe_view()),
             record: record(&self.progress),
-            screen: self.screen_view,
+            screen: self.window.map(|w| w.shown),
+            window: self.window,
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
@@ -1287,7 +1288,8 @@ impl<G: Game> GameRunner<G> {
             platform: self.platform,
             view: Some(self.safe_view()),
             record: record(&self.progress),
-            screen: self.screen_view,
+            screen: self.window.map(|w| w.shown),
+            window: self.window,
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
@@ -1304,7 +1306,8 @@ impl<G: Game> GameRunner<G> {
             platform: self.platform,
             view: Some(self.safe_view()),
             record: record(&self.progress),
-            screen: self.screen_view,
+            screen: self.window.map(|w| w.shown),
+            window: self.window,
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
@@ -1414,9 +1417,8 @@ impl<G: Game> GameRunner<G> {
         if let Some(tools) = self.tools.as_mut() {
             tools.window.set_screen(setup);
         }
-        let placed = setup.place(g.size);
-        self.platform.safe_area = placed.safe;
-        self.screen_view = Some(placed.view);
+        self.platform.safe_area = setup.place(g.size).safe;
+        self.window = Some(setup.window(g.size, None));
     }
 
     /// Reads the screen's insets from the window (iOS; zero elsewhere) and places the game's screen.
@@ -2125,6 +2127,7 @@ fn play_configured<G: Game>(
         view: None,
         record: record(&progress),
         screen: None,
+        window: None,
         services: live.service_text(),
         tick: session.tick_index(),
         touch: touch.controls(),
@@ -2281,7 +2284,7 @@ fn play_configured<G: Game>(
         platform,
         safe: [0.0; 4],
         insets: [0; 4],
-        screen_view: None,
+        window: None,
         resume_pending: false,
         #[cfg(target_os = "ios")]
         keyboard: crate::input::HidKeys::default(),

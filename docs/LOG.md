@@ -15251,3 +15251,14 @@ Hypothesis: none.
 Results: an adversarial review found 1 blocker, 9 majors and 5 minors, and all are settled in the text: queued taps, finger ids that are used again, the order in the browser, portrait iPhones keeping their control spots, how the engine's items leave the frame, a fold that changes alone, Android's new surface, and the Duo's upright window in the insets workaround.
 
 Gate flags: `--no-test-reason "contract only, no code"`.
+
+### [RD-1] A game sees its window and its fold
+Plan: add `game::WindowView` (what the window shows, the part clear of the camera and system bars, and the fold, in the screen's virtual pixels) and `game::Fold`, worked out by `ScreenSetup::window` from pixels, with a strip that is left over from another window shape counting as none. `DrawCtx::window` carries it and `DrawCtx::window_view` falls back to the frame. The phone, desktop and browser runners and captures fill it in, with no fold yet; `Screenshots::set_fold` draws a capture as a folding phone. Nothing of it reaches a tick.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/window_view.rs` (it does not compile on the parent, E0432: there is no `game::WindowView`).
+
+Results: `cargo test -p game -p runtime` passed with 6 new tests. Clippy is clean on both, and `cargo check` on `runtime` for iOS and `web` for wasm is clean.
+
+Gate flags: none.

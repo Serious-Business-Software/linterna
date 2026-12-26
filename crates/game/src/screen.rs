@@ -198,6 +198,42 @@ pub struct ScreenView {
     pub bottom: i32,
 }
 
+impl ScreenView {
+    /// Taller than it is wide.
+    pub fn is_upright(&self) -> bool {
+        self.bottom - self.top > self.right - self.left
+    }
+}
+
+/// The window a frame is drawn in, in virtual pixels of the game's screen (resize and fold contract). It changes while
+/// a game runs, when a window is resized or a phone folds, and it is never state. A game gets it from
+/// [`DrawCtx::window_view`](crate::progress::DrawCtx::window_view).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowView {
+    /// Everything the window shows. It reaches past the frame where the window has bars.
+    pub shown: ScreenView,
+    /// The part clear of the camera, rounded corners and system bars. It may reach past the frame too.
+    pub safe: ScreenView,
+    /// Where the screen folds, on a device that does.
+    pub fold: Option<Fold>,
+}
+
+/// A folding screen's fold, in virtual pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fold {
+    /// The strip to keep buttons and words off, across the whole window.
+    pub area: ScreenView,
+    /// The screen is partly folded now. While it lies flat, the strip only says where it would fold.
+    pub bent: bool,
+}
+
+impl Fold {
+    /// The strip runs from top to bottom, as in a book, rather than from side to side, as in a laptop.
+    pub fn is_upright(&self) -> bool {
+        self.area.is_upright()
+    }
+}
+
 /// Where [`Screen::place`] put the frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
@@ -222,6 +258,63 @@ impl ScreenSetup {
     /// The screen placed in an output of `output` pixels.
     pub fn place(&self, output: [u32; 2]) -> Placement {
         self.screen.place(output, self.insets, self.phone)
+    }
+
+    /// The window of `output` pixels as a game sees it. `fold` is the system's fold strip in output pixels (left, top,
+    /// right, bottom) and whether it is bent. A strip that does not run exactly across the window and leave room on
+    /// both sides is left over from before a turn or a resize, or lies outside, and counts as none.
+    pub fn window(&self, output: [u32; 2], fold: Option<([i32; 4], bool)>) -> WindowView {
+        let placed = self.place(output);
+        let [x, y, w, h] = placed.rect.map(i64::from);
+        if w == 0 || h == 0 {
+            let frame = self.screen.frame_view();
+            return WindowView {
+                shown: frame,
+                safe: frame,
+                fold: None,
+            };
+        }
+        let [fw, fh] = self.screen.size.map(i64::from);
+        let whole = |n: i64| n.clamp(i32::MIN.into(), i32::MAX.into()) as i32;
+        // A drawable pixel's place on the screen, rounded down or up.
+        let down = |px: i64, from: i64, virt: i64, len: i64| ((px - from) * virt).div_euclid(len);
+        let up = |px: i64, from: i64, virt: i64, len: i64| -((from - px) * virt).div_euclid(len);
+        let [ow, oh] = output.map(i64::from);
+        let [l, t, r, b] = self.insets.map(i64::from);
+        // A side with nothing over it is exactly where the window ends.
+        let end = |inset: i64, at: i64, shown: i32| if inset == 0 { i64::from(shown) } else { at };
+        let left = end(l, up(l.min(ow), x, fw, w), placed.view.left);
+        let top = end(t, up(t.min(oh), y, fh, h), placed.view.top);
+        let right = end(r, down((ow - r).max(0), x, fw, w), placed.view.right);
+        let bottom = end(b, down((oh - b).max(0), y, fh, h), placed.view.bottom);
+        let safe = ScreenView {
+            left: whole(left),
+            top: whole(top),
+            right: whole(right.max(left)),
+            bottom: whole(bottom.max(top)),
+        };
+        let fold = fold.and_then(|(strip, bent)| {
+            let [l, t, r, b] = strip.map(i64::from);
+            // The system rounds points to pixels, so an end may be a few pixels off the window's edge.
+            let across = |low: i64, high: i64, len: i64| low.abs() <= 6 && (high - len).abs() <= 6;
+            let between = |low: i64, high: i64, len: i64| 6 < low && low < high && high < len - 6;
+            let real =
+                across(t, b, oh) && between(l, r, ow) || across(l, r, ow) && between(t, b, oh);
+            real.then(|| Fold {
+                area: ScreenView {
+                    left: whole(down(l, x, fw, w)),
+                    top: whole(down(t, y, fh, h)),
+                    right: whole(up(r, x, fw, w)),
+                    bottom: whole(up(b, y, fh, h)),
+                },
+                bent,
+            })
+        });
+        WindowView {
+            shown: placed.view,
+            safe,
+            fold,
+        }
     }
 
     /// The insets scaled from an output of `from` pixels to one of `to` pixels, each side rounded up.

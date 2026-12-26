@@ -77,7 +77,9 @@ pub use parallax::Parallax;
 pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
 pub use platformer::{Jump, JumpConfig, JumpStep};
 pub use render::{RenderPlan, ShaderSource};
-pub use screen::{Placement, Screen, ScreenAlign, ScreenFit, ScreenSetup, ScreenView};
+pub use screen::{
+    Fold, Placement, Screen, ScreenAlign, ScreenFit, ScreenSetup, ScreenView, WindowView,
+};
 pub use serde_3d::{
     QuatFxSchema, Vec3FxSchema, WorldPos3Schema, serde_pos3, serde_quat, serde_vec3,
 };

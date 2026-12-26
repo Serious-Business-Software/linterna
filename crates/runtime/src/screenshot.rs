@@ -31,12 +31,15 @@ pub fn size_for(screen: game::Screen) -> [u32; 2] {
 fn capture_ctx(
     setup: game::ScreenSetup,
     size: [u32; 2],
+    fold: Option<([i32; 4], bool)>,
     platform: Platform,
     tick: u32,
 ) -> game::progress::DrawCtx<'static> {
+    let window = setup.window(size, fold);
     game::progress::DrawCtx {
         platform,
         screen: Some(setup.place(size).view),
+        window: Some(window),
         tick,
         ..game::progress::DrawCtx::plain()
     }
@@ -51,6 +54,8 @@ pub struct Screenshots {
     shaders_of: Option<&'static str>,
     /// The device's insets in drawable pixels (left, top, right, bottom) and whether it is a phone.
     device: ([u32; 4], bool),
+    /// The device's fold strip in drawable pixels and whether it is bent.
+    fold: Option<([i32; 4], bool)>,
     /// The videos folder `video_dir` set.
     videos_dir: Option<PathBuf>,
     /// The frame cache and the set it serves.
@@ -66,6 +71,7 @@ impl Screenshots {
             quality: None,
             shaders_of: None,
             device: ([0; 4], false),
+            fold: None,
             videos_dir: None,
             videos: None,
         })
@@ -79,6 +85,7 @@ impl Screenshots {
             quality,
             shaders_of: (!G::shaders().is_empty()).then(std::any::type_name::<G>),
             device: ([0; 4], false),
+            fold: None,
             videos_dir: None,
             videos: None,
         })
@@ -89,6 +96,13 @@ impl Screenshots {
     /// phone's home indicator, and the draw context's view and safe area follow. Zero and `false` by default.
     pub fn set_device(&mut self, insets: [u32; 4], phone: bool) {
         self.device = (insets, phone);
+    }
+
+    /// Captures from now on as on a folding phone whose fold is `strip` (drawable pixels: left, top, right, bottom),
+    /// `bent` or lying flat, so `DrawCtx::window_view` has a fold. `None`, the default, is a screen that does not
+    /// fold. The strip must run right across the captured size, as on a phone.
+    pub fn set_fold(&mut self, fold: Option<([i32; 4], bool)>) {
+        self.fold = fold;
     }
 
     /// Loads clips from `path` before the default videos folders (`LINTERNA_VIDEO_DIR`, the packaged `videos`
@@ -152,7 +166,13 @@ impl Screenshots {
         size: [u32; 2],
         platform: &Platform,
     ) -> anyhow::Result<RgbaImage> {
-        let ctx = capture_ctx(self.setup::<G>(), size, *platform, session.tick_index());
+        let ctx = capture_ctx(
+            self.setup::<G>(),
+            size,
+            self.fold,
+            *platform,
+            session.tick_index(),
+        );
         let draw = |state: &G::State, list: &mut game::DrawList| G::draw_with(state, &ctx, list);
         Ok(self.drawn_with(session, size, &ctx, draw)?.0)
     }
@@ -167,6 +187,7 @@ impl Screenshots {
         let ctx = capture_ctx(
             self.setup::<G>(),
             size,
+            self.fold,
             self.device_platform::<G>(size),
             session.tick_index(),
         );
