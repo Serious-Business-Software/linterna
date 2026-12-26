@@ -151,6 +151,11 @@ pub const PLAY_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_PLAY_STORE_SCREENSHOTS";
 #[cfg(all(feature = "window", feature = "store"))]
 pub const STORE_PRODUCTS_ENV: &str = "LINTERNA_STORE_PRODUCTS";
 
+/// Set to a file, this makes [`Play::run`] write the game's achievements and score tables there
+/// ([`social::social_json`]) and return without opening a window. `cargo xtask social <game>` sets it.
+#[cfg(all(feature = "window", feature = "social"))]
+pub const SOCIAL_ENV: &str = "LINTERNA_SOCIAL";
+
 /// Set to a file, this makes [`Play::run`] draw a game's speed test ([`Play::speed_test`]) offscreen on this computer, at an
 /// iPhone's size, and write the report there without opening a window.
 #[cfg(feature = "window")]
@@ -264,12 +269,52 @@ pub mod social {
         row_score,
     };
 
-    /// The platform of the device `G` runs on: Game Center in an app built with it, the pretend one in a debug build on
-    /// a desktop, and otherwise none.
+    /// What `G` has for a platform's console, as JSON: whether it sets `Game::SOCIAL`, its achievements and its score
+    /// tables. An id that is there twice is an error naming it.
+    #[cfg(all(feature = "window", feature = "social"))]
+    pub fn social_json<G: game::Game>() -> anyhow::Result<String> {
+        let (achievements, tables) = (G::achievements(), G::score_tables());
+        for (kind, ids) in [
+            ("achievement", achievements.iter().map(|a| a.id).collect()),
+            (
+                "score table",
+                tables.iter().map(|t| t.id).collect::<Vec<_>>(),
+            ),
+        ] {
+            for (at, id) in ids.iter().enumerate() {
+                anyhow::ensure!(!ids[..at].contains(id), "{kind} {id:?} is listed twice");
+            }
+        }
+        let achievements: Vec<_> = achievements
+            .iter()
+            .map(|a| {
+                serde_json::json!({
+                    "id": a.id, "title": a.title, "about": a.description, "hidden": a.hidden, "target": a.target,
+                })
+            })
+            .collect();
+        let tables: Vec<_> = tables
+            .iter()
+            .map(|t| {
+                let higher = t.better == game::progress::Better::Higher;
+                serde_json::json!({ "id": t.id, "title": t.title, "higher": higher })
+            })
+            .collect();
+        Ok(serde_json::to_string(&serde_json::json!({
+            "social": G::SOCIAL, "achievements": achievements, "tables": tables,
+        }))?)
+    }
+
+    /// The platform of the device `G` runs on: Game Center in an app built with it, Google Play Games in an Android app
+    /// whose project has `LinternaPlayGames.kt`, the pretend one in a debug build on a desktop, and otherwise none.
     #[cfg(all(feature = "window", feature = "social"))]
     pub fn on_device<G: game::Game>() -> Box<dyn SocialBackend> {
         if let Some(game_center) = apple_services::game_center() {
             return Box::new(game_center);
+        }
+        #[cfg(target_os = "android")]
+        if let Some(play_games) = crate::android_native::services::link("play-games") {
+            return Box::new(bridge::BridgeSocial::new(play_games));
         }
         if cfg!(any(target_os = "ios", target_os = "android")) {
             return Box::new(NoSocial);
@@ -899,6 +944,11 @@ impl<G: game::Game> Play<G> {
         #[cfg(feature = "store")]
         if let Some(out) = std::env::var_os(STORE_PRODUCTS_ENV) {
             std::fs::write(out, store::products_json::<G>()?)?;
+            return Ok(());
+        }
+        #[cfg(feature = "social")]
+        if let Some(out) = std::env::var_os(SOCIAL_ENV) {
+            std::fs::write(out, social::social_json::<G>()?)?;
             return Ok(());
         }
         if let Some(out) = std::env::var_os(APP_STORE_SCREENSHOTS_ENV) {

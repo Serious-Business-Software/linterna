@@ -68,6 +68,8 @@ mod screenshot_3d;
 mod skel_follow_bone;
 #[path = "../skel_follow_bone_animated.rs"]
 mod skel_follow_bone_animated;
+#[path = "../social_list.rs"]
+mod social_list;
 #[path = "../sounds.rs"]
 mod sounds;
 #[path = "../store_product_list.rs"]
