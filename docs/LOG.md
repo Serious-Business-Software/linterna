@@ -16313,3 +16313,14 @@ First failing test: none, a refactor. `images_are_read_small.rs`, `text_in_black
 Results: they pass as they are.
 
 Gate flags: `--refactor "the PNG reader keeps its place between rows; its pixels are unchanged, which the existing render_mono tests check"`.
+
+### [PD-40] Pictures are read ahead of time, a page at once
+Plan: the first frame that `render_mono` needs from a PNG page brings every frame on it, where each sprite unpacked the whole page again. `DrawList::prepare` says that a sprite will be drawn soon: about 4,096 pixels of the first page still missing are unpacked with each picture, and a picture that cannot wait finishes its page at once. The renderers with colours have every page from the start and ignore it. A page of `BitPage` needs none of this.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/pictures_are_read_ahead_of_time.rs` (does not compile on the parent: no `DrawList::prepare`).
+
+Results: it passes. A frame with greys takes their two bytes a pixel only from its first grey row on, so a large page of black and white art no longer needs room for its greys while it is read.
+
+Gate flags: none.

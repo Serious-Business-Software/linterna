@@ -712,6 +712,8 @@ pub struct DrawList {
     flashes: Vec<(usize, Rgba)>,
     /// The first item that may leave the frame ([`DrawList::past_frame`]).
     past_frame: Option<usize>,
+    /// The sprites that later pictures need ([`DrawList::prepare`]).
+    prepared: Vec<SpriteId>,
     profiler: Option<Box<ScopeRecorderInner>>,
 }
 
@@ -725,6 +727,7 @@ impl Clone for DrawList {
             blends: self.blends.clone(),
             flashes: self.flashes.clone(),
             past_frame: self.past_frame,
+            prepared: self.prepared.clone(),
             profiler: None,
         }
     }
@@ -738,6 +741,7 @@ impl Clone for DrawList {
         self.blends.clone_from(&from.blends);
         self.flashes.clone_from(&from.flashes);
         self.past_frame = from.past_frame;
+        self.prepared.clone_from(&from.prepared);
         self.profiler = None;
     }
 }
@@ -751,6 +755,7 @@ impl PartialEq for DrawList {
             && self.blends == other.blends
             && self.flashes == other.flashes
             && self.past_frame == other.past_frame
+            && self.prepared == other.prepared
     }
 }
 
@@ -772,6 +777,9 @@ impl core::fmt::Debug for DrawList {
         }
         if let Some(from) = self.past_frame {
             d.field("past_frame", &from);
+        }
+        if !self.prepared.is_empty() {
+            d.field("prepared", &self.prepared);
         }
         d.finish()
     }
@@ -817,6 +825,19 @@ impl DrawList {
         self.blends.clear();
         self.flashes.clear();
         self.past_frame = None;
+        self.prepared.clear();
+    }
+
+    /// Says that `sprite` will be drawn soon, in the order they will be needed. A renderer that reads images when they
+    /// are first drawn, as the one for black and white displays does, reads a little of the first ones that it does not
+    /// have with each picture, so that none of them takes long. Every other renderer has them all from the start.
+    pub fn prepare(&mut self, sprite: SpriteId) {
+        self.prepared.push(sprite);
+    }
+
+    /// What [`DrawList::prepare`] was told, in order.
+    pub fn prepared(&self) -> &[SpriteId] {
+        &self.prepared
     }
 
     /// From here on, until the list is cleared, screen items are the engine's own and show outside the game's frame
