@@ -635,3 +635,139 @@ fn invalid_meta_and_morph_bounds_return_invalid_l3d() {
     bad_pal.meta.submeshes[1].bone_palette = vec![0, 5];
     assert_invalid_l3d(encode_l3d2(&bad_pal));
 }
+
+#[test]
+fn meta_and_morph_reject_weights_align_trailing_missing_chunks_flags_names_and_enums() {
+    let base = sample_input(ChunkCodec::Raw, ChunkCodec::Raw);
+    let good = encode_l3d2(&base).expect("good");
+    let gview = L3dView::parse(&good).expect("parse");
+
+    // 1. default_morph_weights length mismatch (non-empty and != morph_names.len()).
+    let mut bad = base.clone();
+    bad.meta.submeshes[1].default_morph_weights = vec![Fx::ONE];
+    assert!(matches!(
+        encode_l3d2(&bad),
+        Err(Asset3dError::InvalidL3d("morph weights"))
+    ));
+    let mut bad = base.clone();
+    bad.meta.submeshes[0].default_morph_weights = vec![Fx::ZERO];
+    assert!(matches!(
+        encode_l3d2(&bad),
+        Err(Asset3dError::InvalidL3d("morph weights"))
+    ));
+
+    // 2. Misaligned vertex_offset and index_byte_offset.
+    let mut bad = base.clone();
+    bad.meta.submeshes[1].vertex_offset = 129;
+    assert!(matches!(
+        encode_l3d2(&bad),
+        Err(Asset3dError::InvalidL3d("offset align"))
+    ));
+    let mut bad = base.clone();
+    bad.meta.submeshes[1].index_byte_offset = 18;
+    assert!(matches!(
+        encode_l3d2(&bad),
+        Err(Asset3dError::InvalidL3d("offset align"))
+    ));
+
+    // 3. Trailing bytes in META and MRPH.
+    let mut meta_trail = gview.chunk_bytes(*b"META").expect("meta").into_owned();
+    meta_trail.push(0);
+    let bad_meta = repack_with_override(&good, *b"META", &meta_trail);
+    assert!(matches!(
+        L3dView::parse(&bad_meta).expect("parse").meta(),
+        Err(Asset3dError::InvalidL3d("trailing"))
+    ));
+    let mut mrph_trail = gview.chunk_bytes(*b"MRPH").expect("mrph").into_owned();
+    mrph_trail.push(0);
+    let bad_mrph = repack_with_override(&good, *b"MRPH", &mrph_trail);
+    assert!(matches!(
+        L3dView::parse(&bad_mrph).expect("parse").decode_morphs(),
+        Err(Asset3dError::InvalidL3d("trailing"))
+    ));
+
+    // 4. Missing VERT, INDX, or TEXD chunks in L3dView::meta().
+    let sim_raw = encode_sim0(&base.sim);
+    let meta_raw = gview.chunk_bytes(*b"META").expect("meta").into_owned();
+    let all_chunks = [
+        (*b"SIM0", sim_raw.as_slice()),
+        (*b"META", meta_raw.as_slice()),
+        (*b"VERT", base.vertex_bytes.as_slice()),
+        (*b"INDX", base.index_bytes.as_slice()),
+        (*b"TEXD", base.tex_bytes.as_slice()),
+    ];
+    let header = L3d2Header {
+        header_flags: 0,
+        profile: L3d2Profile::Portable,
+        chunk_count: 0,
+        total_byte_len: 0,
+        sim_fingerprint: base.sim.sim_fingerprint,
+        render_fingerprint: base.render_fingerprint,
+        sim_sha256: [0; 32],
+    };
+    for omit in [*b"VERT", *b"INDX", *b"TEXD"] {
+        let specs: Vec<L3d2ChunkSpec<'_>> = all_chunks
+            .iter()
+            .filter(|(tag, _)| *tag != omit)
+            .map(|(tag, raw)| L3d2ChunkSpec {
+                tag: *tag,
+                codec: ChunkCodec::Raw,
+                align_log2: 4,
+                flags: 0,
+                raw,
+            })
+            .collect();
+        let blob = write_l3d2_container(&header, &specs).expect("write");
+        assert!(matches!(
+            L3dView::parse(&blob).expect("parse").meta(),
+            Err(Asset3dError::InvalidL3d("missing chunk"))
+        ));
+    }
+
+    // 5. dnrm / dtan presence mismatch vs nrm_scale / tan_scale in encode_l3d2.
+    let mut bad = base.clone();
+    bad.morphs[1][0].entries[0].dnrm = None;
+    assert!(matches!(
+        encode_l3d2(&bad),
+        Err(Asset3dError::InvalidL3d("morph flags"))
+    ));
+    let mut bad = base.clone();
+    bad.morphs[1][0].entries[0].dtan = None;
+    assert!(matches!(
+        encode_l3d2(&bad),
+        Err(Asset3dError::InvalidL3d("morph flags"))
+    ));
+    let mut bad = base.clone();
+    bad.morphs[1][1].entries[0].dnrm = Some([1, 2, 3]);
+    assert!(matches!(
+        encode_l3d2(&bad),
+        Err(Asset3dError::InvalidL3d("morph flags"))
+    ));
+
+    // 6. Morph target name mismatch in encode_l3d2.
+    let mut bad = base;
+    bad.morphs[1][1].name = "frown".to_owned();
+    assert!(matches!(
+        encode_l3d2(&bad),
+        Err(Asset3dError::InvalidL3d("morph name"))
+    ));
+
+    // 7. Invalid enum discriminants in META (VertexFormatId, IndexWidth, TexFormat, MipKind).
+    let tex0_off = meta_raw.len() - 68;
+    for (offset, expected_msg) in [
+        (29usize, "vertex format"),
+        (38usize, "index width"),
+        (tex0_off + 4, "texture format"),
+        (tex0_off + 5, "mip kind"),
+    ] {
+        let mut tampered = meta_raw.clone();
+        assert_eq!(tampered[offset], 0, "unexpected discriminant at {offset}");
+        tampered[offset] = 99;
+        let blob = repack_with_override(&good, *b"META", &tampered);
+        let res = L3dView::parse(&blob).expect("parse").meta();
+        assert!(
+            matches!(res, Err(Asset3dError::InvalidL3d(msg)) if msg == expected_msg),
+            "expected InvalidL3d({expected_msg:?}) at offset {offset}, got {res:?}"
+        );
+    }
+}

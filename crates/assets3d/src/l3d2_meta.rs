@@ -102,6 +102,16 @@ pub(crate) fn validate_meta(
                 .is_none_or(|i| usize::from(i) < m.materials.len()),
             "material index",
         )?;
+        ensure(
+            s.default_morph_weights.is_empty()
+                || s.default_morph_weights.len() == s.morph_names.len(),
+            "morph weights",
+        )?;
+        ensure(
+            s.vertex_offset.is_multiple_of(4)
+                && (s.index_byte_offset as usize).is_multiple_of(s.index_width.byte_stride()),
+            "offset align",
+        )?;
         let vb = (s.vertex_count as usize)
             .checked_mul(s.vertex_format.byte_stride())
             .ok_or(InvalidL3d("vertex overflow"))?;
