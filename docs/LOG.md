@@ -16451,3 +16451,14 @@ First failing test: `crates/web/tests/escape_is_back_web.rs` (does not compile o
 Results: reproduced by reading the parent: only the games of `GameEntry::shell` got Escape, and the player never read `Game::ESCAPE`. All tests of `web` passed. A game that also binds Escape to Back itself is unchanged. No replay hash changes.
 
 Gate flags: none.
+
+### [HG-4] What a page's text field says and where the focus goes
+Plan: the plain part of typing in the browser, tested off it. A page's field reports Backspace, Enter and Escape besides text; `input_report` reads a browser's `input` events, whose deletions are the only sign of Backspace on a phone's keyboard; and `FieldFocus` says when the focus moves to the field, back to the canvas, or has left the game. Putting a phone's keyboard away submits the text.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_text_field.rs` (does not compile on the parent: no `input_report`).
+
+Results: reproduced: the player sent no typed letter from the canvas, and a page's own `linterna-text` field paused the game when it took the focus, which ended the edit. All tests of `web` passed. The browser uses this from the next step. No replay hash changes.
+
+Gate flags: none.

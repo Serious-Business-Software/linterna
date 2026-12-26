@@ -1,6 +1,6 @@
 //! Browser text field reports translated into the shared, ordered text interface.
 
-use runtime::input::{Capture, HostEvent, TextEvent};
+use runtime::input::{Capture, DeviceEvent, HostEvent, KeyCode, TextEvent};
 
 /// One report from the DOM text field.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +17,107 @@ pub enum FieldReport {
     CompositionEnd(String),
     /// Text inserted by the field outside a composition.
     Insert(String),
+    /// The last character was deleted.
+    Erase,
+    /// Enter, which submits.
+    Enter,
+    /// Escape, which gives up the edit.
+    Escape,
+}
+
+/// What the page's text field holds between two edits, so that the browser has something to delete and reports it: a
+/// phone's keyboard sends no key for that.
+pub const FIELD_FILL: &str = "\u{200b}";
+
+/// The report of an `input` event of `kind` (its `inputType`), with the text it inserted, if it says so, and the
+/// field's whole text after it. A composition reports itself.
+pub fn input_report(kind: &str, data: Option<String>, value: &str) -> Option<FieldReport> {
+    match kind {
+        "insertCompositionText" | "deleteCompositionText" | "deleteByComposition" => None,
+        "insertLineBreak" | "insertParagraph" => Some(FieldReport::Enter),
+        kind if kind.starts_with("delete") => Some(FieldReport::Erase),
+        // Pasted text is only in the field.
+        _ => Some(FieldReport::Insert(
+            data.unwrap_or_else(|| value.replace(FIELD_FILL, "")),
+        )),
+    }
+}
+
+/// Where the page's keyboard focus is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusAt {
+    Canvas,
+    Field,
+    /// On nothing, while the page itself has it: a phone's keyboard was put away.
+    Nowhere,
+    /// On something else of the page, or in another window.
+    Elsewhere,
+}
+
+/// What the player does about the focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusMove {
+    /// Focus the field, which brings up a phone's keyboard.
+    ToField,
+    ToCanvas,
+    /// Submit the text and focus the canvas.
+    Submit,
+    /// The game lost the focus, as when the canvas does.
+    Leave,
+    /// The game has it again, in the field.
+    Back,
+}
+
+/// How many frames the field may keep the focus before editing starts: a tap focuses it at once, and the game hears of
+/// the tap in its next tick.
+const FOCUS_FRAMES: u8 = 30;
+
+/// Keeps the page's focus on the text field while the game edits text, and on the canvas otherwise.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FieldFocus {
+    in_field: bool,
+    edited: bool,
+    submitted: bool,
+    away: bool,
+    frames: u8,
+}
+
+impl FieldFocus {
+    /// One frame's move.
+    pub fn step(&mut self, at: FocusAt, editing: bool) -> Option<FocusMove> {
+        let was_in = std::mem::replace(&mut self.in_field, at == FocusAt::Field);
+        let edited = std::mem::replace(&mut self.edited, editing);
+        self.submitted &= editing;
+        match at {
+            FocusAt::Canvas => {
+                (self.away, self.frames) = (false, 0);
+                (editing && !self.submitted).then_some(FocusMove::ToField)
+            }
+            FocusAt::Field if self.away => {
+                self.away = false;
+                Some(FocusMove::Back)
+            }
+            FocusAt::Field => {
+                self.frames = if editing {
+                    0
+                } else {
+                    self.frames.saturating_add(1)
+                };
+                let done = !editing && (edited || self.frames > FOCUS_FRAMES);
+                done.then_some(FocusMove::ToCanvas)
+            }
+            FocusAt::Nowhere if was_in && editing => {
+                self.submitted = true;
+                Some(FocusMove::Submit)
+            }
+            FocusAt::Nowhere if was_in => Some(FocusMove::ToCanvas),
+            FocusAt::Elsewhere if was_in => {
+                (self.away, self.frames) = (true, 0);
+                Some(FocusMove::Leave)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Translates DOM field and composition reports into host events.
@@ -84,6 +185,9 @@ impl FieldText {
                     }
                 }
             }
+            FieldReport::Erase => self.press(KeyCode::Backspace, out),
+            FieldReport::Enter => self.press(KeyCode::Enter, out),
+            FieldReport::Escape => self.press(KeyCode::Escape, out),
             FieldReport::Insert(text) => {
                 if self.focused && self.composing.is_none() && !text.is_empty() {
                     if self.dedup.as_deref() == Some(text.as_str()) {
@@ -94,6 +198,14 @@ impl FieldText {
                     }
                 }
             }
+        }
+    }
+
+    /// Presses a key and lets it go. In a composition the keys are the input method's.
+    fn press(&mut self, key: KeyCode, out: &mut Vec<HostEvent>) {
+        self.dedup = None;
+        if self.focused && self.composing.is_none() {
+            out.extend([true, false].map(|down| HostEvent::Device(DeviceEvent::Key(key, down))));
         }
     }
 
