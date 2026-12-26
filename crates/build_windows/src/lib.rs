@@ -4,6 +4,7 @@
 
 pub mod archive;
 pub mod resources;
+pub mod signing;
 pub mod tools;
 pub use tools::Tools;
 

@@ -16637,3 +16637,14 @@ First failing test: `crates/build_windows/tests/resources.rs` (does not compile 
 Results: all tests of `build_windows` passed; clippy is clean. Not tested: a program built this way on Windows.
 
 Gate flags: none.
+
+### [PP-W2] Where the certificate for Windows is
+Plan: `windows/<Name>/signing.properties` names a `.pfx` file (relative to the settings, with the variable that holds its password) or, for Windows, the thumbprint of a certificate in the certificate store. It never holds a password, and a mistake in it is named without repeating the line, which might be one. Git ignores it; an example is written beside it. PP-W3 signs with it.
+
+Hypothesis: none.
+
+First failing test: `crates/build_windows/tests/signing_properties.rs` (does not compile on the parent: no `signing`).
+
+Results: all tests of `build_windows` passed; clippy is clean.
+
+Gate flags: none.
