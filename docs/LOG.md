@@ -16364,3 +16364,14 @@ First failing test: `crates/build_playdate/tests/settings.rs` (no such crate on 
 Results: it passes.
 
 Gate flags: `--allow-new-member build_playdate`.
+
+### [PX-2] The Playdate builder asks a project outside this repository
+Plan: `build_playdate::Playdate`, a `builders::Builder`. The code for the device needs unsafe code and the maker's kit, and neither may be here, not even in a template. So the build belongs to the project that already runs games on the device, found through `LINTERNA_PLAYDATE_PROJECT`. This crate writes one JSON request (the game's folder, its `Cargo.lock`, its runner, where it has `handheld` from, what the system shows of it and the folder to make) and runs `cargo run -p package_game -- <request>` there, without the caller's toolchain and compiler flags. The number in the project's `builder.json` has to be the one this crate writes. `needs` names what is missing and the remedy: a Mac, the project, its interface, the kit (`PLAYDATE_SDK_PATH`, or `~/Developer/PlaydateSDK`), the Rust target and the `llvm-tools` component. One `.pdx` folder holds both the device's program and the simulator's.
+
+Hypothesis: none.
+
+First failing test: `crates/build_playdate/tests/playdate_builder.rs` (does not compile on the parent: no `Playdate`). A small stand-in for the project keeps the request, which the test compares whole.
+
+Results: it passes.
+
+Gate flags: none.
