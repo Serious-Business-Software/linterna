@@ -5,7 +5,9 @@ pub mod desktop;
 
 mod android_haptics;
 mod android_motion;
+mod apple_face;
 mod apple_motion;
+mod face;
 mod finger_places;
 mod frame;
 mod gestures;
@@ -34,7 +36,9 @@ mod touch_saved;
 
 pub use android_haptics::*;
 pub use android_motion::*;
+pub use apple_face::*;
 pub use apple_motion::*;
+pub use face::*;
 pub use finger_places::*;
 pub use frame::*;
 pub use gestures::*;

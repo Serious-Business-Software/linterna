@@ -15195,3 +15195,16 @@ First failing test: `crates/game/tests/face_input.rs`. On the parent it does not
 Results: the 6 new tests pass, with the rest of the `game` and `netplay` tests. No host fills the field yet.
 
 Gate flags: `--allow-protected-edits crates/netplay/tests/control.rs --allow-protected-edits crates/netplay/tests/desync_report.rs --allow-protected-edits crates/netplay/tests/rn10c_fuzz.rs --allow-protected-edits crates/netplay/tests/rn10c_hardening.rs --allow-protected-edits crates/netplay/tests/wire.rs --allow-protected-edits crates/netplay/tests/wire_confirmed.rs --allow-protected-edits crates/netplay/tests/wire_runs.rs --allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs`, which build `Inputs` field by field and need the new one.
+
+### [FC-2] What ARKit reports, as a recorded face
+Plan: `AppleFace` turns an ARKit face anchor and its camera into a `FaceReading` in the phone's own axes. `FaceSampler`, shared by every platform, turns it with the screen, steadies the gaze with the One Euro filter, holds it through a blink, and forgets a face unseen for 0.3 seconds. Both are plain code, tested everywhere.
+
+Apple's page for `ARCamera.transform` gives the back camera's axes. The front camera looks along its own -z, out of the screen, which was found on a real phone.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_face.rs`. On the parent it does not compile: there is no `FaceSampler`.
+
+Results: the 5 new tests pass, with the rest of the `runtime` tests.
+
+Gate flags: none.

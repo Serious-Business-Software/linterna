@@ -28,7 +28,7 @@ pub enum ScreenTurn {
 
 impl ScreenTurn {
     /// A vector in the phone's axes, in the player's.
-    fn apply(self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+    pub(super) fn apply(self, [x, y, z]: [f32; 3]) -> [f32; 3] {
         match self {
             ScreenTurn::None => [x, y, z],
             ScreenTurn::Left => [-y, x, z],
