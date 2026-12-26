@@ -1,5 +1,5 @@
-//! The documentation names every touch mode and says what a phone game sets, what each platform needs of it, and that
-//! nothing has been tried on a real device (PH-12b).
+//! The documentation names every touch mode and says what a phone game sets, what each platform needs of it, and which
+//! devices it has been tried on (PH-12b, PH-14).
 
 use std::path::Path;
 
@@ -47,7 +47,8 @@ fn a_phone_game_can_be_set_up_from_the_page() {
             "https",
             "allow=\"accelerometer; gyroscope\"",
             "must be generated again",
-            "None of this has been tried on a real phone",
+            "have been tried on one iPhone 17 Pro",
+            "They have not been tried on an iPad, on an Android device",
             "has been compiled and never run",
             "cargo xtask ios samples --xcode",
         ],
