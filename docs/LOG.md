@@ -15895,3 +15895,14 @@ First failing test: none, documentation only.
 Results: one adversarial review found one blocker and eight major problems (saves need a wall clock and a `SaveGame` bound, a loaded save records again, a phone runs a tick as it goes to the background, a safe save needs a rename, no gate check covers two of the crates, widgets, text layout that allocates, font memory, tick rates that cannot be kept). Each is answered in the text.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+### [PD-2] Gate: approve once_cell, scan the one-bit crates for floats
+Plan: `APPROVED` gains `once_cell` (MIT OR Apache-2.0, already in `Cargo.lock` through `wasm-bindgen` and others). Without the standard library there is no `OnceLock`, and nothing in `core` can fill a `static` once in safe code; its `race` module does it with atomics and `alloc`. `FLOAT_FREE_CRATES` gains `render_mono` and `handheld`, before they exist, because a handheld's processor is slow at double precision.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/gate_approves_once_cell.rs` (on the parent `once_cell` is "not approved" and neither crate is scanned).
+
+Results: the three new tests pass, with the 11 other tests about floats and the gate epoch.
+
+Gate flags: none. This is a gate change: it must merge to `develop` before PD-4, and the reviewer raises `GATE_EPOCH`.

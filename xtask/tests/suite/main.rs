@@ -100,6 +100,8 @@ mod gate_approves_miniz_oxide;
 mod gate_approves_mod_runtime;
 #[path = "../gate_approves_naga.rs"]
 mod gate_approves_naga;
+#[path = "../gate_approves_once_cell.rs"]
+mod gate_approves_once_cell;
 #[path = "../gate_approves_tungstenite.rs"]
 mod gate_approves_tungstenite;
 #[path = "../gate_approves_ureq.rs"]
