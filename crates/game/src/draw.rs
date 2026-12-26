@@ -708,6 +708,8 @@ pub struct DrawList {
     blends: Vec<(usize, BlendMode)>,
     /// The sprites drawn with a flash colour, by index, in ascending order.
     flashes: Vec<(usize, Rgba)>,
+    /// The first item that may leave the frame ([`DrawList::past_frame`]).
+    past_frame: Option<usize>,
     profiler: Option<Box<ScopeRecorderInner>>,
 }
 
@@ -720,6 +722,7 @@ impl Clone for DrawList {
             clips: self.clips.clone(),
             blends: self.blends.clone(),
             flashes: self.flashes.clone(),
+            past_frame: self.past_frame,
             profiler: None,
         }
     }
@@ -732,6 +735,7 @@ impl Clone for DrawList {
         self.clips.clone_from(&from.clips);
         self.blends.clone_from(&from.blends);
         self.flashes.clone_from(&from.flashes);
+        self.past_frame = from.past_frame;
         self.profiler = None;
     }
 }
@@ -744,6 +748,7 @@ impl PartialEq for DrawList {
             && self.clips == other.clips
             && self.blends == other.blends
             && self.flashes == other.flashes
+            && self.past_frame == other.past_frame
     }
 }
 
@@ -762,6 +767,9 @@ impl std::fmt::Debug for DrawList {
         }
         if !self.flashes.is_empty() {
             d.field("flashes", &self.flashes);
+        }
+        if let Some(from) = self.past_frame {
+            d.field("past_frame", &from);
         }
         d.finish()
     }
@@ -806,6 +814,21 @@ impl DrawList {
         self.clips.clear();
         self.blends.clear();
         self.flashes.clear();
+        self.past_frame = None;
+    }
+
+    /// From here on, until the list is cleared, screen items are the engine's own and show outside the game's frame
+    /// too, whatever [`crate::Screen::bleed`] says: a phone's touch controls can be in the bars beside it. For the
+    /// engine's hosts; a game that draws past its frame sets `bleed`.
+    #[doc(hidden)]
+    pub fn past_frame(&mut self) {
+        self.past_frame.get_or_insert(self.items.len());
+    }
+
+    /// Whether item `index` was pushed after [`DrawList::past_frame`].
+    #[doc(hidden)]
+    pub fn is_past_frame(&self, index: usize) -> bool {
+        self.past_frame.is_some_and(|from| index >= from)
     }
 
     /// Each space and id that more than one item of the same kind uses, once, in order of the first repeat.

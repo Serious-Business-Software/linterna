@@ -15326,3 +15326,14 @@ First failing test: `crates/runtime/tests/window_duo.rs` (it does not compile on
 Results: `cargo test -p runtime --test window_duo` passed 3 tests, and clippy is clean for macOS and the iOS simulator. The calls to UIKit have not run yet: see the entry of the step that tries them.
 
 Gate flags: none.
+
+### [RD-8] The touch controls show in the bars
+Plan: `DrawList::past_frame` marks where the engine's own items start, and `TouchDesk::draw` sets it when it draws something. The composer draws such screen items with the whole window as their area and the game's with the frame's edge, in runs that keep the order of the layers, on the legacy path and the plan path. It makes no extra run unless a control really leaves the frame, so a pad that is all inside changes no pixel and costs nothing. A game that bleeds is drawn as before.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/engine_items_past_the_frame.rs` (it does not compile on the parent, E0599: `DrawList` has no `past_frame`).
+
+Results: `cargo test` passed for game, render_core, render and runtime (1,810 tests, 4 of them new), and clippy is clean.
+
+Gate flags: none.

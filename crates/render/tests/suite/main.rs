@@ -122,6 +122,8 @@ mod describe_text;
 mod draw_list;
 #[path = "../draw_list_cpu.rs"]
 mod draw_list_cpu;
+#[path = "../engine_items_past_the_frame.rs"]
+mod engine_items_past_the_frame;
 #[path = "../engine_shaders_pass_the_portable_profile.rs"]
 mod engine_shaders_pass_the_portable_profile;
 #[path = "../engine_shaders_report_where_they_stand.rs"]

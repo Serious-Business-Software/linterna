@@ -5,7 +5,8 @@
 use crate::chain::Chain;
 use crate::draw_list::camera_for_view_in;
 use crate::frame::{
-    Frame, build_frame_items_on_with, build_frame_on_with, screen_camera, screen_camera_in,
+    Frame, build_frame_items_on_with, build_frame_on_with, draw_order, screen_camera,
+    screen_camera_in,
 };
 use crate::gpu::Gpu;
 use crate::light::begin;
@@ -13,8 +14,8 @@ use crate::material::Materials;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
 use crate::plan::uniforms::{fx_to_f32, rgba_linear_premultiplied};
 use crate::plan::{
-    BackendKind, DeviceCaps, Owner, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
-    occluders, resolve_for, target_lists,
+    BackendKind, DeviceCaps, Owner, Pass, PlanWarning, WarnOnce, default_quality, frame_runs,
+    items, lights_in, occluders, resolve_for, target_lists,
 };
 use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
@@ -363,6 +364,12 @@ impl Composer {
             let quality = frame.plan.quality_override().unwrap_or(self.quality);
             self.renderer.set_quality(quality);
             self.renderer.target_size = size;
+            if self.past_frame(gpu, output, size, frame, &camera) {
+                return FrameReport {
+                    legacy_path: true,
+                    ..FrameReport::default()
+                };
+            }
             let f = &self.frame;
             self.renderer
                 .draw_frame(gpu, encoder, output, &camera, f, clear);
@@ -494,9 +501,14 @@ impl Composer {
                 }
                 Pass::Screen { rect } => {
                     let idx = items(&resolved, pass, frame.curr, &mut warnings);
-                    if !idx.is_empty() && rect[2] > 0 && rect[3] > 0 {
+                    let runs = self.runs(frame.curr, idx, size);
+                    for (past, idx) in runs {
+                        if idx.is_empty() || rect[2] == 0 || rect[3] == 0 {
+                            continue;
+                        }
                         let hud = current.size;
-                        let setup = self.screen.scaled(size, hud);
+                        let mut setup = self.screen.scaled(size, hud);
+                        setup.screen.bleed |= past;
                         let (screen, viewport) = screen_camera_in(&setup, hud);
                         let bleed = setup.screen.bleed.then_some([0, 0, hud[0], hud[1]]);
                         let areas = match bleed {
@@ -622,6 +634,61 @@ impl Composer {
         );
         gpu.queue.submit([enc.finish()]);
         self.frame = f;
+    }
+
+    /// The runs `order` is drawn in on an output of `size` (`frame_runs`): one when the game's frame ends nowhere
+    /// that shows, because it bleeds or fills the output.
+    fn runs(&self, list: &DrawList, order: Vec<usize>, size: [u32; 2]) -> Vec<(bool, Vec<usize>)> {
+        let whole = self.screen.place(size).rect == [0, 0, size[0], size[1]];
+        if self.screen.screen.bleed || whole {
+            return vec![(false, order)];
+        }
+        frame_runs(list, order, self.screen.screen.size)
+    }
+
+    /// Draws a legacy frame whose touch controls leave the game's frame, each run submitted by itself because they
+    /// share the renderer's buffers. False, with nothing drawn, for any other frame.
+    fn past_frame(
+        &mut self,
+        gpu: &Gpu,
+        output: &wgpu::TextureView,
+        size: [u32; 2],
+        frame: &GameFrame,
+        camera: &Camera,
+    ) -> bool {
+        let list = frame.curr;
+        if !(0..list.items().len()).any(|i| list.is_past_frame(i)) {
+            return false;
+        }
+        let runs = self.runs(list, draw_order(list), size);
+        if runs.len() < 2 {
+            return false;
+        }
+        let whole = [0, 0, size[0], size[1]];
+        for (n, (past, idx)) in runs.into_iter().enumerate() {
+            let mut setup = self.screen;
+            setup.screen.bleed |= past;
+            let (screen, viewport) = screen_camera_in(&setup, size);
+            let (lists, cameras) = ([frame.prev, list], [camera, &screen]);
+            let f = &mut self.frame;
+            build_frame_items_on_with(lists, &idx, frame.alpha, cameras, frame.videos, f);
+            let undrawn = std::mem::take(&mut f.undrawn_text);
+            f.ambient = if n == 0 { frame.ambient } else { 255 };
+            f.ambient_scale = frame.plan.ambient_scale_mode();
+            f.light_height = fx_to_f32(frame.plan.light_height_fraction());
+            self.report_undrawn(&undrawn);
+            let clear = (n == 0).then(|| clear_color(frame.background));
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let (r, f) = (&mut self.renderer, &self.frame);
+            r.clip_frame = Some((
+                setup.place(size).rect,
+                setup.screen.size,
+                past.then_some(whole),
+            ));
+            r.draw_in(gpu, &mut enc, output, camera, f, clear, [whole, viewport]);
+            gpu.queue.submit([enc.finish()]);
+        }
+        true
     }
 
     /// Records `source` drawn nearest into `rect` (`[x, y, w, h]`, which may reach past the edges) of `output`,

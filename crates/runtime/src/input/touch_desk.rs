@@ -280,6 +280,10 @@ impl TouchDesk {
 
     /// Draws what is shown, with the adjusting screen's words from `word` ([`TouchEditor::draw`]).
     pub fn draw(&self, word: &dyn Fn(&str) -> Option<String>, out: &mut DrawList) {
+        if self.is_shown() {
+            // A control can be in a bar beside the game's frame, where the player has to see it.
+            out.past_frame();
+        }
         self.pad.draw(out);
         if let Some(editor) = self.editor.as_ref() {
             editor.draw(word, out);
