@@ -9,7 +9,7 @@ use crate::launch::{BrowserClock, WebProfile};
 use crate::progress::WebProgress;
 use crate::services::EntryServices;
 use crate::settings::LocalStorage;
-use crate::text::{FieldListeners, FieldQueue};
+use crate::text::{FieldFocus, FieldListeners, FieldQueue, FocusMove};
 use crate::touch::CanvasTouch;
 use crate::touch_controls::{Finger, PageTouchLayout, WebTouchControls};
 use audio::{AudioBackend, AudioPlayer};
@@ -57,6 +57,7 @@ struct Status {
     checkpoint: Option<String>,
     ended: Option<crate::Ended>,
     sleeping: bool,
+    editing: bool,
     /// A moment's verdict while one plays (`"valid"` or `"invalid"`).
     verdict: Option<&'static str>,
 }
@@ -118,6 +119,7 @@ pub fn status() -> String {
             s.ended,
             s.sleeping,
         );
+        let base = crate::status_with_editing(&base, s.editing);
         crate::moment::status_with_moment(&base, crate::paused(), s.verdict)
     })
 }
@@ -219,7 +221,9 @@ struct Player<G: Game> {
     motion: MotionSampler,
     /// The page's motion events: only for a game with `Game::MOTION` that is being played, not a moment.
     motion_sensor: Option<crate::motion::MotionSensor>,
-    _text: Option<FieldListeners>,
+    /// The page's text field, focused while the game edits text.
+    text: Option<FieldListeners>,
+    text_focus: FieldFocus,
     text_queue: FieldQueue,
     use_shell_bindings: bool,
     bindings_rev: u64,
@@ -516,6 +520,7 @@ impl<G: Game> Player<G> {
                 checkpoint: None,
                 ended: None,
                 sleeping,
+                editing: false,
                 verdict: self.moment.verdict(),
             }
         });
@@ -612,6 +617,42 @@ impl<G: Game> Player<G> {
         }
     }
 
+    /// Whether the canvas has the page's focus, or what stands in for it: the text field or the screen-reader mirror.
+    fn has_focus(&self) -> bool {
+        let in_field = self.text.as_ref().is_some_and(|text| text.is_focused());
+        self.focused || in_field || self.a11y.is_focused()
+    }
+
+    /// Moves the page's focus to the text field while the game edits text and back to the canvas after. The
+    /// screen-reader mirror has fields of its own.
+    fn follow_editing(&mut self) {
+        let editing = self.ui.host().editing();
+        STATUS.with(|s| s.borrow_mut().editing = editing);
+        let Some(text) = self.text.as_ref().filter(|_| !crate::screen_reader_on()) else {
+            return;
+        };
+        match self.text_focus.step(text.focus_at(self.focused), editing) {
+            Some(FocusMove::ToField) => text.take_focus(),
+            Some(FocusMove::ToCanvas) => text.give_focus(),
+            Some(FocusMove::Submit) => {
+                for down in [true, false] {
+                    let enter = DeviceEvent::Key(runtime::input::KeyCode::Enter, down);
+                    self.host.device(enter);
+                }
+                text.give_focus();
+            }
+            Some(FocusMove::Leave) => {
+                self.background(true);
+                self.host.focus(false);
+            }
+            Some(FocusMove::Back) => {
+                self.background(false);
+                self.host.focus(true);
+            }
+            None => {}
+        }
+    }
+
     /// The page lost focus or was hidden (`true`), or is back (`false`): E4 rule 12's background.
     fn background(&mut self, away: bool) {
         if away {
@@ -689,6 +730,7 @@ impl<G: Game> Player<G> {
         self.last_frame = now;
         let wall_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
         self.follow_window();
+        self.follow_editing();
         let size = self.place.size().unwrap_or([1280, 720]);
         self.controls.desk.advance(wall_ns);
         let adjusting = self.controls.desk.holds_off();
@@ -732,9 +774,7 @@ impl<G: Game> Player<G> {
         self.announcer
             .advance(u32::try_from(wall_ns / 1_000_000).unwrap_or(u32::MAX));
         self.caption_buf.advance(wall_ns);
-        let ns = if crate::runs(self.attended, self.focused || self.a11y.is_focused())
-            && !crate::paused()
-        {
+        let ns = if crate::runs(self.attended, self.has_focus()) && !crate::paused() {
             wall_ns
         } else {
             0
@@ -1199,6 +1239,11 @@ impl<G: Game> ApplicationHandler for Player<G> {
             }
             WindowEvent::RedrawRequested => self.frame(),
             WindowEvent::Occluded(hidden) => self.background(hidden),
+            // The text field took the focus, so the game still has it.
+            WindowEvent::Focused(false) if self.text.as_ref().is_some_and(|t| t.is_focused()) => {
+                self.focused = false;
+                self.dev.reset_modifiers();
+            }
             WindowEvent::Focused(focused) => {
                 self.background(!focused);
                 self.focused = focused;
@@ -1326,16 +1371,6 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 .device(DeviceEvent::RawMouseDelta([dx as f32, dy as f32]));
         }
     }
-}
-
-/// The optional DOM field that receives browser text and composition reports.
-const TEXT_FIELD_ID: &str = "linterna-text";
-
-fn text_field() -> Option<web_sys::HtmlInputElement> {
-    web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id(TEXT_FIELD_ID))
-        .and_then(|element| element.dyn_into::<web_sys::HtmlInputElement>().ok())
 }
 
 /// [`run`] for one game type, as a registered game keeps it.
@@ -1487,6 +1522,7 @@ fn run_with<G: Game + 'static>(
             checkpoint: None,
             ended: None,
             sleeping: G::tick_scale(session.state()) > 1,
+            editing: false,
             verdict: moment.verdict(),
         }
     });
@@ -1494,8 +1530,7 @@ fn run_with<G: Game + 'static>(
     let saves = saves.map(|hook| crate::saves::PageSaves::new(hook, &map));
     let map = crate::game_live_bindings::<G>(&map, use_shell_bindings)?;
     let text_queue: FieldQueue = Rc::new(RefCell::new(Vec::new()));
-    let text =
-        text_field().and_then(|field| FieldListeners::attach(&field, Rc::clone(&text_queue)).ok());
+    let text = FieldListeners::attach(&canvas, Rc::clone(&text_queue)).ok();
     let touch = CanvasTouch::attach(&canvas, G::TOUCH).ok();
     let audio = audio.map(|mut audio| {
         if let Some(settings) = G::audio_settings(session.state()) {
@@ -1564,7 +1599,8 @@ fn run_with<G: Game + 'static>(
         controls,
         motion: MotionSampler::default(),
         motion_sensor,
-        _text: text,
+        text,
+        text_focus: FieldFocus::default(),
         text_queue,
         use_shell_bindings,
         bindings_rev,

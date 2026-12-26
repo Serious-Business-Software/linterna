@@ -222,14 +222,17 @@ fn text_event(event: TextEvent) -> HostEvent {
 
 #[cfg(target_arch = "wasm32")]
 mod glue {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
-    use web_sys::{CompositionEvent, Event, HtmlInputElement, InputEvent};
+    use web_sys::{
+        CompositionEvent, Event, FocusOptions, HtmlCanvasElement, HtmlInputElement, InputEvent,
+        KeyboardEvent,
+    };
 
-    use super::{FieldReport, FieldText};
+    use super::{FIELD_FILL, FieldReport, FieldText, FocusAt, input_report};
     use runtime::input::HostEvent;
 
     /// The queue one attached field appends host events to.
@@ -238,21 +241,66 @@ mod glue {
     /// A DOM event name and the closure listening for it.
     type Listener = (&'static str, Closure<dyn FnMut(Event)>);
 
+    /// The id of a page's own field, used in place of one made here.
+    const TEXT_FIELD_ID: &str = "linterna-text";
+
+    /// How the field looks: it is there for the browser and its keyboards only. iOS zooms in on text under 16 px.
+    const FIELD_STYLE: &str = "position:fixed;left:0;top:0;width:1px;height:1px;margin:0;padding:0;border:0;\
+        outline:0;opacity:0;font-size:16px;pointer-events:none;";
+
+    /// The page's own field, or a new one beside `canvas`, where a page in full screen still has it.
+    fn find_or_make(canvas: &HtmlCanvasElement) -> Result<(HtmlInputElement, bool), JsValue> {
+        let document = canvas.owner_document().ok_or("no document")?;
+        let own = document.get_element_by_id(TEXT_FIELD_ID);
+        if let Some(field) = own.and_then(|e| e.dyn_into::<HtmlInputElement>().ok()) {
+            return Ok((field, false));
+        }
+        let field: HtmlInputElement = document.create_element("input")?.dyn_into()?;
+        for (name, value) in [
+            ("type", "text"),
+            ("tabindex", "-1"),
+            ("aria-hidden", "true"),
+            ("autocomplete", "off"),
+            ("autocapitalize", "off"),
+            ("autocorrect", "off"),
+            ("spellcheck", "false"),
+            ("enterkeyhint", "done"),
+            ("style", FIELD_STYLE),
+        ] {
+            field.set_attribute(name, value)?;
+        }
+        let parent = canvas
+            .parent_element()
+            .ok_or("the canvas is not on the page")?;
+        parent.append_child(&field)?;
+        Ok((field, true))
+    }
+
     /// Attaches composition, insertion, focus and blur listeners to one DOM field.
     ///
-    /// The listeners stay attached while this value lives and are removed when it drops. A focus
+    /// The listeners stay attached while this value lives and are removed when it drops, with a field made for them. A focus
     /// report activates text capture; a blur restores play capture after clearing the composition.
     pub struct FieldListeners {
         field: HtmlInputElement,
         state: Rc<RefCell<FieldText>>,
         queue: FieldQueue,
         callbacks: Vec<Listener>,
+        canvas: HtmlCanvasElement,
+        /// The field was made here, and goes with this value.
+        made: bool,
+        /// The focus is on its way to the field: the canvas has lost it and the field has not heard yet.
+        taking: Cell<bool>,
     }
 
     impl FieldListeners {
-        pub fn attach(field: &HtmlInputElement, queue: FieldQueue) -> Result<Self, JsValue> {
+        pub fn attach(canvas: &HtmlCanvasElement, queue: FieldQueue) -> Result<Self, JsValue> {
+            let (field, made) = find_or_make(canvas)?;
+            field.set_value(FIELD_FILL);
             let mut listeners = Self {
-                field: field.clone(),
+                field,
+                canvas: canvas.clone(),
+                made,
+                taking: Cell::default(),
                 state: Rc::new(RefCell::new(FieldText::new())),
                 queue,
                 callbacks: Vec::new(),
@@ -272,12 +320,59 @@ mod glue {
             })?;
             listeners.add("input", |event| {
                 let input = event.dyn_ref::<InputEvent>()?;
-                if input.input_type() == "insertCompositionText" {
-                    return None;
+                let value = field_of(event).map(|f| f.value()).unwrap_or_default();
+                input_report(&input.input_type(), input.data(), &value)
+            })?;
+            listeners.add("keydown", |event| {
+                let key = event.dyn_ref::<KeyboardEvent>()?;
+                if let Some(field) = field_of(event).filter(|_| !key.is_composing()) {
+                    caret_to_end(&field);
                 }
-                input.data().map(FieldReport::Insert)
+                let report = match key.key().as_str() {
+                    _ if key.is_composing() => return None,
+                    "Enter" => Some(FieldReport::Enter),
+                    "Escape" => Some(FieldReport::Escape),
+                    // Tab would take the focus from the game.
+                    "Tab" => None,
+                    _ => return None,
+                };
+                event.prevent_default();
+                report
             })?;
             Ok(listeners)
+        }
+
+        /// Whether the field has the page's focus or is getting it.
+        pub fn is_focused(&self) -> bool {
+            self.taking.get() || self.state.borrow().has_focus()
+        }
+
+        /// Where the focus is, with `canvas` for whether the canvas has it.
+        pub fn focus_at(&self, canvas: bool) -> FocusAt {
+            let document = self.canvas.owner_document();
+            let nothing = |d: &web_sys::Document| {
+                let body = d.body().map(web_sys::Element::from);
+                d.has_focus() == Ok(true)
+                    && (d.active_element().is_none() || d.active_element() == body)
+            };
+            match () {
+                _ if self.is_focused() => FocusAt::Field,
+                _ if canvas => FocusAt::Canvas,
+                _ if document.as_ref().is_some_and(nothing) => FocusAt::Nowhere,
+                _ => FocusAt::Elsewhere,
+            }
+        }
+
+        /// Moves the focus to the field, without scrolling the page.
+        pub fn take_focus(&self) {
+            focus_field(&self.field, &self.taking);
+        }
+
+        /// Gives the focus back to the canvas.
+        pub fn give_focus(&self) {
+            let options = FocusOptions::new();
+            options.set_prevent_scroll(true);
+            let _ = self.canvas.focus_with_options(&options);
         }
 
         fn add<F>(&mut self, name: &'static str, report: F) -> Result<(), JsValue>
@@ -291,7 +386,15 @@ mod glue {
                     return;
                 };
                 let mut out = Vec::new();
-                state.borrow_mut().translate(report, &mut out);
+                let mut state = state.borrow_mut();
+                state.translate(report, &mut out);
+                // A new value would end a composition.
+                if !state.is_composing()
+                    && let Some(field) = field_of(&event)
+                    && field.value() != FIELD_FILL
+                {
+                    field.set_value(FIELD_FILL);
+                }
                 if !out.is_empty() {
                     queue.borrow_mut().extend(out);
                 }
@@ -303,12 +406,36 @@ mod glue {
         }
     }
 
+    fn focus_field(field: &HtmlInputElement, taking: &Cell<bool>) {
+        taking.set(true);
+        let options = FocusOptions::new();
+        options.set_prevent_scroll(true);
+        let _ = field.focus_with_options(&options);
+        taking.set(false);
+    }
+
+    /// Puts the caret after everything in the field. Left or Home moves it in front of [`FIELD_FILL`], where Backspace
+    /// would delete nothing and the browser would report nothing.
+    fn caret_to_end(field: &HtmlInputElement) {
+        let end = field.value().encode_utf16().count() as u32;
+        if field.selection_start() != Ok(Some(end)) {
+            let _ = field.set_selection_range(end, end);
+        }
+    }
+
+    fn field_of(event: &Event) -> Option<HtmlInputElement> {
+        event.target()?.dyn_into().ok()
+    }
+
     impl Drop for FieldListeners {
         fn drop(&mut self) {
             for (name, closure) in self.callbacks.drain(..) {
                 let _ = self
                     .field
                     .remove_event_listener_with_callback(name, closure.as_ref().unchecked_ref());
+            }
+            if self.made {
+                self.field.remove();
             }
         }
     }

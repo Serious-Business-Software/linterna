@@ -52,7 +52,7 @@ console.log(JSON.parse(status()));
 ```
 
 - `start(canvas_id, game, seed, sets)` plays `game` in the canvas. `sets` are config overrides, the same strings as `--set` on the command line (for example `/p1="bot"`). It returns at once and the game runs on the browser's event loop. Call it once per page; it throws if the canvas id or the game name is not found, and the page should show a message.
-- `status()` returns a JSON string `{"tick", "hash", "checkpoint", "ended", "sleeping"}`: the running tick and state hash, the hash at the game's checkpoint tick (3600 by default, 600 for Lantern), how the game ended if it has (`kind`, `id`, `tick`) and whether sleep fast-forward is active.
+- `status()` returns a JSON string `{"tick", "hash", "checkpoint", "ended", "sleeping", "editing"}`: the running tick and state hash, the hash at the game's checkpoint tick (3600 by default, 600 for Lantern), how the game ended if it has (`kind`, `id`, `tick`) whether sleep fast-forward is active, and whether the player is typing into a text field (`editing`), so a page with keys of its own can leave them alone.
 - `start_at_entry(canvas_id, game, seed, sets, entry)` is `start` with the first session at one of the game's `Game::LAUNCH_ENTRIES` (for a page address such as `play.html?entry=daily`). An entry the game does not declare, or any entry for a game without a launch context, throws an error that lists the valid names and nothing starts. `web::launch_entry(game, entry)` gives the same answer in Rust.
 - `restart(sets)` starts a fresh session on the next frame from the default config and the new overrides.
 - `set_bindings(json)` replaces the key and mouse bindings from an action-map JSON string. A game that sets `Game::ESCAPE` to `EscapeKey::Back` keeps Escape as Back beside them.
@@ -61,7 +61,7 @@ console.log(JSON.parse(status()));
 - `set_paused(paused)` stops and resumes ticking while the frame keeps drawing.
 - `start_online(canvas_id, game, relay_url, name, action, code)` and `online_status()` play and report an online match (see [Online play](../build/online-play.md)). `start_moment(canvas_id, game, fragment, file_text)`, `moment_file(fragment)`, `moment_report(game, fragment, file_text)`, `request_moment_link()` and `take_moment_link()` open and make moment links, and `rewind_available()` says whether F6 rewind is in the build (see [Moments and rewind](../build/moments-and-rewind.md)).
 - `game_replay_hash(game, replay_json)` and `game_save_hash(game, save_json)` verify a replay or a shell save for a game and return its final hash, or a string starting with `error: `.
-- An element with the id `fallback`, if the page has one, gets the error text when the game cannot start. An `<input>` with the id `linterna-text` receives text and IME composition for games with text fields.
+- An element with the id `fallback`, if the page has one, gets the error text when the game cannot start.
 
 ## A game in its own repository
 
@@ -87,6 +87,7 @@ The module is built with `cargo rustc --crate-type cdylib` for the `wasm32-unkno
 
 - **Simulation.** The same game code and the same fixed-rate ticks as the desktop. The page can check this: Pong and Lantern have pages that compare the state hash after a fixed number of ticks with the desktop's value (`pong_bot_hash(ticks)` and `lantern_bot_hash(ticks)` are exported for that).
 - **Keyboard and mouse**, through the shared bindings, plus F3 for the debug overlay (hidden at start).
+- **Text fields.** A field in `Game::ui` takes typing, pasting and input methods such as Japanese with nothing on the page. While one is edited, the player focuses an invisible `<input>` it adds beside the canvas, which brings up a phone's keyboard, and the game keeps running. Enter submits, as putting a phone's keyboard away does, Escape gives up, and then the canvas has the focus again. A page that wants its own box gives an `<input>` the id `linterna-text`, and the player uses and empties that one. Some browsers draw a ring around the canvas when it gets the focus back; `canvas { outline: none }` hides it.
 - **Gamepads**, through the browser Gamepad API: pads with the standard mapping are read each frame, hotplug works without events, and `ctx.rumble` and `ctx.haptic` go to the pad's vibration actuator when the browser exposes one (best effort).
 - **Vibration.** With no pad for player one, a rumble or a haptic vibrates the phone. Only Chrome and its relatives on Android can, after the player has touched the page, and never in another site's frame. Safari has no vibration, and Firefox on Android has it turned off.
 - **Motion.** A game with `Game::MOTION` gets `Inputs::motion` from the browser's motion events. The page must be served over `https` (or from `localhost`). On an iPhone the browser asks the player when a finger lifts. In another site's frame, the frame needs `allow="accelerometer; gyroscope"`. It has been tried only in a desktop Chrome with made-up events, not on a phone. See [Tilt, shake and haptics](../build/motion-and-haptics.md).

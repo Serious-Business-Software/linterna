@@ -16462,3 +16462,14 @@ First failing test: `crates/web/tests/web_text_field.rs` (does not compile on th
 Results: reproduced: the player sent no typed letter from the canvas, and a page's own `linterna-text` field paused the game when it took the focus, which ended the edit. All tests of `web` passed. The browser uses this from the next step. No replay hash changes.
 
 Gate flags: none.
+
+### [HG-5] Text fields take typing in the browser
+Plan: the browser player adds an invisible text input beside the canvas, or uses the page's `linterna-text`, and focuses it while the game edits a text field. That focus counts as the game's, so nothing pauses. `status` has `editing`, so the page knows.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_text_status.rs` (does not compile on the parent: no `status_with_editing`).
+
+Results: all tests of `web` passed. A small game was built for the browser and played in a desktop Chromium: a name typed, corrected with Backspace (also after Left, Home and select all) and submitted with Enter; Escape closing its menu once and opening it once; an edit ended by taking the focus away, which submitted it; and another element of the page taking the focus, which paused the game. A real phone and a real input method have not been tried. No replay hash changes.
+
+Gate flags: none.

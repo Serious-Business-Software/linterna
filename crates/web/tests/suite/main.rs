@@ -124,6 +124,8 @@ mod web_services;
 mod web_social;
 #[path = "../web_text_field.rs"]
 mod web_text_field;
+#[path = "../web_text_status.rs"]
+mod web_text_status;
 #[path = "../web_window_change.rs"]
 mod web_window_change;
 #[path = "../web_window_events.rs"]
