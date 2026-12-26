@@ -15243,3 +15243,11 @@ First failing test: `crates/game/tests/keep_awake.rs`. On the parent it does not
 Results: the new test passes, and clippy is clean for the workspace and for `runtime` on iOS, Android and wasm. The Android call has been compiled and never run.
 
 Gate flags: none.
+### [RD-0] The resize and fold contract
+Plan: write `docs/superpowers/specs/2026-12-25-resize-and-fold-contract.md`, lane J of the phone roadmap: what happens to the picture, the touch controls, held fingers and the motion axes when a window changes size or an iPhone Duo folds, on every host through one path, and how a game uses the extra room. Window size, insets and fold are presentation and never reach a tick.
+
+Hypothesis: none.
+
+Results: an adversarial review found 1 blocker, 9 majors and 5 minors, and all are settled in the text: queued taps, finger ids that are used again, the order in the browser, portrait iPhones keeping their control spots, how the engine's items leave the frame, a fold that changes alone, Android's new surface, and the Duo's upright window in the insets workaround.
+
+Gate flags: `--no-test-reason "contract only, no code"`.
