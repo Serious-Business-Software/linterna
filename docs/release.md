@@ -31,7 +31,7 @@ If a build fails after a bump, the manifest is already at the new version: fix t
 | `mac` | A `.pkg` for the Mac App Store, or a zip | The same, in `mac/<Name>/`, and both Mac targets |
 | `android` | An `.aab` for Google Play | The Android SDK and NDK, and `android/<Name>/signing.properties`. See [android.md](android.md) |
 | `linux` | A portable `.tar.gz` per target (`x86_64` by default), with the binary, `version.json` and `videos/` | The Linux Rust target (`x86_64-unknown-linux-gnu`); on macOS/Windows (or to pin glibc on Linux), `zig`, `cargo-zigbuild` and `pkg-config`/`pkgconf` (on matching-arch Linux without Zig, `libasound2-dev` and `libudev-dev`) |
-| `windows` | A portable `.zip` per target (`x86_64` by default), with the `.exe`, `version.json` and `videos/` | The Windows MSVC Rust target (`x86_64-pc-windows-msvc`); on macOS/Linux, `cargo-xwin` and LLVM (`lld-link` and `clang-cl`, e.g. `brew install llvm`) |
+| `windows` | A portable `.zip` per target (`x86_64` by default), with the `.exe`, `version.json` and `videos/` | The Windows MSVC Rust target (`x86_64-pc-windows-msvc`); on macOS/Linux, `cargo-xwin` and LLVM (`lld-link` and `clang-cl`, e.g. `brew install llvm lld`) |
 
 A release writes each platform's project the first time and brings it up to date after that. Commit those folders, and `Cargo.lock`, which a release makes if the game has none yet. Your team id and `signing.properties` are ignored by git, and signing itself is done by Xcode and Gradle: the command never reads a password.
 

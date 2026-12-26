@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const HOMEBREW_LLVM: [&str; 2] = ["/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"];
+const HOMEBREW_LLD: [&str; 2] = ["/opt/homebrew/opt/lld/bin", "/usr/local/opt/lld/bin"];
 
 /// External tools `build_windows` checks and invokes. Injectable for deterministic testing.
 #[derive(Clone, Debug)]
@@ -51,9 +52,12 @@ impl Tools {
             let fix = "Install it with `cargo install cargo-xwin --locked`.";
             needs.push(Need::new("cargo-xwin (Windows MSVC cross-compiler)", fix));
         }
-        if !self.llvm_bin.as_deref().is_some_and(dir_has_llvm) {
+        let has_llvm = self.llvm_bin.as_deref().is_some_and(|dir| {
+            dir_has_tool(dir, "clang-cl") && discover_lld_bin(Some(dir)).is_some()
+        });
+        if !has_llvm {
             let fix = match self.host_os {
-                "macos" => "Install LLVM with `brew install llvm`.",
+                "macos" => "Install LLVM with `brew install llvm lld`.",
                 _ => "Install `lld`, `clang`, and `llvm` with your system package manager.",
             };
             needs.push(Need::new("LLVM tools (lld-link and clang-cl)", fix));
@@ -71,8 +75,17 @@ impl Tools {
         cmd.current_dir(&game.root);
         if self.host_os != "windows" {
             cmd.arg("xwin");
+            let mut path_val = std::env::var_os("PATH");
+            if let Some(lld_dir) = discover_lld_bin(self.llvm_bin.as_deref())
+                && self.llvm_bin.as_deref() != Some(lld_dir.as_path())
+            {
+                path_val = Some(prepend_path(&lld_dir, path_val)?);
+            }
             if let Some(dir) = &self.llvm_bin {
-                cmd.env("PATH", prepend_path(dir, std::env::var_os("PATH"))?);
+                path_val = Some(prepend_path(dir, path_val)?);
+            }
+            if let Some(p) = path_val {
+                cmd.env("PATH", p);
             }
         }
         let pkg = game.package.as_str();
@@ -104,17 +117,39 @@ impl Tools {
     }
 }
 
-/// Finds a directory holding both `lld-link` and `clang-cl` on `PATH` or keg-only Homebrew LLVM.
+/// Finds the `clang-cl` bin directory across `PATH` and keg-only Homebrew LLVM/LLD when both
+/// `clang-cl` and `lld-link` are installed (even in separate Homebrew formulae).
 pub fn discover_llvm_bin() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH");
-    let dirs = path.iter().flat_map(std::env::split_paths);
-    dirs.chain(HOMEBREW_LLVM.iter().map(PathBuf::from))
-        .find(|d| dir_has_llvm(d))
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .collect();
+    dirs.extend(HOMEBREW_LLVM.iter().map(PathBuf::from));
+    dirs.extend(HOMEBREW_LLD.iter().map(PathBuf::from));
+    discover_llvm_in(&dirs)
 }
 
-fn dir_has_llvm(dir: &Path) -> bool {
-    let has = |n| dir.join(n).is_file() || dir.join(format!("{n}.exe")).is_file();
-    has("lld-link") && has("clang-cl")
+/// Returns the first directory in `dirs` containing `clang-cl`, provided `lld-link` is also
+/// present in some directory of `dirs`.
+pub fn discover_llvm_in(dirs: &[PathBuf]) -> Option<PathBuf> {
+    let has_lld = dirs.iter().any(|d| dir_has_tool(d, "lld-link"));
+    has_lld
+        .then(|| dirs.iter().find(|d| dir_has_tool(d, "clang-cl")).cloned())
+        .flatten()
+}
+
+fn discover_lld_bin(extra: Option<&Path>) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH");
+    extra
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(path.iter().flat_map(std::env::split_paths))
+        .chain(HOMEBREW_LLD.iter().map(PathBuf::from))
+        .find(|d| dir_has_tool(d, "lld-link"))
+}
+
+fn dir_has_tool(dir: &Path, name: &str) -> bool {
+    dir.join(name).is_file() || dir.join(format!("{name}.exe")).is_file()
 }
 
 fn has_program(program: &Path) -> bool {
