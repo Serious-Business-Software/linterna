@@ -16005,3 +16005,14 @@ First failing test: `crates/render_mono/tests/shapes_in_black_and_white.rs` (its
 Results: its 8 tests pass, with a golden picture of a page of shapes, looked at.
 
 Gate flags: none.
+
+### [PD-12] A game's images, kept small
+Plan: `render_mono` reads the images of a game from its atlas a row at a time, so a page never has to fit in memory whole. A frame of only black, white and clear pixels takes two bits a pixel, any other two bytes. All the frames of a sprite are read in one go, ahead of time with `Renderer::warm` or when it is first drawn. A page that cannot be read is named in the report, not a crash. Drawing them is the next step. `miniz_oxide`, already in the tree and approved, unpacks the PNG.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/images_are_read_small.rs` (does not compile on the parent: no `warm`).
+
+Results: its 2 tests pass, over pages cut short, empty, missing and not pictures at all. The whole crate passes 24.
+
+Gate flags: none.

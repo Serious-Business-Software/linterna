@@ -2,6 +2,7 @@
 
 use crate::Frame;
 use crate::canvas::{Canvas, Work};
+use crate::image::Images;
 use crate::ink::{Ink, Tones};
 use crate::place::Place;
 use crate::report::{Kind, Report};
@@ -9,7 +10,7 @@ use crate::shape::turned;
 use alloc::vec::Vec;
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::one_bit::OneBit;
-use game::{BlendMode, Color, DrawItem, DrawList, FillShape, Rgba, Space, View};
+use game::{BlendMode, Color, DrawItem, DrawList, FillShape, Rgba, Space, SpriteId, View};
 
 /// Everything one picture is made from.
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +27,7 @@ pub struct Renderer {
     tones: Tones,
     report: Report,
     order: Vec<(u16, u32)>,
+    images: Images,
 }
 
 /// How an item is placed and blended.
@@ -42,6 +44,7 @@ impl Renderer {
             tones: Tones::new(look),
             report: Report::default(),
             order: Vec::new(),
+            images: Images::default(),
         }
     }
 
@@ -58,6 +61,11 @@ impl Renderer {
     /// How much drawing the last picture took.
     pub fn work(&self) -> Work {
         self.canvas.work
+    }
+
+    /// Reads every frame of an image ahead of time, so the first picture with it is not slow.
+    pub fn warm(&mut self, sprite: SpriteId) {
+        self.images.read(sprite);
     }
 
     /// Draws `scene`: the world, then the screen, each by layer and then in list order.
@@ -101,6 +109,7 @@ impl Renderer {
             self.canvas.work.items += u32::from(self.canvas.work.spans > before);
         }
         self.order = order;
+        self.report.memory = self.images.memory();
         &self.canvas.frame
     }
 
@@ -186,6 +195,10 @@ impl Renderer {
                 for ring in rings {
                     self.canvas.stroke(&how.place, origin, ring, *width, &ink);
                 }
+            }
+            DrawItem::Sprite { sprite, frame, .. } | DrawItem::SpriteRect { sprite, frame, .. } => {
+                let read = self.images.get(*sprite, *frame).is_some();
+                self.report.add(if read { Kind::Item } else { Kind::Image });
             }
             DrawItem::Light { .. } | DrawItem::LightEx { .. } | DrawItem::Occluder { .. } => {
                 self.report.add(Kind::Light);
