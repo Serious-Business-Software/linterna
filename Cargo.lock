@@ -755,6 +755,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_playdate"
+version = "0.15.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "serde_json",
+]
+
+[[package]]
 name = "build_web"
 version = "0.15.0"
 dependencies = [

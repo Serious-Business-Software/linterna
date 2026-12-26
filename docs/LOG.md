@@ -16353,3 +16353,14 @@ First failing test: `crates/handheld/tests/a_large_save_takes_several_frames.rs`
 Results: it passes, and `saves_on_a_device.rs` passes unchanged. On the emulated device build of Instant Replay, whose save grows over a season, the most that a frame with a part of a save takes went from 13.6 to 6.0 million instructions, the game's own part included.
 
 Gate flags: none.
+
+### [PX-1] A game says how its Playdate release looks
+Plan: the start of `crates/build_playdate`, from pull request 19. That builder came with a second runtime for the device; this one packages games that run on `handheld`. The first piece reads `[package.metadata.linterna]`: `playdate_runner` (the function a device starts, by default `<package>::runner`), `playdate_features`, `playdate_name`, `playdate_author`, `playdate_description` and `playdate_bundle_id`. The pull request's settings for greys, frame rate and crank are gone, since a one-bit game decides those itself. A text of more than one line is refused, as it could add lines to the system's own file, and so is a name that holds the handheld's or its maker's, which the kit's licence does not allow.
+
+Hypothesis: none.
+
+First failing test: `crates/build_playdate/tests/settings.rs` (no such crate on the parent).
+
+Results: it passes.
+
+Gate flags: `--allow-new-member build_playdate`.
