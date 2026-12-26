@@ -15917,3 +15917,11 @@ First failing test: `crates/fixed/tests/no_std.rs` (it scans the source: on the 
 Results: all 132 tests of `fixed` pass, and it builds with and without default features. No number, name or signature changed.
 
 Gate flags: `--allow-protected-edits crates/fixed/Cargo.toml`, `--allow-protected-edits crates/fixed/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### Step `[PD-G]` - The oldest allowed judge knows the one-bit crates
+
+`GATE_EPOCH` in `xtask/src/gate/remote.rs` is now `7c12bb81865ed387a74dd39e0dbe4d03d5ba4036` (`[PD-2]`), so no gate can be judged by older rules that skip the float scan of `fixed`, `render_mono` and `handheld`. The new test `xtask/tests/gate_epoch_one_bit.rs` fails on the parent, whose epoch is `81208f9acb7a1fa977fc650c8a6ba7ec85e8a685`.
+
+Non-test source diff: 2 lines.
+
+Gate flags: none.
