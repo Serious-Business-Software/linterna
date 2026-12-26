@@ -6,7 +6,6 @@ use objc2::encode::{Encode, Encoding};
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2_foundation::NSString;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void};
 
@@ -106,7 +105,7 @@ pub fn stop() {
 
 /// The motion manager, or `None` with a line in the log when the app cannot use one.
 fn manager() -> Option<Retained<AnyObject>> {
-    if !has_usage_text() {
+    if !crate::has_usage_text("NSMotionUsageDescription") {
         // Apple ends an app that reads motion data without this text.
         eprintln!(
             "no motion: the app has no NSMotionUsageDescription; set `motion` under [package.metadata.linterna]"
@@ -127,18 +126,4 @@ fn manager() -> Option<Retained<AnyObject>> {
         eprintln!("no motion: this device has no motion sensor");
     }
     available.then_some(manager)
-}
-
-fn has_usage_text() -> bool {
-    let Some(class) = AnyClass::get(c"NSBundle") else {
-        return false;
-    };
-    let key = NSString::from_str("NSMotionUsageDescription");
-    // SAFETY: `mainBundle` always returns the app's bundle, and `objectForInfoDictionaryKey:` takes a string and
-    // returns the value or nil.
-    let text: Option<Retained<AnyObject>> = unsafe {
-        let bundle: Retained<AnyObject> = msg_send![class, mainBundle];
-        msg_send![&*bundle, objectForInfoDictionaryKey: &*key]
-    };
-    text.is_some()
 }

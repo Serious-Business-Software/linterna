@@ -226,7 +226,11 @@ struct GameRunner<G: Game> {
     /// The sensors' events, once the activity listens to them.
     #[cfg(target_os = "android")]
     android_motion: Option<input::AndroidMotion>,
-    /// Its desktop stand-in, in development builds.
+    /// Where the player looks, for games with `Game::FACE`.
+    face: input::FaceSampler,
+    #[cfg(target_os = "ios")]
+    apple_face: input::AppleFace,
+    /// The motion sensors' desktop stand-in, in development builds.
     mouse_tilt: Option<MouseTilt>,
     /// The current draw list with the touch controls or the debug overlay added, rebuilt each frame they are shown.
     overlay: DrawList,
@@ -505,6 +509,7 @@ impl<G: Game> GameRunner<G> {
                 live.players[0].buttons |= game::buttons::RESUMED;
             }
             live.motion = self.motion.take();
+            live.face = self.face.take();
             let cues = self.ui.tick_live(&mut self.live, &mut live);
             live.fingers = self.ui.fingers(&mut self.pointer);
             #[cfg(feature = "audio")]
@@ -1044,7 +1049,7 @@ impl<G: Game> GameRunner<G> {
         }
     }
 
-    /// Reads the motion sensor for a frame. Turning is dropped while the game is not taking input.
+    /// Reads the motion sensor and the face camera for a frame. Turning is dropped while the game is not taking input.
     fn read_motion(&mut self, elapsed_ns: u64, dropped: bool) {
         if let Some(tilt) = self.mouse_tilt.as_mut() {
             for event in self.input.frame_events() {
@@ -1059,6 +1064,10 @@ impl<G: Game> GameRunner<G> {
         #[cfg(target_os = "ios")]
         if G::MOTION && self.replay.is_none() && !self.suspended {
             self.read_apple_motion();
+        }
+        #[cfg(target_os = "ios")]
+        if G::FACE && self.replay.is_none() && !self.suspended {
+            self.read_apple_face(elapsed_ns as f32 / 1e9);
         }
         #[cfg(target_os = "android")]
         if G::MOTION && self.replay.is_none() && !self.suspended {
@@ -1084,6 +1093,29 @@ impl<G: Game> GameRunner<G> {
         });
         if let Some(reading) = sample.and_then(|s| self.apple_motion.reading(s)) {
             self.motion.read(reading);
+        }
+    }
+
+    /// Polls ARKit for the player's face, and which way up the screen is.
+    #[cfg(target_os = "ios")]
+    fn read_apple_face(&mut self, seconds: f32) {
+        let turn = ios_native::scene::interface_orientation();
+        if let Some(turn) = turn.and_then(input::ScreenTurn::from_interface_orientation) {
+            self.face.set_turn(turn);
+        }
+        let Some(s) = ios_native::face::read() else {
+            return self.face.unseen(seconds);
+        };
+        let reading = self.apple_face.reading(input::AppleFaceSample {
+            camera: s.camera,
+            face: s.face,
+            eyes: s.eyes,
+            closed: s.closed,
+            timestamp: s.timestamp,
+        });
+        match reading {
+            Some(reading) => self.face.read(reading),
+            None => self.face.unseen(seconds),
         }
     }
 
@@ -1763,9 +1795,11 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
         self.left_foreground();
         self.suspended = true;
         self.motion.stop();
+        self.face.stop();
         #[cfg(target_os = "ios")]
         {
             ios_native::motion::stop();
+            ios_native::face::stop();
             self.apple_motion.restart();
         }
         #[cfg(target_os = "android")]
@@ -2207,6 +2241,9 @@ fn play_configured<G: Game>(
         apple_motion: input::AppleMotion::default(),
         #[cfg(target_os = "android")]
         android_motion: None,
+        face: input::FaceSampler::default(),
+        #[cfg(target_os = "ios")]
+        apple_face: input::AppleFace::default(),
         mouse_tilt: (G::MOTION && cfg!(debug_assertions) && !mobile && opts.replay.is_none())
             .then(MouseTilt::default),
         overlay: DrawList::default(),

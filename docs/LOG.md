@@ -15219,3 +15219,16 @@ First failing test: `crates/devtools/tests/ios_camera_text.rs`. On the parent it
 Results: the 2 new tests pass, with the rest of the `devtools` tests.
 
 Gate flags: none.
+
+### [FC-4] The face camera on an iPhone and iPad
+Plan: `ios_native::face` runs one ARKit face session, polled once a frame, and the runner hands each sample to `AppleFace` and `FaceSampler`. ARKit is loaded when a game first asks, so no app links to it and only a game with `Game::FACE` starts the camera. The camera stops in the background. Pictures stay inside ARKit. `has_usage_text` moves up from the motion module so that both can use it.
+
+The matrix getters return four vector registers, which `msg_send!` does not support, so that one call is written in assembly with its safety argument beside it.
+
+Hypothesis: none.
+
+First failing test: none: the calls need an iPhone's camera, and the plain code behind them was tested in FC-2.
+
+Results: clippy is clean for `runtime` on iOS. On an iPhone 17 Pro the gaze, blinks and head worked in a test app and in a game with nine places to calibrate on. No other device has been tried.
+
+Gate flags: `--no-test-reason "calls into ARKit, which need a real camera"`.
