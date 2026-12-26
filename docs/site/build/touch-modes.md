@@ -154,16 +154,22 @@ The words on the screen are English unless your string tables have `linterna.tou
 
 | | iPhone and iPad | Android | Browser |
 |---|---|---|---|
-| `Controls` | stick and buttons | stick and buttons | no controls; taps and drags reach UI panels as gestures |
-| `DualControls` | yes | yes | no controls |
-| `Pinball` | yes | yes | no controls |
+| `Controls` | stick and buttons | stick and buttons | stick and buttons; taps and drags also reach UI panels as gestures |
+| `DualControls` | yes | yes | yes |
+| `Pinball` | yes | yes | yes |
 | `Pointer` | yes | yes | yes |
 | `PointerAndPinch` | yes | yes | yes |
 | `Fingers` | yes | yes | yes |
 
 The iPhone, iPad and Android apps share one runner, so they behave the same (see [Linterna on iPhone and iPad](../platforms/ios.md) and [Linterna on Android](../platforms/android.md)). Android is a preview.
 
-The browser player does not draw or press on-screen controls for `Controls`, `DualControls` or `Pinball`. A game in those modes has no touch controls in a phone's browser, so a game meant for the browser on phones should use `Pointer`, `PointerAndPinch` or `Fingers`, or draw its own tap targets as UI widgets, which take touches. In those three modes the browser canvas also takes `touch-action: none`, so fast taps and drags never zoom or scroll the page, and the browser's own mouse events that follow a touch are dropped so a tap is never counted twice. See [Run in the browser](../platforms/web.md).
+In a browser the controls show from the first frame on a phone and after the first touch elsewhere, and hide once a gamepad is used. A few things differ from the apps, because UI widgets take touches there:
+
+- A finger that lands on a widget is the widget's until it lifts and presses no control. While a modal is open or a menu captures navigation, every finger is the widgets'.
+- In a 3D game whose view turns with the pointer, only a finger that lands on a drawn control presses it. Every other finger turns the view, so there is no floating stick.
+- The canvas takes `touch-action: none` in every mode, so taps and drags on it never zoom or scroll the page. A page that puts a game among other content needs room beside the canvas to scroll by. The browser's own mouse events that follow a touch are dropped, so a tap is never counted twice.
+
+The layout a player adjusts is kept in `localStorage` as `linterna.touch.<game>`. Online matches in the browser have no touch controls. See [Run in the browser](../platforms/web.md).
 
 ## Limits
 

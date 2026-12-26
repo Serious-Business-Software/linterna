@@ -16,7 +16,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Cloud saves do not run in the web player. Where they do run, the HTTP backend keeps its device token in the game's own save store (the reserved slot `linterna-cloud-auth`), not in the system keychain.
 - Saves have no screenshot thumbnails.
 
-- The browser player has on-screen touch controls for no touch mode. Only `TouchMode::Pointer`, `TouchMode::PointerAndPinch` and `TouchMode::Fingers` work there (the first finger acts as the mouse); the other modes press nothing in a browser. See [Touch modes](../build/touch-modes.md). It does not tell a game when the tab goes to the background or comes back.
+- Touch controls in the browser player, and the screen that adjusts them everywhere, have not been tried on a real phone, and online matches in the browser have no touch controls. See [Touch modes](../build/touch-modes.md). The browser player does not tell a game when the tab goes to the background or comes back.
 - Screen reader support is new and untested with live assistive technology on every platform: the checks are automated tree snapshots and replay tests, and the live per-platform checks in the engine's accessibility checklist are manual. The `Shell`'s own title, pause and settings menus declare no widgets, so a screen reader cannot read them. See [Screen readers](../build/screen-readers.md).
 - Android is a preview and the least tested platform: the record shows a check on an emulator only, not on a real device or with TalkBack. See [Android](../platforms/android.md).
 - Nothing in the engine lays out for the iPhone Duo.

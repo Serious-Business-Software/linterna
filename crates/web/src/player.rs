@@ -11,10 +11,12 @@ use crate::services::EntryServices;
 use crate::settings::LocalStorage;
 use crate::text::{FieldListeners, FieldQueue};
 use crate::touch::CanvasTouch;
+use crate::touch_controls::{Finger, PageTouchLayout, WebTouchControls};
 use audio::{AudioBackend, AudioPlayer};
 use game::d3::{DrawList3d, PointerMode3d};
-use game::platform::{Platform, TouchMode};
+use game::platform::{InputKind, Platform, TouchMode};
 use game::progress::{DrawCtx, Record};
+use game::touch_controls::{ADJUST_TOUCH, TouchControls};
 use game::{DrawList, Game};
 use render::plan::{listener_camera_in, pointer_camera};
 use runtime::bindings::ActionMap;
@@ -208,6 +210,8 @@ struct Player<G: Game> {
     host: WebInput,
     gamepads: Option<WebGamepads>,
     touch: Option<CanvasTouch>,
+    /// The on-screen touch controls, which press keys (TC-11).
+    controls: WebTouchControls,
     motion: MotionSampler,
     /// The page's motion events: only for a game with `Game::MOTION` that is being played, not a moment.
     motion_sensor: Option<crate::motion::MotionSensor>,
@@ -264,8 +268,10 @@ struct Player<G: Game> {
 }
 
 impl<G: Game> Player<G> {
-    /// Moves polled pads, canvas touches, and text field reports into the ordered host queue.
-    fn collect_devices(&mut self, suppress_controls: bool) {
+    /// Moves polled pads, canvas touches, the touch controls' keys and text field reports into the ordered host queue.
+    /// While `adjusting`, fingers still reach the screen that adjusts the controls. Returns whether the player touched.
+    fn collect_devices(&mut self, suppress_controls: bool, adjusting: bool) -> bool {
+        let mut touched = false;
         if let Some(gamepads) = self.gamepads.as_mut() {
             let mut events = Vec::new();
             gamepads.drain(&mut events);
@@ -273,47 +279,62 @@ impl<G: Game> Player<G> {
                 self.host.push(event);
             }
         }
+        let mut events = Vec::new();
         if let Some(touch) = self.touch.as_ref() {
             // No tick takes the fingers of a paused page, and what was tapped then must not play afterwards.
-            if suppress_controls || (G::TOUCH == TouchMode::Fingers && crate::paused()) {
+            let paused = G::TOUCH == TouchMode::Fingers && crate::paused();
+            if (suppress_controls && !adjusting) || paused {
                 touch.cancel();
                 self.look_touch = None;
             }
-            let mut events = Vec::new();
+            touched = touch.touched();
             touch.drain(&mut events);
-            let look_mode =
-                G::pointer_3d(self.live.session().state()) == Some(PointerMode3d::LockedLook);
-            if !suppress_controls {
-                for event in events {
-                    if look_mode
-                        && let HostEvent::Device(DeviceEvent::Touch { id, phase, px }) = event
-                    {
-                        match phase {
-                            TouchPhase::Start if self.look_touch.is_none() => {
-                                self.look_touch = Some((id, px));
-                            }
-                            TouchPhase::Move => {
-                                if let Some((tid, prev)) = &mut self.look_touch
-                                    && *tid == id
-                                {
-                                    self.host.device(DeviceEvent::RawMouseDelta([
-                                        px[0] - prev[0],
-                                        px[1] - prev[1],
-                                    ]));
-                                    *prev = px;
-                                }
-                            }
-                            TouchPhase::End | TouchPhase::Cancel
-                                if self.look_touch.is_some_and(|(tid, _)| tid == id) =>
-                            {
-                                self.look_touch = None;
-                            }
-                            _ => {}
+        }
+        let state = self.live.session().state();
+        let look_mode = G::pointer_3d(state) == Some(PointerMode3d::LockedLook);
+        for event in events {
+            if let HostEvent::Device(DeviceEvent::Touch { id, phase, px }) = event {
+                let on_widget = |px| self.ui.takes_touch::<G>(state, px);
+                let finger = self.controls.contact((id, phase, px), look_mode, on_widget);
+                if suppress_controls || finger == Finger::Adjusting {
+                    continue;
+                }
+                if look_mode && finger == Finger::Game {
+                    match phase {
+                        TouchPhase::Start if self.look_touch.is_none() => {
+                            self.look_touch = Some((id, px));
                         }
+                        TouchPhase::Move => {
+                            if let Some((tid, prev)) = &mut self.look_touch
+                                && *tid == id
+                            {
+                                self.host.device(DeviceEvent::RawMouseDelta([
+                                    px[0] - prev[0],
+                                    px[1] - prev[1],
+                                ]));
+                                *prev = px;
+                            }
+                        }
+                        TouchPhase::End | TouchPhase::Cancel
+                            if self.look_touch.is_some_and(|(tid, _)| tid == id) =>
+                        {
+                            self.look_touch = None;
+                        }
+                        _ => {}
                     }
-                    self.host.push(event);
                 }
             }
+            if !suppress_controls {
+                self.host.push(event);
+            }
+        }
+        if suppress_controls {
+            self.controls.release_all();
+        }
+        let mut keys = Vec::new();
+        self.controls.drain(&mut keys);
+        for key in keys {
+            self.host.device(key);
         }
         let mut text = self.text_queue.borrow_mut();
         let skip_hidden_text =
@@ -324,6 +345,7 @@ impl<G: Game> Player<G> {
             }
             self.host.push(event);
         }
+        touched
     }
 
     /// Reads the page's motion events for a frame: none in the background, no turning while input is `dropped`.
@@ -343,7 +365,8 @@ impl<G: Game> Player<G> {
     }
 
     /// Places the game's screen in a drawable of `size` with the page's insets, when either changed: the composer,
-    /// the input and the UI take the setup, and the platform's safe area and the screen's view come from it.
+    /// the input, the touch controls and the UI take the setup, and the platform's safe area and the screen's view come
+    /// from it.
     fn place_screen(&mut self, size: [u32; 2]) {
         let (insets, phone) = *self.insets.get_or_insert_with(read_insets);
         if self.placed_for == Some((size, insets)) {
@@ -362,11 +385,14 @@ impl<G: Game> Player<G> {
         };
         self.input.set_screen(g);
         self.ui.set_screen(g);
+        self.controls.desk.set_viewport(size);
+        self.controls.desk.set_screen(g);
+        self.controls.on_device(phone, &mut self.platform);
         let placed = g.place(size);
-        self.platform.mobile = phone;
         self.platform.safe_area = placed.safe;
         self.screen_view = Some(placed.view);
         self.placed_for = Some((size, insets));
+        self.redraw_in_place();
     }
 
     /// Replaces the session with a fresh one from the default config and overrides: a launch game relaunches
@@ -396,7 +422,12 @@ impl<G: Game> Player<G> {
         self.curr.clear();
         let (record, on) = (
             self.progress.progress(),
-            (self.platform, self.screen_view, self.live.service_text()),
+            (
+                self.platform,
+                self.screen_view,
+                self.live.service_text(),
+                self.controls.desk.controls(),
+            ),
         );
         let tick = self.live.session().tick_index();
         draw::<G>(
@@ -461,12 +492,17 @@ impl<G: Game> Player<G> {
         });
     }
 
-    /// Draws the session where a rewind key left it into both draw lists (no interpolation from the tick before),
-    /// and reports its tick, hash and the end as it stood at that tick.
-    fn show_rewound(&mut self) {
+    /// Draws the state into both draw lists again without a tick, so nothing moves on the way: the touch controls or
+    /// the screen's place changed.
+    fn redraw_in_place(&mut self) {
         let (record, on) = (
             self.progress.progress(),
-            (self.platform, self.screen_view, self.live.service_text()),
+            (
+                self.platform,
+                self.screen_view,
+                self.live.service_text(),
+                self.controls.desk.controls(),
+            ),
         );
         let state = self.live.session().state();
         let tick = self.live.session().tick_index();
@@ -478,7 +514,13 @@ impl<G: Game> Player<G> {
             out.clear();
             draw_3d::<G>(state, record, on, tick, out);
         }
-        self.plans = Plans::new::<G>(state);
+    }
+
+    /// Draws the session where a rewind key left it (no interpolation from the tick before), and reports its tick, hash
+    /// and the end as it stood at that tick.
+    fn show_rewound(&mut self) {
+        self.redraw_in_place();
+        self.plans = Plans::new::<G>(self.live.session().state());
         let (tick, hash) = (self.live.session().tick_index(), self.live.session().hash());
         self.ends.at(tick);
         STATUS.with(|s| {
@@ -544,12 +586,11 @@ impl<G: Game> Player<G> {
     /// The page lost focus or was hidden (`true`), or is back (`false`): E4 rule 12's background.
     fn background(&mut self, away: bool) {
         if away {
-            // A finger held as the pointer lifts when the page is hidden (M-31); touch controls are left as they are.
-            if G::TOUCH.is_pointer()
-                && let Some(touch) = self.touch.as_ref()
-            {
+            // Every finger lifts when the page is hidden (M-31), or a key a touch control holds would stay down.
+            if let Some(touch) = self.touch.as_ref() {
                 touch.cancel();
             }
+            self.controls.leave();
             self.live.backgrounded();
             self.background_since.get_or_insert_with(Instant::now);
         } else if let Some(since) = self.background_since.take() {
@@ -614,12 +655,23 @@ impl<G: Game> Player<G> {
             crate::offer_moment_link(self.moment.link(self.live.session()));
         }
         let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
-        let clear_inputs = self.dev.take_clear_keys() || scrubbing;
-        self.collect_devices(clear_inputs);
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_frame);
+        self.last_frame = now;
+        let wall_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        self.controls.desk.advance(wall_ns);
+        let adjusting = self.controls.desk.holds_off();
+        let suppress = self.dev.take_clear_keys() || scrubbing;
+        let clear_inputs = suppress || adjusting;
+        let touched = self.collect_devices(clear_inputs, adjusting && !suppress);
         self.sync_pointer_lock();
         let mut events = Vec::new();
         self.host.drain(&mut events);
         self.input.ingest(&events);
+        let used = events.iter().rev().find_map(|event| match event {
+            HostEvent::Device(device) => runtime::platform::input_kind(device),
+            _ => None,
+        });
         if clear_inputs {
             self.input.clear_controls();
             // Pads report axes only when they change: re-read them so a stick held through the console counts.
@@ -629,14 +681,25 @@ impl<G: Game> Player<G> {
         }
         let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
         self.place_screen(size);
+        // The touch controls' keys mean the player touched.
+        if let Some(kind) = used.filter(|_| !clear_inputs) {
+            let kind = if touched { InputKind::Touch } else { kind };
+            if kind == InputKind::Controller {
+                self.controls.desk.hide();
+            }
+            self.platform.last_input = kind;
+        }
+        self.ui.host_mut().env.last_input = self.platform.last_input;
         self.ui.ingest(&events, size);
         if clear_inputs {
             self.ui.clear_pointer();
         }
-        let now = Instant::now();
-        let elapsed = now.duration_since(self.last_frame);
-        self.last_frame = now;
-        let wall_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        for problem in self.controls.desk.take_problems() {
+            web_sys::console::warn_1(&format!("touch controls: {problem}").into());
+        }
+        if self.controls.desk.take_changed() {
+            self.redraw_in_place();
+        }
         self.announcer
             .advance(u32::try_from(wall_ns / 1_000_000).unwrap_or(u32::MAX));
         self.caption_buf.advance(wall_ns);
@@ -663,6 +726,8 @@ impl<G: Game> Player<G> {
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
         let scale = G::tick_scale(self.live.session().state()).max(1);
         let ticks = self.rewind.as_ref().map_or(ticks, |r| r.frame_ticks(ticks));
+        // Nothing ticks while the player adjusts the touch controls.
+        let (ticks, frac) = if adjusting { (0, 1.0) } else { (ticks, frac) };
         let mut ran = 0u32;
         for _ in 0..frame_tick_budget(ticks, scale) {
             self.begin_tick();
@@ -730,10 +795,16 @@ impl<G: Game> Player<G> {
             }
             if self.moment.is_playback() {
                 // A recording never writes the player's achievements or scores.
-            } else if let Err(e) = self.progress.after_tick(self.live.session().events()) {
-                web_sys::console::error_1(
-                    &format!("achievements and scores not saved: {e}").into(),
-                );
+            } else {
+                let events = self.live.session().events();
+                if events.iter().any(|e| e.kind == ADJUST_TOUCH) {
+                    self.controls.desk.request();
+                }
+                if let Err(e) = self.progress.after_tick(events) {
+                    web_sys::console::error_1(
+                        &format!("achievements and scores not saved: {e}").into(),
+                    );
+                }
             }
             self.toasts
                 .push_unlocked::<G>(self.progress.take_unlocked());
@@ -776,7 +847,13 @@ impl<G: Game> Player<G> {
             let draw_tok = self.dev.recorder.enter("draw");
             let state = self.live.session().state();
             let record = self.progress.progress();
-            let on = (self.platform, self.screen_view, self.live.service_text());
+            let touch = self.controls.desk.controls();
+            let on = (
+                self.platform,
+                self.screen_view,
+                self.live.service_text(),
+                touch,
+            );
             let tick = self.live.session().tick_index();
             self.curr.with_profiler(&mut self.dev.recorder, |out| {
                 draw::<G>(state, record, on, tick, out)
@@ -800,6 +877,9 @@ impl<G: Game> Player<G> {
             if self.live.session().tick_index() == self.checkpoint {
                 let hash = self.live.session().hash().to_hex();
                 STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
+            }
+            if self.controls.desk.is_adjusting() {
+                break;
             }
             if scale > 1 && G::tick_scale(self.live.session().state()) <= 1 {
                 break;
@@ -849,12 +929,17 @@ impl<G: Game> Player<G> {
             let shown = self.dev.is_drawn()
                 || self.toasts.is_shown()
                 || !captions.is_empty()
+                || self.controls.desk.is_shown()
                 || rewind_shows;
             let curr = if shown || self.ui.shows() {
                 runtime::overlay::copy_frame(&self.curr, &mut self.overlay);
                 for warning in self.ui.draw::<G>(state, &mut self.overlay) {
                     web_sys::console::warn_1(&format!("ui: {warning:?}").into());
                 }
+                let strings = self.ui.strings();
+                let word = |key: &str| strings.optional(key, &Default::default());
+                self.controls.desk.draw(&word, &mut self.overlay);
+                drop(strings);
                 let items = self.curr.items().len();
                 let stats = self.meter.stats(tick, self.live.session().hash(), items);
                 self.dev
@@ -1153,6 +1238,13 @@ impl<G: Game> ApplicationHandler for Player<G> {
                         PhysicalKey::Code(c) => key(c),
                         _ => None,
                     };
+                    if down
+                        && code == Some(runtime::input::KeyCode::Escape)
+                        && self.controls.desk.is_adjusting()
+                    {
+                        self.controls.desk.finish();
+                        return;
+                    }
                     if self.dev.handle_key(
                         code,
                         down,
@@ -1347,7 +1439,10 @@ fn run_with<G: Game + 'static>(
     let progress = web_progress::<G>();
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
     let (mut prev_3d, mut curr_3d) = (DrawList3d::new(), DrawList3d::new());
-    let on = (Platform::default(), None, live.service_text());
+    let layouts = PageTouchLayout::new(LocalStorage, G::NAME);
+    let controls = WebTouchControls::for_game::<G>(!moment.is_playback(), Some(Box::new(layouts)));
+    let (service_text, spots) = (live.service_text(), controls.desk.controls());
+    let on = (Platform::default(), None, service_text, spots);
     let tick = session.tick_index();
     draw::<G>(session.state(), progress.progress(), on, tick, &mut prev);
     draw::<G>(session.state(), progress.progress(), on, tick, &mut curr);
@@ -1435,6 +1530,7 @@ fn run_with<G: Game + 'static>(
         host: WebInput::new(),
         gamepads: WebGamepads::new().ok(),
         touch,
+        controls,
         motion: MotionSampler::default(),
         motion_sensor,
         _text: text,
@@ -1497,18 +1593,19 @@ fn web_driver<G: Game>() -> Option<LaunchDriver<WebProfile<LocalStorage>, Browse
 }
 
 /// What a picture needs from the page: the platform, the visible part of the game's screen, and what the game's
-/// services know.
+/// services know, and where the touch controls are.
 type OnPage<'a> = (
     Platform,
     Option<game::ScreenView>,
     Option<&'a dyn game::signal::ServiceText>,
+    Option<TouchControls>,
 );
 
 /// Draws `state` as the browser shows it: with no safe view, the device's saved `record`, and what [`OnPage`] holds.
 fn draw<G: Game>(
     state: &G::State,
     record: &dyn Record,
-    (platform, screen, services): OnPage,
+    (platform, screen, services, touch): OnPage,
     tick: u32,
     out: &mut DrawList,
 ) {
@@ -1518,6 +1615,7 @@ fn draw<G: Game>(
         screen,
         services,
         tick,
+        touch,
         ..DrawCtx::plain()
     };
     G::draw_with(state, &ctx, out);
@@ -1526,7 +1624,7 @@ fn draw<G: Game>(
 fn draw_3d<G: Game>(
     state: &G::State,
     record: &dyn Record,
-    (platform, screen, services): OnPage,
+    (platform, screen, services, touch): OnPage,
     tick: u32,
     out: &mut DrawList3d,
 ) {
@@ -1536,6 +1634,7 @@ fn draw_3d<G: Game>(
         screen,
         services,
         tick,
+        touch,
         ..DrawCtx::plain()
     };
     G::draw_3d_with(state, &ctx, out);

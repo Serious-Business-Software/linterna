@@ -72,6 +72,8 @@ mod teatime_web;
 mod touch_capture;
 #[path = "../touch_controls_web.rs"]
 mod touch_controls_web;
+#[path = "../touch_last_input_web.rs"]
+mod touch_last_input_web;
 #[path = "../touch_pinch_web.rs"]
 mod touch_pinch_web;
 #[path = "../touch_pointer_web.rs"]

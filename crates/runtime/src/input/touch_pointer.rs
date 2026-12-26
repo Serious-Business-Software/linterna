@@ -101,6 +101,11 @@ impl TouchPointer {
         self.finger.is_some()
     }
 
+    /// Whether something a finger did has not been reported yet.
+    pub fn is_waiting(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
     /// A finger touched, moved or lifted at `px` window pixels.
     pub fn contact(&mut self, id: ContactId, phase: TouchPhase, px: [f32; 2]) {
         if self.pinching && self.pinch_contact(id, phase, px) {

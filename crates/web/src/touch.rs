@@ -154,6 +154,11 @@ impl TouchQueue {
         self.touched = false;
     }
 
+    /// The next [`TouchQueue::drain`] holds something a finger did: since the last one, or a release that had to wait.
+    pub fn touched(&self) -> bool {
+        self.touched || self.pointer.as_ref().is_some_and(TouchPointer::is_waiting)
+    }
+
     pub fn is_live(&self, id: ContactId) -> bool {
         self.capture.is_live(id)
     }

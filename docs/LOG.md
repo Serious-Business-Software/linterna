@@ -15153,3 +15153,14 @@ First failing test: `crates/web/tests/touch_controls_web.rs` (it does not compil
 Results: `cargo test -p web --test web_tests touch_controls` passed 7 tests, all new. Clippy is clean on `ui`, `runtime` and `web`.
 
 Gate flags: none.
+
+### [TC-11] Touch controls in the browser
+Plan: the browser player uses `WebTouchControls`: `Controls` draws its stick and buttons, and `DualControls` and `Pinball` press their keys, as in the apps. The controls show from the first frame on a phone, hide when a gamepad is used, and can be adjusted, with the layout kept in `localStorage`. Hiding the page lifts every finger. `Platform::touch` and `Platform::last_input` are filled in. The canvas takes `touch-action: none` in every mode. The state is drawn again without a tick when the controls move or the screen gets another place. `TouchMode::Fingers` keeps its own path: no finger goes to the controls, and a paused page lets go of them as before. While the adjusting screen is open and in the frame after it closes, the motion sensor's turning is dropped. A tap whose release waits for the next frame still counts as touch. The docs no longer say that these modes press nothing in a browser.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/touch_last_input_web.rs` (it does not compile on the parent, E0599: `TouchQueue` has no `touched`). The player itself is wasm only, so it was tried in a browser.
+
+Results: `cargo test -p web` passed with 2 new tests, and `cargo test -p ui` passed. In a desktop browser at 812 by 420, with simulated touches and three games built for the test in the three modes, every control pressed its key, holding Start or Pause opened the adjusting screen, no tick ran while it was open, and Done and Escape closed it. A moved, resized and swapped layout worked after a reload, the controls showed from the first frame when the page was told it is on a phone, and losing focus released a held key. With made-up motion events, a lift on the Action button asked for permission and landing on it did not, and the first tick after Done had one or two frames of turning, not the seconds before it. In a `Fingers` game five fingers arrived, and one held where Start would be opened nothing. It was not tried on a phone.
+
+Gate flags: none.

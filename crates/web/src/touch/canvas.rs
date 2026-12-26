@@ -51,8 +51,8 @@ pub struct CanvasTouch {
 
 impl CanvasTouch {
     /// Attaches one touch path to `canvas`, with no compatibility mouse fallback. In a pointer `mode`
-    /// ([`TouchMode::is_pointer`]) the first finger drives the pointer instead, and the canvas takes `touch-action: none`
-    /// so fast taps and drags never zoom or scroll the page.
+    /// ([`TouchMode::is_pointer`]) the first finger drives the pointer instead. The canvas takes `touch-action: none`, so
+    /// fast taps and drags never zoom or scroll the page, and a finger held on a touch control selects nothing.
     pub fn attach(canvas: &HtmlCanvasElement, mode: TouchMode) -> Result<Self, JsValue> {
         let queue = match mode {
             TouchMode::Pointer => TouchQueue::pointer(metrics(canvas)),
@@ -60,8 +60,13 @@ impl CanvasTouch {
             TouchMode::Fingers => TouchQueue::with_fingers(metrics(canvas)),
             _ => TouchQueue::new(metrics(canvas)),
         };
-        if mode.is_pointer() {
-            canvas.style().set_property("touch-action", "none")?;
+        for (name, value) in [
+            ("touch-action", "none"),
+            ("user-select", "none"),
+            ("-webkit-user-select", "none"),
+            ("-webkit-touch-callout", "none"),
+        ] {
+            canvas.style().set_property(name, value)?;
         }
         let queue = Rc::new(RefCell::new(queue));
         let target: EventTarget = canvas.clone().into();
@@ -113,6 +118,11 @@ impl CanvasTouch {
     /// The fingers for the tick `ui` has just had.
     pub fn fingers(&self, ui: &RunnerUi) -> [Option<Finger>; 5] {
         self.queue.borrow_mut().fingers(ui)
+    }
+
+    /// See [`TouchQueue::touched`].
+    pub fn touched(&self) -> bool {
+        self.queue.borrow().touched()
     }
 
     /// Cancels every live contact, for example when the page is hidden.

@@ -28,4 +28,4 @@ Limits at this version: the title and pause menus of `Shell` (see [A title scree
 
 `samples::portrait` is a complete example: a title menu, a round with a pause button in the top corner, and a settings dialog, with goldens on three devices in `crates/samples/tests/portrait_ui_matches_goldens.rs`. Play it with `cargo run -p samples --bin portrait`.
 
-The same screen and orientation settings apply on Android (see [Linterna on Android](../platforms/android.md), a preview). In the browser, the player places a portrait screen inside the page's safe area on a phone, but a game in `Controls`, `DualControls` or `Pinball` touch mode has no on-screen controls there (see [Run in the browser](../platforms/web.md)).
+The same screen and orientation settings apply on Android (see [Linterna on Android](../platforms/android.md), a preview). In the browser, the player places a portrait screen inside the page's safe area on a phone, and every touch mode works there (see [Run in the browser](../platforms/web.md)).
