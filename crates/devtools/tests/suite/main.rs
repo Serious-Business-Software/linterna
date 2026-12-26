@@ -78,3 +78,5 @@ mod video_web_build;
 mod models3d_opt;
 #[path = "../models3d_l3d2_cook.rs"]
 mod models3d_l3d2_cook;
+#[path = "../tex_encode_bcn.rs"]
+mod tex_encode_bcn;

@@ -26,5 +26,6 @@ pub mod scan_private;
 pub mod skel_assets;
 pub mod skel_import;
 pub mod storekit;
+pub mod tex_encode;
 pub mod video_assets;
 pub mod web;

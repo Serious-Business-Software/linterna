@@ -1201,6 +1201,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "png",
  "proptest",
+ "rayon",
  "serde",
  "serde_json",
  "skel",
