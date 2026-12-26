@@ -15763,3 +15763,14 @@ First failing test: `crates/linterna/tests/play_social.rs`, `crates/runtime/test
 Results: the `web` suite (187 tests) and `runtime` passed; in `linterna` the `play_` and `social` tests passed; clippy is clean on all four crates; `linterna` checks with no features, `social` alone, `window` alone and both; `web` checks for wasm32.
 
 Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/runtime/Cargo.toml --allow-protected-edits crates/web/Cargo.toml` (a new path dependency in each, and the `social` feature).
+
+### [GS-14] The Apple bridge finds Game Center
+Plan: `apple_services` finds a class of the `LinternaServices` framework by name, so the App Store and Game Center each have their own, and a framework with only one of them gives only that service. `game_center()` is the second one, and `linterna::social::on_device` uses it. Each service is a feature of the crate, so a build with one does not compile the other's bridge.
+
+Hypothesis: none.
+
+First failing test: `crates/apple_services/tests/no_game_center.rs` (does not compile on the parent: no `game_center`).
+
+Results: both tests of the crate passed; clippy is clean on it and on `linterna`; `linterna` checks with no features, `window`, `window,store` and `window,social`. Loading the class from a real framework is checked with the Swift file in the next step.
+
+Gate flags: `--allow-protected-edits crates/apple_services/Cargo.toml --allow-protected-edits crates/linterna/Cargo.toml` (the two features, and new path dependencies on `services` and `social`).

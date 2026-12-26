@@ -260,9 +260,13 @@ pub mod social {
         row_score,
     };
 
-    /// The platform of the device `G` runs on: the pretend one in a debug build on a desktop, and otherwise none.
+    /// The platform of the device `G` runs on: Game Center in an app built with it, the pretend one in a debug build on
+    /// a desktop, and otherwise none.
     #[cfg(all(feature = "window", feature = "social"))]
     pub fn on_device<G: game::Game>() -> Box<dyn SocialBackend> {
+        if let Some(game_center) = apple_services::game_center() {
+            return Box::new(game_center);
+        }
         if cfg!(any(target_os = "ios", target_os = "android")) {
             return Box::new(NoSocial);
         }

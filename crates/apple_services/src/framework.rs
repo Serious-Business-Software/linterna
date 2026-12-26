@@ -3,25 +3,28 @@ use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{NSBundle, NSString};
+use services::Link;
 use std::collections::VecDeque;
+use std::ffi::CStr;
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex, PoisonError};
-use store::bridge::Link;
 
-/// The loaded `LinternaServices` object and the messages it has sent. The class is declared in the generated Swift
+/// An object of one of the framework's classes and the messages it has sent. Each class is declared in a generated Swift
 /// file: `start:` takes the block it calls with each message, on any thread, and `send:` takes one message.
 pub(super) struct Framework {
+    name: &'static str,
     services: Retained<AnyObject>,
     inbox: Arc<Mutex<VecDeque<String>>>,
 }
 
-// SAFETY: the only thing done with `services` is sending `send:`, and the Swift class is `final` and `Sendable`, which
-// the Swift compiler checks, so it may be messaged from whichever thread owns this.
+// SAFETY: the only thing done with `services` is sending `send:`, and each Swift class is `final` and `Sendable`,
+// which the Swift compiler checks, so it may be messaged from whichever thread owns this.
 unsafe impl Send for Framework {}
 
 impl Framework {
-    /// Loads the framework from the app's `Frameworks` folder and starts it, or returns `None` without one.
-    pub(super) fn load() -> Option<Framework> {
+    /// Loads the framework from the app's `Frameworks` folder, once however many classes are asked for, and starts its
+    /// `class`. `None` without the framework or the class.
+    pub(super) fn load(class: &CStr, name: &'static str) -> Option<Framework> {
         let folder = NSBundle::mainBundle().privateFrameworksPath()?;
         let path = NSString::from_str(&format!("{folder}/LinternaServices.framework"));
         let bundle = NSBundle::bundleWithPath(&path)?;
@@ -29,7 +32,7 @@ impl Framework {
         if !unsafe { bundle.load() } {
             return None;
         }
-        let class = AnyClass::get(c"LinternaServices")?;
+        let class = AnyClass::get(class)?;
         let inbox = Arc::new(Mutex::new(VecDeque::new()));
         let heard = Arc::clone(&inbox);
         let reply = RcBlock::new(move |message: NonNull<NSString>| {
@@ -45,13 +48,17 @@ impl Framework {
             let _: () = msg_send![&*services, start: &*reply];
             services
         };
-        Some(Framework { services, inbox })
+        Some(Framework {
+            name,
+            services,
+            inbox,
+        })
     }
 }
 
 impl Link for Framework {
     fn name(&self) -> &'static str {
-        "app-store"
+        self.name
     }
 
     fn send(&mut self, message: String) {
