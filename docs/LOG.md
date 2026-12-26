@@ -15433,3 +15433,14 @@ First failing test: `crates/runtime/tests/speed_test_headless.rs` (it does not c
 Results: `cargo test -p runtime --test speed_test_headless` passed: both sections of a small game are timed and its hash is the one it has without the test. `linterna` with `d3` passes clippy for `aarch64-apple-ios` and `aarch64-linux-android`, and `web` type-checks for wasm.
 
 Gate flags: none.
+
+### [PS-5] The phone speed test
+Plan: a new package, `phone_speed`, that `cargo xtask ios` and `cargo xtask android` make into an app. It plays nine 3D sections by itself in 2 minutes and 20 seconds: a small scene, a courtyard like a 3D phone game's, the same without shadows, without glow and smoothing, at 75% and 50% of the pixels, with seven lamps, a crowd, and a minute of the courtyard. `docs/speed-test.md` says how to run it and read it back.
+
+Hypothesis: none.
+
+First failing test: `crates/phone_speed/tests/sections.rs` (the package does not exist on the parent).
+
+Results: `cargo test -p phone_speed` passed 3 tests. Offscreen on an Apple M4 Pro at 2622 by 1206 pixels, optimized, two runs with other builds going on gave the same GPU medians within 0.06 ms: small 0.54 ms, courtyard 0.77, no shadows 0.74, no glow 0.50, size 75% 0.51, size 50% 0.38, seven lamps 1.05, crowd 0.95 and 1.01, one minute 0.77. These are a Mac's numbers and say nothing about a phone's speed.
+
+Gate flags: `--allow-new-member phone_speed`.

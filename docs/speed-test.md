@@ -31,3 +31,30 @@ The numbers are in three places: on the screen while it runs, with every section
 ## Without a window
 
 With `LINTERNA_SPEED_TEST` set to a file, the same binary opens no window. It draws every section offscreen at 2622 by 1206 pixels (an iPhone 17 Pro held sideways) as fast as the computer can and writes the report there. Use it to compare scenes and settings with each other. The numbers are the computer's, never a phone's.
+
+## The phone speed test
+
+`crates/phone_speed` is the engine's own speed test: a walled court with stone blocks, props and running figures under one sun, in nine sections that take 2 minutes and 20 seconds together.
+
+| Section | What it draws |
+|---|---|
+| small | 12 blocks, 2 props, 1 figure, the sun with shadows |
+| courtyard | 60 blocks, 12 props, 6 figures, the sun with shadows and 3 lamps: about what a 3D phone game draws |
+| no shadows | the courtyard with nothing casting a shadow |
+| no glow | the courtyard without tone mapping, glow or edge smoothing |
+| size 75%, size 50% | the courtyard drawn at a share of an iPhone 17 Pro's pixels along each side, then enlarged |
+| seven lamps | the courtyard with 7 lamps, the most lights a frame can have |
+| crowd | 600 blocks and 24 figures |
+| one minute | the courtyard for a minute, to see whether the phone gets warm |
+
+```sh
+cargo run --release -p phone_speed                                              # in a window
+LINTERNA_SPEED_TEST=target/speed.json cargo run --release -p phone_speed        # offscreen
+cargo xtask ios phone_speed --xcode --out target/phone-speed-xcode              # an Xcode project, for an iPhone
+```
+
+Run the optimized build on a phone: a debug build measures the compiler. Start with the phone cool, off its charger, and with Low Power Mode off, unless that is what you are measuring. Read the report back from an iPhone with:
+
+```sh
+xcrun devicectl device copy from --device <name or id> --domain-type appDataContainer --domain-identifier dev.seriousbusiness.PhoneSpeed --source "Library/Application Support/phone_speed/speed.json" --destination speed.json
+```

@@ -1,0 +1,27 @@
+[package]
+name = "phone_speed"
+description = "Measures how fast a phone draws 3D: nine scenes that play by themselves and a report of what each cost."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["window"]
+# Opens a window with `cargo run`. Without it the crate is simulation only, as tests and agents use it.
+window = ["linterna/window"]
+
+# The app `cargo xtask ios phone_speed` and `cargo xtask android phone_speed` make.
+[package.metadata.linterna]
+orientation = "landscape"
+
+[dependencies]
+linterna = { path = "../linterna", default-features = false, features = ["d3", "skel3d"] }
+serde = { version = "1", features = ["derive"] }
+schemars = "1"
+serde_json = "1"
+anyhow = "1"
