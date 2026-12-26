@@ -3,6 +3,7 @@
 use crate::xcode::{Project, STORE, Tools};
 use anyhow::Result;
 use builders::{Artifact, Builder, GameInfo, Need, Release};
+use devtools::models3d_pack::{L3d2Profile, model_stage_root, stage_models_for_profile};
 use devtools::{ios::IosTarget, ios_xcode};
 use std::path::Path;
 
@@ -46,6 +47,14 @@ impl Builder for Ios {
     }
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
-        Ok(vec![self.tools.build(&project(game), release, out)?])
+        let stage_root = model_stage_root(&game.root, &game.package, L3d2Profile::MobileEtc2);
+        let model_stage =
+            stage_models_for_profile(&game.dir, &stage_root, L3d2Profile::MobileEtc2)?;
+        Ok(vec![self.tools.build(
+            &project(game),
+            release,
+            out,
+            model_stage.as_deref(),
+        )?])
     }
 }

@@ -3,6 +3,7 @@
 use crate::sysroot;
 use anyhow::{Context, Result, bail, ensure};
 use builders::{GameInfo, Need, tools as btools};
+use devtools::models3d_pack::{MODEL_STAGE_ENV, model_stage_rustflags};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -63,6 +64,7 @@ impl Tools {
         target: &str,
         glibc: &str,
         zig: bool,
+        model_stage: Option<&Path>,
     ) -> Result<PathBuf> {
         let mut cmd = Command::new(&self.cargo);
         cmd.current_dir(&game.root);
@@ -85,6 +87,15 @@ impl Tools {
         } else {
             ("build", target.to_string())
         };
+        if let Some(stage_dir) = model_stage {
+            let upper = target.to_ascii_uppercase().replace('-', "_");
+            let rf_key = format!("CARGO_TARGET_{upper}_RUSTFLAGS");
+            let existing = std::env::var(&rf_key)
+                .ok()
+                .or_else(|| std::env::var("RUSTFLAGS").ok());
+            cmd.env(MODEL_STAGE_ENV, stage_dir)
+                .env(&rf_key, model_stage_rustflags(existing.as_deref()));
+        }
         let pkg = &game.package;
         let out = cmd
             .args([sub, "--locked", "--release", "-p", pkg, "--bin", pkg])

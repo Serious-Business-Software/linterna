@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 use builders::{Artifact, GameInfo, Need, Release, Signing, tools};
+use devtools::models3d_pack::{MODEL_STAGE_ENV, model_stage_rustflags};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -74,10 +75,22 @@ fn runs(program: &Path, argument: &str) -> bool {
 }
 
 fn run(program: &Path, dir: &Path, args: &[&OsStr]) -> Result<()> {
+    run_with_env(program, dir, args, &[])
+}
+
+fn run_with_env(
+    program: &Path,
+    dir: &Path,
+    args: &[&OsStr],
+    envs: &[(&str, &OsStr)],
+) -> Result<()> {
     let name = program.display();
-    let status = Command::new(program)
-        .current_dir(dir)
-        .args(args)
+    let mut cmd = Command::new(program);
+    cmd.current_dir(dir).args(args);
+    for &(k, v) in envs {
+        cmd.env(k, v);
+    }
+    let status = cmd
         .status()
         .with_context(|| format!("could not start {name}"))?;
     ensure!(status.success(), "{name} failed ({status})");
@@ -143,6 +156,7 @@ impl Tools {
         project: &Project,
         release: &Release,
         out: &Path,
+        model_stage: Option<&Path>,
     ) -> Result<Artifact> {
         let label = format!("{}-{}-{}", project.name, release.version, release.build);
         let work = out.join("work");
@@ -161,7 +175,22 @@ impl Tools {
             "CODE_SIGNING_ALLOWED=NO"
         }));
         args.push("archive".as_ref());
-        run(&self.xcodebuild, &project.dir, &args)?;
+        match model_stage {
+            Some(stage_dir) => {
+                let existing = std::env::var("RUSTFLAGS").ok();
+                let rustflags = model_stage_rustflags(existing.as_deref());
+                run_with_env(
+                    &self.xcodebuild,
+                    &project.dir,
+                    &args,
+                    &[
+                        (MODEL_STAGE_ENV, stage_dir.as_os_str()),
+                        ("RUSTFLAGS", OsStr::new(&rustflags)),
+                    ],
+                )?;
+            }
+            None => run(&self.xcodebuild, &project.dir, &args)?,
+        }
         let artifact = if release.signed {
             let made = self.export(project, &archive, &work)?;
             // An app is a folder, so a direct download travels as a zip.

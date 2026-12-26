@@ -9,6 +9,7 @@ pub use tools::Tools;
 use crate::archive::{ZipEntry, write_zip};
 use anyhow::{Context, Result, bail, ensure};
 use builders::{Artifact, Builder, GameInfo, Need, Release, Signing};
+use devtools::models3d_pack::{L3d2Profile, model_stage_root, stage_models_for_profile};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -105,8 +106,15 @@ impl Builder for Windows {
         let ((targets, console, static_crt), videos) = (parse_config(game)?, load_videos(game)?);
         let (ver, bld, name) = (&release.version, release.build, game.name());
         let mut artifacts = Vec::with_capacity(targets.len());
+        let stage_root = model_stage_root(&game.root, &game.package, L3d2Profile::DesktopBc);
+        let model_stage = stage_models_for_profile(&game.dir, &stage_root, L3d2Profile::DesktopBc)?;
         for (target, arch) in targets {
-            let exe = self.tools.build_exe(game, target, (console, static_crt))?;
+            let exe = self.tools.build_exe(
+                game,
+                target,
+                (console, static_crt),
+                model_stage.as_deref(),
+            )?;
             let exe_bytes = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
             let stem = format!("{name}-{ver}-{bld}-windows-{arch}");
             let meta = serde_json::json!({"version": ver, "build": bld, "target": target});
