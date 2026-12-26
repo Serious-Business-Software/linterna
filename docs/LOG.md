@@ -16309,3 +16309,14 @@ First failing test: `crates/render_mono/tests/the_default_font_needs_no_unpackin
 Results: it passes. `text_in_black_and_white.rs` measured the memory of the default font, which is now 0, and measures the same letters as a game's own font instead. `fonts_committed.rs` counted two files for a font, now three.
 
 Gate flags: `--allow-protected-edits crates/render_mono/tests/text_in_black_and_white.rs xtask/tests/fonts_committed.rs`.
+
+### [PD-39] A PNG is unpacked when there is time
+Plan: `render_mono`'s PNG reader becomes a value that gives one row at a time and keeps its place, where it was a function that called back for each row until the end. The next step reads a page a little with each picture. Nothing else changes.
+
+Hypothesis: none.
+
+First failing test: none, a refactor. `images_are_read_small.rs`, `text_in_black_and_white.rs` and the pictures of every game read through it.
+
+Results: they pass as they are.
+
+Gate flags: `--refactor "the PNG reader keeps its place between rows; its pixels are unchanged, which the existing render_mono tests check"`.
