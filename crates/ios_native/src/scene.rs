@@ -5,9 +5,9 @@
 
 use objc2::encode::{Encode, Encoding};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, AnyProtocol, Bool, NSObject};
+use objc2::runtime::{AnyClass, AnyObject, AnyProtocol, Bool, Imp, NSObject, Sel};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -36,6 +36,8 @@ thread_local! {
     static WINDOW: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
     /// The game's `UIView`, whose `safeAreaInsets` always match the active landscape/portrait orientation.
     static VIEW: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    /// What the game's view controller answers to `prefersInterfaceOrientationLocked`.
+    static HOLD: Cell<bool> = const { Cell::new(false) };
 }
 
 define_class!(
@@ -121,6 +123,50 @@ pub fn interface_orientation() -> Option<isize> {
         responds
             .as_bool()
             .then(|| msg_send![&*scene, interfaceOrientation])
+    }
+}
+
+/// `-[UIViewController prefersInterfaceOrientationLocked]` of the game's view controller.
+extern "C-unwind" fn prefers_hold(_controller: *mut AnyObject, _cmd: Sel) -> Bool {
+    Bool::new(HOLD.get())
+}
+
+/// Asks UIKit to keep the screen turned as it is, or to let it turn again (iOS 26 and later). It is a wish: UIKit
+/// holds the screen only while the game has all of it to itself. Cheap to call each frame, and nothing before the
+/// window is made.
+pub fn hold_orientation(on: bool) {
+    if HOLD.get() == on || MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Some(window) = WINDOW.with(|w| w.borrow().clone()) else {
+        return;
+    };
+    // SAFETY: `window` is a live `UIWindow` used on the main thread, and `rootViewController` is its getter. The
+    // controller is asked first whether it has the setter, which came with iOS 26: an unrecognised selector would
+    // raise an Objective-C exception and abort the app. The method is added to winit's own class, which only inherits
+    // it, and the function has its signature: no arguments and a `BOOL` ("B@:"). Adding it again does nothing.
+    unsafe {
+        let controller: Option<Retained<AnyObject>> = msg_send![&*window, rootViewController];
+        let Some(controller) = controller else {
+            return;
+        };
+        HOLD.set(on);
+        let update = objc2::sel!(setNeedsUpdateOfPrefersInterfaceOrientationLocked);
+        let responds: Bool = msg_send![&*controller, respondsToSelector: update];
+        if !responds.as_bool() {
+            return;
+        }
+        let answer: extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool = prefers_hold;
+        objc2::ffi::class_addMethod(
+            std::ptr::from_ref(controller.class()).cast_mut(),
+            objc2::sel!(prefersInterfaceOrientationLocked),
+            std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool, Imp>(answer),
+            c"B@:".as_ptr(),
+        );
+        let _: () = msg_send![
+            &*controller,
+            setNeedsUpdateOfPrefersInterfaceOrientationLocked
+        ];
     }
 }
 

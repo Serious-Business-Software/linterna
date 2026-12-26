@@ -15381,3 +15381,14 @@ First failing test: `crates/runtime/tests/widgets_safe_area.rs` (it does not com
 Results: `cargo test` passed for ui, runtime, web, samples, agent, linterna and teatime (1,485 tests, 3 of them new), and clippy is clean. On the iOS 27.1 iPhone Duo simulator the buttons and scores of `samples` and the dialog of `teatime` were clear of the strip, at either end of the phone, went back to the whole width when it was opened, and a tap landed on the button drawn there. An ordinary iPhone was looked at in a capture only.
 
 Gate flags: none.
+
+### [RD-13] An iPad is asked not to turn under a game that tilts
+Plan: since RD-5 an iPad game may be resized, and Apple's documentation says UIKit then does not ask which orientations it supports, so tilting an iPad could turn the game in play. `ios_native::scene::hold_orientation` answers `prefersInterfaceOrientationLocked` for the game's view controller: winit's class does not have the method, so it is added to that class at run time, and UIKit is told of each change. The runner asks for it on an iPad, for a game with `Game::MOTION` that is not a replay, once the screen is the way up the game is played (`runtime::window::holds_turn`), so a landscape game opened on an upright iPad can still be turned. It is a wish that UIKit may refuse and drops when the game no longer has the whole screen, and there is no such request before iPadOS 26. An iPhone is left as it was.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/window_hold.rs` (it does not compile on the parent, E0432: there is no `runtime::window::holds_turn`).
+
+Results: `cargo test -p runtime` passed with 1 new test, and clippy is clean for iOS. No iPad simulator was available and nothing ran on an iPad. With the check for an iPad taken out for one run, `samples` on the iOS 27.1 iPhone Duo simulator made the request and UIKit reported the scene's orientation as locked. That it then holds the screen through a turn was not shown: the app did not turn in the same poses without the request either.
+
+Gate flags: none.

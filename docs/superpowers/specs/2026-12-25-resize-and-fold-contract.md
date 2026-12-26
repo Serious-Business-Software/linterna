@@ -4,7 +4,7 @@
 
 A Linterna game's picture and controls must stay right when its window changes size while the game runs: an iPhone Duo that folds or unfolds, an iPad window that is dragged, an Android app put in split screen, a phone's browser that turns. A game made before this contract keeps working with no change, and a game that wants the extra room, or wants to keep things off the fold, can.
 
-It covers iPhone, iPad, Android, the browser and desktop windows. Queued, each with a place to go here: the fold on Android (Jetpack WindowManager) and in the browser (viewport segments), a second virtual screen for a second window shape, dialogs of the UI toolkit that move off the fold, the hinge's angle, using both of the Duo's displays at once, and a lock against turning for games that tilt.
+It covers iPhone, iPad, Android, the browser and desktop windows. Queued, each with a place to go here: the fold on Android (Jetpack WindowManager) and in the browser (viewport segments), a second virtual screen for a second window shape, dialogs of the UI toolkit that move off the fold, the hinge's angle, using both of the Duo's displays at once, and a lock against turning for games that tilt on anything but an iPad.
 
 ## What is true today
 
@@ -71,7 +71,7 @@ It covers iPhone, iPad, Android, the browser and desktop windows. Queued, each w
 
 ### iPad windows, Android split screen, the browser, desktop
 
-- The generated project no longer has `UIRequiresFullScreen`. On iPad it lists all four orientations, because Apple has required them of an app that can share the screen, and UIKit then does not ask the runner which orientations the game supports (`supportedInterfaceOrientations` in Apple's documentation), so `Game::ORIENTATION` does nothing on an iPad and the game turns with it. On iPhone it lists the game's own. The two fixture tests that hold the old lists change with it.
+- The generated project no longer has `UIRequiresFullScreen`. On iPad it lists all four orientations, because Apple has required them of an app that can share the screen, and UIKit then does not ask the runner which orientations the game supports (`supportedInterfaceOrientations` in Apple's documentation), so `Game::ORIENTATION` does nothing on an iPad and the game turns with it. For a game with `Game::MOTION`, which would turn in play, the runner overrides `prefersInterfaceOrientationLocked` (iPadOS 26) once the screen is the way up the game is played, so one that starts the wrong way up can still be turned. UIKit may refuse, and drops the lock when the game no longer has the whole screen. On iPhone it lists the game's own. The two fixture tests that hold the old lists change with it.
 - A project made earlier keeps the key until it is generated again. It works as Apple treats the key.
 - Android's project is resizable and keeps its activity over a size change already. It needs only the caption bar inset.
 - The browser follows the same rules, and reads the insets again when the screen's orientation changes as well as on a resize.
@@ -148,6 +148,7 @@ Each is one gated commit of at most 300 changed source lines, with a test that f
 | RD-10 | The `phone` sample shows the window, the safe part and the fold; the documentation |
 | RD-11 | The stick and Action keep clear of the camera strip; what the simulator showed |
 | RD-12 | Widgets at `Place::safe` keep clear of what the device covers |
+| RD-13 | An iPad is asked not to turn under a game that tilts |
 
 RD-3 only wires a runner that needs a window, so it declares that no test can fail before it.
 

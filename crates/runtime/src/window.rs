@@ -2,7 +2,8 @@
 //! contract). Plain code: the phone and desktop runner and the browser player tell it the window once a frame and do
 //! what the answer says.
 
-use game::platform::SafeArea;
+use crate::input::ScreenTurn;
+use game::platform::{Orientation, SafeArea};
 use game::{ScreenSetup, WindowView};
 
 /// What a host does after [`WindowPlace::update`].
@@ -16,6 +17,14 @@ pub enum WindowChange {
     /// A pixel means another spot of the game's screen: as [`WindowChange::Redraw`], and let go of every finger and
     /// drop turning that no tick has had.
     Moved,
+}
+
+/// Whether an iPad should be asked not to turn its screen: for a game that is played by tilting, once the screen is
+/// the way up the game is played. An iPad does not follow `Game::ORIENTATION`, and held too early it would stay the
+/// wrong way up.
+pub fn holds_turn(tilts: bool, played: Orientation, turn: Option<ScreenTurn>) -> bool {
+    let upright = matches!(turn, Some(ScreenTurn::None | ScreenTurn::Half));
+    tilts && turn.is_some() && upright == (played == Orientation::Portrait)
 }
 
 /// The window as its host last placed the game's screen in it.

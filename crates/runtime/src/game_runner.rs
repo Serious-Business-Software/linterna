@@ -1400,6 +1400,8 @@ impl<G: Game> GameRunner<G> {
     /// contract, rule 4). The composer, every pointer mapper and the UI get the game's screen as it is placed (E5), the
     /// fingers let go if it moved under them, and the state is drawn again without a tick. Call it before input is read.
     fn follow_window(&mut self) {
+        #[cfg(target_os = "ios")]
+        self.hold_turn();
         self.read_insets();
         let fold = self.read_fold();
         let Some(g) = self.gfx.as_mut() else {
@@ -1432,6 +1434,17 @@ impl<G: Game> GameRunner<G> {
             self.apple_motion.restart();
         }
         self.redraw_in_place();
+    }
+
+    /// Asks an iPad to keep the screen still while a game with `Game::MOTION` is played.
+    #[cfg(target_os = "ios")]
+    fn hold_turn(&self) {
+        use ios_native::scene;
+        if G::MOTION && self.replay.is_none() && !scene::is_phone() {
+            let turn = scene::interface_orientation();
+            let turn = turn.and_then(input::ScreenTurn::from_interface_orientation);
+            scene::hold_orientation(crate::window::holds_turn(true, G::ORIENTATION, turn));
+        }
     }
 
     /// Where the screen folds, in drawable pixels, and whether it is bent (iOS 27.1 and later); none elsewhere.
