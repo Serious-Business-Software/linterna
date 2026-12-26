@@ -43,6 +43,16 @@ pub fn input_report(kind: &str, data: Option<String>, value: &str) -> Option<Fie
     }
 }
 
+/// Whether a finger that lifts at `at`, from the top left of a canvas of `css` page pixels that draws `drawable` pixels,
+/// is on one of the text fields' `areas` ([`RunnerUi::text_areas`](runtime::runner_ui::RunnerUi::text_areas)).
+pub fn on_text_area(at: [f64; 2], css: [f64; 2], drawable: [u32; 2], areas: &[[f32; 4]]) -> bool {
+    let [x, y] = [0, 1].map(|i| (at[i] * f64::from(drawable[i]) / css[i]) as f32);
+    let on = |[left, top, right, bottom]: &[f32; 4]| {
+        (*left..*right).contains(&x) && (*top..*bottom).contains(&y)
+    };
+    areas.iter().any(on)
+}
+
 /// Where the page's keyboard focus is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusAt {
@@ -229,10 +239,10 @@ mod glue {
     use wasm_bindgen::{JsCast, JsValue};
     use web_sys::{
         CompositionEvent, Event, FocusOptions, HtmlCanvasElement, HtmlInputElement, InputEvent,
-        KeyboardEvent,
+        KeyboardEvent, TouchEvent,
     };
 
-    use super::{FIELD_FILL, FieldReport, FieldText, FocusAt, input_report};
+    use super::{FIELD_FILL, FieldReport, FieldText, FocusAt, input_report, on_text_area};
     use runtime::input::HostEvent;
 
     /// The queue one attached field appends host events to.
@@ -289,7 +299,10 @@ mod glue {
         /// The field was made here, and goes with this value.
         made: bool,
         /// The focus is on its way to the field: the canvas has lost it and the field has not heard yet.
-        taking: Cell<bool>,
+        taking: Rc<Cell<bool>>,
+        /// Where the text fields are on the drawable.
+        areas: Rc<RefCell<Vec<[f32; 4]>>>,
+        on_touch: Option<Closure<dyn FnMut(TouchEvent)>>,
     }
 
     impl FieldListeners {
@@ -300,7 +313,9 @@ mod glue {
                 field,
                 canvas: canvas.clone(),
                 made,
-                taking: Cell::default(),
+                taking: Rc::default(),
+                areas: Rc::default(),
+                on_touch: None,
                 state: Rc::new(RefCell::new(FieldText::new())),
                 queue,
                 callbacks: Vec::new(),
@@ -339,7 +354,40 @@ mod glue {
                 event.prevent_default();
                 report
             })?;
+            listeners.listen_to_touches()?;
             Ok(listeners)
+        }
+
+        /// iOS brings up its keyboard only for a focus taken while it reports a touch, and the game hears of the tap in
+        /// a later frame. So a finger that lifts on a text field focuses the page's at once, and [`FieldFocus`](super::FieldFocus)
+        /// gives the focus back when no edit follows.
+        fn listen_to_touches(&mut self) -> Result<(), JsValue> {
+            let (field, canvas) = (self.field.clone(), self.canvas.clone());
+            let (taking, areas) = (Rc::clone(&self.taking), Rc::clone(&self.areas));
+            let closure = Closure::<dyn FnMut(TouchEvent)>::new(move |event: TouchEvent| {
+                let rect = canvas.get_bounding_client_rect();
+                let on_field = event.changed_touches().get(0).is_some_and(|touch| {
+                    let [x, y] = [touch.client_x(), touch.client_y()].map(f64::from);
+                    let at = [x - rect.left(), y - rect.top()];
+                    let css = [rect.width(), rect.height()];
+                    on_text_area(at, css, [canvas.width(), canvas.height()], &areas.borrow())
+                });
+                if on_field && !crate::screen_reader_on() {
+                    // The mouse events that would follow would focus the canvas.
+                    event.prevent_default();
+                    focus_field(&field, &taking);
+                }
+            });
+            let listener = closure.as_ref().unchecked_ref();
+            self.canvas
+                .add_event_listener_with_callback("touchend", listener)?;
+            self.on_touch = Some(closure);
+            Ok(())
+        }
+
+        /// Where the text fields are now, in drawable pixels.
+        pub fn set_areas(&self, areas: Vec<[f32; 4]>) {
+            *self.areas.borrow_mut() = areas;
         }
 
         /// Whether the field has the page's focus or is getting it.
@@ -433,6 +481,10 @@ mod glue {
                 let _ = self
                     .field
                     .remove_event_listener_with_callback(name, closure.as_ref().unchecked_ref());
+            }
+            if let Some(closure) = self.on_touch.take() {
+                let listener = closure.as_ref().unchecked_ref();
+                let _ = (self.canvas).remove_event_listener_with_callback("touchend", listener);
             }
             if self.made {
                 self.field.remove();

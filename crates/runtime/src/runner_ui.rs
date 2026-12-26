@@ -190,6 +190,19 @@ impl RunnerUi {
         })
     }
 
+    /// Where on the drawable a touch reaches a text field, as `[left, top, right, bottom]` pixels, for the widgets
+    /// drawn last.
+    pub fn text_areas<G: Game>(&self, state: &G::State) -> Vec<[f32; 4]> {
+        let fields = |w: &&game::widget::Widget| w.role == game::widget::Role::TextField;
+        let mut fields = self.tree.widgets().iter().filter(fields).peekable();
+        if fields.peek().is_none() {
+            return Vec::new();
+        }
+        let (laid, _) = self.host.layout(&self.tree, &G::view(state));
+        let areas = fields.filter_map(|w| laid.touch_area(w.id?));
+        areas.map(|area| self.feed.on_drawable(area)).collect()
+    }
+
     /// Cancels active UI presses, drags, hover, touches, queued text, text editing, and pointer
     /// buttons/wheel without firing release actions, and suppresses pointer hover until the next
     /// frame's `ingest` (for example while the developer console is open).

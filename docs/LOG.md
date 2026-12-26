@@ -16473,3 +16473,14 @@ First failing test: `crates/web/tests/web_text_status.rs` (does not compile on t
 Results: all tests of `web` passed. A small game was built for the browser and played in a desktop Chromium: a name typed, corrected with Backspace (also after Left, Home and select all) and submitted with Enter; Escape closing its menu once and opening it once; an edit ended by taking the focus away, which submitted it; and another element of the page taking the focus, which paused the game. A real phone and a real input method have not been tried. No replay hash changes.
 
 Gate flags: none.
+
+### [HG-6] A tap on a text field focuses the page's at once
+Plan: iOS brings up its keyboard only for a focus taken while it reports a touch. The UI tells the web player where a touch reaches its text fields, and a finger that lifts on one focuses the page's input in the touch handler. The focus goes back when no edit follows within half a second.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_text_areas.rs` (does not compile on the parent: no `text_areas`).
+
+Results: all tests of `web` passed. In a desktop Chromium with made-up touches, the input had the focus as soon as `touchend` returned and the typed letters arrived. Not tried on a real phone, so the iPhone keyboard is unproven. No replay hash changes.
+
+Gate flags: none.

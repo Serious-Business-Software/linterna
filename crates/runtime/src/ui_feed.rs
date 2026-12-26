@@ -164,6 +164,19 @@ impl UiFeed {
         })
     }
 
+    /// An area of the virtual screen as `[left, top, right, bottom]` drawable pixels.
+    pub(crate) fn on_drawable(&self, area: ui::UiRect) -> [f32; 4] {
+        let [left, top, width, height] = self.screen.place(self.viewport).rect.map(|n| n as f32);
+        let [fw, fh] = self.screen.screen.size.map(f32::from);
+        let [x, y, w, h] = [area.x, area.y, area.w, area.h].map(|v| v.raw() as f32 / 65536.);
+        [
+            left + x * width / fw,
+            top + y * height / fh,
+            left + (x + w) * width / fw,
+            top + (y + h) * height / fh,
+        ]
+    }
+
     /// A drawable pixel in Q16 virtual screen pixels through the letterbox, floored to a raw unit; a pixel in the
     /// bars lands outside the virtual screen.
     pub(crate) fn project(&self, px: [f32; 2]) -> Option<Vec2Fx> {

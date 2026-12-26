@@ -631,6 +631,7 @@ impl<G: Game> Player<G> {
         let Some(text) = self.text.as_ref().filter(|_| !crate::screen_reader_on()) else {
             return;
         };
+        text.set_areas(self.ui.text_areas::<G>(self.live.session().state()));
         match self.text_focus.step(text.focus_at(self.focused), editing) {
             Some(FocusMove::ToField) => text.take_focus(),
             Some(FocusMove::ToCanvas) => text.give_focus(),
