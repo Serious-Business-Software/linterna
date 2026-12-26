@@ -11,7 +11,7 @@ use content::once::Once;
 use fixed::Fx;
 
 mod layout;
-pub use layout::{Align, Line, PlacedGlyph, TextLayout, layout, measure};
+pub use layout::{Align, LayoutRoom, Line, PlacedGlyph, TextLayout, layout, layout_into, measure};
 
 /// The engine's default font (Atkinson Hyperlegible, SIL OFL 1.1) at 12, 16, 20, 24, 32, 40, 48 and 64 px: the
 /// metrics table.
@@ -392,9 +392,25 @@ impl FontId {
         max_width: Option<Fx>,
         align: Align,
     ) -> Option<(TextLayout, u16)> {
+        let mut room = LayoutRoom::default();
+        let size = self.scaled_layout_into(px, text, max_width, align, &mut room)?;
+        Some((room.laid, size))
+    }
+
+    /// [`FontId::scaled_layout`] into `room`, for a renderer that lays out text every frame: the size it was laid out
+    /// at. When it is `None`, `room` still holds the text before.
+    pub fn scaled_layout_into(
+        self,
+        px: u16,
+        text: &str,
+        max_width: Option<Fx>,
+        align: Align,
+        room: &mut LayoutRoom,
+    ) -> Option<u16> {
         let size = self.font().nearest_size(px)?;
         let max_width = max_width.map(|w| scale(w, size, px));
-        Some((self.layout(size, text, max_width, align)?, size))
+        layout_into(self.chain(size)?, text, max_width, align, room);
+        Some(size)
     }
 
     /// [`FontId::measure`] for text at any size, as the renderer draws it (see [`FontId::scaled_layout`]): the size

@@ -248,6 +248,8 @@ mod text_font;
 mod text_items;
 #[path = "../text_layout.rs"]
 mod text_layout;
+#[path = "../text_layout_room.rs"]
+mod text_layout_room;
 #[path = "../text_scaled_sizes.rs"]
 mod text_scaled_sizes;
 #[path = "../tick_ctx_seed.rs"]
