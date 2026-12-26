@@ -5,6 +5,7 @@
 //! such as Game Center.
 
 pub mod bridge;
+pub mod conformance;
 mod earned;
 mod outbox;
 mod service;

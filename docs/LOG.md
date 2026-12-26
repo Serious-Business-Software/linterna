@@ -15741,3 +15741,14 @@ First failing test: `crates/social/tests/test_social.rs` (it does not compile on
 Results: `cargo test -p social` passed 44 tests, 3 of them new.
 
 Gate flags: `--allow-protected-edits crates/social/Cargo.toml` (a new feature, and the crate's own tests turn it on).
+
+### [GS-12] The rules every platform keeps
+Plan: add `social::conformance`, the rules every adapter keeps to: the same player after a restart and on a second `Start`, another player's things wait, sending twice is harmless, unknown ids are refused, and every request ends. A real platform runs it by hand on a device.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/social_conformance.rs` (it does not compile on the parent, E0432: no `social::conformance`).
+
+Results: `cargo test -p social` passed 45 tests, 1 of them new: the pretend platform passes, and three broken ones each fail on their rule.
+
+Gate flags: none.
