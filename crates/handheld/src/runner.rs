@@ -3,6 +3,7 @@
 use crate::device::{Device, RowSpans};
 use crate::pace::Pace;
 use crate::pad::Pad;
+use crate::sound::{Bank, Feed, Mixer, RATE, Tap, channel};
 use crate::store::FileStore;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -41,6 +42,15 @@ impl core::error::Error for StartError {}
 /// Does what a save event asks of a session, and gives whether the session is another one now.
 type Saver<G> = fn(&mut Session<G>, Event, &mut dyn Device) -> Result<bool, String>;
 
+struct Sounds {
+    bank: Bank,
+    mixer: Mixer,
+    feed: Feed,
+    /// Until the device takes it.
+    tap: Option<Tap>,
+    buffer: Vec<[i16; 2]>,
+}
+
 /// One game running on one [`Device`]. The device is lent to each call, so it is never kept.
 pub struct Runner<G: Game> {
     session: Session<G>,
@@ -56,6 +66,7 @@ pub struct Runner<G: Game> {
     suspended: bool,
     resumed: bool,
     saves: Option<Saver<G>>,
+    sounds: Option<Sounds>,
     /// What the log has said already.
     lacks: Vec<Kind>,
     unheard: Vec<&'static str>,
@@ -90,6 +101,7 @@ impl<G: Game> Runner<G> {
             suspended: false,
             resumed: false,
             saves: None,
+            sounds: None,
             lacks: Vec::new(),
             unheard: Vec::new(),
         })
@@ -104,6 +116,27 @@ impl<G: Game> Runner<G> {
     {
         self.saves = Some(keep::<G>);
         self
+    }
+
+    /// Plays the game's sounds. They are mixed in [`Runner::frame`], two refreshes ahead, and the device plays them
+    /// from [`Runner::tap`].
+    pub fn with_sounds(mut self, bank: Bank) -> Runner<G> {
+        let ahead = (2 * RATE / self.refresh_rate()) as usize;
+        let (feed, tap) = channel(ahead);
+        self.sounds = Some(Sounds {
+            mixer: bank.mixer(),
+            bank,
+            feed,
+            tap: Some(tap),
+            buffer: vec![[0; 2]; ahead],
+        });
+        self
+    }
+
+    /// The end of the sound channel that the device's sound callback empties. There is one, so only the first call
+    /// gives it, and none without [`Runner::with_sounds`].
+    pub fn tap(&mut self) -> Option<Tap> {
+        self.sounds.as_mut()?.tap.take()
     }
 
     /// How often the display has to refresh, in times a second: 50 or 30.
@@ -150,6 +183,11 @@ impl<G: Game> Runner<G> {
                 }
             }
         }
+        if let Some(sounds) = &mut self.sounds {
+            let next = &mut sounds.buffer[..sounds.feed.space()];
+            sounds.mixer.mix(next);
+            sounds.feed.push(next);
+        }
         (ticks > 0 || self.fresh) && self.draw(device)
     }
 
@@ -184,6 +222,9 @@ impl<G: Game> Runner<G> {
         if G::LAUNCH_CONTEXT {
             device.log("handheld: the launch context and the profile are not carried here");
         }
+        for lack in self.sounds.iter().flat_map(|sounds| sounds.bank.lacks()) {
+            device.log(&format!("sound: {lack}"));
+        }
         if self.saves.is_some()
             && let Err(why) = FileStore::new(device.files()).tidy()
         {
@@ -197,6 +238,9 @@ impl<G: Game> Runner<G> {
         let mut at = 0;
         while let Some(&event) = self.session.events().get(at) {
             at += 1;
+            if let Some(sounds) = &mut self.sounds {
+                sounds.bank.hear(event.kind, &mut sounds.mixer);
+            }
             match self.saves {
                 Some(saves) if [SAVE, LOAD, DELETE].contains(&event.kind) => {
                     let done = saves(&mut self.session, event, device);

@@ -16199,3 +16199,14 @@ First failing test: `crates/handheld/tests/sound_mixing.rs` (does not compile on
 Results: its 6 tests pass; every expected sample is written out by hand.
 
 Gate flags: `--allow-protected-edits crates/handheld/Cargo.toml`. The line is the `std` feature, which gains a dependency.
+
+### [PD-29] A game's sounds on a device
+Plan: `handheld::sound::Bank` reads the `audio.json` a game has on a computer, lists what this mixer does not do (falloff, panning, fades, Ogg Vorbis), and does what each event asks; `Runner::with_sounds` mixes two refreshes ahead and `Runner::tap` is what a device plays from.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/sound_bank.rs` (does not compile on the parent: no `Bank`).
+
+Results: its 4 tests pass, one of them hearing a sound on the device exactly where the button was pressed.
+
+Gate flags: `--allow-protected-edits crates/handheld/Cargo.toml`. The line is the `std` feature, which gains a dependency.
