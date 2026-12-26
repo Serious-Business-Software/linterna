@@ -51,7 +51,9 @@ Then give the game a store:
 linterna::play::<MyGame>(config).store(linterna::store::on_device::<MyGame>()).run()
 ```
 
-In an iPhone, iPad or Mac app whose Xcode project has the `LinternaServices` framework, that is the App Store, and in an Android app whose project has `LinternaStore.kt` it is Google Play; see below. Elsewhere on a desktop a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build without a store, and a phone or tablet app without its part, say that the shop is unavailable. An adapter for web payments is still to come. Each store is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
+In an iPhone, iPad or Mac app whose Xcode project has the `LinternaServices` framework, that is the App Store, and in an Android app whose project has `LinternaStore.kt` it is Google Play; see below. Elsewhere on a desktop a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build without a store, and a phone or tablet app without its part, say that the shop is unavailable. Each store is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
+
+A desktop game sold as a direct download can sell through a server of yours, which talks to whichever payment provider you pick and holds its keys. Add the engine's `store_http` crate and give the game its `HttpStore`. The player pays in their own browser, on a page the server names, and the game learns how it ended by asking the server, never from the browser. `docs/store-protocol.md` in the engine's repository says what such a server answers. The engine has the client only: there is no server to run yet, and it has not been tried with a real provider. It does not work in a browser build.
 
 To sell through the App Store, say so in the game's manifest:
 

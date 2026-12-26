@@ -16670,3 +16670,14 @@ First failing test: `crates/build_windows/tests/installer.rs` (does not compile 
 Results: all tests of `build_windows` passed, with a pretend `makensis` that runs the signing command as the real one does; clippy is clean. Taking the password filter out makes a test fail. Not tested: the real `makensis`, an installer on Windows, and the signing script for Windows (`sign.cmd`).
 
 Gate flags: none.
+
+### [PP-D1] Releasing for the web, Linux and Windows, and a store of your own
+Plan: the two release pages (`docs/release.md` and the site's) describe the new settings for the web, Linux and Windows, how signing keeps the password private, and what has not been tried with real tools. The guide and the page on selling things say how a direct download sells through a server that speaks `docs/store-protocol.md`. The Playdate and phone changes to these pages since pull request 18 are kept.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: all 47 documentation tests of `xtask` and `cargo xtask docs check` passed.
+
+Gate flags: `--no-test-reason "documentation only"`.
