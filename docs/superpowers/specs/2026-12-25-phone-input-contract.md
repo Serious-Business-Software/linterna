@@ -10,7 +10,7 @@ A Linterna game on a phone should be able to use what the phone has. Today a gam
 
 Reviewed once on 2026-12-25 by an adversarial reviewer, who found two blockers and eight major problems; this version answers each one, and the second review approved it.
 
-It covers iPhone, iPad, Android and a phone's browser. Outside it: the microphone, camera, location, step counter, Apple Pencil pressure and tilt, Core Haptics files, and carrying motion or fingers in online play. Each can be added later without changing what is here.
+It covers iPhone, iPad, Android and a phone's browser. The face was added later the same day, at the owner's request (see [Face](#gameface)). Outside it: the microphone, other uses of the camera, location, step counter, Apple Pencil pressure and tilt, Core Haptics files, and carrying motion or fingers in online play. Each can be added later without changing what is here.
 
 ## Rules
 
@@ -20,6 +20,7 @@ It covers iPhone, iPad, Android and a phone's browser. Outside it: the microphon
 4. **No sensor is a normal case.** `Inputs::motion` is `None` on a desktop, in a headless run, before the player gives permission, after they refuse, and while the app is in the background. A game must be playable without it, and the documentation says so.
 5. **Screen axes.** Every vector is x to the right, y up and z out of the screen towards the player, as the player sees the game. The host turns the device's axes to match when the screen is rotated, including a half turn.
 6. **Haptics are output.** They travel as events, like `Rumble`, so they never change a state or a hash.
+7. **Every ability is neutral, and each platform is a module.** What a game sees is a type in `game` that says what the player did, in units any device could report, and names no company, framework or sensor. A platform's own calls stay in its native crate (`ios_native`, `android_native`, `web`), plain code in `runtime::input` turns its readings into one neutral reading, and one sampler shared by every platform turns those into what a tick records. A new platform then adds a module and changes no game and no recording. Hands, breath, room scans and whatever comes next follow the same shape.
 
 ## Contract seam
 
@@ -53,6 +54,21 @@ struct Finger { pos: [i16; 2] }      // in screen space, as `Space::Screen` meas
 - A finger that lands and lifts between two ticks is present for one tick. A place is empty for at least one tick before a new finger takes it, so a game sees every landing by comparing with the last tick. `Touches` is a helper that does it: `landed`, `held`, `lifted` and how far each finger moved.
 - The first finger is also the pointer, as in `TouchMode::Pointer`, so `Shell` menus and `Game::ui` widgets work with it, and while it holds a widget it is left out of `fingers` until it lifts. Only the first finger can press a widget. The others always reach the game, so a game with buttons for two thumbs draws them itself and asks `Touches` whether a finger landed inside a rectangle. In this mode the pointer's release waits for the next tick, not the next frame, so a quick tap reaches a widget or the game, never both.
 - A canceled touch, focus loss, the background and an opening sheet or menu empty every place, and a finger already down then stays out until it lifts. The host cannot see `Shell`'s own menus, so `Shell` keeps the places that were held when its menu closed and hides each from the game until it lifts. That mask is hashed only when it is not empty, so old recordings keep their hashes.
+
+### `game::face`
+
+```rust
+struct Face {
+    gaze: [i16; 2],   // where the eyes' lines meet the screen's plane, tenths of a millimetre from the camera
+    closed: [u8; 2],  // the player's own left and right eyes, 0 to 100
+    head: [i16; 3],   // tenths of a degree: up, to the player's right, leaning right
+}
+```
+
+- `Inputs::face: Option<Face>`, omitted when `None`, and `Game::FACE: bool`, false by default, as for motion. Online play drops it.
+- The gaze is raw: every player's eyes are off by their own amount. `GazeAim` is a helper a game keeps in its state: it takes ticks of looking at known places and gives a place on the screen, in whole numbers, so a replay calibrates exactly as the player did. `Blinks` tells blinks, left winks and right winks when the eyes open, and how long they were shut.
+- `runtime::input::FaceSampler` is the shared part: it takes a `FaceReading` in the phone's own axes, turns it with the screen, steadies it, holds the gaze through a blink and forgets a face unseen for 0.3 seconds.
+- Only iPhone and iPad fill it today, through ARKit in `ios_native::face`. The text for the permission is `camera` under `[package.metadata.linterna]`. Pictures never leave ARKit and are never recorded, but a recording does hold where the player looked, so a game says so before it shares one. Android and the browser give `None` until they have a module.
 
 ### `game::haptics`
 

@@ -9,6 +9,7 @@ pub mod d3;
 pub mod dialogue;
 pub mod draw;
 pub mod event_position;
+pub mod face;
 pub mod haptics;
 pub mod input;
 pub mod launch;
@@ -63,6 +64,7 @@ pub use draw::{
     TextEffect, View, mesh_is_drawable,
 };
 pub use event_position::{EventPosition, EventPosition3d, EventPositions, EventPositions3d};
+pub use face::Face;
 pub use fixed::{Angle, Fx, WorldPos};
 pub use input::{
     ButtonEdges, Finger, Inputs, MouseInput, PlayerInput, UiAction, UiDir, UiText, WidgetId,
@@ -150,6 +152,9 @@ pub trait Game: Sized {
     /// Whether hosts read the phone's motion sensors into [`Inputs::motion`]: false by default, and then no host
     /// starts a sensor or asks the player for permission. Sessions never read it.
     const MOTION: bool = false;
+    /// Whether hosts watch the player's face with the front camera into [`Inputs::face`]: false by default, and then
+    /// no host starts the camera or asks the player for permission. Sessions never read it.
+    const FACE: bool = false;
     /// The virtual screen `Space::Screen` draws on and how hosts place it (E5): [`Screen::LANDSCAPE`] by default,
     /// or [`Screen::PORTRAIT`] for a portrait frame. Sessions, hashing and replays never read it.
     const SCREEN: Screen = Screen::LANDSCAPE;

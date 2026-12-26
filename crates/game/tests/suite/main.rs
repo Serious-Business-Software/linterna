@@ -46,6 +46,8 @@ mod draw_mesh;
 mod draw_sprite_flash;
 #[path = "../event_positions_3d.rs"]
 mod event_positions_3d;
+#[path = "../face_input.rs"]
+mod face_input;
 #[path = "../focus_repairs_deterministically.rs"]
 mod focus_repairs_deterministically;
 #[path = "../game_a11y_announcements_and_spatial.rs"]

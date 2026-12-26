@@ -75,6 +75,7 @@ fn sample_merged() -> Inputs {
         signal: None,
         motion: None,
         fingers: [None; 5],
+        face: None,
     }
 }
 

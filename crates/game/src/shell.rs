@@ -371,6 +371,7 @@ impl<G: Game> Game for Shell<G> {
     const TOUCH: crate::platform::TouchMode = G::TOUCH;
     const TOUCH_ADJUST: bool = G::TOUCH_ADJUST;
     const MOTION: bool = G::MOTION;
+    const FACE: bool = G::FACE;
     const SCREEN: crate::Screen = G::SCREEN;
     const ACHIEVEMENT_TOASTS: bool = G::ACHIEVEMENT_TOASTS;
     const DEBUG_OVERLAY_KEY: bool = G::DEBUG_OVERLAY_KEY;

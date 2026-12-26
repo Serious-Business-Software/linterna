@@ -281,6 +281,7 @@ pub mod prelude {
     };
     pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;
+    pub use game::face::{Blink, Blinks, Eyes, Face, GazeAim};
     pub use game::haptics::{Haptic, Rumble};
     pub use game::input::{ButtonEdges, Finger};
     pub use game::motion::{Motion, Shake, Tilt};

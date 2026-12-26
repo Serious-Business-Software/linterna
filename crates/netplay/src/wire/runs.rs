@@ -132,6 +132,7 @@ pub(crate) fn read_merged_inputs(r: &mut Reader<'_>) -> Result<Inputs, WireError
         signal: None,
         motion: None,
         fingers: [None; 5],
+        face: None,
     })
 }
 
@@ -150,7 +151,7 @@ pub fn encode_merged_run(inputs: &[Inputs], out: &mut Vec<u8>) -> Result<(), Wir
             p.buttons &= !LIFECYCLE_MASK;
         }
         // Never sent, so they must not split a run of otherwise equal ticks either.
-        (c.motion, c.fingers) = (None, [None; 5]);
+        (c.motion, c.fingers, c.face) = (None, [None; 5], None);
         cleaned.push(c);
     }
     encode_rle(&cleaned, out, encode_merged_inputs)

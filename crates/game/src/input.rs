@@ -5,6 +5,7 @@ mod action;
 pub use action::{UiAction, UiDir, UiText, WidgetId};
 use fixed::WorldPos;
 
+use crate::face::Face;
 use crate::motion::Motion;
 use crate::{NetInputs, Signal, StateHasher};
 use schemars::JsonSchema;
@@ -141,9 +142,9 @@ pub struct Finger {
 }
 
 /// The input of up to four players for one tick, plus optional mouse input, aim, UI action, online fields,
-/// signal, motion and fingers.
+/// signal, motion, fingers and face.
 /// Players are always written with all four slots; when read, one to four may be given and the rest are idle.
-/// `mouse`, `ui`, `net`, `signal` and `motion` are omitted when `None`, and `aim` and `fingers` when empty.
+/// `mouse`, `ui`, `net`, `signal`, `motion` and `face` are omitted when `None`, and `aim` and `fingers` when empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Inputs {
@@ -172,6 +173,10 @@ pub struct Inputs {
     /// omitted from JSON when empty.
     #[serde(default, skip_serializing_if = "no_fingers")]
     pub fingers: [Option<Finger>; 5],
+    /// Where the player looks, for a game with [`Game::FACE`](crate::Game::FACE); `None` without a face camera,
+    /// permission or a face in view, and in online play. Omitted from JSON when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Face>,
 }
 
 /// One recorded form per aim: `-32768` becomes `-32767` so both directions have the same range, and a centred
@@ -266,6 +271,7 @@ impl Inputs {
             signal: self.signal,
             motion: self.motion,
             fingers: self.fingers,
+            face: self.face,
         }
     }
 }

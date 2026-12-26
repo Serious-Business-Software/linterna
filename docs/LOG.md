@@ -15184,3 +15184,14 @@ First failing test: `a_phone_game_can_be_set_up_from_the_page` itself, which fai
 Results: the three tests in `xtask/tests/docs_phone_input.rs` pass.
 
 Gate flags: `--allow-protected-edits xtask/tests/docs_phone_input.rs --refactor "corrects a test that PH-13 left out of date; the page it reads is already right"`.
+
+### [FC-1] A face in the recorded inputs
+Plan: a game that sets `Game::FACE` reads `Inputs::face`: where the eyes' lines meet the screen, how closed each eye is, and how the head is held, in whole numbers. It is `None` wherever there is no face, and left out of JSON then, so old recordings keep their form. The type names no company or sensor, so another platform can fill it without changing a game. `GazeAim` turns the raw gaze into a place on the screen from a few looks at known places, and `Blinks` tells blinks from winks; a game keeps both in its state. Online play drops the face, as it drops motion. The phone input contract has the design, and the roadmap gains lane Q.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/face_input.rs`. On the parent it does not compile: there is no `game::face`.
+
+Results: the 6 new tests pass, with the rest of the `game` and `netplay` tests. No host fills the field yet.
+
+Gate flags: `--allow-protected-edits crates/netplay/tests/control.rs --allow-protected-edits crates/netplay/tests/desync_report.rs --allow-protected-edits crates/netplay/tests/rn10c_fuzz.rs --allow-protected-edits crates/netplay/tests/rn10c_hardening.rs --allow-protected-edits crates/netplay/tests/wire.rs --allow-protected-edits crates/netplay/tests/wire_confirmed.rs --allow-protected-edits crates/netplay/tests/wire_runs.rs --allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs`, which build `Inputs` field by field and need the new one.

@@ -20,9 +20,10 @@ The owner approved all of this on 2026-12-25. Phones are a priority. Work runs i
 | N | Large downloads: a small install, with levels, art and languages fetched when needed | contract, provider-neutral with Apple's Background Assets as one adapter |
 | O | System accessibility settings: read the phone's own choices, such as reduced motion | short plan |
 | P | On-device AI: characters or hints written on the phone with no server | contract; its output is recorded like any other input |
+| Q | The face as a control: gaze, blinks and head angle | extends the phone input contract; asked for by the owner on 2026-12-25 |
 
 Rules for every lane: a game reads only recorded inputs; nothing starts a sensor or asks for permission unless the game asks for it; a service sits behind an engine trait with adapters; `unsafe` stays in the two native crates; and the release notes say what has not been tried on a real device.
 
 Why lane J is urgent: apps built with the iOS 27 SDK are no longer kept full screen by `UIRequiresFullScreen`, which the generated Xcode project sets today, and App Store uploads must use that SDK from April 2027. Apple also says the iPhone Duo's inner screen ignores a game's orientation lock. Sources: [the full-screen change](https://developer.apple.com/documentation/technotes/tn3192-migrating-your-app-from-the-deprecated-uirequiresfullscreen-key), [iPhone Duo](https://developer.apple.com/iphone-duo/prepare/), [upload requirements](https://developer.apple.com/app-store/submitting/).
 
-Not planned now: camera, augmented reality and location.
+Not planned now: location, and uses of the camera other than lane Q.
