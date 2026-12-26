@@ -66,6 +66,8 @@ mod hash_state;
 mod hit_sparks;
 #[path = "../inputs_read.rs"]
 mod inputs_read;
+#[path = "../keep_awake.rs"]
+mod keep_awake;
 #[path = "../launch_dates.rs"]
 mod launch_dates;
 #[path = "../launch_decimal_profiles.rs"]

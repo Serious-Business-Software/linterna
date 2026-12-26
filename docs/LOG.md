@@ -15232,3 +15232,14 @@ First failing test: none: the calls need an iPhone's camera, and the plain code 
 Results: clippy is clean for `runtime` on iOS. On an iPhone 17 Pro the gaze, blinks and head worked in a test app and in a game with nine places to calibrate on. No other device has been tried.
 
 Gate flags: `--no-test-reason "calls into ARKit, which need a real camera"`.
+
+### [FC-5] The screen stays on for a game played without touching it
+Plan: a phone dims and locks after a while without touches, which ended a game played with the eyes. `Game::KEEP_AWAKE` keeps the screen on while the game is in front. It is true by default for a game with `MOTION` or `FACE`. An iPhone or iPad sets `idleTimerDisabled`, and Android sets `FLAG_KEEP_SCREEN_ON`. A page in a browser does not follow it yet.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/keep_awake.rs`. On the parent it does not compile: there is no `KEEP_AWAKE`.
+
+Results: the new test passes, and clippy is clean for the workspace and for `runtime` on iOS, Android and wasm. The Android call has been compiled and never run.
+
+Gate flags: none.

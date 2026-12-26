@@ -88,6 +88,21 @@ pub fn set_view(view: NonNull<c_void>) {
     attach();
 }
 
+/// Keeps the screen on while the app is in front, or lets it dim and lock by itself again. Call on the main thread.
+/// Returns what UIKit then says, or `None` without an application.
+pub fn keep_awake(on: bool) -> Option<bool> {
+    let class = objc2::runtime::AnyClass::get(c"UIApplication")?;
+    // SAFETY: called on the main thread. `sharedApplication` returns the running application or nil, and
+    // `idleTimerDisabled` is its `BOOL` property.
+    unsafe {
+        let app: Option<Retained<AnyObject>> = msg_send![class, sharedApplication];
+        let app = app?;
+        let _: () = msg_send![&*app, setIdleTimerDisabled: objc2::runtime::Bool::new(on)];
+        let now: objc2::runtime::Bool = msg_send![&*app, isIdleTimerDisabled];
+        Some(now.as_bool())
+    }
+}
+
 /// Whether UIKit has connected a window scene (for logs and checks).
 pub fn connected() -> bool {
     SCENE.with(|s| s.borrow().is_some())

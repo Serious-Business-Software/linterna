@@ -155,6 +155,10 @@ pub trait Game: Sized {
     /// Whether hosts watch the player's face with the front camera into [`Inputs::face`]: false by default, and then
     /// no host starts the camera or asks the player for permission. Sessions never read it.
     const FACE: bool = false;
+    /// Whether a phone or tablet keeps its screen on while the game is in front: by default true for a game played
+    /// with [`Game::MOTION`] or [`Game::FACE`], whose player may not touch the screen for minutes. Sessions never
+    /// read it.
+    const KEEP_AWAKE: bool = Self::MOTION || Self::FACE;
     /// The virtual screen `Space::Screen` draws on and how hosts place it (E5): [`Screen::LANDSCAPE`] by default,
     /// or [`Screen::PORTRAIT`] for a portrait frame. Sessions, hashing and replays never read it.
     const SCREEN: Screen = Screen::LANDSCAPE;

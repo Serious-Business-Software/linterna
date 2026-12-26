@@ -66,6 +66,7 @@ struct Face {
 ```
 
 - `Inputs::face: Option<Face>`, omitted when `None`, and `Game::FACE: bool`, false by default, as for motion. Online play drops it.
+- `Game::KEEP_AWAKE: bool` keeps the screen on while the game is in front. It is true by default for a game with `MOTION` or `FACE`, whose player may not touch the screen for minutes. iPhone, iPad and Android follow it; a page in a browser does not yet.
 - The gaze is raw: every player's eyes are off by their own amount. `GazeAim` is a helper a game keeps in its state: it takes ticks of looking at known places and gives a place on the screen, in whole numbers, so a replay calibrates exactly as the player did. `Blinks` tells blinks, left winks and right winks when the eyes open, and how long they were shut.
 - `runtime::input::FaceSampler` is the shared part: it takes a `FaceReading` in the phone's own axes, turns it with the screen, steadies it, holds the gaze through a blink and forgets a face unseen for 0.3 seconds.
 - Only iPhone and iPad fill it today, through ARKit in `ios_native::face`. The text for the permission is `camera` under `[package.metadata.linterna]`. Pictures never leave ARKit and are never recorded, but a recording does hold where the player looked, so a game says so before it shares one. Android and the browser give `None` until they have a module.
