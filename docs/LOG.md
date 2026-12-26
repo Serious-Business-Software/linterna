@@ -16397,3 +16397,14 @@ First failing test: `crates/builders/tests/a_platform_only_by_name.rs` (does not
 Results: it passes, and the tests of `builders` pass unchanged.
 
 Gate flags: none.
+
+### [PX-5] `cargo xtask release` packages a one-bit game for the Playdate
+Plan: the builder joins the release command, by name only, so the default release of a game in colour is as it was. Drop Line says its name, description and id. The pages that said there is no export now say what there is, and that nothing has run on a real device.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/release_playdate.rs` (fails on the parent: no builder for "playdate"). Drop Line passes the checks that need nothing of the machine, and Pong is told that it is not a one-bit game.
+
+Results: it passes. `release_platforms.rs` passes unchanged, where pull request 19 had to edit it.
+
+Gate flags: none.

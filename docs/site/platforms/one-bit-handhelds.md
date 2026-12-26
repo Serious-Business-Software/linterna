@@ -7,7 +7,7 @@ engine_version: "%%ENGINE_VERSION%%"
 
 This page covers games for a handheld with a small black and white screen, two buttons, a direction pad and a crank. The Playdate is the one they were designed around, but nothing in the engine names it: a game asks for a one-bit screen and a crank, and a device is one adapter.
 
-**You can make, play and test such a game on a computer today. It has not run on a device.** The adapter for the Playdate, its export and its packaging are not in this version, and none of the code has been compiled for its processor, so nothing here says how fast a game runs there. See [What is missing](#what-is-missing).
+**You can make, play and test such a game on a computer today. It has not run on a device.** `cargo xtask release <game> --platform playdate` packages a game for the Playdate and its simulator, with a project that is not public yet: see [Release on every platform](releasing.md#what-each-platform-needs). Its games have been played only on an emulated processor, so nothing here says how fast one runs on the device. See [What is missing](#what-is-missing).
 
 `crates/dropline` is a complete example, a fishing game whose reel is the crank. Run it with `cargo run -p dropline`.
 
@@ -107,8 +107,8 @@ assert!(device.shows_all_of(runner.picture()));
 
 ## What is missing
 
-- There is no adapter for a real device, no export and no package. What an adapter has to do is listed in `docs/superpowers/specs/2026-12-26-one-bit-handheld-contract.md` in the engine's repository. It needs the device's own development kit and a Rust target that has not been installed.
-- Speed and memory on a device have not been measured.
+- The adapter for the Playdate is in a project of its own, which is not public yet. It holds code that the engine does not allow, and it needs the device's own development kit. What an adapter for another device has to do is listed in `docs/superpowers/specs/2026-12-26-one-bit-handheld-contract.md` in the engine's repository.
+- Nothing has run on a real device. Speed and memory are known only from an emulated processor, which counts instructions and not time.
 - Tile maps from `world` need the standard library. Draw tiles as sprites.
 - Launch contexts, profiles, achievements, scores, purchases, haptics and widgets are not carried by the runner. It logs a line for each kind a game asks for.
 - The web player draws a one-bit game in colour, blended and at any size, and has no stand-in for the crank.
