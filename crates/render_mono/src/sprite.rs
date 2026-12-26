@@ -1,8 +1,10 @@
-//! Drawing images: any part of one, at any size, mirrored, tinted and flashed.
+//! Drawing images: any part of one, at any size, mirrored, turned, bent, tinted and flashed.
 
 use crate::canvas::{Canvas, inside, put};
 use crate::image::Image;
 use crate::ink::{FULL, NONE, Tones, luma};
+use crate::place::FINE;
+use crate::shape::{Point, rows_of, run_at};
 use game::{BlendMode, Rgba};
 
 /// How the brightness and the alpha of an image change on the way.
@@ -47,7 +49,8 @@ impl Shade {
 pub(crate) struct Stamp<'a> {
     pub image: &'a Image,
     pub from: [i32; 4],
-    pub flip_x: bool,
+    /// Mirrored left to right, and top to bottom.
+    pub flip: [bool; 2],
     pub shade: Shade,
     pub blend: BlendMode,
 }
@@ -69,7 +72,7 @@ impl Canvas {
         let line = self.frame.row_mut(row);
         for word in x0 / 32..=(x1 - 1) / 32 {
             let first = word * 32;
-            let bits = if stamp.flip_x {
+            let bits = if stamp.flip[0] {
                 let bits = stamp.image.bits(x + right - first - 32, y);
                 bits.map(|b| b.map(u32::reverse_bits))
             } else {
@@ -101,13 +104,18 @@ impl Canvas {
         };
         let solid = stamp.shade.solid().filter(|_| w == from_w);
         for row in self.rows(top, bottom) {
-            let from_y = y + near(row - top, h, from_h);
+            let line = if stamp.flip[1] {
+                bottom - 1 - row
+            } else {
+                row - top
+            };
+            let from_y = y + near(line, h, from_h);
             if let (Some(solid), Some(_)) = (solid, stamp.image.bits(0, from_y)) {
                 self.bits(row, [left, right], stamp, [x, from_y], solid);
                 continue;
             }
             self.dots(row, left, right, stamp.blend, |at| {
-                let i = if stamp.flip_x {
+                let i = if stamp.flip[0] {
                     right - 1 - at
                 } else {
                     at - left
@@ -117,6 +125,53 @@ impl Canvas {
                 let place = (at - left, row - top);
                 let white = tones.white(light, place.0, place.1);
                 tones.covers(alpha, place.0, place.1).then_some(white)
+            });
+        }
+    }
+
+    /// Fills the convex shape `points` with an image laid over it so that the place `uv[i]` of the image, in 65536ths
+    /// of a pixel, is at `at[i]`. The pattern starts at the pixel `anchor`.
+    pub fn cover(
+        &mut self,
+        tones: &Tones,
+        stamp: &Stamp,
+        points: &[Point],
+        (at, uv): ([Point; 3], [[i64; 2]; 3]),
+        anchor: [i32; 2],
+    ) {
+        let away = |i: usize, k: usize| i64::from(at[i][k]) - i64::from(at[0][k]);
+        let ([ax, ay], [bx, by]) = ([away(1, 0), away(1, 1)], [away(2, 0), away(2, 1)]);
+        let area = ax * by - bx * ay;
+        if area == 0 {
+            return;
+        }
+        // How far each axis of the image goes in a pixel to the right, and in one down.
+        let step = |k: usize| {
+            let (a, b) = (uv[1][k] - uv[0][k], uv[2][k] - uv[0][k]);
+            [a * by - b * ay, b * ax - a * bx].map(|v| {
+                let most = 1 << 31;
+                (v * i64::from(FINE) / area).clamp(-most, most)
+            })
+        };
+        let steps = [step(0), step(1)];
+        let [top, bottom] = rows_of(points);
+        for y in self.rows(top, bottom) {
+            let [x0, x1] = run_at(points, y);
+            let from = |axis: usize, pixel: i32| {
+                i64::from(pixel) * i64::from(FINE) + i64::from(FINE / 2) - i64::from(at[0][axis])
+            };
+            let starts = [0, 1].map(|k| {
+                let [across, down] = steps[k];
+                uv[0][k] + (across * from(0, 0) + down * from(1, y)).div_euclid(i64::from(FINE))
+            });
+            self.dots(y, x0, x1, stamp.blend, |x| {
+                let [u, v] = [0, 1].map(|k| {
+                    let place = (starts[k] + steps[k][0] * i64::from(x)) >> 16;
+                    place.clamp(0, i64::from(stamp.image.size[k]) - 1) as i32
+                });
+                let [light, alpha] = stamp.shade.of(stamp.image.at(u, v));
+                let (x, y) = (x - anchor[0], y - anchor[1]);
+                tones.covers(alpha, x, y).then(|| tones.white(light, x, y))
             });
         }
     }

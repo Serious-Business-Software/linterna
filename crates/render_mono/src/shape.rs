@@ -54,7 +54,7 @@ pub(crate) fn turned(
     angle: Angle,
 ) -> [Point; 4] {
     let (sin, cos) = angle.sin_cos();
-    let [w, h] = [half.x.mul(scale.x), half.y.mul(scale.y)];
+    let [w, h] = [half.x.mul(scale.x).abs(), half.y.mul(scale.y).abs()];
     [(-w, h), (w, h), (w, -h), (-w, -h)].map(|(x, up)| {
         let at = [x.mul(cos).sub(up.mul(sin)), x.mul(sin).add(up.mul(cos))];
         place.fine(center, Vec2Fx::new(at[0], place.up(at[1])))

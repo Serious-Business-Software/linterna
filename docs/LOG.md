@@ -16034,3 +16034,14 @@ First failing test: `crates/render_mono/tests/sprites_in_black_and_white.rs` (it
 Results: its 6 tests pass. One compares the fast way with the slow way for 40 places, both ways round; one checks every pixel at 115 places; a golden page of sprites was looked at.
 
 Gate flags: none.
+
+### [PD-14] Turned sprites and meshes in black and white
+Plan: `render_mono` draws turned, stretched and mirrored sprites and textured meshes by going over the pixels of the shape and finding each one in the image. Without a turn, or at half a turn, a sprite takes the quick way. The pattern stays on the centre of what turns.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/turned_sprites_and_meshes.rs` (its pictures differ on the parent, where neither is drawn).
+
+Results: its 5 tests pass: quarter turns pixel for pixel in both spaces, a flat mesh equal to the sprite, broken meshes, and a golden page, looked at.
+
+Gate flags: none.
