@@ -2,6 +2,7 @@
 //! shelf packer, and writes the pages and a Rust table of their rectangles into the game crate.
 
 use anyhow::{Context, Result, bail, ensure};
+use game::one_bit::BitPage;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -598,8 +599,9 @@ pub fn rust_table(p: &Packed) -> String {
          pub static ATLAS: Atlas = Atlas {\n    pages: &[\n",
     )
     .replace("ENGINE", p.engine);
-    for i in 0..p.pages.len() {
-        s += &format!("        include_bytes!(\"../packed/page-{i}.png\"),\n");
+    for (i, page) in p.pages.iter().enumerate() {
+        let name = page_name(i, page_bits(p, page).is_some());
+        s += &format!("        include_bytes!(\"../packed/{name}\"),\n");
     }
     s += "    ],\n    rects: &[\n";
     for [page, x, y, w, h] in &p.rects {
@@ -655,16 +657,39 @@ pub fn rust_table(p: &Packed) -> String {
     s
 }
 
-fn page_path(dir: &Path, i: usize) -> PathBuf {
-    dir.join("packed").join(format!("page-{i}.png"))
+fn page_name(i: usize, bits: bool) -> String {
+    format!("page-{i}.{}", if bits { "bits" } else { "png" })
 }
 
-/// Page files past the first `count`.
-fn extra_pages(dir: &Path, count: usize) -> Vec<PathBuf> {
-    (count..)
-        .map(|i| page_path(dir, i))
-        .take_while(|p| p.exists())
-        .collect()
+/// A page as two bits a pixel, which a handheld draws from without unpacking it: only in a game for one, and only a
+/// page of black, white and clear pixels.
+fn page_bits(p: &Packed, page: &Rgba) -> Option<Vec<u8>> {
+    let handheld = p.engine == "handheld::game";
+    handheld.then(|| BitPage::pack([page.w, page.h], &page.px))?
+}
+
+/// Page `i` as a file: where it is, what to write, and whether the file already holds its pixels.
+fn page_file(dir: &Path, p: &Packed, i: usize) -> Result<(PathBuf, Vec<u8>, bool)> {
+    let (page, packed) = (&p.pages[i], dir.join("packed"));
+    if let Some(bytes) = page_bits(p, page) {
+        let path = packed.join(page_name(i, true));
+        let same = std::fs::read(&path).is_ok_and(|held| held == bytes);
+        return Ok((path, bytes, same));
+    }
+    let path = packed.join(page_name(i, false));
+    let same = read_png(&path).ok().as_ref() == Some(page);
+    Ok((path, png_bytes(page)?, same))
+}
+
+/// Page files that `p` does not write: those past its last page, and a page's other form.
+fn extra_pages(dir: &Path, p: &Packed) -> Vec<PathBuf> {
+    let forms = |i: usize| [true, false].map(|bits| dir.join("packed").join(page_name(i, bits)));
+    let kept = p.pages.iter().enumerate();
+    let kept = kept.map(|(i, page)| forms(i)[usize::from(page_bits(p, page).is_some())].clone());
+    let past = (p.pages.len()..).map(forms);
+    let past = past.take_while(|forms| forms.iter().any(|path| path.exists()));
+    let all = kept.chain(past.flatten());
+    all.filter(|path| path.exists()).collect()
 }
 
 /// Whether `path` is a table this command wrote (so it may be removed when nothing generates it).
@@ -687,18 +712,18 @@ fn extra_skeletons(dir: &Path, p: &Packed) -> Vec<PathBuf> {
     out
 }
 
-/// Writes `packed/page-<n>.png` and `src/sprites.rs` under `dir`, removing pages left from a larger pack. A page
-/// whose file already holds the same pixels, and a table with the same text, is left as it is, so repacking an
+/// Writes `packed/page-<n>.png` (or `.bits`, see [`BitPage`]) and `src/sprites.rs` under `dir`, removing pages left from
+/// a larger pack. A page whose file already holds the same pixels, and a table with the same text, is left as it is, so repacking an
 /// unchanged game changes no bytes even when its pages were encoded by another PNG encoder.
 pub fn write_game(dir: &Path, p: &Packed) -> Result<()> {
     std::fs::create_dir_all(dir.join("packed"))?;
-    for (i, page) in p.pages.iter().enumerate() {
-        let path = page_path(dir, i);
-        if read_png(&path).ok().as_ref() != Some(page) {
-            std::fs::write(path, png_bytes(page)?)?;
+    for i in 0..p.pages.len() {
+        let (path, bytes, same) = page_file(dir, p, i)?;
+        if !same {
+            std::fs::write(path, bytes)?;
         }
     }
-    for extra in extra_pages(dir, p.pages.len()) {
+    for extra in extra_pages(dir, p) {
         std::fs::remove_file(extra)?;
     }
     for built in &p.skeletons {
@@ -742,13 +767,13 @@ pub fn write_game(dir: &Path, p: &Packed) -> Result<()> {
 pub fn check_game(dir: &Path) -> Result<Vec<String>> {
     let p = pack_game(dir)?;
     let mut stale = Vec::new();
-    for (i, page) in p.pages.iter().enumerate() {
-        let path = page_path(dir, i);
-        if read_png(&path).ok().as_ref() != Some(page) {
+    for i in 0..p.pages.len() {
+        let (path, _, same) = page_file(dir, &p, i)?;
+        if !same {
             stale.push(path.display().to_string());
         }
     }
-    let extra = extra_pages(dir, p.pages.len());
+    let extra = extra_pages(dir, &p);
     stale.extend(extra.iter().map(|e| e.display().to_string()));
     for built in &p.skeletons {
         let path = json_path(dir, &built.name);

@@ -7,7 +7,7 @@ use handheld::game::{Atlas, AtlasRect, AtlasSprite, SpriteId};
 #[rustfmt::skip]
 pub static ATLAS: Atlas = Atlas {
     pages: &[
-        include_bytes!("../packed/page-0.png"),
+        include_bytes!("../packed/page-0.bits"),
     ],
     rects: &[
         AtlasRect::new(0, 86, 1, 32, 32),

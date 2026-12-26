@@ -22,6 +22,8 @@ mod assets_facade;
 mod assets_fresh;
 #[path = "../assets_handheld.rs"]
 mod assets_handheld;
+#[path = "../assets_one_bit_pages.rs"]
+mod assets_one_bit_pages;
 #[path = "../assets_one_game.rs"]
 mod assets_one_game;
 #[path = "../assets_pack.rs"]

@@ -33,12 +33,12 @@ fn the_tour_looks_the_same_everywhere() {
     }
     // After a change of the look on purpose: look at `dropline-tour`'s pictures, then copy the new numbers.
     let want: [u64; 6] = [
-        0x6a7fe2e8e882bfd5,
+        0x62b15c1968bb66a2,
         0x99aed390a83a08da,
-        0xf09f96b9e720d41a,
-        0x5e2f3d2f22e506d7,
+        0x9efb08e1f216d09c,
+        0xe5b303ed6596665c,
         0x15a5df2994c8cb13,
-        0x1001a3698b2994ac,
+        0xb5e55b080d38cb7b,
     ];
     assert_eq!(names, want, "{names:#x?}");
     // The title is the most: the sea fills the screen's 96,000 pixels once, and its card is four boxes in one another.

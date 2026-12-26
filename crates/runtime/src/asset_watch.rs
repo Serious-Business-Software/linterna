@@ -1,5 +1,5 @@
 //! Hot reload of a game's images and sounds while it plays, for development. An [`AssetWatch`] watches a game's
-//! crate folder: the atlas pages `cargo xtask assets` packs into `packed/page-N.png`, and each sound file its audio
+//! crate folder: the atlas pages `cargo xtask assets` packs into `packed/page-N.png` or `.bits`, and each sound file its audio
 //! config names. Each poll reports what changed since the last one, and the runner swaps the new bytes in between
 //! frames. Like the shader watch it never touches the session: only pixels and sound change.
 
@@ -89,12 +89,12 @@ impl AssetWatch {
     pub fn poll(&mut self) -> Vec<AssetEvent> {
         if !self.started {
             self.started = true;
-            let page = |n: usize| self.dir.join("packed").join(format!("page-{n}.png"));
-            self.pages = (0..)
-                .map(page)
-                .take_while(|p| p.is_file())
-                .map(Watched::new)
-                .collect();
+            let packed = self.dir.join("packed");
+            let page = |n: usize| {
+                let forms = ["png", "bits"].map(|form| packed.join(format!("page-{n}.{form}")));
+                forms.into_iter().find(|path| path.is_file())
+            };
+            self.pages = (0..).map_while(page).map(Watched::new).collect();
             let sounds = self.sound_paths.iter();
             let sounds = sounds.map(|(name, rel)| (name.clone(), Watched::new(self.dir.join(rel))));
             self.sounds = sounds.collect();
