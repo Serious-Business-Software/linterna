@@ -16056,3 +16056,14 @@ First failing test: `crates/game/tests/text_layout_room.rs` (does not compile on
 Results: all tests of `game` pass, the two new ones comparing both ways over six texts, three sizes, three widths and three alignments.
 
 Gate flags: none.
+
+### [PD-16] One place that reads bits
+Plan: the one-bit images of `render_mono` become two planes of bits, each read 32 at a time from any place by one function, so that the letters of a font can be kept and drawn the same way next.
+
+Hypothesis: none.
+
+First failing test: none; the golden pictures and the pixel tests of sprites cover it.
+
+Results: all 35 tests of `render_mono` pass unchanged.
+
+Gate flags: `--no-test-reason "a refactor: the existing pictures must not change, and they do not"`.
