@@ -758,6 +758,7 @@ dependencies = [
  "anyhow",
  "builders",
  "devtools",
+ "miniz_oxide 0.8.9",
  "serde_json",
 ]
 
