@@ -15243,3 +15243,20 @@ First failing test: `crates/game/tests/keep_awake.rs`. On the parent it does not
 Results: the new test passes, and clippy is clean for the workspace and for `runtime` on iOS, Android and wasm. The Android call has been compiled and never run.
 
 Gate flags: none.
+
+### [L3D2-8] Repack `samples` models to `L3D2 Portable` and Phase 1 verification
+Plan: repack `crates/samples/packed/models/beacon_prop.l3d` and `crates/samples/packed/models/hero_actor.l3d` from `L3D1` to `L3D2 Portable` via `cargo run -p xtask -- assets samples`, verify `L3D2` magic headers and `xtask assets --check samples`, and run the Phase 1 3D verification suites.
+
+Hypothesis: none (asset repack and Phase 1 verification).
+
+Results:
+- Repacked `.l3d` sizes (`L3D1` -> `L3D2` magic `4c334432`):
+  - `crates/samples/packed/models/beacon_prop.l3d`: 5503 -> 1540 bytes (-3963 bytes, -72.02%).
+  - `crates/samples/packed/models/hero_actor.l3d`: 32222 -> 5088 bytes (-27134 bytes, -84.21%).
+  - Combined `.l3d` payload: 37725 -> 6628 bytes (-31097 bytes, -82.43%).
+- `CARGO_INCREMENTAL=0 cargo run -p xtask -- assets --check samples`: passed (exit 0).
+- `CARGO_INCREMENTAL=0 cargo test -p assets3d -p skel3d -p scene3d -p devtools --locked`: passed 198 tests (assets3d: 43, devtools: 126, scene3d: 15, skel3d: 14), 0 failed.
+- `CARGO_INCREMENTAL=0 cargo test -p render --features d3 --locked`: passed 508 tests, 0 failed.
+- `CARGO_INCREMENTAL=0 cargo test -p samples --features d3 --locked`: passed 88 tests, 0 failed.
+- `CARGO_INCREMENTAL=0 cargo check -p samples --no-default-features --locked`: passed (exit 0).
+
