@@ -1,9 +1,11 @@
 //! Headless screenshots of any game: render a session's current state to an image or a PNG file with no window,
 //! through the composer the window draws with: the game's draw list and render plan (cameras, targets, post passes
 //! and materials, with its shaders), background and ambient light. Games reach it as `linterna::screenshot` from
-//! their own tests and examples; bug reports and `linterna game-capture` use it too.
+//! their own tests and examples; bug reports and `linterna game-capture` use it too. A game with `Game::ONE_BIT` is
+//! taken as its handheld shows it ([`crate::one_bit`]), whatever the device asked for.
 
 use crate::video::{VideoCache, VideoStore};
+use anyhow::Context;
 use game::Game;
 use game::platform::Platform;
 use game::render::Quality;
@@ -48,7 +50,8 @@ fn capture_ctx(
 /// A headless GPU kept open for any number of screenshots. Opening one takes a moment, so a test or example that
 /// takes several shots should keep one. It is rebuilt only when a game with its own shaders follows another game.
 pub struct Screenshots {
-    capturer: Capturer,
+    /// `None` until a game needs it: a one-bit picture is drawn without a GPU.
+    capturer: Option<Capturer>,
     quality: Option<Quality>,
     /// The game whose shaders the composer holds, or `None` for none.
     shaders_of: Option<&'static str>,
@@ -67,7 +70,7 @@ impl Screenshots {
     /// machine has none.
     pub fn new() -> anyhow::Result<Screenshots> {
         Ok(Screenshots {
-            capturer: Capturer::with_shaders(&[], None)?,
+            capturer: Some(Capturer::with_shaders(&[], None)?),
             quality: None,
             shaders_of: None,
             device: ([0; 4], false),
@@ -77,11 +80,12 @@ impl Screenshots {
         })
     }
 
-    /// Opens a headless GPU with `G`'s shaders already built, at a quality tier (`Full` when `None`), as a window
+    /// Opens a headless GPU (none for a one-bit game) with `G`'s shaders already built, at a quality tier (`Full` when `None`), as a window
     /// at that tier draws.
     pub fn for_game<G: Game>(quality: Option<Quality>) -> anyhow::Result<Screenshots> {
+        let gpu = || Capturer::with_shaders(G::shaders(), quality);
         Ok(Screenshots {
-            capturer: Capturer::with_shaders(G::shaders(), quality)?,
+            capturer: G::ONE_BIT.is_none().then(gpu).transpose()?,
             quality,
             shaders_of: (!G::shaders().is_empty()).then(std::any::type_name::<G>),
             device: ([0; 4], false),
@@ -207,10 +211,13 @@ impl Screenshots {
         ctx: &game::progress::DrawCtx<'_>,
         draw: impl FnOnce(&G::State, &mut game::DrawList),
     ) -> anyhow::Result<(RgbaImage, Option<String>)> {
+        if let Some(taken) = crate::one_bit::described_at(session, size) {
+            return Ok(taken);
+        }
         let game = std::any::type_name::<G>();
         let wanted = (!G::shaders().is_empty()).then_some(game);
-        if wanted != self.shaders_of {
-            self.capturer = Capturer::with_shaders(G::shaders(), self.quality)?;
+        if wanted != self.shaders_of || self.capturer.is_none() {
+            self.capturer = Some(Capturer::with_shaders(G::shaders(), self.quality)?);
             self.shaders_of = wanted;
         }
         let state = session.state();
@@ -241,9 +248,11 @@ impl Screenshots {
             G::TICK_RATE,
         )
         .with_videos(&videos);
-        self.capturer.set_screen(self.setup::<G>());
-        let (image, report) = self.capturer.capture_frame(&frame, size)?;
-        let draws = self.capturer.composer().videos();
+        let setup = self.setup::<G>();
+        let capturer = self.capturer.as_mut().context("no GPU was opened")?;
+        capturer.set_screen(setup);
+        let (image, report) = capturer.capture_frame(&frame, size)?;
+        let draws = capturer.composer().videos();
         let mut described = (!plan.is_default()).then(|| describe_plan(&plan, &report));
         if draws.iter().any(|draw| draw.omitted.is_some()) {
             let mut text = describe_with(&list, G::videos(), draws);
@@ -269,5 +278,5 @@ impl Screenshots {
 /// Opens a headless GPU, draws `session`'s current state at `size` and writes it to `path` as a PNG. For more
 /// than one shot, keep a [`Screenshots`].
 pub fn save_png<G: Game>(session: &Session<G>, size: [u32; 2], path: &Path) -> anyhow::Result<()> {
-    Screenshots::new()?.save_png(session, size, path)
+    Screenshots::for_game::<G>(None)?.save_png(session, size, path)
 }

@@ -67,6 +67,15 @@ pub mod screenshot {
     pub use runtime::screenshot::{RgbaImage, SIZE, Screenshots, save_png};
 }
 
+/// The picture of a game with [`Game::ONE_BIT`](game::Game::ONE_BIT), as its handheld shows it, from its own tests or
+/// examples, with no window and no GPU: `linterna::one_bit::save_png(&session, path)`. A
+/// [`Painter`](one_bit::Painter) keeps what it needs from one picture to the next.
+#[cfg(feature = "window")]
+pub mod one_bit {
+    pub use game::one_bit::{OneBit, Tone};
+    pub use runtime::one_bit::{Frame, Kind, Painter, Report, described, enlarge, image, save_png};
+}
+
 /// Clips from a replay (QW-2): a replay's tick range drawn headlessly as a looping animated GIF
 /// ([`save_gif`](clip::save_gif)) or a PNG sequence ([`save_png_sequence`](clip::save_png_sequence)), checked against
 /// the replay's hashes as it goes.

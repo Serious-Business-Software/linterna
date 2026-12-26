@@ -16104,3 +16104,14 @@ First failing test: `crates/game/tests/screen_whole.rs` (does not compile on the
 Results: its 3 tests pass over 3,600 window sizes, with the other screen tests of `game`.
 
 Gate flags: none.
+
+### [PD-21] Pictures of a one-bit game on a computer
+Plan: `runtime::one_bit` (and `linterna::one_bit`) draws a session as its handheld shows it, without a window or a GPU: `image`, `described` and `save_png`. Everything that takes a picture of a game through `Screenshots`, which is captures, clips, bug reports and store pictures, takes this one for a game with `Game::ONE_BIT`, enlarged by the largest whole number that fits with black around it, and carries a line for each kind of thing left out. Any other game is taken as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/one_bit_pictures.rs` (does not compile on the parent: no `runtime::one_bit`).
+
+Results: its 4 tests pass, with the tests of bug reports, clips, folds and video captures.
+
+Gate flags: none.

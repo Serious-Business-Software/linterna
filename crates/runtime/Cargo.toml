@@ -29,6 +29,7 @@ fixed = { path = "../fixed" }
 game = { path = "../game" }
 audio = { path = "../audio", optional = true }
 render = { path = "../render" }
+render_mono = { path = "../render_mono" }
 ui = { path = "../ui" }
 services = { path = "../services" }
 store = { path = "../store" }
