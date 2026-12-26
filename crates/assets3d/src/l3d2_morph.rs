@@ -1,0 +1,269 @@
+use crate::l3d::{Enc, enc_mat};
+use crate::l3d_dec::Dec;
+use crate::l3d2::{L3dView, write_l3d2_container};
+use crate::l3d2_meta::{L3d2Meta, ensure, validate_meta};
+use crate::l3d2_sim::{L3dSimBundle, encode_sim0};
+use crate::{
+    Asset3dError, Asset3dError::InvalidL3d, ChunkCodec, L3d2ChunkSpec, L3d2Header, L3d2Profile,
+    ModelAsset3d, MorphTargetAsset3d, SkinBindAsset3d, SubmeshAsset3d,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SparseMorphDelta {
+    pub vertex_index: u32,
+    pub dpos: [i16; 3],
+    pub dnrm: Option<[i16; 3]>,
+    pub dtan: Option<[i16; 3]>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SparseMorphTarget {
+    pub name: String,
+    pub pos_scale: [u32; 3],
+    pub nrm_scale: [u32; 3],
+    pub tan_scale: [u32; 3],
+    pub entries: Vec<SparseMorphDelta>,
+}
+#[derive(Clone, Debug)]
+pub struct L3d2CookedInput {
+    pub profile: L3d2Profile,
+    pub render_fingerprint: [u8; 32],
+    pub sim: L3dSimBundle,
+    pub meta: L3d2Meta,
+    pub vertex_bytes: Vec<u8>,
+    pub index_bytes: Vec<u8>,
+    pub morphs: Vec<Vec<SparseMorphTarget>>,
+    pub tex_bytes: Vec<u8>,
+    pub debug_edges: Option<Vec<u8>>,
+    pub geometry_codec: ChunkCodec,
+    pub tex_codec: ChunkCodec,
+}
+
+fn dec_i16x3(d: &mut Dec<'_>) -> Result<[i16; 3], Asset3dError> {
+    let b = d.arr::<6>()?;
+    Ok([0, 2, 4].map(|i| i16::from_le_bytes([b[i], b[i + 1]])))
+}
+fn validate_skins(m: &L3d2Meta, skins: &[SkinBindAsset3d]) -> Result<(), Asset3dError> {
+    for s in &m.submeshes {
+        if let Some(si) = s.skin {
+            let sk = skins.get(usize::from(si)).ok_or(InvalidL3d("skin"))?;
+            let ok = s
+                .bone_palette
+                .iter()
+                .all(|&b| usize::from(b) < sk.joints.len());
+            ensure(ok, "bone palette")?;
+        }
+    }
+    Ok(())
+}
+fn validate_morphs(meta: &L3d2Meta, all: &[Vec<SparseMorphTarget>]) -> Result<(), Asset3dError> {
+    ensure(all.len() == meta.submeshes.len(), "morph submesh count")?;
+    for (s, targets) in meta.submeshes.iter().zip(all) {
+        ensure(targets.len() == s.morph_names.len(), "morph target count")?;
+        for (t, name) in targets.iter().zip(&s.morph_names) {
+            ensure(t.name == *name, "morph name")?;
+            let (hn, ht, mut prev) = (t.nrm_scale != [0; 3], t.tan_scale != [0; 3], None);
+            for d in &t.entries {
+                ensure(d.vertex_index < s.vertex_count, "morph vertex index")?;
+                ensure(prev.is_none_or(|p| d.vertex_index > p), "morph order")?;
+                ensure(
+                    d.dnrm.is_some() == hn && d.dtan.is_some() == ht,
+                    "morph flags",
+                )?;
+                prev = Some(d.vertex_index);
+            }
+        }
+    }
+    Ok(())
+}
+fn enc_meta(m: &L3d2Meta) -> Vec<u8> {
+    let mut e = Enc(Vec::with_capacity(256));
+    e.vec(&m.submeshes, |e, s| {
+        e.str(&s.name);
+        e.opt(s.part_order, Enc::u32);
+        e.u8(s.group);
+        e.opt(s.material, Enc::u16);
+        e.opt(s.skin, Enc::u16);
+        e.vec(&s.bone_palette, |e, &b| e.u16(b));
+        e.u8(s.vertex_format as u8);
+        [s.vertex_offset, s.vertex_count]
+            .into_iter()
+            .for_each(|w| e.u32(w));
+        e.u8(s.index_width as u8);
+        e.u32(s.index_byte_offset);
+        e.vec(&s.lods, |e, l| {
+            [l.index_offset, l.index_count]
+                .into_iter()
+                .for_each(|w| e.u32(w));
+            e.u16(l.max_screen_error_px);
+            e.fx(l.min_distance_fx);
+        });
+        e.vec(&s.morph_names, |e, n| e.str(n));
+        e.vec(&s.default_morph_weights, |e, &w| e.fx(w));
+    });
+    e.vec(&m.materials, |e, mm| {
+        enc_mat(e, &mm.mat);
+        e.0.extend([u8::from(mm.normal_is_rg), u8::from(mm.mr_is_rg)]);
+    });
+    e.vec(&m.textures, |e, t| {
+        [t.width, t.height].into_iter().for_each(|w| e.u16(w));
+        e.0.extend([t.format as u8, t.mip_kind as u8]);
+        e.vec(&t.mips, |e, p| {
+            [p.byte_offset, p.byte_len]
+                .into_iter()
+                .for_each(|w| e.u32(w));
+            [p.width, p.height].into_iter().for_each(|w| e.u16(w));
+        });
+    });
+    e.0
+}
+fn enc_mrph(all: &[Vec<SparseMorphTarget>]) -> Vec<u8> {
+    let mut e = Enc(Vec::with_capacity(128));
+    let w3 = |e: &mut Enc, v: [i16; 3]| {
+        for x in v {
+            e.0.extend(x.to_le_bytes());
+        }
+    };
+    e.vec(all, |e, targets| {
+        e.vec(targets, |e, t| {
+            for word in t
+                .pos_scale
+                .into_iter()
+                .chain(t.nrm_scale)
+                .chain(t.tan_scale)
+            {
+                e.u32(word);
+            }
+            e.vec(&t.entries, |e, d| {
+                e.u32(d.vertex_index);
+                w3(e, d.dpos);
+                if let Some(n) = d.dnrm {
+                    w3(e, n);
+                }
+                if let Some(tn) = d.dtan {
+                    w3(e, tn);
+                }
+            });
+        });
+    });
+    e.0
+}
+pub fn encode_l3d2(i: &L3d2CookedInput) -> Result<Vec<u8>, Asset3dError> {
+    let (vl, il, tl) = (i.vertex_bytes.len(), i.index_bytes.len(), i.tex_bytes.len());
+    validate_meta(&i.meta, vl, il, tl)?;
+    validate_skins(&i.meta, &i.sim.skins)?;
+    let mrph = if i.meta.submeshes.iter().any(|s| !s.morph_names.is_empty()) {
+        validate_morphs(&i.meta, &i.morphs)?;
+        Some(enc_mrph(&i.morphs))
+    } else {
+        let empty = i.morphs.is_empty()
+            || (i.morphs.len() == i.meta.submeshes.len() && i.morphs.iter().all(Vec::is_empty));
+        ensure(empty, "morph count")?;
+        None
+    };
+    let (sim, meta, gc) = (encode_sim0(&i.sim), enc_meta(&i.meta), i.geometry_codec);
+    let spec = |tag, codec, raw| L3d2ChunkSpec {
+        tag,
+        codec,
+        align_log2: 4,
+        flags: 0,
+        raw,
+    };
+    let mut chunks = vec![
+        spec(*b"SIM0", ChunkCodec::Raw, &sim),
+        spec(*b"META", ChunkCodec::Raw, &meta),
+        spec(*b"VERT", gc, &i.vertex_bytes),
+        spec(*b"INDX", gc, &i.index_bytes),
+    ];
+    chunks.extend(mrph.as_deref().map(|m| spec(*b"MRPH", gc, m)));
+    chunks.push(spec(*b"TEXD", i.tex_codec, &i.tex_bytes));
+    chunks.extend(i.debug_edges.as_deref().map(|e| spec(*b"EDGE", gc, e)));
+    let h = L3d2Header {
+        header_flags: u16::from(i.debug_edges.is_some()),
+        profile: i.profile,
+        sim_fingerprint: i.sim.sim_fingerprint,
+        render_fingerprint: i.render_fingerprint,
+        ..L3d2Header::default()
+    };
+    write_l3d2_container(&h, &chunks)
+}
+impl<'a> L3dView<'a> {
+    pub fn decode_morphs(&self) -> Result<Vec<Vec<SparseMorphTarget>>, Asset3dError> {
+        let meta = self.meta()?;
+        if self.chunk_entry(*b"MRPH").is_none() {
+            let none = meta.submeshes.iter().all(|s| s.morph_names.is_empty());
+            ensure(none, "missing mrph")?;
+            return Ok(Vec::new());
+        }
+        let raw = self.chunk_bytes(*b"MRPH")?;
+        let mut d = Dec(&raw);
+        let u3 = |d: &mut Dec<'_>| Ok::<_, Asset3dError>([d.u32()?, d.u32()?, d.u32()?]);
+        let sub_count = d.u32()? as usize;
+        ensure(sub_count == meta.submeshes.len(), "morph submesh count")?;
+        let mut out = Vec::with_capacity(sub_count);
+        for sm in &meta.submeshes {
+            let tc = d.u32()? as usize;
+            ensure(tc == sm.morph_names.len(), "morph target count")?;
+            let mut targets = Vec::with_capacity(tc);
+            for name in &sm.morph_names {
+                let (pos_scale, nrm_scale, tan_scale) = (u3(&mut d)?, u3(&mut d)?, u3(&mut d)?);
+                let (hn, ht) = (nrm_scale != [0; 3], tan_scale != [0; 3]);
+                let min_e = 10 + 6 * usize::from(hn) + 6 * usize::from(ht);
+                let entries = d.vec(min_e, |d| {
+                    Ok(SparseMorphDelta {
+                        vertex_index: d.u32()?,
+                        dpos: dec_i16x3(d)?,
+                        dnrm: hn.then(|| dec_i16x3(d)).transpose()?,
+                        dtan: ht.then(|| dec_i16x3(d)).transpose()?,
+                    })
+                })?;
+                targets.push(SparseMorphTarget {
+                    name: name.clone(),
+                    pos_scale,
+                    nrm_scale,
+                    tan_scale,
+                    entries,
+                });
+            }
+            out.push(targets);
+        }
+        ensure(d.0.is_empty(), "trailing")?;
+        validate_morphs(&meta, &out)?;
+        Ok(out)
+    }
+}
+pub(crate) fn decode_l3d2_model(bytes: &[u8]) -> Result<ModelAsset3d, Asset3dError> {
+    let (view, bundle) = (L3dView::parse(bytes)?, L3dSimBundle::decode(bytes)?);
+    let meta = view.meta()?;
+    validate_skins(&meta, &bundle.skins)?;
+    let mt = |name| MorphTargetAsset3d {
+        name,
+        pos_deltas: Vec::new(),
+        normal_deltas: Vec::new(),
+        tangent_deltas: Vec::new(),
+    };
+    let submeshes = meta
+        .submeshes
+        .into_iter()
+        .map(|s| SubmeshAsset3d {
+            name: s.name,
+            part_order: s.part_order,
+            group: s.group,
+            material: s.material,
+            skin: s.skin,
+            bone_palette: s.bone_palette,
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            morph_targets: s.morph_names.into_iter().map(mt).collect(),
+            default_morph_weights: s.default_morph_weights,
+        })
+        .collect();
+    Ok(ModelAsset3d {
+        fingerprint: bundle.sim_fingerprint,
+        sim: bundle.sim,
+        submeshes,
+        materials: meta.materials.into_iter().map(|m| m.mat).collect(),
+        textures: Vec::new(),
+        skins: bundle.skins,
+        clips: bundle.clips,
+    })
+}

@@ -367,6 +367,9 @@ impl ModelAsset3d {
     }
 
     pub fn decode_l3d(bytes: &[u8]) -> Result<Self, Asset3dError> {
+        if bytes.len() >= 4 && bytes[..4] == crate::l3d2_types::L3D2_MAGIC {
+            return crate::l3d2_morph::decode_l3d2_model(bytes);
+        }
         let (mut d, fingerprint) = verify_l3d_body(bytes)?;
         let sim = dec_sim(&mut d)?;
         let submeshes = d.vec(28, dec_submesh)?;

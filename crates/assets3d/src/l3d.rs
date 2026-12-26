@@ -153,7 +153,7 @@ fn enc_submesh(e: &mut Enc, sm: &SubmeshAsset3d) {
     e.vec(&sm.default_morph_weights, |e, w| e.fx(*w));
 }
 
-fn enc_mat(e: &mut Enc, m: &MaterialAsset3d) {
+pub(crate) fn enc_mat(e: &mut Enc, m: &MaterialAsset3d) {
     for b in [
         m.base_color.r,
         m.base_color.g,
