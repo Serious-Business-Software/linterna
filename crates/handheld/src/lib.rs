@@ -14,6 +14,8 @@ pub mod pace;
 pub mod pad;
 pub mod pretend;
 mod runner;
+mod store;
 
 pub use device::{Buttons, CrankReading, Device, Files, RowSpans, keys};
 pub use runner::{Runner, StartError};
+pub use store::FileStore;

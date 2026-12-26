@@ -3,9 +3,11 @@
 use crate::device::{Device, RowSpans};
 use crate::pace::Pace;
 use crate::pad::Pad;
+use crate::store::FileStore;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::{format, vec};
+use game::save::{DELETE, LOAD, SAVE, SaveGame, Saves};
 use game::session::{Session, SessionError};
 use game::{Event, Game, Inputs, buttons};
 use render_mono::{Frame, Kind, Painter};
@@ -36,11 +38,14 @@ impl core::fmt::Display for StartError {
 
 impl core::error::Error for StartError {}
 
+/// Does what a save event asks of a session, and gives whether the session is another one now.
+type Saver<G> = fn(&mut Session<G>, Event, &mut dyn Device) -> Result<bool, String>;
+
 /// One game running on one [`Device`]. The device is lent to each call, so it is never kept.
 pub struct Runner<G: Game> {
-    pub(crate) session: Session<G>,
+    session: Session<G>,
     painter: Painter,
-    pub(crate) pace: Pace,
+    pace: Pace,
     pad: Pad,
     /// The rows as the display has them, and which of the new ones differ.
     shown: Vec<u8>,
@@ -50,6 +55,7 @@ pub struct Runner<G: Game> {
     started: bool,
     suspended: bool,
     resumed: bool,
+    saves: Option<Saver<G>>,
     /// What the log has said already.
     lacks: Vec<Kind>,
     unheard: Vec<&'static str>,
@@ -83,9 +89,21 @@ impl<G: Game> Runner<G> {
             started: false,
             suspended: false,
             resumed: false,
+            saves: None,
             lacks: Vec::new(),
             unheard: Vec::new(),
         })
+    }
+
+    /// Carries out what the game asks with `TickCtx::save_to`, `load_from` and `delete_save`, with [`FileStore`]. A save
+    /// writes the whole state as text and checks it, which can take several frames; the game's time stands still for
+    /// it.
+    pub fn with_saves(mut self) -> Runner<G>
+    where
+        G: SaveGame,
+    {
+        self.saves = Some(keep::<G>);
+        self
     }
 
     /// How often the display has to refresh, in times a second: 50 or 30.
@@ -119,7 +137,7 @@ impl<G: Game> Runner<G> {
         self.pad.read(device.buttons(), crank);
         let now = device.now_micros();
         let ticks = self.pace.ticks(now);
-        for _ in 0..ticks {
+        'ticks: for _ in 0..ticks {
             // A game may ask for its time to go faster, a night slept through for example.
             let times = G::tick_scale(self.session.state()).clamp(1, 8);
             for _ in 0..times {
@@ -127,7 +145,9 @@ impl<G: Game> Runner<G> {
                 if core::mem::take(&mut self.resumed) {
                     inputs.players[0].buttons |= buttons::RESUMED;
                 }
-                self.tick(&inputs, device);
+                if self.tick(&inputs, device) {
+                    break 'ticks;
+                }
             }
         }
         (ticks > 0 || self.fresh) && self.draw(device)
@@ -164,15 +184,33 @@ impl<G: Game> Runner<G> {
         if G::LAUNCH_CONTEXT {
             device.log("handheld: the launch context and the profile are not carried here");
         }
+        if self.saves.is_some()
+            && let Err(why) = FileStore::new(device.files()).tidy()
+        {
+            device.log(&format!("handheld: files: {why}"));
+        }
     }
 
-    fn tick(&mut self, inputs: &Inputs, device: &mut dyn Device) {
+    /// Gives whether the game is another one now, because a save was loaded.
+    fn tick(&mut self, inputs: &Inputs, device: &mut dyn Device) -> bool {
         self.session.step(inputs);
         let mut at = 0;
         while let Some(&event) = self.session.events().get(at) {
             at += 1;
-            self.event(event, device);
+            match self.saves {
+                Some(saves) if [SAVE, LOAD, DELETE].contains(&event.kind) => {
+                    let done = saves(&mut self.session, event, device);
+                    self.pace.drop_until(device.now_micros());
+                    match done {
+                        Ok(true) => return true,
+                        Ok(false) => {}
+                        Err(why) => device.log(&format!("handheld: {}: {why}", event.kind)),
+                    }
+                }
+                _ => self.event(event, device),
+            }
         }
+        false
     }
 
     /// What the game asks its host for, and no handheld gives, is said once for each kind.
@@ -181,6 +219,9 @@ impl<G: Game> Runner<G> {
         let asks = kind.starts_with(game::signal::ASK)
             || kind.starts_with("launch.")
             || [
+                SAVE,
+                LOAD,
+                DELETE,
                 game::haptics::HAPTIC,
                 game::haptics::RUMBLE,
                 game::progress::UNLOCK,
@@ -222,6 +263,27 @@ impl<G: Game> Runner<G> {
         }
         any
     }
+}
+
+fn keep<G: SaveGame>(
+    session: &mut Session<G>,
+    event: Event,
+    device: &mut dyn Device,
+) -> Result<bool, String> {
+    let slot = G::SLOTS.get(event.id as usize);
+    let slot = slot.ok_or_else(|| format!("the game has no slot {}", event.id))?;
+    let date = device.unix_millis();
+    let mut saves = Saves::<G, _>::new(FileStore::new(device.files()));
+    let done = match event.kind {
+        LOAD => saves.load(slot, u32::MAX).map(|mut loaded| {
+            loaded.stop_recording();
+            *session = loaded;
+            true
+        }),
+        DELETE => saves.delete(slot).map(|_| false),
+        _ => saves.save(slot, session, date).map(|_| false),
+    };
+    done.map_err(|why| format!("{slot}: {why}"))
 }
 
 fn refused(error: SessionError) -> StartError {
