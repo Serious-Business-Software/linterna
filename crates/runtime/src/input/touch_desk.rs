@@ -28,8 +28,10 @@ pub struct TouchDesk {
     editor: Option<TouchEditor>,
     /// The finger that holds Start or Pause, and for how long.
     hold: Option<(ContactId, u64)>,
+    /// Every finger that is down and not ignored.
     down: Vec<ContactId>,
-    /// Fingers that were down when the screen opened or closed. Nobody gets them until they lift.
+    /// Fingers that were down when the screen opened or closed or the window changed. Nobody gets them until they
+    /// land again: an end that never comes blocks nothing.
     ignored: Vec<ContactId>,
     closed: bool,
     changed: bool,
@@ -168,15 +170,15 @@ impl TouchDesk {
     /// belongs to the adjusting screen.
     pub fn contact(&mut self, id: ContactId, phase: TouchPhase, px: [f32; 2]) -> bool {
         self.down.retain(|finger| *finger != id);
-        let lifts = matches!(phase, TouchPhase::End | TouchPhase::Cancel);
-        if !lifts {
-            self.down.push(id);
+        let ignored = self.ignored.contains(&id);
+        if ignored && phase != TouchPhase::Move {
+            self.ignored.retain(|finger| *finger != id);
         }
-        if self.ignored.contains(&id) {
-            if lifts {
-                self.ignored.retain(|finger| *finger != id);
-            }
+        if ignored && phase != TouchPhase::Start {
             return false;
+        }
+        if !matches!(phase, TouchPhase::End | TouchPhase::Cancel) {
+            self.down.push(id);
         }
         if let Some(editor) = self.editor.as_mut() {
             editor.contact(id, phase, self.pad.to_screen(px));
@@ -220,7 +222,7 @@ impl TouchDesk {
             return;
         }
         self.release_all();
-        self.ignored.clone_from(&self.down);
+        self.ignored.append(&mut self.down);
         let (screen, view) = (self.pad.screen(), self.pad.view());
         self.editor = Some(TouchEditor::new(self.mode, self.layout, screen, view));
     }
@@ -229,7 +231,7 @@ impl TouchDesk {
     pub fn finish(&mut self) {
         if self.editor.take().is_some() {
             self.closed = true;
-            self.ignored.clone_from(&self.down);
+            self.ignored.append(&mut self.down);
             self.save();
         }
     }
@@ -244,6 +246,18 @@ impl TouchDesk {
     pub fn release_all(&mut self) {
         self.hold = None;
         self.pad.release_all();
+    }
+
+    /// The window has another size or the game's screen another place in it: lifts every finger from everything,
+    /// because a pixel now means another spot. A finger that is still on the glass does nothing until it lands again.
+    pub fn let_go(&mut self) {
+        self.release_all();
+        for &id in &self.down {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.contact(id, TouchPhase::Cancel, [0.; 2]);
+            }
+        }
+        self.ignored.append(&mut self.down);
     }
 
     /// The app left the foreground: lifts every finger from everything, since their ends may never be told, and saves

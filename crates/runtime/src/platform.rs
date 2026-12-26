@@ -55,6 +55,20 @@ pub fn screen_insets(insets_tblr: [u32; 4]) -> [u32; 4] {
     [left, top, right, bottom]
 }
 
+/// A UIKit window's safe area insets (top, bottom, left, right, in points) put right for a window of `size` points.
+/// winit makes its window before there is a scene, and UIKit can go on giving a phone's upright insets after the
+/// window has become wide: a notch at the top and nothing at the sides. That notch belongs to the two ends, and the
+/// home indicator is lower. Only for a phone in a window wider than tall: an iPad's controls, and the camera of an
+/// open iPhone Duo held upright, really are at the top.
+pub fn settle_insets(insets: [f64; 4], size: [f64; 2], phone: bool) -> [f64; 4] {
+    let [top, bottom, left, right] = insets;
+    let upright = top >= 40.0 && left == 0.0 && right == 0.0;
+    if phone && size[0] > size[1] && upright {
+        return [0.0, bottom.min(21.0), top, top];
+    }
+    insets
+}
+
 /// The size a desktop window opens at for `screen`, in logical pixels: its size scaled down to fit 1280 by 720,
 /// never up, each side rounded half away from zero (E5 rule 11). 1280 by 720 for the landscape screen, 405 by 720
 /// for the portrait one.

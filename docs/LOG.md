@@ -15262,3 +15262,14 @@ First failing test: `crates/game/tests/window_view.rs` (it does not compile on t
 Results: `cargo test -p game -p runtime` passed with 6 new tests. Clippy is clean on both, and `cargo check` on `runtime` for iOS and `web` for wasm is clean.
 
 Gate flags: none.
+
+### [RD-2] What a change of the window asks for
+Plan: add the plain code every host shares. `runtime::window::WindowPlace` takes the screen's setup, the window's size and the fold, and says whether nothing changed, the state must be drawn again, or the frame moved and the fingers let go; a window without an area keeps the last place. `TouchDesk::let_go` and `TouchPointer::let_go` lift every finger, forget what no frame has reported and ignore a finger until it lands again. A finger the desk ignores no longer counts as down, so an end that never arrives blocks neither a control nor the adjusting screen. `runtime::platform::settle_insets` is the iOS workaround for upright insets in a wide window, now only for a phone and only by the window's shape. No host uses the new code yet.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/window_place.rs` (it does not compile on the parent, E0432: there is no `runtime::window`).
+
+Results: `cargo test -p runtime` and `cargo test -p web` passed with 11 new tests. One plays a game through a fold and back with a thumb held, and its recording verifies.
+
+Gate flags: none.

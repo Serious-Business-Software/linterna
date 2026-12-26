@@ -61,7 +61,7 @@ It covers iPhone, iPad, Android, the browser and desktop windows. Queued, each w
 
 - When the frame moves, every finger lets go, of the controls and of the pointer (`PointerLeft` before the release, so a drag is canceled, not dropped), and out of `Inputs::fingers`. A finger still on the glass does nothing until it lifts and lands again. A touch the game has not been told of yet is forgotten, whether it is down or was a whole tap. An id that lands again is a new finger, and one that is ignored counts for nothing, so an end that never comes blocks no control. A finger dragging a control on the adjusting screen lets go of it where it is.
 - A saved layout stays one layout. It holds how far each control moved from its default spot, a moved control is kept inside what the window shows, and that is worked out each time and never written back, so folding and unfolding again returns every control to its place.
-- In a window whose safe part reaches below the frame, the default spots of `TouchMode::Controls` are measured from the bottom of the safe part and not from the bottom of the frame, so the stick and Action are under the thumbs. Start stays with the frame. This changes an iPad in landscape too, where the bars are small. An ordinary iPhone stays as it is: a landscape frame fills its height, and a portrait frame already ends where the safe part ends. `DualControls` and `Pinball` do not move: their games draw the buttons in their own art.
+- In a window whose safe part reaches below the frame, the default spots of `TouchMode::Controls` are measured from the bottom of the safe part and not from the bottom of the frame, so the stick and Action are under the thumbs. Start stays with the frame. This changes an iPad in landscape too, where the bars are small. An ordinary iPhone stays as it is: a landscape frame fills its height, and a portrait frame already ends where the safe part ends. The view that `TouchControls::resolve` takes for default spots ends at that bottom, and the pad, the adjusting screen and `DrawCtx::touch_controls` get the same one. `DualControls` and `Pinball` do not move: their games draw the buttons in their own art.
 - The engine's stick and buttons are drawn past the frame, into the bars, whatever `Screen::bleed` says. So is the adjusting screen. Today a control that a player moved into a bar works and cannot be seen. The engine marks where its own items start in the draw list, and the composer draws those with the whole window as their area; the game's items keep the frame's edge.
 
 ### Motion
@@ -128,7 +128,7 @@ What a player taps must stay in the frame, because widgets are laid out in the t
 
 ## The black screen
 
-Looked at on the simulator before the iOS parts of RD-3 to RD-6 are checked there, in this order: whether the picture taken was of the display that was off (`simctl io screenshot` returns black for it with no error); whether the window's frame, made from `UIScreen.main` before the scene connects, is that of the wrong display; whether the metal layer has a size and presents. If the cause is the engine's, its fix is a step of its own ahead of the others, and that step or the documentation records what was found.
+Looked at on the simulator before the iOS parts of RD-3 to RD-7 are checked there, in this order: whether the picture taken was of the display that was off (`simctl io screenshot` returns black for it with no error); whether the window's frame, made from `UIScreen.main` before the scene connects, is that of the wrong display; whether the metal layer has a size and presents. If the cause is the engine's, its fix is a step of its own ahead of the others, and that step or the documentation records what was found.
 
 ## Steps
 
@@ -140,7 +140,7 @@ Each is one gated commit of at most 300 changed source lines, with a test that f
 | RD-2 | `runtime::window::WindowPlace`, `settle_insets`, `TouchDesk::let_go` |
 | RD-3 | The phone and desktop runner uses them: one path, drawn again without a tick |
 | RD-4 | The browser player uses them, places the screen before it reads input, and reads the insets when the screen turns |
-| RD-5 | The Xcode project and plist without `UIRequiresFullScreen` (edits `xtask/tests/ios_fixture_plist.rs`, and `ios_fixture_project.rs` if it must) |
+| RD-5 | The Xcode project and plist without `UIRequiresFullScreen` (edits `xtask/tests/ios_fixture_plist.rs` and `ios_fixture_project.rs`) |
 | RD-6 | Android's caption bar |
 | RD-7 | The fold region on iOS |
 | RD-8 | The engine's own items drawn past the frame |
