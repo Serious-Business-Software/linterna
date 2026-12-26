@@ -338,3 +338,5 @@ mod web_pipelines_stay_pending_until_their_scope_resolves;
 mod web_requests_texture_sizes_the_adapter_allows;
 #[path = "../d3_l3d2_upload_and_draw.rs"]
 mod d3_l3d2_upload_and_draw;
+#[path = "../d3_l3d2_compressed_textures.rs"]
+mod d3_l3d2_compressed_textures;

@@ -284,8 +284,8 @@ fn l3d2_portable_upload_parity_sparse_morphs_and_lazy_edges() {
     let bad_l3d2 = encode_l3d2(&L3d2CookedInput {
         profile: L3d2Profile::DesktopBc, render_fingerprint: [9; 32],
         sim: L3dSimBundle { sim_fingerprint: [9; 32], sim: sim_data(), skins: Vec::new(), clips: Vec::new(), morph_count: 0, default_morph_weights: Vec::new() },
-        meta: L3d2Meta { submeshes: Vec::new(), materials: Vec::new(), textures: vec![L3d2TexDesc { width: 4, height: 4, format: TexFormat::Bc1Srgb, mip_kind: MipKind::Color, mips: vec![L3d2MipSlice { byte_offset: 0, byte_len: 8, width: 4, height: 4 }] }] },
-        vertex_bytes: Vec::new(), index_bytes: Vec::new(), morphs: Vec::new(), tex_bytes: vec![0u8; 8], debug_edges: None,
+        meta: L3d2Meta { submeshes: Vec::new(), materials: Vec::new(), textures: vec![L3d2TexDesc { width: 4, height: 4, format: TexFormat::Bc1Srgb, mip_kind: MipKind::Color, mips: vec![L3d2MipSlice { byte_offset: 0, byte_len: 7, width: 4, height: 4 }] }] },
+        vertex_bytes: Vec::new(), index_bytes: Vec::new(), morphs: Vec::new(), tex_bytes: vec![0u8; 7], debug_edges: None,
         geometry_codec: ChunkCodec::Raw, tex_codec: ChunkCodec::Raw,
     }).expect("bc1 blob");
     assert!(upload_l3d2_model(&gpu, &pipes, &L3dView::parse(&bad_l3d2).expect("parse bc1")).is_none());

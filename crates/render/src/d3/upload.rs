@@ -4,6 +4,7 @@ use super::models::{
     CachedMaterial3d, CachedModel3d, CachedSubmesh3d, ModelPipelines, MorphBaseVertices, gpu_buf,
     make_mat_group,
 };
+use super::tex_decode::{compressed_info, decode_block_mip};
 use crate::gpu::Gpu;
 use assets3d::l3d2::L3dView;
 use assets3d::l3d2_meta::{L3d2SubmeshMeta, L3d2TexDesc};
@@ -24,17 +25,25 @@ fn tex_format_info(fmt: TexFormat) -> Option<(TextureFormat, u32)> {
 }
 
 fn upload_premipped(gpu: &Gpu, desc: &L3d2TexDesc, texd: &[u8]) -> Option<TextureView> {
-    let (wgpu_fmt, bpp) = tex_format_info(desc.format)?;
     let (base_w, base_h) = (u32::from(desc.width), u32::from(desc.height));
     let mip_count = u32::try_from(desc.mips.len()).ok()?;
     if base_w == 0 || base_h == 0 || mip_count == 0 || mip_count > base_w.max(base_h).ilog2() + 1 {
         return None;
     }
+    let comp = compressed_info(desc.format);
     let (mut ew, mut eh) = (base_w, base_h);
+    let (uncomp_fmt, uncomp_bpp) = match tex_format_info(desc.format) {
+        Some(v) => v,
+        None if comp.is_some() => (TextureFormat::Rgba8UnormSrgb, 0),
+        None => return None,
+    };
     for m in &desc.mips {
-        let need = (ew as usize)
-            .checked_mul(eh as usize)?
-            .checked_mul(bpp as usize)?;
+        let need = match comp {
+            Some((bsz, _, _)) => (ew.div_ceil(4) as usize)
+                .checked_mul(eh.div_ceil(4) as usize)?
+                .checked_mul(bsz as usize)?,
+            None => (ew as usize).checked_mul(eh as usize)?.checked_mul(uncomp_bpp as usize)?,
+        };
         let end = (m.byte_offset as usize).checked_add(need)?;
         if u32::from(m.width) != ew || u32::from(m.height) != eh || m.byte_len as usize != need || end > texd.len() {
             return None;
@@ -42,24 +51,51 @@ fn upload_premipped(gpu: &Gpu, desc: &L3d2TexDesc, texd: &[u8]) -> Option<Textur
         (ew, eh) = ((ew / 2).max(1), (eh / 2).max(1));
     }
     let ext = |width, height| wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("d3_l3d2_tex"),
-        size: ext(base_w, base_h),
-        mip_level_count: mip_count,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu_fmt,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
+    let mk_tex = |format| {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d3_l3d2_tex"),
+            size: ext(base_w, base_h),
+            mip_level_count: mip_count,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        })
+    };
+    let use_native = comp.is_some_and(|(_, _, f)| {
+        gpu.device.features().contains(f) && base_w.is_multiple_of(4) && base_h.is_multiple_of(4)
     });
+    let mut tex = match comp {
+        Some((_, nat_fmt, _)) if use_native => Some(mk_tex(nat_fmt)),
+        Some(_) => None,
+        None => Some(mk_tex(uncomp_fmt)),
+    };
     for (level, m) in desc.mips.iter().enumerate() {
         let (mw, mh, s) = (u32::from(m.width), u32::from(m.height), m.byte_offset as usize);
-        let mut copy = tex.as_image_copy();
+        let src = &texd[s..s + m.byte_len as usize];
+        let (bytes_per_row, rows, copy_ext, owned) = match comp {
+            Some((bsz, _, _)) if use_native => {
+                let (bx, by) = (mw.div_ceil(4), mh.div_ceil(4));
+                (bx * bsz, by, ext(bx * 4, by * 4), None)
+            }
+            Some(_) => {
+                let (fmt, px) = decode_block_mip(desc.format, src, mw, mh).ok()?;
+                if tex.is_none() {
+                    tex = Some(mk_tex(fmt));
+                }
+                let bpp = fmt.block_copy_size(None)?;
+                (mw * bpp, mh, ext(mw, mh), Some(px))
+            }
+            None => (mw * uncomp_bpp, mh, ext(mw, mh), None),
+        };
+        let target = tex.as_ref()?;
+        let mut copy = target.as_image_copy();
         copy.mip_level = level as u32;
-        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(mw * bpp), rows_per_image: Some(mh) };
-        gpu.queue.write_texture(copy, &texd[s..s + m.byte_len as usize], layout, ext(mw, mh));
+        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: Some(rows) };
+        gpu.queue.write_texture(copy, owned.as_deref().unwrap_or(src), layout, copy_ext);
     }
-    Some(tex.create_view(&Default::default()))
+    Some(tex?.create_view(&Default::default()))
 }
 
 fn decode_qtangent_render(q: [i16; 4]) -> ([f32; 3], [f32; 4]) {
@@ -100,7 +136,8 @@ fn lod0_slice<'a>(indx: &'a [u8], sm: &L3d2SubmeshMeta) -> Option<(&'a [u8], u32
 /// Uploads a validated `L3D2` view directly to GPU buffers and pre-mipped textures.
 ///
 /// Uncompressed (`Raw`) chunks upload straight from borrowed slices without copying;
-/// Phase 2 block-compressed texture formats return `None` until fallback decoders land.
+/// block-compressed textures upload natively when the device supports the feature and base
+/// dimensions are multiples of 4, otherwise fall back to pure-Rust decoding via `tex_decode`.
 pub fn upload_l3d2_model(gpu: &Gpu, pipes: &ModelPipelines, view: &L3dView<'_>) -> Option<CachedModel3d> {
     let dev = &gpu.device;
     let (meta, vert_bytes, indx_bytes, texd_bytes) = (

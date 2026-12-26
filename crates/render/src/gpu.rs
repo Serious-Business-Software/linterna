@@ -18,9 +18,11 @@ impl Gpu {
             ..Default::default()
         }))
         .context("no GPU adapter available")?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .context("could not open a GPU device")?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: compressed_features_for(&adapter),
+            ..Default::default()
+        }))
+        .context("could not open a GPU device")?;
         Ok(Gpu {
             instance,
             adapter,
@@ -40,6 +42,7 @@ impl Gpu {
             .context("no GL adapter available")?;
         let limits = web_limits(&adapter.limits());
         let desc = wgpu::DeviceDescriptor {
+            required_features: compressed_features_for(&adapter),
             required_limits: limits,
             ..Default::default()
         };
@@ -58,6 +61,12 @@ impl Gpu {
         let info = self.adapter.get_info();
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
     }
+}
+
+/// Block-compressed texture features to request opportunistically from `adapter`.
+pub fn compressed_features_for(adapter: &wgpu::Adapter) -> wgpu::Features {
+    adapter.features()
+        & (wgpu::Features::TEXTURE_COMPRESSION_BC | wgpu::Features::TEXTURE_COMPRESSION_ETC2)
 }
 
 /// What the web build asks of a WebGL2 adapter: the WebGL2 defaults, raised to the texture sizes the adapter allows,

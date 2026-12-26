@@ -28,6 +28,7 @@ pub async fn init_gfx(window: Arc<Window>, shaders: &[ShaderSource]) -> anyhow::
     };
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
+            required_features: render::gpu::compressed_features_for(&adapter),
             required_limits,
             ..Default::default()
         })
