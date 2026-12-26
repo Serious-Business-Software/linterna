@@ -15623,3 +15623,11 @@ First failing test: `crates/runtime/tests/pacer_window_change.rs` (`Pacer::hurry
 Results: the new tests pass, with `pacer`, `screen_link_health`, `screen_rate` and `screen_link` unchanged and passing. Clippy passes for `aarch64-apple-ios` and `aarch64-linux-android`. Not run on a phone, a folding one or a simulator.
 
 Gate flags: none.
+### [GS-1] Contract for leaderboards, achievements, friends and Google Play
+Plan: extend the services contract with leaderboards, achievements and friends (Game Center and Google Play Games behind one provider-neutral service named `social`), the details of Google Play purchases, rules 29 to 40, conformance tests 18 to 30 and the steps GS-1 to GS-19. No code.
+
+Hypothesis: none.
+
+Results: read against Apple's Xcode 27.1 headers and Apple's and Google's current documentation on 2026-12-25, and reviewed by fresh adversarial reviewers (the contract's review notes say what they found).
+
+Gate flags: `--no-test-reason "contract only, no code"`.

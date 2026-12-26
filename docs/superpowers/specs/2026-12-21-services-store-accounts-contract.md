@@ -1,6 +1,6 @@
 # Linterna services, store and accounts contract (HS)
 
-Status: the owner approved lane A (the interface and a pretend store) on 2026-12-21, with owner decision 4. Lanes B to D are proposed and wait for the owner. Revised once after an adversarial review, and again while lane A was built (notes at the end).
+Status: the owner approved lane A (the interface and a pretend store) on 2026-12-21, with owner decision 4. Lanes B to D are proposed and wait for the owner. Revised once after an adversarial review, and again while lane A was built (notes at the end). Extended on 2026-12-25 for the phone roadmap with leaderboards, achievements and friends (lane E) and the details of Google Play purchases (lane C), which the owner asked for without a separate approval.
 
 ## In one page
 
@@ -38,7 +38,7 @@ impl Game for CoinRush {
 
 Accounts work the same way: `state.account.sign_in(ctx, Method::Apple)`, `state.account.signed_in()`, `state.account.sign_out(ctx)`, `state.account.delete(ctx)`. Every player starts as a guest, and signing in is never needed to play.
 
-Underneath both sits one small seam, a **service**: a tick sends a request out as an event, the host does the work, and the answer comes back as a recorded input. Store and accounts are its first two users. Any later integration (leaderboards, notifications, analytics, a review prompt) is an adapter on the same seam and touches no engine crate.
+Underneath both sits one small seam, a **service**: a tick sends a request out as an event, the host does the work, and the answer comes back as a recorded input. Store and accounts are its first two users. Any later integration (notifications, analytics, a review prompt) is an adapter on the same seam and touches no engine crate.
 
 **Build first:** the seam, the store interface and a pretend store that takes no money (lane A below). It runs on a desktop and in the gate, needs no Apple, Google or payment account and no server, and shows whether the interface feels right before any platform code depends on it.
 
@@ -80,6 +80,7 @@ For how an answer gets back into the game there were two choices. Both keep repl
 | `game` | `game::signal`: `Signal`, `SignalKind`, `SignalBook`, `Inputs::signal`, `TickCtx::ask`; `game::purchases`: `Product`, `Period`, `Purchases`, `Outcome`, `StoreResult`, `Game::products`; `Shell`'s signal rules; `game::account`: `Account`, `Method`, `AccountResult`; `DrawCtx::services` | none |
 | `services` (new) | The `Service` trait, `ServiceHost` (queue, ordering, service strings), its conformance suite. No network, no platform code | none |
 | `store` (new) | `StoreBackend`, `StoreService` (the ledger, one purchase at a time, finishing), `TestStore`, bridge messages, `store::ui::panel`, `store::conformance` | none |
+| `social` (new) | `SocialBackend`, `SocialService` (who earned what, sending, retries), `TestSocial`, bridge messages, `social::conformance` | `sha2` (already approved, used by `content`) |
 | `accounts` (new) | `AccountBackend`, `AccountService`, `TestAccounts`, `accounts::ui::panel`, `accounts::conformance` | none |
 | `apple_services` (new native crate) | Rust side of the App Store and Sign in with Apple bridge, on iOS and macOS | `objc2`, `block2`, `objc2-foundation` (approved today only for `ios_native`) |
 | `android_native` | JNI side of the Play Billing and Sign in with Google bridge | none |
@@ -358,7 +359,7 @@ In the browser `web::GameEntry` gains `.store(..)`, `.accounts(..)` and `.servic
 
 | | App Store (iOS, iPadOS, Mac App Store) | Google Play | Web and direct desktop downloads |
 |---|---|---|---|
-| API | StoreKit 2, Swift only, iOS 15 and macOS 12 or later; the older Objective-C API is deprecated | Play Billing Library 9 (9.2.1 is current; new uploads need 8 or later, and 9 from September 2027) | `docs/store-protocol.md` to the game's server, which opens the payment provider's checkout |
+| API | StoreKit 2, Swift only, iOS 15 and macOS 12 or later; the older Objective-C API is deprecated | Play Billing Library 9 (9.2.1 is current; new uploads need 8 or later, and 9 from 31 August 2027) | `docs/store-protocol.md` to the game's server, which opens the payment provider's checkout |
 | `Refresh` | `Transaction.currentEntitlements`, plus `Transaction.unfinished` for consumables | `queryPurchasesAsync` for both product types, at start and in `onResume` | `GET /v1/games/:game/entitlements` |
 | Late or outside purchases | `Transaction.updates`, listened to from launch | `PurchasesUpdatedListener` and the `onResume` query | The provider's webhook reaches the server; the game sees it at the next refresh |
 | `Buy` | `product.purchase`, with the player tag as `appAccountToken` | `launchBillingFlow`, with the tag as `obfuscatedAccountId` | `POST .../checkout`, then a checkout inside the page (web) or in the browser (desktop) |
@@ -412,6 +413,198 @@ linterna::play::<CoinRush>(config).service(ReviewPrompt).run()
 
 The game calls `ctx.ask("ask.review", 0, 0)` and reads answers, if there are any, from `inputs.signal`. No engine crate changes, and `services::conformance::check` tells the author whether the service keeps the rules.
 
+## Leaderboards, achievements and friends
+
+Added 2026-12-25. Game Center on Apple devices and Google Play Games on Android are adapters on the same seam, as a service named `social`. A game that already reports achievements and scores (`ctx.unlock`, `ctx.progress`, `ctx.add_progress`, `ctx.submit_score`) changes nothing in its rules: it sets `Game::SOCIAL`, lists each platform's ids in its manifest, and the reports it already makes are sent on. The device's own record keeps working with no provider, signed out and offline.
+
+```rust
+impl Game for CoinRush {
+    const SOCIAL: bool = true;                                       // off by default: nothing below exists for the game
+    fn tick(state: &mut State, inputs: &Inputs, ctx: &mut TickCtx) {
+        state.social.update(inputs);                                 // once, at the start of the tick
+        if state.social.covered() { return; }                        // the platform's own screen is up: stand still
+        if state.just_lost { ctx.submit_score(POINTS, state.score); } // as before: once, on the tick the run ends
+        if state.pressed_scores { state.social.show(ctx, Screen::Board(POINTS)); }
+        if state.pressed_rivals { state.social.load(ctx, List::Friends(POINTS)); }
+        if state.pressed_sign_in { state.social.sign_in(ctx); }
+    }
+}
+```
+
+### What a game uses
+
+```rust
+/// Kept in the game's state like `Purchases`, updated once a tick, saved and hashed with the rest.
+struct Social { /* status, busy, covered, rows, you, result */ }
+impl Social {
+    fn update(&mut self, inputs: &Inputs);
+    fn ready(&self) -> bool;                         // the provider has said how things stand
+    fn available(&self) -> bool;                     // there is a provider to sign in to or use; false in an online match
+    fn signed_in(&self) -> bool;                     // false in an online match
+    fn sign_in(&mut self, ctx: &mut TickCtx);        // only when the player presses a button
+    fn show(&mut self, ctx: &mut TickCtx, screen: Screen);
+    fn load(&mut self, ctx: &mut TickCtx, list: List);
+    fn busy(&self) -> bool;                          // a sign-in or a load is under way
+    fn covered(&self) -> bool;                       // a platform screen is over the game
+    fn rows(&self) -> u32;                           // how many rows the last load brought, at most 25
+    fn you(&self) -> Option<u32>;                    // which of them is the player
+    fn result(&self) -> Option<SocialResult>;        // set for one tick
+    fn hash_into(&self, h: &mut StateHasher);
+}
+enum Screen { Boards, Board(u32), Achievements, Friends }            // the platform's own screens
+enum List { Top(u32), Around(u32), Friends(u32), FriendList }        // the number is a table's index
+enum Asked { SignIn, Show, Load }
+struct SocialResult { asked: Asked, outcome: SocialOutcome }
+enum SocialOutcome { Done, Cancelled, Denied, InSettings, Failed, Unavailable }
+```
+
+`sign_in`, `show` and `load` do nothing in an online match, while the platform is unavailable, or while the same thing is under way; `show` and `load` also need a signed-in player. `Denied` means the player, a parent or a profile does not allow it, such as reading friends. `InSettings` means the platform no longer lets the game ask, so the game says "sign in from your device's settings". Row text is for the screen only: `social::row_name(i)`, `row_rank(i)`, `row_score(i)` and `player_name()` make a `TextRef::Service`, and `DrawCtx` has the same for a game that draws its own text.
+
+| Request (event) | `id` | `value` |
+|---|---|---|
+| `ask.social.sign_in` | 0 | 0 |
+| `ask.social.show` | table index, or 0 | 1 boards, 2 one board, 3 achievements, 4 friends |
+| `ask.social.load` | table index, or 0 | 1 top, 2 around the player, 3 friends on this table, 4 friend list |
+
+| Signal | Kind | `id` | `value` |
+|---|---|---|---|
+| `social.status` | status | 0 | 0 starting, 1 signed out, 2 signed in, 3 unavailable |
+| `social.busy` | state | 0 | 0 or 1 |
+| `social.covered` | state | 0 | 0 or 1 |
+| `social.rows` | state | 0 | how many rows the screen can show |
+| `social.you` | state | 0 | the player's row plus 1, or 0 |
+| `social.result` | once | 1 sign in, 2 show, 3 load | 1 done, 2 cancelled, 3 denied, 4 in settings, 5 failed, 6 unavailable |
+
+Kept free for lane K (Game Center challenges and activities): the names `ask.social.activity.*` and `social.activity.*`, screen numbers from 5 (5 is challenges), and list numbers from 5. A host ignores numbers it does not know with `Unavailable`. An activity the player starts from outside arrives as `social.activity.start` with the index of an activity the game lists; its party code is text and goes to the online layer, never into a signal. A challenge needs nothing new from a game, because Game Center feeds it from ordinary scores (rule 34).
+
+### The host's side
+
+```rust
+/// One provider. Nothing blocks; answers come from `poll`. Ids are the game's own: the adapter maps them.
+trait SocialBackend: Send {
+    fn id(&self) -> String;                          // "game-center", "play-games", "pretend", "none"
+    fn begin(&mut self, request: SocialRequest);
+    fn poll(&mut self) -> Option<SocialAnswer>;
+    fn sheet(&self) -> Option<Sheet> { None }        // for the pretend provider
+    fn choose(&mut self, choice: usize) {}
+}
+enum SocialRequest {
+    Start,                                           // sign in the way the platform does at launch
+    SignIn,                                          // the player pressed the button
+    Send { ticket: u32, player: String, unsent: Unsent },   // for that player only; answered with `Sent` for the same ticket
+    Show(Page),                                      // boards, one board by id, achievements, friends
+    Load { ticket: u32, listing: Listing },          // answered with `Listed` for the same ticket
+}
+enum Unsent {
+    Achievement { id: String, progress: u32, target: u32, done: bool },  // the total so far, never an amount to add
+    Score { table: String, score: i32 },
+}
+enum SocialAnswer {
+    Player(Option<Player>),                          // who is signed in now; said again whenever it changes and after each `Start`
+    Guest,                                           // somebody is, but without a lasting id, so nothing can be kept for them
+    Sent { ticket: u32, delivery: Delivery },        // Taken, Later(why) or Refused(why)
+    Listed { ticket: u32, rows: Result<Vec<Row>, SocialOutcome> },   // or why there are none
+    Covered(bool),
+    Ended { asked: Asked, outcome: SocialOutcome },
+    Unavailable(String),
+    Unknown(String),                                 // a message this engine is too old for: logged once, changes nothing
+}
+struct Player { key: String, name: String }          // the platform's lasting id for this player in this game
+struct Row { rank: String, name: String, score: String, you: bool }
+```
+
+`SocialService` owns everything a provider should not have to: who earned what, what still has to be sent, retries, one request at a time. It reads reports through a new defaulted method, `Service::report(&mut self, report: Report, now_ms: u64)`, which `ServiceHost::events` calls for each achievement or score event. `store` and every custom service ignore it unchanged.
+
+```rust
+linterna::play::<CoinRush>(config).social(linterna::social::on_device::<CoinRush>()).run()
+```
+
+`on_device` is Game Center in an app built with it, Play Games in an Android app built with it, the pretend provider in a debug desktop build, and otherwise none. In the browser `web::GameEntry` gains `.social(fn)`; there is no real provider for the web, and the pretend one is not offered there (queued), so a game without its own hears "unavailable".
+
+### Rules
+
+29. **A game asks for it by name.** `Game::SOCIAL` is false by default. Then no social service is hosted, no signal is sent, and recordings are byte for byte what they were. When it is true, every live runner hosts a social service, at worst one that says "unavailable", so a save from a phone never leaves `signed_in()` true on a platform without a provider. `Shell` forwards it. `services = ["social"]` in the manifest is what adds a platform's code: without it the generated projects have no new dependency, entitlement, permission or file.
+30. **The device's record comes first.** The local achievements and tables are written exactly as today, whatever the provider does. The provider is never read back into them: an achievement earned on another device shows on the platform's own screen, not in the game's list (queued).
+31. **Earned things wait until they are sent.** The service keeps its own document, `linterna-social-<game>`, beside the store's ledger. It holds, for each player, each achievement's progress (a finished one always counts as its full target, even if an update raised it) and how much of it the platform has taken, and each table's best score not yet taken. Every change is written on the tick it is made, as the device's own record is. Something leaves the document only when the platform has answered `Taken`. `Later` waits 5 seconds, then twice as long each time up to ten minutes, and starts over on a return to the foreground or a sign-in. One thing is sent at a time, each in turn, so one that keeps failing delays the others but never stops them, and the wait ends when anything is taken. Progress that does not finish an achievement is sent at most every ten seconds for each. One with no answer after 30 seconds counts as `Later`, though a `Taken` that comes after that still counts. `Refused` (an id the platform does not know, or none listed) is logged once and left until the next launch.
+32. **Sending twice is harmless.** Achievements are sent as totals, which neither platform lowers, never as amounts to add. A score that was taken and then lost its answer is sent again, and a board that keeps the best score is unchanged by it. So boards must keep the best score: Game Center also has boards that show the most recent one, which this does not support, and `cargo xtask social` says which kind to choose.
+33. **Earned things belong to a player.** They go to whoever is signed in, or to whoever was last signed in on this device once the platform says that nobody is. Until it has said who is there, at each start and each return to the foreground, they wait in a part of their own and nothing is sent; its answer decides whose they are. The same goes from the moment the platform can no longer say who is there. Once a player has what waited, nobody else can get it, whoever comes next. If nobody ever signed in they wait there for the first player who does, together with what the device's record holds the first time the document is made, so a game that adds this in an update loses nothing. A document that is damaged is set aside and starts empty, since the device's record mixes everybody's; one that cannot be read or set aside is never replaced. What a `Guest` earns is kept only in the device's record, and the game hears "signed out": what was earned since the platform was asked is dropped, and what waited before that waits on. Asked several times without an answer, it is the first that counts. A second player starts from nothing: the first one's progress is never given to them. Players are kept under a hash of the platform's id, the last eight of them and any other with something still to send. Each `Send` names its player, and the adapter compares that with who is signed in at the moment it calls the platform, answering `Later` if it is somebody else. Otherwise a player who changed accounts while the game was in the background would be given another one's score.
+34. **Every finished score is sent, not only a new best.** A weekly board and a Game Center challenge both need it. Scores that wait are the exception, offline or behind another one: only the best of them is kept for each table, so a challenge can miss attempts. A game submits once, at the end of a run.
+35. **Signing in is the platform's business.** `Start` runs at launch, as both platforms ask. What the platform shows then is its own, and it is never repeated by the engine. A player who declines plays on, sees nothing more, and can press the game's button. Nothing in a game waits for a sign-in, and a sign-in or load with no answer ends as `Failed` after two minutes.
+36. **`covered` stops the game, the engine does not.** While a platform screen is up the service says `covered`, and the game stands still, as in the example. The adapter must say when its screen has closed, by looking at the screen itself and not only by waiting to be told, or the game would stand still for good; an adapter that cannot tell never says `covered`. A return to the foreground on Android always clears it, since there the screens are other activities.
+37. **Friends only on a press, and only on the screen.** Reading friends can open the platform's consent dialog, so `load` runs only when asked and the engine never repeats it. Names, ranks and scores of other people live in memory until the next load, a sign-out or the end of the program. A list belongs to the player who asked for it: when somebody else, a guest or nobody is there, the rows are cleared and a list that has not come yet ends as `Failed`. Each request has a ticket and its answer names it, so one that comes late is shown to nobody, not even to a player who has asked for a list of their own since. Names, ranks and scores are never written, logged, put in a signal or sent anywhere, and neither is the player's own name or id. An adapter gives a reason as the platform's error code or a fixed phrase, never the platform's text, and a message the bridge cannot read is logged by its first key alone: Apple forbids storing them after consent ends, and Google limits them to 30 days.
+38. **Nothing is sent from a replay or an online match.** Playback has no services. `Shell` drops reports as well as requests while a run is watched again, which also stops the device's own record from entering the same score twice, as it does today. An online match hosts no services (rule 8), so what is earned there is not sent (queued).
+39. **The ids live in the manifest.** The engine's types hold only the game's own ids. The project generator reads the maps below and writes them into the platform's file. For Game Center a missing entry means the platform's id is the game's own. For Play Games every id is made by Google, so a missing entry means it is not sent. The generator refuses an entry for an id the game's code does not have when it can run the game, and `cargo xtask social <game>` prints what is left to make in each console.
+40. **The pretend provider never ships**, by rule 23's terms.
+
+```toml
+[package.metadata.linterna]
+services = ["store", "social"]
+
+[package.metadata.linterna.game_center]           # optional
+friends = "Shows how your friends did."           # iOS asks with this text; without it, friend lists are unavailable
+achievements = { first_win = "com.example.coinrush.first_win" }
+leaderboards = { points = "com.example.coinrush.points" }
+
+[package.metadata.linterna.play_games]            # needed for Play Games; without it Android has no provider
+app_id = "123456789012"
+achievements = { first_win = "CgkI_from_the_console" }
+leaderboards = { points = "CgkI_from_the_console" }
+```
+
+### How it maps to each platform
+
+| | Game Center | Google Play Games |
+|---|---|---|
+| Library | GameKit in the system; the app's deployment target stays iOS 16 and macOS 13 | `play-services-games-v2` 22.1.0, which needs `minSdk` 23 (ours is 26) |
+| `Start` | Sets `authenticateHandler`. The first sign-in screen it hands over is shown; a later one is held until `SignIn`. The handler is set once. A later `Start` is answered from `GKLocalPlayer` after a second, so that a change of account made in the system's settings is seen first. Until the handler has answered once, nobody signed in means only that nobody knows yet, so nothing is said unless a player is signed in; `GKPlayerAuthenticationDidChange` reports any change after that | The library signs in by itself at launch, and may offer to make a profile; `isAuthenticated()` reports the end |
+| `SignIn` | Shows the held screen, or answers `Done` if signed in. Otherwise `Failed` after a connection error, `Unavailable` when the player has no lasting id, and else `InSettings`: Apple has no call for asking again | `signIn()` |
+| Player key | `gamePlayerID`, only when `scopedIDsArePersistent()`; otherwise signed out | `getCurrentPlayerId()` |
+| Achievement | `GKAchievement.percentComplete`, a whole number: 100 when done, else at most 99. The system's banner is off, since the game shows its own | No target, or a target of 1: `unlockImmediate`. Otherwise `setStepsImmediate`, one step for each unit up to 10,000. Above that it is scaled and rounded down, a total of 0 steps is answered `Taken` without a call, and the last step is sent only when it is done |
+| Score | `GKLeaderboard.submitScore` | `submitScoreImmediate` |
+| `Taken` | The call returned without an error. Offline, GameKit says it keeps and resends what it accepted | The task succeeded |
+| `Later` | Any error not listed under `Refused` | `NETWORK_ERROR`, `NETWORK_ERROR_OPERATION_FAILED`, `SIGN_IN_REQUIRED` and anything unlisted |
+| `Refused` | No such board or achievement, `gameUnrecognized`, `notSupported`, `invalidParameter` | No id listed, an unknown achievement, an achievement of the wrong type, `APP_MISCONFIGURED`, `DEVELOPER_ERROR`, `GAME_NOT_FOUND`, `LICENSE_CHECK_FAILED`. (`ACHIEVEMENT_UNLOCKED` is `Taken`) |
+| Screens | `GKGameCenterViewController`. It is deprecated since iOS 26 but still there in 27.1, and unlike `GKAccessPoint.trigger` the game can see it close. Friends: `GKAccessPoint.triggerForFriending`, iOS and macOS 26 | Intents for boards, one board and achievements, started for a result. Friends: `Unavailable` |
+| `Covered` | While the view controller, or the sign-in screen, is in a window, looked at once a second. Never for friends, whose closing Apple does not report | From the start of the intent until its result or the next resume |
+| Lists | `loadEntries`, 25 rows, all time | `loadTopScores`, `loadPlayerCenteredScores`, 25 rows, all time |
+| Friends on a table | `.friendsOnly` | `COLLECTION_FRIENDS`; `FriendsResolutionRequiredException` opens Google's dialog once, for that press |
+| Friend list | `loadFriends`, with the `friends` text | `loadFriends`, first page |
+| Project | A second Swift class, `LinternaGameCenter`, in the same framework; the `com.apple.developer.game-center` entitlement; `NSGKFriendListUsageDescription` when `friends` is set | `LinternaPlayGames.kt`; the app id as a string resource, since a bare number would be read as one; a small `Application` class, where Google says to start the library |
+
+Scores are whole numbers and mean whatever the game says. Both consoles format them: for a time, submit milliseconds and choose the format there. Game Center's time formats count hundredths at the finest, so a board in milliseconds uses a number format with three decimals.
+
+The Apple framework holds one Swift file per service, and only those the game asks for. Kotlin files, Gradle lines, string resources and the hooks in `MainActivity` work the same way: a game with neither service gets the project it gets today, byte for byte.
+
+**The bridge.** `Link` moves from `store::bridge` to `services` and is re-exported, and `social::bridge` speaks JSON lines like the store's:
+
+| Requests | Answers |
+|---|---|
+| `"start"`, `"sign_in"` | `{"player":{"key":"..","name":".."}}`, `"signed_out"`, `"guest"` |
+| `{"achievement":{"ticket":1,"player":"..","id":"first_win","progress":3,"target":10,"done":false}}` | `{"taken":1}` |
+| `{"score":{"ticket":2,"player":"..","table":"points","score":120}}` | `{"later":{"ticket":2,"why":".."}}`, `{"refused":{"ticket":2,"why":".."}}` |
+| `{"show":{"screen":"board","table":"points"}}` | `{"covered":true}`, `{"ended":{"asked":"show","outcome":"done"}}` |
+| `{"load":{"ticket":3,"list":"friends","table":"points"}}` | `{"rows":{"ticket":3,"rows":[{"rank":"1","name":"..","score":"..","you":true}]}}`, `{"no_rows":{"ticket":3,"outcome":"denied"}}` |
+| | `{"unavailable":".."}` |
+
+Unlike the store's bridge, an answer it cannot read is logged once and otherwise ignored, so a newer platform file can say more to an older engine.
+
+## Google Play purchases in detail
+
+Added 2026-12-25, for lane C. Rules 1 to 23 hold unchanged. This says how the Kotlin file keeps them with Play Billing Library 9.2.1.
+
+- **The catalog.** Kotlin must know what kind each product is, which the App Store tells Swift itself. `BridgeStore::with_catalog` therefore sends `{"catalog":[{"product":"gems_100","kind":"consumable"},{"product":"club_yearly","kind":"subscription","group":"club"}]}` where `BridgeStore::new` sends `{"products":[..]}`. Kinds are `unlock`, `consumable` and `subscription`. Every other message is the same for both stores.
+- **The transaction id** is `use:` or `keep:` and then the purchase token. It says how to finish the purchase even in a later session, and it is the token, not the order id, that Google says to recognise a purchase by. A promo code has no order id.
+- **`Finish`** consumes a `use:` purchase and acknowledges a `keep:` one. It answers `finished` when Google says OK, or when the purchase is already acknowledged. If Google says the item is not owned, that can come from a stale cache, so the file asks what is owned again. Only if that works and the token is not in it is the purchase over: a `use:` one was consumed before, so it is `finished`, and a `keep:` one was refunded, so it is `refunded`, followed by a fresh `owned`. Any other answer says nothing, and rule 12's retry comes back. Google refunds what is not acknowledged within three days of payment, and rule 12 retries at every start and every few minutes, so only a player who never opens the game again in that time is refunded.
+- **`Refresh`** asks for one-time purchases and subscriptions separately, only for the kinds in the catalog, and waits for both. If either fails it says nothing about ownership, so an error never removes an unlock. Otherwise it says `bought` for each paid purchase that is not acknowledged, and for each consumable still there, and then `owned` with every paid unlock and subscription. It runs at start and on each return to the foreground (rule 15).
+- **Pending.** A purchase in the pending state is never granted, listed as owned, acknowledged or consumed. The listener's news of one ends that buy with `pending`. When it is paid the listener or the next refresh says `bought`. One that is cancelled just disappears, and there is nothing to tell the player.
+- **Buying what is already owned** makes Google answer "already owned": the file refreshes and then says `failed`. A `bought` for a purchase that is already recorded ends the buy of an unlock or a subscription as purchased, as today, but not that of a consumable: it is only finished again, since no units were added and the player's new purchase may still be under way.
+- **Changing a subscription.** If the player holds another product of the same `group`, the buy names the old product and its token with the mode `WITH_TIME_PRORATION`, which switches at once in either direction and turns what is left of the old one into time on the new. (Charging the difference works only for an upgrade.) A refresh follows, so that the old product stops being owned. Groups are the game's own idea: Google has none. Subscriptions are queried with the suspended ones (a failed payment) included. One of those is never owned or delivered, but it still counts as held: buying it, or another of its group, opens Google's subscription page, where the payment can be put right, and ends as `failed`. Otherwise the player could end up paying for both.
+- **Restore** is a refresh, then `ended` with `restored`, which the service turns into "nothing to restore" when nothing is owned. **Manage** opens Google's subscription page for the app.
+- **Refunds.** A refunded unlock or subscription that was also revoked leaves the query, and rule 15 clears it. A consumable that was consumed and refunded later cannot be seen without a server, so its units stay. The same goes for one that could not be consumed for three days and was refunded for it, which looks the same from the device. That is a known gap until `store_http`.
+- **Quantity.** The player can buy several at once if the console allows it: `quantity` passes through, and one consume finishes them all.
+- **Threads.** The purchase screen opens on the main thread. Callbacks may come on any thread and only add a line to the queue Rust reads.
+- **Prices** are the first one-time offer's, or the base plan's full price for a subscription; product details are asked for again before each purchase, because Google says stale ones can fail. Free trials and introductory offers are not shown or used (queued).
+
 ## Testing without real money
 
 | Stage | How | Needs |
@@ -421,6 +614,9 @@ The game calls `ctx.ask("ask.review", 0, 0)` and reads answers, if there are any
 | From an agent | `"signal"` in a step's inputs, listed in the schema | nothing |
 | iPhone and Mac, local | `cargo xtask store` writes a `.storekit` file from `PRODUCTS`, and the generated scheme uses it. Xcode then runs purchases with no App Store Connect setup and no network | a Mac with Xcode |
 | iPhone and Mac, sandbox | A sandbox Apple Account | the products in App Store Connect |
+| Leaderboards and achievements | `TestSocial` with a script, or the pretend provider in a debug desktop build, which asks how each sign-in should end | nothing |
+| Game Center on a device | A development build. Apple has no separate test servers, so scores are real ones and are deleted in App Store Connect before release | the app and its boards in App Store Connect |
+| Play Games on a device | Tester accounts on an unpublished Play Games project | a Play Console game with its credentials |
 | Android | License testers and test cards, including declined and slow ones. Test purchases that are not acknowledged are refunded after three minutes, which checks rule 12 quickly | a Play Console app |
 | Web | The provider's sandbox and test cards | a sandbox account |
 
@@ -434,7 +630,7 @@ For the "one build command" work (the platform builders contract, PB), whose rul
 |---|---|---|
 | iOS | An embedded `LinternaServices.framework` target with the generated Swift file; `Products.storekit` in the scheme's Run options; the In-App Purchase capability on the app ID; the privacy manifest (open PR #3) must be able to declare collected data once a server receives purchases or player ids, since it now declares none | The Sign in with Apple entitlement; Keychain use for the token |
 | Mac App Store | A real app target with the game's own bundle id, signing, the App Sandbox and the outgoing network entitlement; the same framework and `.storekit` file. StoreKit serves only the Mac App Store copy, so a direct download uses the web store | The same entitlement |
-| Android | `com.android.billingclient:billing`; the generated `LinternaStore.kt`; an R8 keep rule for its native methods; the `INTERNET` permission | `androidx.credentials` and Google's `googleid`; a web client id |
+| Android | `com.android.billingclient:billing:9.2.1`, which adds the billing permission by itself; the generated `LinternaStore.kt`; hooks in `MainActivity`, whose keep rule already covers native methods. The `INTERNET` permission is not needed for Play purchases, only for `store_http` | `androidx.credentials` and Google's `googleid`; a web client id |
 | Web | The provider's script allowed by the page's security policy; the server address as a build setting; HTTPS; a return address for payment methods that leave the page | Apple's and Google's sign-in scripts, and the page's address registered with each |
 | All | `[package.metadata.linterna]` keys: `services = ["store", "accounts"]`, `server_url`, `google_client_id`. One version number for the game, as that work plans. `PRODUCTS` is compiled in, so every platform offers the same list | One server address |
 
@@ -464,6 +660,20 @@ For the "one build command" work (the platform builders contract, PB), whose rul
 15. In a `Shell` game, a purchase made before the title screen is owned in every run, across new runs, quits and pauses; replaying a run in which the player bought something sends the host nothing.
 16. In an online match no request reaches a host and `open()` is false.
 17. `store::conformance`, `accounts::conformance` and `services::conformance` pass on the test backends, and each adapter runs them against its sandbox by hand.
+18. A game without `Game::SOCIAL` records the same bytes as before with a social backend given, and sends the backend nothing.
+19. An unlock and a score earned offline, signed out or before the first sign-in are sent once the player signs in, also after a restart, and nothing is sent twice after `Taken`.
+20. A score is never sent for a player other than the one who earned it, even when the player changes while it waits or is under way.
+21. A crash between `Taken` and the next write sends again and never loses.
+22. A second player on the device gets none of the first one's progress, and the first finds theirs again. Things earned while signed out go to the last player, and things earned before the platform says who is there go to whoever it says, or to nobody if that is a guest.
+23. The first sign-in after an update sends what the device's record already holds.
+24. `Later` waits longer each time and starts over on return to the foreground; `Refused` is logged once and not retried in that session.
+25. A worse score is still sent while online; of those that wait only the best of each table is kept, by that table's own order.
+26. No signal, state, save, replay, log or document holds a name, a row's text or the platform's player id.
+27. `busy` ends for every outcome, when the provider stops answering, and after a load; `covered` ends when the provider goes away.
+28. Watching a `Shell` run again reports nothing, to the provider or to the device's record.
+29. An unreadable or unknown message from a social bridge changes nothing and is logged once.
+30. A generated project for a game with neither service is byte for byte the one from before; each service adds only its own lines.
+31. With a catalog, `use:` and `keep:` purchases recorded from Kotlin's messages go through the ledger with rule 11's guarantees. An old consumable purchase that is delivered again during a new buy does not end it.
 
 ## Steps
 
@@ -488,9 +698,32 @@ Each step is one gated commit of at most 300 source lines, and any that grows pa
 | HS-13 | The `apple_services` crate, and `store::on_device()` on Apple systems | `--allow-new-member apple_services`, protected manifest edits |
 | HS-14 | The generated Swift file, framework target and scheme | none |
 | HS-15 | `cargo xtask store`: the `.storekit` file and checklists | none |
-| **C: Google Play** | | |
-| HS-16 | The Kotlin file, Gradle dependency, keep rule and permission | none |
-| HS-17 | The `android_native` side, and `store::on_device()` on Android | protected manifest edits |
+| **E1: leaderboards, achievements and friends, for any provider** | | |
+| GS-1 | This contract | docs only |
+| GS-2 | `Link` and `Retry` move to `services`; `Service::report` | none |
+| GS-3 | `Shell` reports nothing while a run is watched again | none |
+| GS-4 | `game::social`, `Game::SOCIAL` | none |
+| GS-5 | `social`: what each player on a device has earned | `--allow-new-member social` |
+| GS-6 | That document in a slot of its own | none |
+| GS-7 | The backend trait; names and scores for the screen | none |
+| GS-8 | `SocialService` answers a game | none |
+| GS-9 | `SocialService` sends what was earned | none |
+| GS-10 | The bridge messages | none |
+| GS-11 | `TestSocial` | protected edit to the `social` manifest |
+| GS-12 | `social::conformance` | none |
+| GS-13 | The runners host it; `Play::social`, `GameEntry::social` | protected edits to the `linterna`, `runtime` and `web` manifests |
+| **E2: Game Center** | | |
+| GS-14 | `apple_services` can load a second class; `social::on_device()` on Apple systems | none |
+| GS-15 | The Swift file, the entitlement and the ids in the generated projects | none |
+| **C: Google Play** (was HS-16 and HS-17) | | |
+| GS-16 | The catalog message; an old consumable does not end a new buy | none |
+| GS-17 | `android_native` carries service messages | none |
+| GS-18 | `LinternaStore.kt` and its lines in the generated project | none |
+| GS-19 | `store::on_device()` on Android | protected manifest edits |
+| **E3: Play Games** | | |
+| GS-20 | `LinternaPlayGames.kt` and its lines in the generated project | none |
+| GS-21 | `social::on_device()` on Android | none |
+| GS-22 | `cargo xtask social`, the guide, the owner's setup list and the known gaps | none |
 | **D: accounts and the web** | | |
 | HS-18 | `game::account`; then `accounts` with `TestAccounts`; then the panel (three steps) | `--allow-new-member accounts`, protected edit to the `linterna` manifest |
 | HS-19 | The protocol documents, player deletion, an adapter over today's players and link codes | none |
@@ -519,9 +752,19 @@ Read on 2026-12-21, some from copies stored earlier in December.
 - Google: [integration](https://developer.android.com/google/play/billing/integrate), [version deadlines](https://developer.android.com/google/play/billing/deprecation-faq), [release notes](https://developer.android.com/google/play/billing/release-notes), [testing](https://developer.android.com/google/play/billing/test), [US policy](https://support.google.com/googleplay/android-developer/answer/15582165), [account deletion](https://support.google.com/googleplay/android-developer/answer/13327111), [Sign in with Google](https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation)
 - Payments: [Stripe Managed Payments](https://stripe.com/managed-payments), [its eligibility](https://docs.stripe.com/payments/managed-payments/eligibility) and [checkout forms](https://docs.stripe.com/payments/managed-payments/update-checkout), [Paddle pricing](https://www.paddle.com/pricing), [RevenueCat pricing](https://www.revenuecat.com/pricing)
 
+For the 2026-12-25 extension, read that day:
+
+- Apple: the GameKit headers in Xcode 27.1, [authenticating a player](https://developer.apple.com/documentation/gamekit/authenticating-a-player), [creating challenges from leaderboards](https://developer.apple.com/documentation/gamekit/creating-engaging-challenges-from-leaderboards), [friends](https://developer.apple.com/documentation/gamekit/connecting-players-with-their-friends-in-your-game), [scoped ids](https://developer.apple.com/documentation/gamekit/protecting-the-player-s-privacy-using-scoped-identifiers), [Game Center in App Store Connect](https://developer.apple.com/help/app-store-connect/configure-game-center/overview-of-testing-game-center)
+- Google: [Play Games sign-in](https://developer.android.com/games/pgs/android/android-signin), [leaderboards](https://developer.android.com/games/pgs/leaderboards), [achievements](https://developer.android.com/games/pgs/achievements), [friends](https://developer.android.com/games/pgs/android/friends), [setup](https://developer.android.com/games/pgs/console/setup), [terms](https://developer.android.com/games/pgs/terms), [Billing 9 migration](https://developer.android.com/google/play/billing/migrate-gpblv9), [subscriptions](https://developer.android.com/google/play/billing/subscriptions)
+
+Neither platform documents these, so they need a device: what Game Center's handler does offline and after repeated refusals, whether `submitScore` throws offline, how soon `GKLocalPlayer` shows a change of account after a return, whether `.friendsOnly` opens the friends dialog, and what `signIn()` answers offline or with a wrong certificate.
+
 ## Review notes
 
 - Round 1 (fresh adversarial subagent given this file and the repository, verdict "revise", 13 findings, all taken): `Shell` games lost purchases at the title screen and could replay a Buy (rules 9 and 10, HS-4); consumables moved from a count the game subtracts from to a balance the ledger keeps (rules 17 and 18); online matches ignore requests (rule 8); `waiting` cannot stick after a load, and `ready()` was added (rule 3); the event and signal kinds are now listed, which also removed a 48-product limit; web entries take functions, and the web can use custom services; the ledger is named per game; a link code has a prompt of its own; the pretend store has a web switch; steps split and flags added; `game::store` renamed `game::purchases`, since that name is taken.
 - Not verified by anyone yet: loading the Swift framework at run time (HS-11), and whether purchase sheets pause the app on a device.
 - While building lane A: a signal kind says whether it is news, state or a status, so no list of state kinds is needed and `Shell` passes on custom services too; the host repeats state from its own `SignalBook`, so a service no longer has a `started` method.
 - A store backend answers `Finish` with `Finished`, which rule 12 needs and the first version left out. `Buy` has no player tag until accounts exist (HS-18). A purchase that cannot be written to the ledger is given to the game but not finished, so the store delivers it again rather than the player losing it.
+- Extension of 2026-12-25, round 1 (fresh adversarial subagent, verdict "revise", 13 findings, all taken except that an untouched `Social` is hashed like an untouched `Purchases`): each thing sent names its player; Google's "not owned" is checked before a purchase counts as refunded; subscriptions change with time proration, since charging the difference fails for a cheaper one; progress is written at once; a send without an answer is retried; boards must keep the best score; `covered` rests on a screen the game can see close; no reason or unreadable message can carry a name into the log; Play Games starts in an `Application` class.
+- Extension of 2026-12-25, round 2 (a new subagent, verdict "revise", 8 findings, all taken): an old consumable delivered again no longer ends a new buy as purchased; what is earned before the platform says who is there waits for its answer; a player without a lasting id gets nobody else's things and nobody gets theirs; a damaged document does not start from the device's record again; a player with something unsent is never dropped; one thing that keeps failing holds nothing else back; two of Google's achievement answers and two of its error codes were given a meaning; purchases are asked for only of the kinds a game sells.
+- Extension of 2026-12-25, round 3 (a new subagent, verdict "build", 5 findings, all taken): Game Center answers every `Start`; what a guest earned while the platform was being asked is dropped; suspended Google subscriptions count as held, so that nobody pays for two of a group; a finished achievement is always sent as its full target; a score is also merged into a better one that waits.
