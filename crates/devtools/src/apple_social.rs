@@ -63,8 +63,8 @@ impl GameCenter {
                     })?;
                     found.friends = Some(text.into());
                 }
-                "achievements" => found.achievements = ids(key, value)?,
-                "leaderboards" => found.leaderboards = ids(key, value)?,
+                "achievements" => found.achievements = ids(TABLE, key, value)?,
+                "leaderboards" => found.leaderboards = ids(TABLE, key, value)?,
                 _ => bail!("{TABLE} has no setting `{key}`"),
             }
         }
@@ -101,23 +101,24 @@ impl GameCenter {
     }
 }
 
-/// A table of the game's ids to Apple's, which are up to 100 letters, digits, `.`, `_` and `-`.
-fn ids(key: &str, value: &Value) -> Result<BTreeMap<String, String>> {
-    let table = value
+/// The `key` of the manifest's `table`: the game's ids and the platform's for them, which are up to 100 letters, digits,
+/// `.`, `_` and `-`.
+pub(crate) fn ids(table: &str, key: &str, value: &Value) -> Result<BTreeMap<String, String>> {
+    let entries = value
         .as_object()
-        .with_context(|| format!("{TABLE}.{key} must be a table of ids"))?;
+        .with_context(|| format!("{table}.{key} must be a table of ids"))?;
     let plain = |id: &str, more: &str| {
         id.chars()
             .all(|c| c.is_ascii_alphanumeric() || more.contains(c))
     };
     let mut found = BTreeMap::new();
-    for (ours, apples) in table {
-        let apples = apples.as_str().unwrap_or_default();
+    for (ours, theirs) in entries {
+        let theirs = theirs.as_str().unwrap_or_default();
         ensure!(
-            (1..=100).contains(&apples.len()) && plain(apples, "._-") && plain(ours, "_-"),
-            "{TABLE}.{key}.{ours} must be Apple's id: up to 100 letters, digits, `.`, `_` and `-`"
+            (1..=100).contains(&theirs.len()) && plain(theirs, "._-") && plain(ours, "_-"),
+            "{table}.{key}.{ours} must be the platform's id: up to 100 letters, digits, `.`, `_` and `-`"
         );
-        found.insert(ours.clone(), apples.to_string());
+        found.insert(ours.clone(), theirs.to_string());
     }
     Ok(found)
 }

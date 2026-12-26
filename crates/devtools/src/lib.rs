@@ -7,6 +7,7 @@
 pub mod android;
 pub mod android_gradle;
 pub mod android_services;
+pub mod android_social;
 pub mod app_store;
 pub mod apple_social;
 pub mod apple_store;
