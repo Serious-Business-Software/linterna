@@ -16254,3 +16254,14 @@ First failing test: none, documentation only.
 Results: `cargo xtask docs check` finds no problem.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+### [PD-34] One-bit art is copied in any colour
+Plan: `render_mono` copies a row of black, white and clear art 32 pixels at a time in every tint, flash, alpha and blend, where only solid black and white were copied before: the colours that black and white become are two patterns of 8 by 8 pixels, and each word picks from them. The two bits of a pixel lie next to each other, as rows of bytes. `Work::dots` counts the pixels that are still worked out one by one. The pictures do not change.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/copies_match_single_pixels.rs` (does not compile on the parent: no `Work::dots`). It draws 4,000 random cases and compares every pixel with the plain rule. Without the count, the parent passes the same comparison, so old and new are the same.
+
+Results: it passes, with every older test of `render_mono`.
+
+Gate flags: none.

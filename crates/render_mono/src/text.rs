@@ -3,9 +3,8 @@
 use crate::canvas::{Canvas, inside, put};
 use crate::ink::luma;
 use crate::place::Place;
-use crate::plane::Plane;
+use crate::plane::{Plane, near};
 use crate::png;
-use crate::sprite::near;
 use alloc::collections::BTreeMap;
 use fixed::{Fx, WorldPos};
 use game::text::{Align, FontAsset, FontId, LayoutRoom};

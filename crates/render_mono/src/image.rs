@@ -1,7 +1,7 @@
 //! A game's images, read from its atlas once and kept as small as they can be.
 
 use crate::ink::{FULL, NONE, luma};
-use crate::plane::Plane;
+use crate::plane::PAIR;
 use crate::png;
 use alloc::{collections::BTreeMap, vec, vec::Vec};
 use game::{Atlas, AtlasRect, Rgba, SpriteId};
@@ -13,8 +13,8 @@ pub(crate) struct Image {
 }
 
 enum Pixels {
-    /// Only black, white and clear: the pixels that show, and the ones that are white.
-    Bits([Plane; 2]),
+    /// Only black, white and clear: rows of [`Pair`](crate::plane::Pair)s.
+    Bits(Vec<u8>),
     /// Brightness and alpha.
     Greys(Vec<[u8; 2]>),
 }
@@ -27,17 +27,20 @@ impl Image {
             let pixels = Pixels::Greys(greys);
             return Image { size, pixels };
         }
-        let (mut shows, mut white) = (Plane::new(size), Plane::new(size));
-        let places = (0..size[1]).flat_map(|y| (0..size[0]).map(move |x| (x, y)));
-        for ((x, y), [light, alpha]) in places.zip(greys) {
-            if alpha >= FULL {
-                shows.set(x, y);
-                if light >= FULL {
-                    white.set(x, y);
-                }
+        let mut bits = Vec::with_capacity(stride(size) * size[1] as usize);
+        for row in greys.chunks_exact(size[0] as usize) {
+            for few in row.chunks(32) {
+                let one = |on: &dyn Fn(&[u8; 2]) -> bool| {
+                    let all = few
+                        .iter()
+                        .fold(0, |all, pixel| all << 1 | u32::from(on(pixel)));
+                    all << (32 - few.len())
+                };
+                bits.extend(one(&|[_, alpha]| *alpha >= FULL).to_be_bytes());
+                bits.extend(one(&|[light, alpha]| light.min(alpha) >= &FULL).to_be_bytes());
             }
         }
-        let pixels = Pixels::Bits([shows, white]);
+        let pixels = Pixels::Bits(bits);
         Image { size, pixels }
     }
 
@@ -45,26 +48,36 @@ impl Image {
     pub fn at(&self, x: i32, y: i32) -> [u8; 2] {
         match &self.pixels {
             Pixels::Greys(greys) => greys[(y * self.size[0] + x) as usize],
-            Pixels::Bits([shows, white]) => {
-                [white, shows].map(|plane| if plane.at(x, y) { 255 } else { 0 })
+            Pixels::Bits(_) => {
+                let row = self.bits(y).unwrap_or(&[]);
+                let shows = (x / 32) as usize * PAIR + (x % 32 / 8) as usize;
+                [shows + 4, shows].map(|at| 255 * (row[at] >> (7 - x % 8) & 1))
             }
         }
     }
 
-    /// The pixels that show and the white ones, or `None` for an image with greys.
-    pub fn bits(&self) -> Option<&[Plane; 2]> {
+    /// Row `y` of an image without greys.
+    pub fn bits(&self, y: i32) -> Option<&[u8]> {
         match &self.pixels {
-            Pixels::Bits(planes) => Some(planes),
+            Pixels::Bits(bits) => {
+                let long = stride(self.size);
+                bits.get(y as usize * long..)?.get(..long)
+            }
             Pixels::Greys(_) => None,
         }
     }
 
     fn memory(&self) -> usize {
         match &self.pixels {
-            Pixels::Bits(planes) => planes.iter().map(Plane::memory).sum(),
+            Pixels::Bits(bits) => bits.len(),
             Pixels::Greys(greys) => greys.len() * 2,
         }
     }
+}
+
+/// The bytes of a row.
+fn stride(size: [i32; 2]) -> usize {
+    (size[0] as usize).div_ceil(32) * PAIR
 }
 
 /// The atlas and the place in it that a frame was packed at.

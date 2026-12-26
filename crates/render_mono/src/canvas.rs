@@ -2,6 +2,8 @@
 
 use crate::Frame;
 use crate::ink::Ink;
+use crate::plane::{Pair, Stretch};
+use alloc::{vec, vec::Vec};
 use game::BlendMode;
 
 /// How much the last frame did, for budgets that hold on any machine.
@@ -13,6 +15,9 @@ pub struct Work {
     pub spans: u32,
     /// Pixels in those runs, whether or not a pattern kept them.
     pub pixels: u32,
+    /// The ones of them that were worked out one by one, which takes about twenty times as long: images with greys,
+    /// and stretched and turned ones.
+    pub dots: u32,
 }
 
 /// The frame being drawn, and the part of it that may be drawn on.
@@ -22,6 +27,8 @@ pub(crate) struct Canvas {
     pub work: Work,
     /// Left, top, right and bottom, the last two just past the end; always inside the frame.
     pub clip: [i32; 4],
+    /// Room for a row of an image.
+    line: Vec<Pair>,
 }
 
 /// Puts 32 pixels on the word `at` of a row where `cover` is set, white where `white` is.
@@ -55,6 +62,7 @@ impl Canvas {
             frame: Frame::new(size),
             work: Work::default(),
             clip: [0; 4],
+            line: vec![[0; 2]; usize::from(size[0]).div_ceil(32)],
         }
     }
 
@@ -95,6 +103,37 @@ impl Canvas {
         }
     }
 
+    /// Draws row `y` from a row of an image without greys, in the colours that its black and its white become.
+    pub fn bits(&mut self, y: i32, from: &[u8], how: &Stretch, [black, white]: &[Ink; 2]) {
+        let Some([x0, x1]) = self.run(how.to[0], how.to[1]) else {
+            return;
+        };
+        let (first, last) = (x0 / 32, (x1 - 1) / 32);
+        let line = &mut self.line[..(last - first + 1) as usize];
+        how.read(from, first, line);
+        line[0][0] &= inside(first, x0, x1);
+        line[(last - first) as usize][0] &= inside(last, x0, x1);
+        let part = first as usize * 4..(last as usize + 1) * 4;
+        let row = self.frame.row_mut(y)[part].chunks_exact_mut(4);
+        let at = (y & 7) as usize;
+        let ([dark, light], [some, all]) = (
+            [black.white[at], white.white[at]],
+            [black.cover[at], white.cover[at]],
+        );
+        // As it is, the usual way, takes a third of the work.
+        if !dark & light & some & all == u32::MAX && black.blend == BlendMode::Alpha {
+            for (to, &[shows, light]) in row.zip(&*line) {
+                put(to, 0, shows, light, BlendMode::Alpha);
+            }
+            return;
+        }
+        for (to, &[shows, bits]) in row.zip(&*line) {
+            let either = |black: u32, white: u32| black & !bits | white & bits;
+            let cover = shows & either(some, all);
+            put(to, 0, cover, either(dark, light), black.blend);
+        }
+    }
+
     /// Draws the pixels from `x0` up to `x1` of row `y` one by one: white, black or, for `None`, not at all.
     pub fn dots(
         &mut self,
@@ -107,6 +146,7 @@ impl Canvas {
         let Some([x0, x1]) = self.run(x0, x1) else {
             return;
         };
+        self.work.dots += (x1 - x0) as u32;
         let row = self.frame.row_mut(y);
         let mut x = x0;
         while x < x1 {
