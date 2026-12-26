@@ -21,6 +21,7 @@ const HOT_DETAIL: Detail = Detail::Medium;
 const SAVING_DETAIL: Detail = Detail::High;
 const STANDARD_HZ: u32 = 60;
 const CRITICAL_HZ: u32 = 30;
+const FASTEST_HZ: u32 = 120;
 
 /// The most frames a second, best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -115,7 +116,7 @@ impl Governor {
     /// Frames a second for a game that asks for `rate`, on a screen that shows `fastest_hz`.
     pub fn hz(&self, rate: FrameRate, fastest_hz: u32) -> u32 {
         let asked = match rate {
-            FrameRate::Fastest if !self.saving => fastest_hz.max(STANDARD_HZ),
+            FrameRate::Fastest if !self.saving => fastest_hz.clamp(STANDARD_HZ, FASTEST_HZ),
             _ => STANDARD_HZ,
         };
         match self.rate {

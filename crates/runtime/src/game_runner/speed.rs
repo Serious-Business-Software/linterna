@@ -74,14 +74,13 @@ impl<G: Game> GameRunner<G> {
                 optimized: !cfg!(debug_assertions),
             };
         }
-        let phone = cfg!(any(target_os = "ios", target_os = "android"));
         let screen_hz = speed.log.device.screen_hz.unwrap_or(60);
         g.composer.take_gpu_times(&g.gpu, &mut speed.gpu_ns);
         speed.log.frame(&SpeedFrame {
             interval_ns: std::mem::take(&mut speed.interval_ns),
             cpu_ns: nanos_since(began).saturating_sub(g.waited_ns),
             gpu_ns: &speed.gpu_ns,
-            target_hz: if phone { screen_hz.min(60) } else { screen_hz },
+            target_hz: self.limits.hz().unwrap_or(screen_hz),
             power: self.limits.power(),
             drawn: g.composer.detail().name(),
         });

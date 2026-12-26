@@ -639,11 +639,7 @@ impl<G: Game> GameRunner<G> {
                 return;
             }
         }
-        el.set_control_flow(
-            self.gfx
-                .as_ref()
-                .map_or(ControlFlow::Poll, |g| g.idle_flow(now, self.tick_period)),
-        );
+        el.set_control_flow(self.sleep(now));
         self.frames += 1;
         if self.frames.is_multiple_of(TITLE_EVERY) {
             self.update_title();
@@ -2035,7 +2031,10 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
         if self.suspended {
             el.set_control_flow(ControlFlow::Wait);
         } else if self.gfx.is_some() {
-            self.frame(el);
+            match self.frame_due() {
+                true => self.frame(el),
+                false => el.set_control_flow(self.sleep(Instant::now())),
+            }
         }
     }
 }

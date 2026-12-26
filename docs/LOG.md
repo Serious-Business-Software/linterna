@@ -15480,3 +15480,14 @@ First failing test: `crates/runtime/tests/drawing_choice.rs` (on the parent ever
 Results: the 2 new tests pass, one of which plays the same two seconds at every heat, with and without power saving and at 30, 60 and 120 frames a second, and compares every tick's hash. It uses the governor and the tick clock as the window does, not the window itself. The `power_state`, `speed_test_report` and `speed_test_headless` tests pass; `linterna` with `d3` passes clippy for `aarch64-apple-ios` and `aarch64-linux-android`, and `web` checks for `wasm32-unknown-unknown`. Not run on a phone.
 
 Gate flags: none.
+
+### [PS-10] Frames when they are due
+Plan: `runtime::pacer`, a pure `Pacer` that says when a phone's next frame is due and how to sleep until then: by the screen as before, by the clock at 60 or 30, or by a link to the screen, which PS-12 adds. The event loop wakes for touches and timers too, so the runner asks before each frame and sleeps again when nothing is due. A stall is not made up for, and the clock takes over from a link that stops. On a phone the governor's rate is what a speed test counts dropped frames against. On an iPhone at 60 frames a second, and on everything but phones, frames come as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/pacer.rs` (`runtime::pacer` does not exist on the parent).
+
+Results: `cargo test -p runtime --test pacer --test drawing_governor` passed 15 tests; `linterna` with `d3` passes clippy for both phones. Not run on a phone.
+
+Gate flags: none.
