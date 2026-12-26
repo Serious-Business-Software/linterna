@@ -3,17 +3,25 @@
 use super::scatter;
 
 fn rgb565_to_rgb8(c: u16) -> [u8; 3] {
-    let [r, g, b] = [((c >> 11) & 31) as u8, ((c >> 5) & 63) as u8, (c & 31) as u8];
-    [(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)]
+    let [r, g, b] = [
+        ((c >> 11) & 31) as u8,
+        ((c >> 5) & 63) as u8,
+        (c & 31) as u8,
+    ];
+    [
+        (r << 3) | (r >> 2),
+        (g << 2) | (g >> 4),
+        (b << 3) | (b >> 2),
+    ]
 }
 
-fn bc1_block(blk: &[u8]) -> [[u8; 4]; 16] {
+fn bc1_block(blk: &[u8], allow_punch: bool) -> [[u8; 4]; 16] {
     let c0 = u16::from_le_bytes([blk[0], blk[1]]);
     let c1 = u16::from_le_bytes([blk[2], blk[3]]);
     let bits = u32::from_le_bytes([blk[4], blk[5], blk[6], blk[7]]);
     let (p0, p1) = (rgb565_to_rgb8(c0), rgb565_to_rgb8(c1));
     let rgba = |c: [u8; 3]| [c[0], c[1], c[2], 255];
-    let pal = if c0 > c1 {
+    let pal = if c0 > c1 || !allow_punch {
         let p2 = [0, 1, 2].map(|c| ((2 * u16::from(p0[c]) + u16::from(p1[c]) + 1) / 3) as u8);
         let p3 = [0, 1, 2].map(|c| ((u16::from(p0[c]) + 2 * u16::from(p1[c]) + 1) / 3) as u8);
         [rgba(p0), rgba(p1), rgba(p2), rgba(p3)]
@@ -38,12 +46,12 @@ fn bc4_block(blk: &[u8]) -> [u8; 16] {
 }
 
 pub(super) fn decode_bc1(d: &[u8], w: u32, h: u32) -> Vec<u8> {
-    scatter(d, w, h, 8, false, bc1_block)
+    scatter(d, w, h, 8, false, |b| bc1_block(b, true))
 }
 
 pub(super) fn decode_bc3(d: &[u8], w: u32, h: u32) -> Vec<u8> {
     scatter(d, w, h, 16, false, |b| {
-        let (a, rgb) = (bc4_block(&b[..8]), bc1_block(&b[8..]));
+        let (a, rgb) = (bc4_block(&b[..8]), bc1_block(&b[8..], false));
         core::array::from_fn(|i| [rgb[i][0], rgb[i][1], rgb[i][2], a[i]])
     })
 }

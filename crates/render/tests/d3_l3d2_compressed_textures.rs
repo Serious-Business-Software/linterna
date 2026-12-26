@@ -171,15 +171,31 @@ fn decode_block_mip_covers_all_formats_modes_odd_sizes_and_errors() {
     assert!(decode_block_mip(TexFormat::Rgba8Srgb, &[0; 64], 4, 4).is_err());
     assert!(decode_block_mip(TexFormat::R8, &[0; 16], 4, 4).is_err());
 
+    // BC1 4-color mode (c0 > c1, indices 0..=3 interpolate with opaque alpha)
+    let bc1_4 = [0x00, 0xF8, 0x1F, 0x00, 0b11_10_01_00, 0, 0, 0];
+    let (_, d1_4) = decode_block_mip(TexFormat::Bc1Srgb, &bc1_4, 4, 4).expect("bc1 4-col");
+    assert_eq!(&d1_4[0..16], &[255, 0, 0, 255, 0, 0, 255, 255, 170, 0, 85, 255, 85, 0, 170, 255]);
     // BC1 3-color punchthrough alpha (c0 <= c1, index 3 = transparent black)
     let bc1_p = bc1_block([255, 0, 0], [0, 0, 255], true, 3);
     let (_, d1p) = decode_block_mip(TexFormat::Bc1Srgb, &bc1_p, 4, 4).expect("bc1 punch");
     assert_eq!(&d1p[0..4], &[0, 0, 0, 0]);
     assert_eq!(d1p[7], 255);
+    // BC3 ALWAYS uses 4-color RGB interpolation even when c0 < c1, paired with BC4 alpha.
+    let mut bc3_blk = [0u8; 16];
+    bc3_blk[..8].copy_from_slice(&bc4_block(200, 40, (1 << 3) | (2 << 6) | (7 << 9)));
+    bc3_blk[8..].copy_from_slice(&[0x1F, 0x00, 0x00, 0xF8, 0b11_10_01_00, 0, 0, 0]);
+    let (_, d3) = decode_block_mip(TexFormat::Bc3Srgb, &bc3_blk, 4, 4).expect("bc3 c0<c1");
+    assert_eq!(&d3[0..16], &[0, 0, 255, 200, 255, 0, 0, 40, 85, 0, 170, 177, 170, 0, 85, 63]);
     // BC4 6-value mode (a0 <= a1, indices 6 -> 0, 7 -> 255)
     let bc4_6 = bc4_block(80, 160, 6 | (7 << 3));
     let (_, d4) = decode_block_mip(TexFormat::Bc4, &bc4_6, 4, 4).expect("bc4 6-val");
     assert_eq!((d4[0], d4[1], d4[2]), (0, 255, 80));
+    // BC5 R/G channel separation
+    let mut bc5_blk = [0u8; 16];
+    bc5_blk[..8].copy_from_slice(&bc4_block(220, 220, 0));
+    bc5_blk[8..].copy_from_slice(&bc4_block(30, 30, 0));
+    let (_, d5) = decode_block_mip(TexFormat::Bc5, &bc5_blk, 4, 4).expect("bc5 rg");
+    assert_eq!((&d5[0..2], &d5[30..32]), (&[220, 30][..], &[220, 30][..]));
 
     // ETC2 column-major order check: x=3,y=0 (i=12) must land at pixel (3,0), not (0,3)
     let indiv = etc2_indiv([0, 0, 0], [240, 240, 240], 0, 0, false, 0, 0);
@@ -202,13 +218,31 @@ fn decode_block_mip_covers_all_formats_modes_odd_sizes_and_errors() {
     let (_, da1) = decode_block_mip(TexFormat::Etc2Rgb8A1Srgb, &a1, 4, 4).expect("etc2 a1");
     assert_eq!(&da1[0..4], &[0, 0, 0, 0]);
     assert_eq!(da1[7], 255);
-    // EAC R11 mult=0 vs mult>0
+    // ETC2 RGBA8 (EAC 8-bit alpha + ETC2 RGB8)
+    let mut rgba_idx = [0u8; 16];
+    rgba_idx[1] = 4;
+    let mut etc_rgba = [0u8; 16];
+    etc_rgba[..8].copy_from_slice(&eac_block(180, 2, 0, rgba_idx));
+    etc_rgba[8..].copy_from_slice(&etc2_solid([200, 100, 40], false, false));
+    let (_, drgba) = decode_block_mip(TexFormat::Etc2Rgba8Srgb, &etc_rgba, 4, 4).expect("etc2 rgba8");
+    assert_eq!(&drgba[0..4], &[208, 101, 43, 174]);
+    assert_eq!(&drgba[16..20], &[208, 101, 43, 184]);
+    // EAC R11 mult=0 vs mult>0 and RG11 channel separation
     let eac0 = eac_block(100, 0, 13, [4; 16]);
     let (_, dr0) = decode_block_mip(TexFormat::EacR11, &eac0, 4, 4).expect("eac r11 m0");
     assert_eq!(dr0[0], 100);
     let eac1 = eac_block(100, 2, 0, [4; 16]);
     let (_, dr1) = decode_block_mip(TexFormat::EacR11, &eac1, 4, 4).expect("eac r11 m2");
     assert!(dr1[0] > 100);
+    let r11_of = |v: u8| {
+        let base = ((u32::from(v) * 2047 + 127) / 255).saturating_sub(4) / 8;
+        eac_block(base.min(255) as u8, 0, 13, [4; 16])
+    };
+    let mut eac_rg = [0u8; 16];
+    eac_rg[..8].copy_from_slice(&r11_of(210));
+    eac_rg[8..].copy_from_slice(&r11_of(45));
+    let (_, drg) = decode_block_mip(TexFormat::EacRg11, &eac_rg, 4, 4).expect("eac rg11");
+    assert_eq!((&drg[0..2], &drg[30..32]), (&[210, 44][..], &[210, 44][..]));
 }
 
 fn push_tex_chain(rgba: &[u8], w: u32, h: u32, fmt: TexFormat, kind: MipKind, mr_rg: bool, texd: &mut Vec<u8>) -> L3d2TexDesc {
@@ -384,7 +418,8 @@ fn desktop_bc_and_mobile_etc2_render_native_and_fallback_matching_portable() {
         assert!(top_left == bg && opaque_left[0] > 100 && right_mid[1] > 40, "{name} cutout/seam bg={bg:?} tl={top_left:?} ol={opaque_left:?} rm={right_mid:?}");
     }
     // Non-multiple-of-4 compressed base dimensions must fall back cleanly instead of failing wgpu validation.
-    let odd_bc = build_pack(L3d2Profile::DesktopBc, true);
-    let img_odd = native_cap.capture_3d(&scene(odd_bc), &DrawList::default(), [64, 64]).expect("odd bc");
-    assert!(img_odd.pixels.chunks_exact(4).any(|p| p[0] > 20 || p[1] > 20 || p[2] > 20));
+    for (name, prof) in [("odd bc", L3d2Profile::DesktopBc), ("odd etc2", L3d2Profile::MobileEtc2)] {
+        let img_odd = native_cap.capture_3d(&scene(build_pack(prof, true)), &DrawList::default(), [64, 64]).expect(name);
+        assert!(img_odd.pixels.chunks_exact(4).any(|p| p[0] > 20 || p[1] > 20 || p[2] > 20), "{name} blank");
+    }
 }
