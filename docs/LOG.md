@@ -16335,3 +16335,14 @@ First failing test: `crates/game/tests/save_drafts.rs` (does not compile on the 
 Results: both pass.
 
 Gate flags: none.
+
+### [PD-42] A handheld plays on while it saves
+Plan: `Runner` makes a save with `Draft` after the picture is drawn. A frame works through about 4,096 bytes, so a small save is in its file in the frame that asked for it, as before, and a larger one takes five frames of one part each: write, read back, compare, seal, and the file, still as `.tmp` and then `rename`. Until that rename a loss of power leaves the save before. A second save, a load, a delete and `suspend` first finish the one that is being made. The time of a save is dropped from the game only when a frame of it takes longer than a refresh, as a slow disk can. The runner also compares the rows of two pictures four bytes at a time.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/a_large_save_takes_several_frames.rs` (fails on the parent: the file is there in the first frame).
+
+Results: it passes, and `saves_on_a_device.rs` passes unchanged. On the emulated device build of Instant Replay, whose save grows over a season, the most that a frame with a part of a save takes went from 13.6 to 6.0 million instructions, the game's own part included.
+
+Gate flags: none.

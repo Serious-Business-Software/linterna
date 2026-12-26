@@ -5,10 +5,11 @@ use crate::pace::Pace;
 use crate::pad::Pad;
 use crate::sound::{Bank, Feed, Mixer, RATE, Tap, channel};
 use crate::store::FileStore;
+use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::{format, vec};
-use game::save::{DELETE, LOAD, SAVE, SaveGame, Saves};
+use game::save::{DELETE, Draft, LOAD, SAVE, SaveError, SaveGame, SaveStore, Saves, valid_slot};
 use game::session::{Session, SessionError};
 use game::{Event, Game, Inputs, buttons};
 use render_mono::{Frame, Kind, Painter};
@@ -39,8 +40,44 @@ impl core::fmt::Display for StartError {
 
 impl core::error::Error for StartError {}
 
-/// Does what a save event asks of a session, and gives whether the session is another one now.
-type Saver<G> = fn(&mut Session<G>, Event, &mut dyn Device) -> Result<bool, String>;
+/// Does what a save event asks of a session.
+type Saver<G> = fn(&mut Session<G>, Event, &mut dyn Device) -> Result<Done, String>;
+
+enum Done {
+    Now,
+    /// The session is another one now.
+    Loaded,
+    /// A save is left to make while the game plays on.
+    Begun(Box<dyn Saving>),
+}
+
+/// About how many bytes of a save's document a frame works on, each of its parts going over all of it: a small save is
+/// made in the frame that asked for it, and a larger one a part with each frame.
+const SAVED: usize = 4096;
+
+/// A save that is being made.
+trait Saving {
+    /// Does the next part, and gives how many bytes it went over, or `None` when the save is in its file.
+    fn go_on(&mut self, device: &mut dyn Device) -> Result<Option<usize>, String>;
+}
+
+struct Making<G: SaveGame> {
+    slot: &'static str,
+    draft: Draft<G>,
+    whole: Option<String>,
+}
+
+impl<G: SaveGame> Saving for Making<G> {
+    fn go_on(&mut self, device: &mut dyn Device) -> Result<Option<usize>, String> {
+        let slot = self.slot;
+        if let Some(text) = &self.whole {
+            let done = FileStore::new(device.files()).write(slot, text);
+            return done.map(|()| None).map_err(|why| format!("{slot}: {why}"));
+        }
+        self.whole = (self.draft.go_on()).map_err(|why| format!("{slot}: {why}"))?;
+        Ok(Some(self.draft.size()))
+    }
+}
 
 struct Sounds {
     bank: Bank,
@@ -66,6 +103,7 @@ pub struct Runner<G: Game> {
     suspended: bool,
     resumed: bool,
     saves: Option<Saver<G>>,
+    saving: Option<Box<dyn Saving>>,
     sounds: Option<Sounds>,
     /// What the log has said already.
     lacks: Vec<Kind>,
@@ -101,6 +139,7 @@ impl<G: Game> Runner<G> {
             suspended: false,
             resumed: false,
             saves: None,
+            saving: None,
             sounds: None,
             lacks: Vec::new(),
             unheard: Vec::new(),
@@ -108,11 +147,13 @@ impl<G: Game> Runner<G> {
     }
 
     /// Carries out what the game asks with `TickCtx::save_to`, `load_from` and `delete_save`, with [`FileStore`]. A save
-    /// writes the whole state as text and checks it, which can take several frames; the game's time stands still for
-    /// it.
+    /// is of the state at the end of its tick. It is written as text, checked and put into its file while the game plays
+    /// on, a part with each of the next five frames unless it is small, so the game does not stop for it. It is finished
+    /// at once before anything else is done with a save and when the system puts the game away. Time that a file takes
+    /// beyond a refresh is not played, and neither is a load's.
     pub fn with_saves(mut self) -> Runner<G>
     where
-        G: SaveGame,
+        G: SaveGame + 'static,
     {
         self.saves = Some(keep::<G>);
         self
@@ -188,7 +229,28 @@ impl<G: Game> Runner<G> {
             sounds.mixer.mix(next);
             sounds.feed.push(next);
         }
-        (ticks > 0 || self.fresh) && self.draw(device)
+        let shown = (ticks > 0 || self.fresh) && self.draw(device);
+        self.save(device, SAVED);
+        shown
+    }
+
+    /// Goes on with a save that was begun, for about `bytes` of work.
+    fn save(&mut self, device: &mut dyn Device, bytes: usize) {
+        let (start, mut left) = (device.now_micros(), bytes);
+        while let Some(saving) = self.saving.as_mut().filter(|_| left > 0) {
+            match saving.go_on(device) {
+                Ok(Some(done)) => left = left.saturating_sub(done.max(1)),
+                Ok(None) => self.saving = None,
+                Err(why) => {
+                    self.saving = None;
+                    device.log(&format!("handheld: {SAVE}: {why}"));
+                }
+            }
+        }
+        let now = device.now_micros();
+        if now.saturating_sub(start) > 1_000_000 / u64::from(self.refresh_rate()) {
+            self.pace.drop_until(now);
+        }
     }
 
     /// The system puts the game away, for its menu, a locked screen or for good. The game gets one tick that says so
@@ -202,6 +264,7 @@ impl<G: Game> Runner<G> {
         let mut inputs = Inputs::default();
         inputs.players[0].buttons = buttons::BACKGROUNDED;
         self.tick(&inputs, device);
+        self.save(device, usize::MAX);
         self.suspended = true;
     }
 
@@ -243,11 +306,15 @@ impl<G: Game> Runner<G> {
             }
             match self.saves {
                 Some(saves) if [SAVE, LOAD, DELETE].contains(&event.kind) => {
+                    self.save(device, usize::MAX);
                     let done = saves(&mut self.session, event, device);
-                    self.pace.drop_until(device.now_micros());
+                    if event.kind != SAVE {
+                        self.pace.drop_until(device.now_micros());
+                    }
                     match done {
-                        Ok(true) => return true,
-                        Ok(false) => {}
+                        Ok(Done::Loaded) => return true,
+                        Ok(Done::Begun(saving)) => self.saving = Some(saving),
+                        Ok(Done::Now) => {}
                         Err(why) => device.log(&format!("handheld: {}: {why}", event.kind)),
                     }
                 }
@@ -296,7 +363,7 @@ impl<G: Game> Runner<G> {
             frame.bytes().chunks_exact(frame.stride()),
         );
         for (changed, (old, new)) in self.changed.iter_mut().zip(old.zip(new)) {
-            *changed = fresh || old != new;
+            *changed = fresh || differs(old, new);
             if *changed {
                 old.copy_from_slice(new);
             }
@@ -309,23 +376,37 @@ impl<G: Game> Runner<G> {
     }
 }
 
-fn keep<G: SaveGame>(
+/// Whether two rows differ, four bytes at a time: a comparison for any length looks at each byte by itself on a small
+/// processor.
+fn differs(old: &[u8], new: &[u8]) -> bool {
+    let (old, new) = (old.as_chunks::<4>().0, new.as_chunks::<4>().0);
+    let word = |bytes: &[u8; 4]| u32::from_ne_bytes(*bytes);
+    old.iter().zip(new).any(|(old, new)| word(old) != word(new))
+}
+
+fn keep<G: SaveGame + 'static>(
     session: &mut Session<G>,
     event: Event,
     device: &mut dyn Device,
-) -> Result<bool, String> {
+) -> Result<Done, String> {
     let slot = G::SLOTS.get(event.id as usize);
-    let slot = slot.ok_or_else(|| format!("the game has no slot {}", event.id))?;
-    let date = device.unix_millis();
+    let slot = *slot.ok_or_else(|| format!("the game has no slot {}", event.id))?;
+    if event.kind == SAVE {
+        if !valid_slot(slot) {
+            return Err(format!("{slot}: {}", SaveError::BadSlotName));
+        }
+        let draft = Draft::new(session, device.unix_millis());
+        let whole = None;
+        return Ok(Done::Begun(Box::new(Making { slot, draft, whole })));
+    }
     let mut saves = Saves::<G, _>::new(FileStore::new(device.files()));
     let done = match event.kind {
         LOAD => saves.load(slot, u32::MAX).map(|mut loaded| {
             loaded.stop_recording();
             *session = loaded;
-            true
+            Done::Loaded
         }),
-        DELETE => saves.delete(slot).map(|_| false),
-        _ => saves.save(slot, session, date).map(|_| false),
+        _ => saves.delete(slot).map(|_| Done::Now),
     };
     done.map_err(|why| format!("{slot}: {why}"))
 }
