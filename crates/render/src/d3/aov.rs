@@ -31,9 +31,26 @@ struct VsOut {
     @location(1) world_n: vec3<f32>,
     @location(2) edge: f32,
 }
+fn decode_qtangent_n(q: vec4<f32>) -> vec3<f32> {
+    let qn = normalize(q);
+    return vec3<f32>(
+        2.0 * (qn.x * qn.z + qn.w * qn.y),
+        2.0 * (qn.y * qn.z - qn.w * qn.x),
+        1.0 - 2.0 * (qn.x * qn.x + qn.y * qn.y),
+    );
+}
 @vertex
 fn vs_main(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>) -> VsOut {
     let wp = draw.model * vec4<f32>(pos, 1.0);
+    let n = draw.normal_cols[0].xyz * normal.x
+        + draw.normal_cols[1].xyz * normal.y
+        + draw.normal_cols[2].xyz * normal.z;
+    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0);
+}
+@vertex
+fn vs_model_main(@location(0) pos: vec3<f32>, @location(1) qtangent: vec4<f32>) -> VsOut {
+    let wp = draw.model * vec4<f32>(pos, 1.0);
+    let normal = decode_qtangent_n(qtangent);
     let n = draw.normal_cols[0].xyz * normal.x
         + draw.normal_cols[1].xyz * normal.y
         + draw.normal_cols[2].xyz * normal.z;

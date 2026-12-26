@@ -1,6 +1,9 @@
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
+use assets3d::l3d2_types::{
+    L3dSkinnedUv1Vertex, L3dSkinnedVertex, L3dStaticUv1Vertex, L3dStaticVertex, VertexFormatId,
+};
 use assets3d::material::MaterialAsset3d;
 use assets3d::model::ModelAsset3d;
 use assets3d::verts::L3dVertexWords;
@@ -16,17 +19,250 @@ use wgpu::{
 };
 
 pub const PBR_TEXTURED_WGSL: &str = include_str!("pbr_textured.wgsl");
+pub const ALL_VERTEX_FORMATS: [VertexFormatId; 4] = [
+    VertexFormatId::Static32,
+    VertexFormatId::StaticUv1_40,
+    VertexFormatId::Skinned44,
+    VertexFormatId::SkinnedUv1_52,
+];
+const MIN_QW: f32 = 1.0 / 32767.0;
+
+const fn vattr(
+    shader_location: u32,
+    offset: wgpu::BufferAddress,
+    format: wgpu::VertexFormat,
+) -> wgpu::VertexAttribute {
+    wgpu::VertexAttribute {
+        format,
+        offset,
+        shader_location,
+    }
+}
 
 const MODEL_VERT_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
     0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4, 4 => Unorm8x4, 5 => Float32x2,
 ];
+// Alias @location(4) (uv1) to uv0's offset on 1-UV formats so one WGSL shader handles both strides.
+const STATIC32_ATTRS: [wgpu::VertexAttribute; 5] = [
+    vattr(0, 0, wgpu::VertexFormat::Float32x3),
+    vattr(1, 12, wgpu::VertexFormat::Snorm16x4),
+    vattr(2, 20, wgpu::VertexFormat::Unorm8x4),
+    vattr(3, 24, wgpu::VertexFormat::Float32x2),
+    vattr(4, 24, wgpu::VertexFormat::Float32x2),
+];
+const STATIC_UV1_ATTRS: [wgpu::VertexAttribute; 5] = [
+    vattr(0, 0, wgpu::VertexFormat::Float32x3),
+    vattr(1, 12, wgpu::VertexFormat::Snorm16x4),
+    vattr(2, 20, wgpu::VertexFormat::Unorm8x4),
+    vattr(3, 24, wgpu::VertexFormat::Float32x2),
+    vattr(4, 32, wgpu::VertexFormat::Float32x2),
+];
+const SKIN44_ATTRS: [wgpu::VertexAttribute; 7] = [
+    vattr(0, 0, wgpu::VertexFormat::Float32x3),
+    vattr(1, 12, wgpu::VertexFormat::Snorm16x4),
+    vattr(2, 20, wgpu::VertexFormat::Unorm8x4),
+    vattr(3, 24, wgpu::VertexFormat::Float32x2),
+    vattr(4, 24, wgpu::VertexFormat::Float32x2),
+    vattr(5, 32, wgpu::VertexFormat::Uint8x4),
+    vattr(6, 36, wgpu::VertexFormat::Unorm16x4),
+];
+const SKIN_UV1_ATTRS: [wgpu::VertexAttribute; 7] = [
+    vattr(0, 0, wgpu::VertexFormat::Float32x3),
+    vattr(1, 12, wgpu::VertexFormat::Snorm16x4),
+    vattr(2, 20, wgpu::VertexFormat::Unorm8x4),
+    vattr(3, 24, wgpu::VertexFormat::Float32x2),
+    vattr(4, 32, wgpu::VertexFormat::Float32x2),
+    vattr(5, 40, wgpu::VertexFormat::Uint8x4),
+    vattr(6, 44, wgpu::VertexFormat::Unorm16x4),
+];
 
+/// Legacy 72-byte `L3dVertexWords` layout kept for compatibility checks.
 pub fn model_vertex_layout_3d() -> wgpu::VertexBufferLayout<'static> {
     wgpu::VertexBufferLayout {
         array_stride: size_of::<L3dVertexWords>() as wgpu::BufferAddress,
         step_mode: wgpu::VertexStepMode::Vertex,
         attributes: &MODEL_VERT_ATTRS,
     }
+}
+
+/// Compact Q-tangent layout for static, shadow, and AOV model pipelines.
+pub const fn compact_model_vertex_layout(fmt: VertexFormatId) -> wgpu::VertexBufferLayout<'static> {
+    let attributes: &'static [wgpu::VertexAttribute] = match fmt {
+        VertexFormatId::Static32 | VertexFormatId::Skinned44 => &STATIC32_ATTRS,
+        VertexFormatId::StaticUv1_40 | VertexFormatId::SkinnedUv1_52 => &STATIC_UV1_ATTRS,
+    };
+    wgpu::VertexBufferLayout {
+        array_stride: fmt.byte_stride() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes,
+    }
+}
+
+/// Compact Q-tangent layout for skinned model pipelines (`None` for static formats).
+pub const fn compact_skin_vertex_layout(
+    fmt: VertexFormatId,
+) -> Option<wgpu::VertexBufferLayout<'static>> {
+    let attributes: &'static [wgpu::VertexAttribute] = match fmt {
+        VertexFormatId::Skinned44 => &SKIN44_ATTRS,
+        VertexFormatId::SkinnedUv1_52 => &SKIN_UV1_ATTRS,
+        VertexFormatId::Static32 | VertexFormatId::StaticUv1_40 => return None,
+    };
+    Some(wgpu::VertexBufferLayout {
+        array_stride: fmt.byte_stride() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes,
+    })
+}
+
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn norm_or(v: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
+    let f = v.map(|x| if x.is_finite() { x } else { 0.0 });
+    let len_sq = dot3(f, f);
+    if len_sq.is_finite() && len_sq > 1e-16 {
+        let inv = 1.0 / len_sq.sqrt();
+        f.map(|c| c * inv)
+    } else {
+        fallback
+    }
+}
+
+/// Encodes `(T, B_rh, N)` and handedness (`tangent[3]`) as a `Snorm16x4` Q-tangent matching
+/// `devtools::models3d_qtangent::encode_qtangent` and the spec §5.3 WGSL decode.
+pub fn encode_qtangent_render(normal: [f32; 3], tangent: [f32; 4]) -> [i16; 4] {
+    let n = norm_or(normal, [0.0, 0.0, 1.0]);
+    let raw_t = [tangent[0], tangent[1], tangent[2]].map(|x| if x.is_finite() { x } else { 0.0 });
+    let proj = dot3(n, raw_t);
+    let t_ortho = [
+        raw_t[0] - n[0] * proj,
+        raw_t[1] - n[1] * proj,
+        raw_t[2] - n[2] * proj,
+    ];
+    let perp = if n[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let t = norm_or(t_ortho, norm_or(cross3(perp, n), [1.0, 0.0, 0.0]));
+    let b = cross3(n, t);
+    let trace = t[0] + b[1] + n[2];
+    let q_raw = if trace > 0.0 {
+        [b[2] - n[1], n[0] - t[2], t[1] - b[0], trace + 1.0]
+    } else if t[0] >= b[1] && t[0] >= n[2] {
+        [
+            1.0 + t[0] - b[1] - n[2],
+            b[0] + t[1],
+            n[0] + t[2],
+            b[2] - n[1],
+        ]
+    } else if b[1] >= n[2] {
+        [
+            b[0] + t[1],
+            1.0 + b[1] - t[0] - n[2],
+            n[1] + b[2],
+            n[0] - t[2],
+        ]
+    } else {
+        [
+            n[0] + t[2],
+            n[1] + b[2],
+            1.0 + n[2] - t[0] - b[1],
+            t[1] - b[0],
+        ]
+    };
+    let len_sq = q_raw.iter().map(|c| c * c).sum::<f32>();
+    let mut q = if len_sq > 0.0 {
+        q_raw.map(|c| c / len_sq.sqrt())
+    } else {
+        [0.0, 0.0, 0.0, 1.0]
+    };
+    let mirrored = tangent[3].is_finite() && tangent[3] < 0.0;
+    if (q[3] < 0.0) != mirrored {
+        q = q.map(|c| -c);
+    }
+    if q[3].abs() < MIN_QW {
+        let xyz_len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt();
+        let xyz_scale = if xyz_len > 1e-12 {
+            (1.0 - MIN_QW * MIN_QW).max(0.0).sqrt() / xyz_len
+        } else {
+            0.0
+        };
+        q = [
+            q[0] * xyz_scale,
+            q[1] * xyz_scale,
+            q[2] * xyz_scale,
+            if mirrored { -MIN_QW } else { MIN_QW },
+        ];
+    }
+    let mut out = q.map(|c| (c.clamp(-1.0, 1.0) * 32767.0).round() as i16);
+    out[3] = if mirrored {
+        out[3].min(-1)
+    } else {
+        out[3].max(1)
+    };
+    out
+}
+
+/// Packs legacy `L3dVertexWords` into compact Q-tangent vertex bytes for `fmt`.
+pub fn pack_l3d1_vertices(verts: &[L3dVertexWords], fmt: VertexFormatId) -> Vec<u8> {
+    let mut out = Vec::with_capacity(verts.len() * fmt.byte_stride());
+    for v in verts {
+        let qt = encode_qtangent_render(v.normal.map(f32::from_bits), v.tangent.map(f32::from_bits));
+        let (color, joints) = (v.color_rgba8.to_le_bytes(), v.joints_u8x4.to_le_bytes());
+        let weights = [
+            (v.weights_unorm16x4[0] & 0xFFFF) as u16,
+            (v.weights_unorm16x4[0] >> 16) as u16,
+            (v.weights_unorm16x4[1] & 0xFFFF) as u16,
+            (v.weights_unorm16x4[1] >> 16) as u16,
+        ];
+        match fmt {
+            VertexFormatId::Static32 => out.extend_from_slice(bytemuck::bytes_of(&L3dStaticVertex {
+                pos: v.pos,
+                qtangent: qt,
+                color,
+                uv0: v.uv0,
+            })),
+            VertexFormatId::StaticUv1_40 => {
+                out.extend_from_slice(bytemuck::bytes_of(&L3dStaticUv1Vertex {
+                    pos: v.pos,
+                    qtangent: qt,
+                    color,
+                    uv0: v.uv0,
+                    uv1: v.uv1,
+                }))
+            }
+            VertexFormatId::Skinned44 => {
+                out.extend_from_slice(bytemuck::bytes_of(&L3dSkinnedVertex {
+                    pos: v.pos,
+                    qtangent: qt,
+                    color,
+                    uv0: v.uv0,
+                    joints,
+                    weights,
+                }))
+            }
+            VertexFormatId::SkinnedUv1_52 => {
+                out.extend_from_slice(bytemuck::bytes_of(&L3dSkinnedUv1Vertex {
+                    pos: v.pos,
+                    qtangent: qt,
+                    color,
+                    uv0: v.uv0,
+                    uv1: v.uv1,
+                    joints,
+                    weights,
+                }))
+            }
+        }
+    }
+    out
 }
 
 pub struct CachedSubmesh3d {

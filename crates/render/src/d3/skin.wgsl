@@ -148,7 +148,9 @@ fn shadow_vis(wp: vec3<f32>, n: vec3<f32>, dl: vec3<f32>) -> f32 {
 @fragment
 fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let bc = textureSample(bc_tex, mat_samp, in.uv);
-    let nt = textureSample(n_tex, mat_samp, in.uv).xyz * 2.0 - 1.0;
+    let ns = textureSample(n_tex, mat_samp, in.uv);
+    let n_xy = ns.rg * 2.0 - 1.0;
+    let nt = select(ns.xyz * 2.0 - 1.0, vec3<f32>(n_xy, sqrt(max(1.0 - dot(n_xy, n_xy), 0.0))), draw.tex_flags.z > 0.5);
     let mr = textureSample(mr_tex, mat_samp, in.uv);
     let ao = textureSample(ao_tex, mat_samp, in.uv).r;
     let emt = textureSample(em_tex, mat_samp, in.uv).rgb;
@@ -167,8 +169,10 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         return vec4<f32>(apply_fog(albedo * (amb + vec3<f32>(0.25 * max(dot(n, normalize(vec3<f32>(0.35, 0.75, 0.55))), 0.0))) + em, in.world_pos), alpha);
     }
     let toon = draw.params.w > 0.5;
-    let rough = clamp(draw.params.x * mr.g, 0.045, 1.0);
-    let metal = clamp(draw.params.y * mr.b, 0.0, 1.0);
+    let rough_ch = select(mr.g, mr.r, draw.tex_flags.w > 0.5);
+    let metal_ch = select(mr.b, mr.g, draw.tex_flags.w > 0.5);
+    let rough = clamp(draw.params.x * rough_ch, 0.045, 1.0);
+    let metal = clamp(draw.params.y * metal_ch, 0.0, 1.0);
     let v = normalize(-in.world_pos);
     let f0 = mix(vec3<f32>(0.04), albedo, metal);
     var lit = vec3<f32>(0.0);
