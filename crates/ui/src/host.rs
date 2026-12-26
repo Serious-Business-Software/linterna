@@ -149,10 +149,13 @@ impl Host {
     /// Whether a finger that lands at `at` (Q16 virtual pixels) is the widgets' and not a touch control's: it is on a
     /// widget or its touch area, or the widgets have the whole screen, with a modal up or the navigation captured.
     pub fn takes_touch(&self, tree: &UiTree, camera: &View, at: Vec2Fx) -> bool {
-        !tree.is_empty()
-            && (tree.captures_navigation()
-                || tree.scope().is_some()
-                || self.layout(tree, camera).0.hit(at, true).is_some())
+        self.takes_every_touch(tree)
+            || !tree.is_empty() && self.layout(tree, camera).0.hit(at, true).is_some()
+    }
+
+    /// Whether a touch anywhere is the UI's: a dialog is open or a menu captures navigation.
+    pub fn takes_every_touch(&self, tree: &UiTree) -> bool {
+        !tree.is_empty() && (tree.captures_navigation() || tree.scope().is_some())
     }
 
     /// Resolves one due tick (Fixed rule 10) against the tree of the pre-tick state, filling `inputs.ui` and

@@ -882,11 +882,7 @@ impl<G: Game> GameRunner<G> {
                     eprintln!("ui: {warning:?}");
                 }
             }
-            if self.touch.is_shown() {
-                let strings = self.ui.strings();
-                let word = |key: &str| strings.optional(key, &Default::default());
-                self.touch.draw(&word, &mut self.overlay);
-            }
+            self.ui.draw_touch(&self.touch, &mut self.overlay);
             if self.debug.is_shown() {
                 if self.debug.is_profiler() {
                     self.profiler.cached_summary().draw(&mut self.overlay);

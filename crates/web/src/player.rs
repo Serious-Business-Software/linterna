@@ -1006,10 +1006,7 @@ impl<G: Game> Player<G> {
                 for warning in self.ui.draw::<G>(state, &mut self.overlay) {
                     web_sys::console::warn_1(&format!("ui: {warning:?}").into());
                 }
-                let strings = self.ui.strings();
-                let word = |key: &str| strings.optional(key, &Default::default());
-                self.controls.desk.draw(&word, &mut self.overlay);
-                drop(strings);
+                self.ui.draw_touch(&self.controls.desk, &mut self.overlay);
                 let items = self.curr.items().len();
                 let stats = self.meter.stats(tick, self.live.session().hash(), items);
                 self.dev

@@ -3,7 +3,7 @@
 
 mod sheet;
 
-use crate::input::{Capture, HostEvent, TouchPointer};
+use crate::input::{Capture, HostEvent, TouchDesk, TouchPointer};
 use crate::launch::{HostClock, LiveSession, ProfileStore};
 use crate::ui_feed::UiFeed;
 use game::{DrawList, Finger, Game, Inputs, UiTree, WidgetId, mouse_buttons};
@@ -266,6 +266,15 @@ impl RunnerUi {
     /// Appends the UI of the state `frame` saw to `out`, after the game's items, and returns new warnings.
     pub fn draw<G: Game>(&mut self, state: &G::State, out: &mut DrawList) -> Vec<ui::UiWarning> {
         self.host.draw(&self.tree, &G::view(state), out)
+    }
+
+    /// Appends the touch controls after [`RunnerUi::draw`], except where a finger could not reach them because a menu
+    /// or a dialog takes every touch. The screen that adjusts them always shows.
+    pub fn draw_touch(&self, desk: &TouchDesk, out: &mut DrawList) {
+        if desk.is_adjusting() || !self.host.takes_every_touch(&self.tree) {
+            let strings = self.strings();
+            desk.draw(&|key| strings.optional(key, &Default::default()), out);
+        }
     }
 }
 

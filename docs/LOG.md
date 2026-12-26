@@ -16517,3 +16517,14 @@ First failing test: `crates/render/tests/sprites_with_materials_flash.rs` (does 
 Results: reproduced: a list could give a sprite a material or a flash, not both, as the docs said. All tests of `render` passed, with the pixels checked on Metal and the shader translated for WebGL2, not run in a browser. No replay hash changes.
 
 Gate flags: none.
+
+### [HG-10] The touch controls are not drawn over a menu
+Plan: a menu that captures navigation and an open dialog take every finger, so the controls under them could be seen and not pressed. `RunnerUi::draw_touch` leaves them out there, in the window's runner and the browser, except while the player adjusts them.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/touch_controls_leave_menus_clear.rs` (does not compile on the parent: no `draw_touch`).
+
+Results: reproduced in the browser, where the stick and the buttons showed over a dialog; the phone apps drew them too. The new tests and the browser player's lint passed. No replay hash changes.
+
+Gate flags: none.

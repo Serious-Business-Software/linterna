@@ -27,7 +27,7 @@ The keys are the default key bindings of player one, so a game that reads `Input
 
 ## Controls
 
-The default. On a phone the controls show from the first frame and are hidden once a gamepad button is pressed; on a desktop with a touch screen they show on the first touch. Several fingers work at once.
+The default. On a phone the controls show from the first frame and are hidden once a gamepad button is pressed; on a desktop with a touch screen they show on the first touch. They are not drawn while a dialog is open or a menu captures navigation (`ui.capture_navigation(true)`), because every finger is then the menu's. Several fingers work at once.
 
 - A finger that lands on the left half of the screen becomes a floating stick centred where it landed. Moving it more than 24 virtual pixels sideways, or 48 up or down, holds A or D, or W or S. Only one stick at a time.
 - A finger on the right half holds Action (J).
