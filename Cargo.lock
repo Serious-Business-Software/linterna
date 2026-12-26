@@ -3982,6 +3982,14 @@ dependencies = [
 [[package]]
 name = "store_http"
 version = "0.15.0"
+dependencies = [
+ "game",
+ "serde",
+ "serde_json",
+ "services",
+ "store",
+ "ureq",
+]
 
 [[package]]
 name = "string-interner"

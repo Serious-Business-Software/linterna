@@ -16582,3 +16582,14 @@ First failing test: `crates/store_http/tests/store_address.rs` (the crate does n
 Results: all tests of `store_http` passed; clippy is clean.
 
 Gate flags: `--allow-new-member store_http`.
+
+### [PP-S2] What a store server knows reaches the game
+Plan: `HttpStore` is a `StoreBackend` over `docs/store-protocol.md`, which now extends `docs/cloud-protocol.md` with the paths of the services contract (`/v1/games/:game/...`), the same tokens and the same error style. It asks for the products and for the entitlements (what is owned, and every paid purchase not finished), and finishes purchases. The contract says of finishing only that the server records it, so `POST .../finish` is an addition. One thread does the talking and nobody waits for it, not even when the game ends. A restore ends as `Restored`, so that a player with nothing hears that; pull request 18 said `Purchased`. A purchase still ends as unavailable: PP-S3 is the checkout. It is for native builds; a browser needs its own adapter, which is queued work.
+
+Hypothesis: none.
+
+First failing test: `crates/store_http/tests/store_server.rs` (does not compile on the parent: no `HttpStore`).
+
+Results: all tests of `store_http` passed against a small server on this machine; clippy is clean. Not tested: a real server, since the reference one does not speak this yet.
+
+Gate flags: none.
