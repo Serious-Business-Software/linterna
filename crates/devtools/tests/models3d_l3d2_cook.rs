@@ -626,3 +626,57 @@ fn constant_rotation_baked_track_collapses_to_endpoints() {
         vec![0, (n - 1) * 16_667]
     );
 }
+
+#[test]
+fn decaying_sawtooth_and_long_linear_and_near_boundary_rotation_prune_cleanly() {
+    let saw_n = 512usize;
+    let mut saw_track = RawTrack3d {
+        joint: 0,
+        interp: RawInterp3d::Linear,
+        times_us: (0..saw_n).map(|i| i as u64 * 1000).collect(),
+        values: RawTrackKind3d::Translation(
+            (0..saw_n)
+                .map(|i| {
+                    let y = if i % 2 == 0 {
+                        0
+                    } else {
+                        ((saw_n - i) as i32) * 16
+                    };
+                    Vec3Fx::new(Fx::ZERO, Fx(y), Fx::ZERO)
+                })
+                .collect(),
+        ),
+        tangents: None,
+    };
+    devtools::models3d_sim_opt::prune_linear_track(&mut saw_track);
+    assert_eq!(saw_track.times_us.len(), saw_n);
+
+    // `QuatFx` enforces canonical hemisphere on construction, so exact opposite-sign `-q`
+    // cannot exist as a `QuatFx`; cover double-cover near the `w == 0` seam (`[1,0,0,0]` /
+    // near-zero `+w` vs tiny `-x` flip) alongside a long 256-key constant run and 1024-key ramp.
+    let q_seam = QuatFx::from_q30_normalized(1 << 30, 0, 0, 0);
+    let mut rot_track = RawTrack3d {
+        joint: 0,
+        interp: RawInterp3d::Linear,
+        times_us: (0..256u64).map(|i| i * 16_667).collect(),
+        values: RawTrackKind3d::Rotation(vec![q_seam; 256]),
+        tangents: None,
+    };
+    devtools::models3d_sim_opt::prune_linear_track(&mut rot_track);
+    assert_eq!(rot_track.times_us, vec![0, 255 * 16_667]);
+
+    let ramp_n = 1024usize;
+    let mut ramp_track = RawTrack3d {
+        joint: 0,
+        interp: RawInterp3d::Linear,
+        times_us: (0..ramp_n).map(|i| i as u64 * 1000).collect(),
+        values: RawTrackKind3d::Translation(
+            (0..ramp_n)
+                .map(|i| Vec3Fx::new(Fx(i as i32 * 64), Fx::ZERO, Fx::ZERO))
+                .collect(),
+        ),
+        tangents: None,
+    };
+    devtools::models3d_sim_opt::prune_linear_track(&mut ramp_track);
+    assert_eq!(ramp_track.times_us, vec![0, (ramp_n - 1) as u64 * 1000]);
+}

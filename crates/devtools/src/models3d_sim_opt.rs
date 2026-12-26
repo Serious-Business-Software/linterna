@@ -181,10 +181,15 @@ fn key_exact_eq(tr: &RawTrack3d, a: usize, b: usize) -> bool {
     }
 }
 
+fn span_matches(tr: &RawTrack3d, start: usize, cand: usize, tol: u64) -> bool {
+    tr.times_us[cand] > tr.times_us[start]
+        && (start + 1..cand).all(|m| key_interp_err(tr, start, m, cand) <= tol)
+}
+
 /// Drops redundant interior linear keyframes whose interpolation error stays `<= 1` LSB of `Fx`.
 ///
-/// Uses an iterative midpoint-tie-broken Ramer-Douglas-Peucker pass with a constant-run fast path
-/// so constant and linear baked clips run in `O(n)` and general/sawtooth clips stay `O(n log n)`.
+/// Uses a constant-run `O(1)`-per-key fast path plus exponential-backoff and binary search
+/// (`O(n)` on constant/sawtooth tracks and strictly `O(n log n)` worst-case across all inputs).
 pub fn prune_linear_track(tr: &mut RawTrack3d) {
     let n = tr.times_us.len();
     if tr.interp != RawInterp3d::Linear
@@ -205,51 +210,53 @@ pub fn prune_linear_track(tr: &mut RawTrack3d) {
         return;
     }
     let tol = key_tol(tr);
-    let mut keep = vec![false; n];
-    keep[0] = true;
-    keep[n - 1] = true;
-    let mut stack = vec![(0usize, n - 1)];
-    while let Some((lo, hi)) = stack.pop() {
-        if hi <= lo + 1 {
+    let mut kept = Vec::with_capacity(n);
+    kept.push(0usize);
+    let mut start = 0usize;
+    while start + 1 < n {
+        let mut end = start;
+        while end + 1 < n
+            && tr.times_us[end + 1] > tr.times_us[end]
+            && key_exact_eq(tr, start, end + 1)
+        {
+            end += 1;
+        }
+        if end > start {
+            kept.push(end);
+            start = end;
             continue;
         }
-        if key_exact_eq(tr, lo, hi) && (lo + 1..hi).all(|m| key_exact_eq(tr, lo, m)) {
-            continue;
+        let mut lo = start + 1;
+        let mut hi = n - 1;
+        let mut step = 2usize;
+        let mut hit_end = false;
+        while lo < n - 1 {
+            let cand = start.saturating_add(step).min(n - 1);
+            if span_matches(tr, start, cand, tol) {
+                lo = cand;
+                if cand == n - 1 {
+                    hit_end = true;
+                    break;
+                }
+                step = step.saturating_mul(2);
+            } else {
+                hi = cand;
+                break;
+            }
         }
-        let mid = lo + (hi - lo) / 2;
-        let split = if tr.times_us[hi] == tr.times_us[lo] {
-            let mut pick = None;
-            for m in lo + 1..hi {
-                if !key_exact_eq(tr, lo, m)
-                    && pick.is_none_or(|p: usize| m.abs_diff(mid) < p.abs_diff(mid))
-                {
-                    pick = Some(m);
+        if !hit_end {
+            while lo + 1 < hi {
+                let mid = lo + (hi - lo) / 2;
+                if span_matches(tr, start, mid, tol) {
+                    lo = mid;
+                } else {
+                    hi = mid;
                 }
             }
-            pick.or(Some(mid))
-        } else {
-            let (mut worst_m, mut worst_err) = (mid, 0u64);
-            for m in lo + 1..hi {
-                let err = key_interp_err(tr, lo, m, hi);
-                if err > worst_err || (err == worst_err && m.abs_diff(mid) < worst_m.abs_diff(mid))
-                {
-                    worst_err = err;
-                    worst_m = m;
-                }
-            }
-            (worst_err > tol).then_some(worst_m)
-        };
-        if let Some(m) = split {
-            keep[m] = true;
-            stack.push((lo, m));
-            stack.push((m, hi));
         }
+        kept.push(lo);
+        start = lo;
     }
-    let kept: Vec<usize> = keep
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, k)| k.then_some(i))
-        .collect();
     if kept.len() == n {
         return;
     }
