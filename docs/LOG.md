@@ -16082,3 +16082,14 @@ First failing test: `crates/render_mono/tests/a_games_picture.rs` (does not comp
 Results: its 3 tests pass. A full screen of 375 tiles, 60 sprites and a score touches 131,840 pixels, 1.4 times the screen, in 7,611 runs, and keeps 99 KB of images and letters. Measured by hand in a release build on an Apple silicon Mac with a counting allocator: 91 microseconds a frame and no allocation in 4,000 frames. That says nothing yet about a small processor.
 
 Gate flags: none.
+
+### [PD-19] Enlarged frames with sharp pixels
+Plan: a provider of video frames can say that its frames are pixel art (`VideoFrames::sharp`), and an enlarged one then keeps square pixels instead of blending between them. Nothing changes for any other. The window needs it to show a one-bit picture.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/video_sharp.rs` (does not compile on the parent: the trait has no `sharp`).
+
+Results: the video tests of `render` pass (14), the new one drawing the same board both ways on the GPU.
+
+Gate flags: none.

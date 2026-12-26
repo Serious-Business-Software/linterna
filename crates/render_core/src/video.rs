@@ -36,6 +36,11 @@ pub const MAX_VIDEO_TEXTURES: usize = 4;
 pub trait VideoFrames: std::fmt::Debug {
     /// The pixels of `frame` of `video`, or `None` when they cannot be drawn (which omits the item).
     fn frame(&self, video: VideoId, frame: u32) -> Option<FrameRgba>;
+    /// Whether an enlarged frame keeps its pixels as sharp squares instead of blending between them, for pixel
+    /// art. It holds for everything this provider supplies.
+    fn sharp(&self) -> bool {
+        false
+    }
     /// Why `(video, frame)` cannot be drawn, for `FrameReport.videos` and capture descriptions; `None` when it
     /// is available or the provider does not track errors.
     fn error(&self, _video: VideoId, _frame: u32) -> Option<String> {
