@@ -1,12 +1,12 @@
 //! What a frame could not draw, by name, so nothing goes missing in silence.
 
-/// Something a one-bit picture leaves out or draws plainly.
+/// Something a one-bit picture leaves out or draws more plainly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// An item this renderer has no way to draw.
-    Item,
     /// An image whose atlas page cannot be read.
     Image,
+    /// Text whose font cannot be read or has no size.
+    Text,
     /// A light, or something that casts a shadow in one.
     Light,
     /// An item's material; the item is drawn without it.
@@ -19,8 +19,8 @@ pub enum Kind {
 
 impl Kind {
     pub const ALL: [Kind; 6] = [
-        Kind::Item,
         Kind::Image,
+        Kind::Text,
         Kind::Light,
         Kind::Material,
         Kind::Target,
@@ -30,8 +30,8 @@ impl Kind {
     /// What a person is told.
     pub fn message(self) -> &'static str {
         match self {
-            Kind::Item => "an item that a one-bit picture cannot show was left out",
             Kind::Image => "an image could not be read and was left out",
+            Kind::Text => "text at 0 px, or in a font that could not be read, was left out",
             Kind::Light => "lights and shadows are left out of a one-bit picture",
             Kind::Material => {
                 "materials are left out of a one-bit picture; the item is drawn plainly"

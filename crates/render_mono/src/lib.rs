@@ -20,6 +20,7 @@ mod renderer;
 mod report;
 mod shape;
 mod sprite;
+mod text;
 
 pub use canvas::Work;
 pub use frame::Frame;
