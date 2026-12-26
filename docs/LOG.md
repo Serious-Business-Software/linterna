@@ -16115,3 +16115,14 @@ First failing test: `crates/runtime/tests/one_bit_pictures.rs` (does not compile
 Results: its 4 tests pass, with the tests of bug reports, clips, folds and video captures.
 
 Gate flags: none.
+
+### [PD-22] The window of a one-bit game
+Plan: the desktop window shows a game with `Game::ONE_BIT` as its handheld does: the picture of `render_mono` in square pixels, black around it, the console, toasts and captions on top, nothing blended between ticks, and no widgets. What the picture leaves out is printed once for each kind. Any other game takes the same path as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/one_bit_window.rs` (does not compile on the parent: no `Display`).
+
+Results: its 2 tests pass, comparing every pixel the GPU draws at five window sizes with the picture enlarged on the processor. No window was opened: that waits for a person.
+
+Gate flags: none.

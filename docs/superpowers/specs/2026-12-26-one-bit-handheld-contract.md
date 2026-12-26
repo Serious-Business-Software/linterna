@@ -126,7 +126,7 @@ impl Renderer {
 
 - `render_mono::Painter` draws a game's state, on every host the same way, and names everything the picture leaves out. `runtime::one_bit` uses it to turn a session into an image without a GPU, for tests, examples and `linterna::one_bit::save_png`.
 - `Screenshots`, and so the agent's `game-capture`, clips and bug reports, use it for a game with `ONE_BIT`. The picture is scaled by the largest whole number that fits the asked size and centred on black; the default size is the screen's own.
-- The window draws the same frame as one image, scaled the same way, under the engine's overlays (console, toasts, captions). Items are not blended between ticks, because a handheld does not do so either.
+- The window draws the same frame as one image (`runtime::one_bit::Display`), scaled the same way through `ScreenFit::Whole`, so the pointer and the overlays land where the pixels are, under the engine's overlays (console, toasts, captions). Items are not blended between ticks, because a handheld does not do so either.
 - Every host fills the list with `Game::draw_with` and one context, `render_mono::draw_ctx::<G>(tick)`: a plain device, no saved record, and a view that is exactly the screen. Widgets are left out on the computer as they are on the device, so a menu never vanishes only on the hardware; a game draws its menus itself or uses `Shell`.
 - The first time a kind of item cannot be drawn, the window prints one line naming it. A capture carries the same line in its description.
 

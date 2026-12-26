@@ -290,6 +290,8 @@ struct GameRunner<G: Game> {
     insets: [u32; 4],
     /// The window as the game's screen was last placed in it.
     place: WindowPlace,
+    /// The picture of a game with `Game::ONE_BIT`, drawn in place of its draw list.
+    one_bit: Option<crate::one_bit::Display>,
     /// The next tick carries `buttons::RESUMED`: the app just came back from the background.
     resume_pending: bool,
     #[cfg(all(any(target_os = "ios", target_os = "android"), feature = "audio"))]
@@ -859,10 +861,22 @@ impl<G: Game> GameRunner<G> {
             || !captions.is_empty()
             || self.speed.is_some()
             || tools_open;
-        let curr = if shown || self.ui.shows() {
-            copy_frame(&self.curr, &mut self.overlay);
-            for warning in self.ui.draw::<G>(state, &mut self.overlay) {
-                eprintln!("ui: {warning:?}");
+        for kind in self
+            .one_bit
+            .iter_mut()
+            .flat_map(|d| d.show::<G>(state, tick))
+        {
+            eprintln!("one-bit picture: {}", kind.message());
+        }
+        let base = self.one_bit.as_ref().map_or(&self.curr, |d| d.list());
+        // A one-bit picture has no widgets, here as on its device.
+        let widgets = self.one_bit.is_none();
+        let curr = if shown || (widgets && self.ui.shows()) {
+            copy_frame(base, &mut self.overlay);
+            if widgets {
+                for warning in self.ui.draw::<G>(state, &mut self.overlay) {
+                    eprintln!("ui: {warning:?}");
+                }
             }
             if self.touch.is_shown() {
                 let strings = self.ui.strings();
@@ -898,7 +912,7 @@ impl<G: Game> GameRunner<G> {
             }
             &self.overlay
         } else {
-            &self.curr
+            base
         };
         let mut ghost_3d = None;
         if let Some(rewind) = self.rewind.as_ref()
@@ -916,6 +930,9 @@ impl<G: Game> GameRunner<G> {
                 .frame_3d::<G>(state, [&self.prev, curr], [&self.prev_3d, curr_3d], tick, t);
         if let Some(video) = self.video.as_ref() {
             frame = frame.with_videos(video.frames());
+        }
+        if let Some(display) = self.one_bit.as_ref() {
+            frame = display.frame(curr, tick, G::TICK_RATE);
         }
         g.composer.set_safe_area(self.safe);
         g.present_game(&frame)
@@ -2139,7 +2156,10 @@ pub fn screen_setup<G: Game>(
     let [l, t, r, b] = crate::platform::screen_insets(insets_tblr);
     let [w, h] = drawable;
     game::ScreenSetup {
-        screen: G::SCREEN,
+        screen: match G::ONE_BIT {
+            Some(_) => crate::one_bit::screen(G::SCREEN),
+            None => G::SCREEN,
+        },
         insets: [l.min(w), t.min(h), r.min(w), b.min(h)],
         phone,
     }
@@ -2349,6 +2369,7 @@ fn play_configured<G: Game>(
         safe: [0.0; 4],
         insets: [0; 4],
         place: WindowPlace::default(),
+        one_bit: crate::one_bit::Display::new::<G>(),
         resume_pending: false,
         #[cfg(target_os = "ios")]
         keyboard: crate::input::HidKeys::default(),
