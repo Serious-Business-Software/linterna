@@ -16495,3 +16495,14 @@ First failing test: `crates/runtime/tests/play_options_have_defaults.rs` (does n
 Results: reproduced: `cargo clippy` of `linterna` with only `window`, together with `web`, failed with a missing field `audio`, and passes now. The crate that turns the audio on is `web`, not `devtools`. No replay hash changes.
 
 Gate flags: none.
+
+### [HG-8] Left and right step a focused tab bar
+Plan: tabs can be used with a keyboard or a gamepad and no buttons of their own: while a tab bar has the focus, left and right pick the tab beside the open one, and past either end the focus moves on as before. `Resolver::navigate` (the agent's `navigate`) records the same action. `next_tab` and `prev_tab` stay unbound.
+
+Hypothesis: none.
+
+First failing test: `crates/ui/tests/arrows_step_a_focused_tab_bar.rs` (on the parent `left_and_right_step_the_tabs` and `an_agents_navigate_records_the_same` fail).
+
+Results: reproduced: with the default controls no key or pad button changed a tab. All tests of `ui` passed. No replay hash changes: a recording holds the action, not the arrow.
+
+Gate flags: none.

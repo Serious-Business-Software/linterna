@@ -54,7 +54,8 @@ impl From<game::platform::SafeArea> for Insets {
     }
 }
 
-/// Which recorded bits drive the UI, from player one. Defaults: confirm ACTION | START, back BACK, tabs unbound.
+/// Which recorded bits drive the UI, from player one. Defaults: confirm ACTION | START, back BACK, tabs unbound (left and
+/// right step a focused tab bar either way).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UiControls {
     pub confirm: u16,

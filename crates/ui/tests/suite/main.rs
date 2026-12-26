@@ -18,6 +18,8 @@ mod a11y_tree_types_and_strings;
 mod a_menus_press_is_not_the_games;
 #[path = "../anchors_follow_screen_safe_area_and_world.rs"]
 mod anchors_follow_screen_safe_area_and_world;
+#[path = "../arrows_step_a_focused_tab_bar.rs"]
+mod arrows_step_a_focused_tab_bar;
 #[path = "../captures_draw_settled_presentation.rs"]
 mod captures_draw_settled_presentation;
 #[path = "../default_theme_styles_layer_by_class_and_state.rs"]

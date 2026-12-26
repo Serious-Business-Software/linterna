@@ -196,10 +196,14 @@ impl Resolver {
         view.pressed = None;
     }
 
-    /// Agent sugar: the `Focus` a press of `dir` would record from the tree's focus on `layout` (Fixed rule 11),
-    /// or `None` when it would move nothing.
+    /// Agent sugar: what a press of `dir` would record from the tree's focus on `layout` (Fixed rule 11): another tab on a
+    /// focused tabs widget, else the `Focus` it moves to, or `None` when it would move nothing.
     pub fn navigate(tree: &UiTree, layout: &Layout, dir: UiDir) -> Option<UiAction> {
         let focus = tree.focus();
+        let tabs = focus.and_then(|id| Some((id, tree.get(id)?.value)));
+        if let Some(set) = tabs.and_then(|(id, now)| nav::turn(tree, id, now, dir)) {
+            return Some(set);
+        }
         nav::search(tree, layout, focus, dir)
             .filter(|&to| Some(to) != focus)
             .map(UiAction::Focus)
