@@ -15653,3 +15653,14 @@ First failing test: `crates/game/tests/shell_watched_runs_report_nothing.rs` (an
 Results: `cargo test -p game` passed, with 1 new test.
 
 Gate flags: none.
+
+### [GS-4] What a game knows of the player's platform
+Plan: add `game::social`: `Social`, what a game's state knows of the player's platform (signed in, a screen over the game, a list's size), with `sign_in`, `show` and `load` as requests, and `Game::SOCIAL`, off by default, which `Shell` forwards. No host answers yet.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/social.rs` (it does not compile on the parent, E0432: there is no `game::social`).
+
+Results: `cargo test -p game --test game_tests` passed, with 7 new tests.
+
+Gate flags: none.

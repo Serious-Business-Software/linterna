@@ -708,6 +708,8 @@ impl<G: Game> Game for Shell<G> {
         G::score_tables()
     }
 
+    const SOCIAL: bool = G::SOCIAL;
+
     fn products() -> &'static [crate::purchases::Product] {
         G::products()
     }

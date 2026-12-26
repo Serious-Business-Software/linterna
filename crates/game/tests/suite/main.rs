@@ -226,6 +226,8 @@ mod shell_watched_runs_report_nothing;
 mod signal_book;
 #[path = "../signals.rs"]
 mod signals;
+#[path = "../social.rs"]
+mod social;
 #[path = "../sprite_items.rs"]
 mod sprite_items;
 #[path = "../state_diff.rs"]

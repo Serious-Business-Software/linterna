@@ -41,6 +41,7 @@ pub mod session;
 pub mod shake;
 pub mod shell;
 pub mod signal;
+pub mod social;
 pub mod sparks;
 pub mod speed_test;
 pub mod state_diff;
@@ -390,6 +391,9 @@ pub trait Game: Sized {
     fn score_tables() -> &'static [progress::ScoreTable] {
         &[]
     }
+    /// Whether achievements and scores also go to the player's platform, such as Game Center, and the game keeps a
+    /// [`social::Social`] in its state. Off, the game hosts nothing for it. Sessions never read it.
+    const SOCIAL: bool = false;
     /// What the game sells: unlocks, consumables and subscriptions, asked about and bought by index with a
     /// [`purchases::Purchases`] in the game's state. The default is nothing. Sessions never read it.
     fn products() -> &'static [purchases::Product] {
