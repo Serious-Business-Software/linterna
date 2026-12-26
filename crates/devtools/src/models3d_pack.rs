@@ -1,22 +1,31 @@
 use crate::assets::{is_generated, valid_name};
 use crate::models3d::prepare_model_for_pack;
+use crate::models3d_cook::{ModelPackOptions, cook_model_to_l3d2};
 use crate::skel_assets::MAX_SOURCE;
 use anyhow::{Context, Result, bail, ensure};
 use assets3d::animation::RawEvent3d;
+use assets3d::l3d2_types::L3d2Profile;
 use assets3d::model::ModelAsset3d;
 use fixed::decimal_scaled;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum ModelSpec {
     Path(String),
     Detailed(DetailedModelSpec),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum LodSpec {
+    Enabled(bool),
+    Ratios(Vec<f32>),
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DetailedModelSpec {
     pub path: String,
@@ -26,6 +35,12 @@ pub struct DetailedModelSpec {
     pub strict_extensions: bool,
     #[serde(default)]
     pub ignore: Vec<String>,
+    #[serde(default)]
+    pub max_texture_size: Option<u32>,
+    #[serde(default)]
+    pub lods: Option<LodSpec>,
+    #[serde(default)]
+    pub keep_edges: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -66,6 +81,18 @@ pub fn check_models(models: &BTreeMap<String, ModelSpec>) -> Result<()> {
             "model {name}: {p:?} must be a relative path inside the game crate"
         );
         ensure!(p.ends_with(".glb"), "model {name}: {p:?} must end in .glb");
+        if let ModelSpec::Detailed(d) = spec {
+            ensure!(
+                d.max_texture_size != Some(0),
+                "model {name}: max_texture_size must be > 0"
+            );
+            if let Some(LodSpec::Ratios(rs)) = &d.lods {
+                ensure!(
+                    !rs.is_empty() && rs.iter().all(|&r| r.is_finite() && r > 0.0 && r <= 1.0),
+                    "model {name}: lods ratios must be finite values in (0, 1]"
+                );
+            }
+        }
     }
     Ok(())
 }
@@ -87,9 +114,22 @@ pub fn pack_models(dir: &Path, models: &BTreeMap<String, ModelSpec>) -> Result<V
         );
         let bytes =
             std::fs::read(&src).with_context(|| format!("model {name}: {}", src.display()))?;
-        let (strict, events, ignore) = match spec {
-            ModelSpec::Path(_) => (false, None, &[][..]),
-            ModelSpec::Detailed(d) => (d.strict_extensions, Some(&d.events), d.ignore.as_slice()),
+        let (strict, events, ignore, pack_opts) = match spec {
+            ModelSpec::Path(_) => (false, None, &[][..], ModelPackOptions::default()),
+            ModelSpec::Detailed(d) => (
+                d.strict_extensions,
+                Some(&d.events),
+                d.ignore.as_slice(),
+                ModelPackOptions {
+                    profile: L3d2Profile::Portable,
+                    max_texture_size: d.max_texture_size,
+                    lod_ratios: match &d.lods {
+                        Some(LodSpec::Ratios(rs)) => Some(rs.clone()),
+                        _ => None,
+                    },
+                    keep_edges: d.keep_edges,
+                },
+            ),
         };
         let (mut model, diag) = ModelAsset3d::from_glb_bytes_with_options(&bytes, strict)
             .with_context(|| format!("model {name}: {}", spec.path()))?;
@@ -140,9 +180,11 @@ pub fn pack_models(dir: &Path, models: &BTreeMap<String, ModelSpec>) -> Result<V
             }
         }
         prepare_model_for_pack(&mut model).with_context(|| format!("model {name}"))?;
+        let l3d = cook_model_to_l3d2(&model, &pack_opts)
+            .with_context(|| format!("model {name}: cook L3D2"))?;
         out.push(PackedModel {
             name: name.clone(),
-            l3d: model.encode_l3d(),
+            l3d,
             warnings,
         });
     }

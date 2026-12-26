@@ -76,3 +76,5 @@ mod video_root_package;
 mod video_web_build;
 #[path = "../models3d_opt.rs"]
 mod models3d_opt;
+#[path = "../models3d_l3d2_cook.rs"]
+mod models3d_l3d2_cook;
