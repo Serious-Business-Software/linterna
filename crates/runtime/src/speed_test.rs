@@ -161,6 +161,35 @@ pub fn dropped(interval_ns: u64, hz: u32) -> u64 {
     refreshes.saturating_sub(1)
 }
 
+/// Whether a phone's screen is kept on: always for a game that wants it, and else while a section is measured.
+#[derive(Clone, Copy, Debug)]
+pub struct KeepAwake {
+    game: bool,
+    measuring: bool,
+}
+
+impl KeepAwake {
+    /// For a game whose [`game::Game::KEEP_AWAKE`] is `game`.
+    pub fn new(game: bool) -> KeepAwake {
+        KeepAwake {
+            game,
+            measuring: false,
+        }
+    }
+
+    /// What the phone should do now.
+    pub fn on(&self) -> bool {
+        self.game || self.measuring
+    }
+
+    /// Takes in whether a section is measured. True when the phone has to hear [`KeepAwake::on`] again.
+    pub fn measure(&mut self, measuring: bool) -> bool {
+        let before = self.on();
+        self.measuring = measuring;
+        self.on() != before
+    }
+}
+
 /// Collects a speed test's numbers.
 pub struct SpeedLog {
     test: SpeedTest,

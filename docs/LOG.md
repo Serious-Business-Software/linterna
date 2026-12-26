@@ -15601,3 +15601,14 @@ First failing test: `crates/runtime/tests/speed_test_limit.rs` (`measure` does n
 Results: `cargo test -p runtime --test speed_test_limit --test speed_test_headless` passed.
 
 Gate flags: none.
+
+### [PS-21] When a phone is kept awake, tested
+Plan: the window decided by itself when to turn a phone's Auto-Lock off and on again, where no test could see it. `speed_test::KeepAwake` now decides: always on for a game with `Game::KEEP_AWAKE`, and else while a section is measured. Phones behave as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_keeps_awake.rs` (`KeepAwake` does not exist on the parent).
+
+Results: the new test and `speed_test_awake` pass. The two platform calls themselves have no test: on the owner's iPhone the screen stayed on through a whole run of PS-16 as it was before the rebase onto the face input and resizing steps, whether Auto-Lock came back afterwards was not checked, and Android's has not run at all.
+
+Gate flags: none.

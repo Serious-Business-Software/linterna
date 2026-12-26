@@ -2,7 +2,7 @@
 
 use super::{GameRunner, nanos_since};
 use crate::overlay::{draw_panel, panel_height};
-use crate::speed_test::{SpeedDevice, SpeedFrame, SpeedLog, SpeedTest};
+use crate::speed_test::{KeepAwake, SpeedDevice, SpeedFrame, SpeedLog, SpeedTest};
 use game::{DrawList, Game};
 use web_time::Instant;
 
@@ -15,17 +15,16 @@ pub(super) struct Speed {
     /// Time since the last frame that reached the screen.
     interval_ns: u64,
     gpu_ns: Vec<u64>,
-    /// Whether the phone's screen is kept on.
-    awake: bool,
+    awake: KeepAwake,
 }
 
 impl Speed {
-    pub(super) fn new(test: SpeedTest) -> Speed {
+    pub(super) fn new<G: Game>(test: SpeedTest) -> Speed {
         Speed {
             log: SpeedLog::new(test),
             interval_ns: 0,
             gpu_ns: Vec::new(),
-            awake: false,
+            awake: KeepAwake::new(G::KEEP_AWAKE),
         }
     }
 
@@ -43,8 +42,7 @@ impl<G: Game> GameRunner<G> {
             return;
         };
         let ended = speed.log.events(self.live.session().events());
-        let awake = speed.log.measuring();
-        if std::mem::replace(&mut speed.awake, awake) != awake {
+        if speed.awake.measure(speed.log.measuring()) {
             self.keep_awake();
         }
         if !ended {
@@ -65,7 +63,10 @@ impl<G: Game> GameRunner<G> {
     /// Keeps a phone's screen on for a game that wants it ([`Game::KEEP_AWAKE`]) and while a section is measured, and
     /// else lets it lock.
     pub(super) fn keep_awake(&self) {
-        let on = G::KEEP_AWAKE || self.speed.as_ref().is_some_and(|speed| speed.awake);
+        let on = self
+            .speed
+            .as_ref()
+            .map_or(G::KEEP_AWAKE, |speed| speed.awake.on());
         #[cfg(target_os = "ios")]
         if ios_native::scene::keep_awake(on) != Some(on) {
             eprintln!("the screen may turn itself off");

@@ -2389,7 +2389,7 @@ fn play_configured<G: Game>(
         },
         #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
         a11y_proxy: None,
-        speed: opts.speed_test.map(speed::Speed::new),
+        speed: opts.speed_test.map(speed::Speed::new::<G>),
         limits: limits::Limits::new(),
         error: None,
     };
