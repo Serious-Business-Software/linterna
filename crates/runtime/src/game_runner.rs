@@ -249,6 +249,8 @@ struct GameRunner<G: Game> {
     apple_face: input::AppleFace,
     /// The motion sensors' desktop stand-in, in development builds.
     mouse_tilt: Option<MouseTilt>,
+    /// The desktop stand-in for a crank, for games with `Game::CRANK`.
+    crank: Option<input::CrankKeys>,
     /// The current draw list with the touch controls or the debug overlay added, rebuilt each frame they are shown.
     overlay: DrawList,
     /// Whether the debug overlay is shown, and its key.
@@ -519,6 +521,7 @@ impl<G: Game> GameRunner<G> {
             }
             live.motion = self.motion.take();
             live.face = self.face.take();
+            live.crank = self.crank.as_mut().map(input::CrankKeys::take);
             let cues = self.ui.tick_live(&mut self.live, &mut live);
             live.fingers = self.ui.fingers(&mut self.pointer);
             #[cfg(feature = "audio")]
@@ -1063,8 +1066,12 @@ impl<G: Game> GameRunner<G> {
         }
     }
 
-    /// Reads the motion sensor and the face camera for a frame. Turning is dropped while the game is not taking input.
+    /// Reads the crank, the motion sensor and the face camera for a frame. Turning is dropped while the game is not taking input.
     fn read_motion(&mut self, elapsed_ns: u64, dropped: bool) {
+        if let Some(crank) = self.crank.as_mut() {
+            let dropped = dropped || !self.window_focused;
+            crank.frame(self.input.frame_events(), elapsed_ns as f32 / 1e9, dropped);
+        }
         if let Some(tilt) = self.mouse_tilt.as_mut() {
             for event in self.input.frame_events() {
                 if let input::HostEvent::Device(event) = event {
@@ -2319,6 +2326,7 @@ fn play_configured<G: Game>(
         apple_face: input::AppleFace::default(),
         mouse_tilt: (G::MOTION && cfg!(debug_assertions) && !mobile && opts.replay.is_none())
             .then(MouseTilt::default),
+        crank: (G::CRANK && !mobile && opts.replay.is_none()).then(input::CrankKeys::default),
         overlay: DrawList::default(),
         debug: DebugOverlay::for_game::<G>(opts.debug_overlay),
         meter: OverlayMeter::default(),
