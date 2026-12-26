@@ -84,3 +84,5 @@ mod tex_encode_bcn;
 mod tex_encode_etc2;
 #[path = "../models3d_stage_profile.rs"]
 mod models3d_stage_profile;
+#[path = "../models3d_lod.rs"]
+mod models3d_lod;

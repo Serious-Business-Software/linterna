@@ -188,7 +188,8 @@ pub fn pack_models_with_profile(
                     max_texture_size: d.max_texture_size,
                     lod_ratios: match &d.lods {
                         Some(LodSpec::Ratios(rs)) => Some(rs.clone()),
-                        _ => None,
+                        Some(LodSpec::Enabled(false)) => Some(vec![1.0]),
+                        None | Some(LodSpec::Enabled(true)) => None,
                     },
                     keep_edges: d.keep_edges,
                 },
