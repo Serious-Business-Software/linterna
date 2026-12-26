@@ -741,6 +741,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_linux"
+version = "0.15.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "devtools",
+ "miniz_oxide 0.8.9",
+ "serde_json",
+]
+
+[[package]]
 name = "build_web"
 version = "0.15.0"
 dependencies = [
