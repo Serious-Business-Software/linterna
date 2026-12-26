@@ -41,6 +41,7 @@ pub mod shake;
 pub mod shell;
 pub mod signal;
 pub mod sparks;
+pub mod speed_test;
 pub mod state_diff;
 pub mod state_hash;
 pub mod store;

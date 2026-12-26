@@ -15411,3 +15411,14 @@ First failing test: `crates/runtime/tests/power_state.rs` (it does not compile o
 Results: `cargo test -p runtime --test power_state` passed 3 tests, and the crate type-checks for `aarch64-apple-ios` and `aarch64-linux-android`. The adapters were not run on a phone in this step.
 
 Gate flags: none.
+
+### [PS-3] A speed test's report
+Plan: a game that goes through sections by itself says which one it is in with `TickCtx::speed_section` and `speed_done`. `runtime::speed_test::SpeedLog` collects each section's frame, processor and GPU times, the refreshes that showed an old frame, the device's heat and power saving, and the rate it aimed for. The first second of a section does not count. The report is JSON, written again after every section so that a test cut short keeps what it has. No time reaches a tick. Nothing feeds it yet; the runner does in the next step.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_report.rs` (it does not compile on the parent, E0432: there is no `game::speed_test` or `runtime::speed_test`).
+
+Results: `cargo test -p runtime --test speed_test_report` passed 3 tests.
+
+Gate flags: none.

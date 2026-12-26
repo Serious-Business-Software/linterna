@@ -38,6 +38,7 @@ pub mod screenshot;
 pub mod services;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub mod shader_watch;
+pub mod speed_test;
 mod state_summary;
 pub mod stats;
 pub mod toast;
