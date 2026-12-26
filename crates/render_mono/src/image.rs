@@ -7,6 +7,7 @@ use game::{Atlas, AtlasRect, Rgba, SpriteId};
 
 /// One frame of a sprite.
 pub(crate) struct Image {
+    pub size: [i32; 2],
     pixels: Pixels,
 }
 
@@ -23,7 +24,7 @@ impl Image {
         let solid = |[light, alpha]: &[u8; 2]| *alpha <= NONE || pure(*light) && *alpha >= FULL;
         if size[0] == 0 || !greys.iter().all(solid) {
             let pixels = Pixels::Greys(greys);
-            return Image { pixels };
+            return Image { size, pixels };
         }
         let mut words = Vec::with_capacity(greys.len().div_ceil(32));
         for run in greys
@@ -39,7 +40,46 @@ impl Image {
             words.push(word);
         }
         let pixels = Pixels::Bits(words);
-        Image { pixels }
+        Image { size, pixels }
+    }
+
+    /// The brightness and alpha of a pixel inside the image.
+    pub fn at(&self, x: i32, y: i32) -> [u8; 2] {
+        let (x, y, w) = (x as usize, y as usize, self.size[0] as usize);
+        match &self.pixels {
+            Pixels::Greys(greys) => greys[y * w + x],
+            Pixels::Bits(words) => {
+                let word = words[y * w.div_ceil(32) + x / 32];
+                [1, 0].map(|k| {
+                    if word[k] << (x % 32) >> 31 == 1 {
+                        255
+                    } else {
+                        0
+                    }
+                })
+            }
+        }
+    }
+
+    /// The pixels that show and the white ones, of the 32 from `x` on in row `y`, which may start before the image or
+    /// go past it. `None` for an image with greys.
+    pub fn bits(&self, x: i32, y: i32) -> Option<[u32; 2]> {
+        let Pixels::Bits(words) = &self.pixels else {
+            return None;
+        };
+        let wide = (self.size[0] + 31) / 32;
+        let word = |n: i32| {
+            let here = (0..wide)
+                .contains(&n)
+                .then(|| words[(y * wide + n) as usize]);
+            here.unwrap_or([0; 2])
+        };
+        let (n, off) = (x.div_euclid(32), x.rem_euclid(32));
+        if off == 0 {
+            return Some(word(n));
+        }
+        let (a, b) = (word(n), word(n + 1));
+        Some([0, 1].map(|k| a[k] << off | b[k] >> (32 - off)))
     }
 
     fn memory(&self) -> usize {

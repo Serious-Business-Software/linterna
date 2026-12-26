@@ -3,14 +3,17 @@
 use crate::Frame;
 use crate::canvas::{Canvas, Work};
 use crate::image::Images;
-use crate::ink::{Ink, Tones};
+use crate::ink::{Ink, NONE, Tones};
 use crate::place::Place;
 use crate::report::{Kind, Report};
 use crate::shape::turned;
+use crate::sprite::{Shade, Stamp};
 use alloc::vec::Vec;
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::one_bit::OneBit;
-use game::{BlendMode, Color, DrawItem, DrawList, FillShape, Rgba, Space, SpriteId, View};
+use game::{
+    BlendMode, Color, DrawItem, DrawList, FillShape, Rgba, SourceRect, Space, SpriteId, View,
+};
 
 /// Everything one picture is made from.
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +37,7 @@ pub struct Renderer {
 struct How {
     place: Place,
     blend: BlendMode,
+    flash: Option<Rgba>,
 }
 
 impl Renderer {
@@ -100,6 +104,7 @@ impl Renderer {
             let how = How {
                 place: places[usize::from(list.space(i) == Space::Screen)],
                 blend: list.blend(i),
+                flash: list.flash(i),
             };
             if list.material(i).is_some() {
                 self.report.add(Kind::Material);
@@ -196,9 +201,30 @@ impl Renderer {
                     self.canvas.stroke(&how.place, origin, ring, *width, &ink);
                 }
             }
-            DrawItem::Sprite { sprite, frame, .. } | DrawItem::SpriteRect { sprite, frame, .. } => {
-                let read = self.images.get(*sprite, *frame).is_some();
-                self.report.add(if read { Kind::Item } else { Kind::Image });
+            DrawItem::Sprite {
+                center,
+                half,
+                sprite,
+                frame,
+                flip_x,
+                tint,
+                ..
+            } => {
+                let to = how.place.rect(center, *half);
+                self.sprite(to, (*sprite, *frame), None, *flip_x, *tint, how);
+            }
+            DrawItem::SpriteRect {
+                center,
+                half,
+                sprite,
+                frame,
+                source,
+                flip_x,
+                tint,
+                ..
+            } => {
+                let to = how.place.rect(center, *half);
+                self.sprite(to, (*sprite, *frame), Some(source), *flip_x, *tint, how);
             }
             DrawItem::Light { .. } | DrawItem::LightEx { .. } | DrawItem::Occluder { .. } => {
                 self.report.add(Kind::Light);
@@ -218,6 +244,38 @@ impl Renderer {
         if let Some(ink) = self.ink(color, how) {
             self.canvas.rect(how.place.rect(center, half), &ink);
         }
+    }
+
+    fn sprite(
+        &mut self,
+        to: [i32; 4],
+        (sprite, frame): (SpriteId, u16),
+        source: Option<&SourceRect>,
+        flip_x: bool,
+        tint: Color,
+        how: &How,
+    ) {
+        let tint = tint.rgba();
+        if tint.a <= NONE {
+            return;
+        }
+        let Some(image) = self.images.get(sprite, frame) else {
+            return self.report.add(Kind::Image);
+        };
+        let [w, h] = image.size;
+        let part = source.map_or([0, 0, w, h], |s| {
+            let [x, y, sw, sh] = [s.x, s.y, s.w, s.h].map(i32::from);
+            let (x, y) = (x.min(w), y.min(h));
+            [x, y, sw.min(w - x), sh.min(h - y)]
+        });
+        let stamp = Stamp {
+            image,
+            from: part,
+            flip_x,
+            shade: Shade::new(tint, how.flash),
+            blend: how.blend,
+        };
+        self.canvas.stamp(&self.tones, &stamp, to);
     }
 
     fn disc(&mut self, center: &WorldPos, half: Vec2Fx, color: Rgba, how: &How) {

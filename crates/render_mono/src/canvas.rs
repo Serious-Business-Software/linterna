@@ -42,6 +42,13 @@ pub(crate) fn put(row: &mut [u8], at: usize, cover: u32, white: u32, blend: Blen
     *bytes = new.to_be_bytes();
 }
 
+/// The pixels of the 32 that word `word` of a row holds that are from `x0` up to `x1`; at least one is.
+pub(crate) fn inside(word: i32, x0: i32, x1: i32) -> u32 {
+    let from = (x0 - word * 32).max(0);
+    let past = (word * 32 + 32 - x1).max(0);
+    u32::MAX >> from & u32::MAX << past
+}
+
 impl Canvas {
     pub fn new(size: [u16; 2]) -> Canvas {
         Canvas {
@@ -83,14 +90,36 @@ impl Canvas {
         let (first, last) = (x0 / 32, (x1 - 1) / 32);
         let row = self.frame.row_mut(y);
         for word in first..=last {
-            let mut keep = u32::MAX;
-            if word == first {
-                keep &= u32::MAX >> (x0 % 32);
-            }
-            if word == last {
-                keep &= u32::MAX << (31 - (x1 - 1) % 32);
-            }
+            let keep = inside(word, x0, x1);
             put(row, word as usize, cover & keep, white, ink.blend);
+        }
+    }
+
+    /// Draws the pixels from `x0` up to `x1` of row `y` one by one: white, black or, for `None`, not at all.
+    pub fn dots(
+        &mut self,
+        y: i32,
+        x0: i32,
+        x1: i32,
+        blend: BlendMode,
+        mut dot: impl FnMut(i32) -> Option<bool>,
+    ) {
+        let Some([x0, x1]) = self.run(x0, x1) else {
+            return;
+        };
+        let row = self.frame.row_mut(y);
+        let mut x = x0;
+        while x < x1 {
+            let (word, mut cover, mut white) = (x / 32, 0, 0);
+            while x < x1 && x / 32 == word {
+                let bit = 1 << (31 - x % 32);
+                if let Some(is_white) = dot(x) {
+                    cover |= bit;
+                    white |= if is_white { bit } else { 0 };
+                }
+                x += 1;
+            }
+            put(row, word as usize, cover, white, blend);
         }
     }
 
