@@ -668,9 +668,9 @@ impl<G: Game> Player<G> {
         BINDINGS.with(|b| {
             let slot = b.borrow();
             if slot.0 != self.bindings_rev {
-                let map =
-                    crate::live_bindings(&slot.1, self.use_shell_bindings).unwrap_or_else(|_| {
-                        crate::live_bindings(&ActionMap::default(), false)
+                let map = crate::game_live_bindings::<G>(&slot.1, self.use_shell_bindings)
+                    .unwrap_or_else(|_| {
+                        crate::game_live_bindings::<G>(&ActionMap::default(), false)
                             .expect("built-in bindings import")
                     });
                 self.input.set_map(map);
@@ -1492,7 +1492,7 @@ fn run_with<G: Game + 'static>(
     });
     let (bindings_rev, map) = BINDINGS.with(|b| b.borrow().clone());
     let saves = saves.map(|hook| crate::saves::PageSaves::new(hook, &map));
-    let map = crate::live_bindings(&map, use_shell_bindings)?;
+    let map = crate::game_live_bindings::<G>(&map, use_shell_bindings)?;
     let text_queue: FieldQueue = Rc::new(RefCell::new(Vec::new()));
     let text =
         text_field().and_then(|field| FieldListeners::attach(&field, Rc::clone(&text_queue)).ok());

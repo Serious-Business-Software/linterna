@@ -55,7 +55,7 @@ console.log(JSON.parse(status()));
 - `status()` returns a JSON string `{"tick", "hash", "checkpoint", "ended", "sleeping"}`: the running tick and state hash, the hash at the game's checkpoint tick (3600 by default, 600 for Lantern), how the game ended if it has (`kind`, `id`, `tick`) and whether sleep fast-forward is active.
 - `start_at_entry(canvas_id, game, seed, sets, entry)` is `start` with the first session at one of the game's `Game::LAUNCH_ENTRIES` (for a page address such as `play.html?entry=daily`). An entry the game does not declare, or any entry for a game without a launch context, throws an error that lists the valid names and nothing starts. `web::launch_entry(game, entry)` gives the same answer in Rust.
 - `restart(sets)` starts a fresh session on the next frame from the default config and the new overrides.
-- `set_bindings(json)` replaces the key and mouse bindings from an action-map JSON string.
+- `set_bindings(json)` replaces the key and mouse bindings from an action-map JSON string. A game that sets `Game::ESCAPE` to `EscapeKey::Back` keeps Escape as Back beside them.
 - `set_captions(on)` shows or hides sound captions. They are off until you call it, and only appear for a game that has sounds or announcement rules.
 - `set_screen_reader(on)` turns the screen reader mirror on or off (see [Screen readers](../build/screen-readers.md)).
 - `set_paused(paused)` stops and resumes ticking while the frame keeps drawing.

@@ -18,6 +18,8 @@ mod dev_tools_web_hardening;
 mod dev_tools_web_review_fixes;
 #[path = "../ended.rs"]
 mod ended;
+#[path = "../escape_is_back_web.rs"]
+mod escape_is_back_web;
 #[path = "../garden_web.rs"]
 mod garden_web;
 #[path = "../hash.rs"]

@@ -132,10 +132,10 @@ impl ConfigError {
     }
 }
 
-/// What Escape does in a desktop window, chosen per game with [`Game::ESCAPE`].
+/// What Escape does in a desktop window and in the browser, chosen per game with [`Game::ESCAPE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EscapeKey {
-    /// Escape closes the window before the game sees it (the default).
+    /// Escape closes the window before the game sees it (the default). In the browser it does nothing.
     Quits,
     /// Escape presses player one's Back button ([`buttons::BACK`]), so the game can pause or go back. The window
     /// still closes with its close button or the system's quit shortcut, such as Cmd+Q on macOS.
@@ -153,8 +153,8 @@ pub trait Game: Sized {
     const VERSION: &'static str = "";
     /// Fixed ticks per second; the runner's TickClock uses it.
     const TICK_RATE: u32;
-    /// What Escape does in a desktop window: [`EscapeKey::Quits`] by default, or [`EscapeKey::Back`] for a game
-    /// that pauses or goes back on Escape. Sessions, hashing and replays never read it.
+    /// What Escape does in a desktop window and in the browser: [`EscapeKey::Quits`] by default, or
+    /// [`EscapeKey::Back`] for a game that pauses or goes back on Escape. Sessions, hashing and replays never read it.
     const ESCAPE: EscapeKey = EscapeKey::Quits;
     /// Which way up the game is played on a phone or tablet: landscape by default. Sessions never read it.
     const ORIENTATION: platform::Orientation = platform::Orientation::Landscape;

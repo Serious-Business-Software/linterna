@@ -129,7 +129,7 @@ impl Game for CoinRush {
 }
 ```
 
-Escape then presses player one's Back button (as Backspace and the gamepad's Select do), so `buttons::BACK` is the game's pause or back key, and the window closes with its close button or the system's quit shortcut (Cmd+Q on macOS). `ButtonEdges` tells a press from a hold, so one press of Escape pauses once. `game::Shell` owns Escape this way.
+Escape then presses player one's Back button (as Backspace and the gamepad's Select do), so `buttons::BACK` is the game's pause or back key, and the window closes with its close button or the system's quit shortcut (Cmd+Q on macOS). `ButtonEdges` tells a press from a hold, so one press of Escape pauses once. `game::Shell` owns Escape this way. The browser player does the same: Escape is Back in a game that owns it, and does nothing in any other.
 
 ## What each part does
 

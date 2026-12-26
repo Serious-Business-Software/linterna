@@ -16440,3 +16440,14 @@ First failing test: `crates/runtime/tests/a_tap_on_a_menu_button_presses_it.rs` 
 Results: reproduced by reading the parent: with `TouchMode::Controls` and `Pinball` the window's runner gave a finger to the controls' keys alone, so a tap on a button pressed Action, which confirms whatever has the focus; with `DualControls` it pressed Action and moved the pointer. The new tests put together the parts the runner uses, without its window. The touch tests of `web` pass unchanged on the shared rule. No replay hash changes.
 
 Gate flags: none.
+
+### [HG-3] The browser gives Escape to a game that owns it
+Plan: the browser player adds Escape to player one's Back for a game that sets `Game::ESCAPE` to `EscapeKey::Back`, as the desktop window does, at the start and when the page replaces the bindings.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/escape_is_back_web.rs` (does not compile on the parent: no `game_live_bindings`).
+
+Results: reproduced by reading the parent: only the games of `GameEntry::shell` got Escape, and the player never read `Game::ESCAPE`. All tests of `web` passed. A game that also binds Escape to Back itself is unchanged. No replay hash changes.
+
+Gate flags: none.

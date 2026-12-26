@@ -28,7 +28,7 @@ pub mod touch;
 pub mod touch_controls;
 pub mod video;
 
-use game::{Event, Inputs, buttons};
+use game::{EscapeKey, Event, Game, Inputs, buttons};
 use runtime::bindings::ActionMap;
 use runtime::config::{Common, session_at};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -52,6 +52,15 @@ pub fn live_bindings(
         legacy.clone()
     };
     runtime::input::import_legacy(&map)
+}
+
+/// The live map the player plays `G` with: Escape is player one's Back too when the game owns it ([`Game::ESCAPE`]),
+/// as in the desktop window, or when `shell` says that the game runs in a shell.
+pub fn game_live_bindings<G: Game>(
+    legacy: &ActionMap,
+    shell: bool,
+) -> Result<runtime::input::ActionMap, runtime::bindings::BindingsError> {
+    live_bindings(legacy, shell || G::ESCAPE == EscapeKey::Back)
 }
 
 /// Replaces the active browser key/mouse bindings from a JSON string.
