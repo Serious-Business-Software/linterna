@@ -8,6 +8,7 @@ pub mod ctx;
 pub mod d3;
 pub mod dialogue;
 pub mod draw;
+pub mod drawing;
 pub mod event_position;
 pub mod face;
 pub mod haptics;
@@ -320,6 +321,11 @@ pub trait Game: Sized {
 
     fn audio_settings(_state: &Self::State) -> Option<Settings> {
         None
+    }
+    /// How the game wants to be drawn now: its 3D detail, and its frame rate on a phone. The default leaves both to
+    /// the engine. A graphics setting in the game's own menu goes here, from the state.
+    fn drawing(_state: &Self::State) -> drawing::Drawing {
+        drawing::Drawing::default()
     }
     /// The colour of everything nothing is drawn on; `None` keeps the renderer's default.
     fn background(_state: &Self::State) -> Option<Color> {

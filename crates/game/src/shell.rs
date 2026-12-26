@@ -622,6 +622,10 @@ impl<G: Game> Game for Shell<G> {
         Some(state.settings)
     }
 
+    fn drawing(state: &Self) -> crate::drawing::Drawing {
+        G::drawing(&state.inner)
+    }
+
     fn background(state: &Self) -> Option<Color> {
         if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
             G::background(&state.inner)

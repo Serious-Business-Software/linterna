@@ -15,6 +15,7 @@ pub mod clock;
 pub mod config;
 pub mod console;
 pub mod devices;
+pub mod drawing;
 pub mod game_keys;
 pub mod game_runner;
 pub mod game_saves;

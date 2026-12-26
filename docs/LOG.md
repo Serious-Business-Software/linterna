@@ -15458,3 +15458,14 @@ First failing test: `crates/render/tests/d3_detail_levels.rs` (`Detail` does not
 Results: the 8 new tests and the other 35 3D tests of `render` pass, with no reference picture changed. The two that draw a game with its own size fail when the glow or the level's shadow map size is ignored; both were tried.
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_detail_levels.rs`, for the test's `#![cfg(feature = "d3")]`.
+
+### [PS-8] What limits detail and frame rate
+Plan: `game::drawing` (`Drawing`, `DetailChoice`, `FrameRate`) and `Game::drawing(state)`, which `Shell` passes on, and `runtime::drawing::Governor`, which turns heat, power saving and time into the level of detail and the frames a second allowed: down at once, up after a minute, waiting longer each time the same scene overheats the phone. `LINTERNA_DETAIL` and `LINTERNA_FRAME_RATE` fix either for measuring. All pure; nothing uses it yet. The times and levels are constants at the top of `crates/runtime/src/drawing.rs`, chosen without a phone's numbers.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/drawing_governor.rs` (`game::drawing` does not exist on the parent).
+
+Results: `cargo test -p runtime --test drawing_governor` passed 10 tests.
+
+Gate flags: none.
