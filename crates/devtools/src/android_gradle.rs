@@ -188,13 +188,13 @@ const ANDROID_MANIFEST: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
     <uses-feature android:name=\"android.hardware.gamepad\" android:required=\"false\" />
 
     <application
-        android:allowBackup=\"false\"
+{SERVICE_APPLICATION}        android:allowBackup=\"false\"
         android:icon=\"@mipmap/ic_launcher\"
         android:label=\"@string/app_name\"
         android:roundIcon=\"@mipmap/ic_launcher_round\"
         android:supportsRtl=\"true\"
         android:theme=\"@style/Theme.Linterna\">
-        <activity
+{SERVICE_DATA}        <activity
             android:name=\".MainActivity\"
             android:configChanges=\"orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density\"
             android:exported=\"true\"
@@ -216,7 +216,7 @@ const ANDROID_MANIFEST: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 const STRINGS_XML: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <resources>
     <string name=\"app_name\">{DISPLAY}</string>
-</resources>
+{SERVICE_STRINGS}</resources>
 ";
 
 const THEMES_XML: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
@@ -1128,7 +1128,7 @@ pub fn write_project(root: &Path, package: &str, out: Option<&Path>) -> Result<P
     )
     .with_orientation(orientation)
     .with_version(version)
-    .with_services(AndroidServices::of(&entry["metadata"]["linterna"]))
+    .with_services(AndroidServices::of(&entry["metadata"]["linterna"])?)
     .with_engine_source(source.as_deref())?;
     project.write_to(&dir)?;
     // Generated and ignored: emptied first, so a clip that left the manifest is not shipped.

@@ -4,6 +4,8 @@ mod android_haptics;
 mod android_insets;
 #[path = "../android_motion.rs"]
 mod android_motion;
+#[path = "../android_play_games.rs"]
+mod android_play_games;
 #[path = "../android_store.rs"]
 mod android_store;
 #[path = "../dragonbones_import.rs"]

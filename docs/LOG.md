@@ -15818,3 +15818,14 @@ First failing test: `crates/services/tests/mail.rs` (does not compile on the par
 Results: all tests of `services` passed; clippy is clean on it and on `linterna`, and on `android_native` and `linterna` for `aarch64-linux-android` with NDK 27.2. Not tested: a message between Kotlin and Rust on a phone or an emulator.
 
 Gate flags: `--allow-protected-edits crates/android_native/Cargo.toml` (a new path dependency on `services`).
+
+### [GS-19] Google Play Games in the Android project
+Plan: a game with `services = ["social"]` and a `[package.metadata.linterna.play_games]` table gets, in its Android project, `com.google.android.gms:play-services-games-v2:22.1.0`, `LinternaPlayGames.kt`, which speaks `social::bridge`, a small `Application` that starts Google's library before the activity, its number from Play Console as text, and Google's ids. Without the table there is no Play Games, since there is no number to give. The file checks that the player who earned something is the one signed in at the moment of sending, unlocks at the last step only when the game says it is done, scales a target above Google's 10,000 steps, says "refused" only for what no later try can mend, and asks once for a player's friends. The check of a table of ids is shared with Game Center's.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_play_games.rs` (does not compile on the parent: no `android_social`).
+
+Results: all 123 tests of `devtools` passed; clippy is clean on it, `build_apple` and `build_android`. Not tested: the Kotlin was not compiled and nothing was sent to Google, since the Android libraries, Gradle and a Kotlin compiler are not on this Mac and Play Console holds no game for it. A project with both services also keeps the insets, the motion sensors and the resizing it had, by its text.
+
+Gate flags: none.
