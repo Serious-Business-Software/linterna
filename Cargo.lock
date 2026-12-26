@@ -770,6 +770,7 @@ dependencies = [
  "builders",
  "devtools",
  "miniz_oxide 0.8.9",
+ "png",
  "serde_json",
 ]
 

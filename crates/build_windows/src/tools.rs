@@ -70,6 +70,7 @@ impl Tools {
         game: &GameInfo,
         target: &str,
         flags: (bool, bool),
+        res: Option<&Path>,
     ) -> Result<PathBuf> {
         let mut cmd = Command::new(&self.cargo);
         cmd.current_dir(&game.root);
@@ -97,7 +98,12 @@ impl Tools {
         ]);
         let key = rustflags_env_key(target);
         let cur = std::env::var(&key).ok();
-        if let Some(rf) = merged_rustflags(cur.as_deref(), flags.0, flags.1) {
+        let mut rf = merged_rustflags(cur.as_deref(), flags.0, flags.1);
+        if let Some(res_path) = res {
+            let arg = format!("-C link-arg={}", res_path.display());
+            rf = Some(rf.map_or(arg.clone(), |prev| format!("{prev} {arg}")));
+        }
+        if let Some(rf) = rf {
             cmd.env(&key, rf);
         }
         let out = cmd

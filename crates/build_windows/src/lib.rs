@@ -3,15 +3,17 @@
 #![forbid(unsafe_code)]
 
 pub mod archive;
+pub mod resources;
 pub mod tools;
 pub use tools::Tools;
 
 use crate::archive::{ZipEntry, write_zip};
+use crate::resources::{ResourceSpec, write_res};
 use anyhow::{Context, Result, bail, ensure};
 use builders::{Artifact, Builder, GameInfo, Need, Release, Signing};
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 const TARGETS: [(&str, &str); 2] = [
     ("x86_64-pc-windows-msvc", "x86_64"),
@@ -31,7 +33,14 @@ impl Windows {
     }
 }
 
-type Config = (Vec<(&'static str, &'static str)>, bool, bool);
+struct Config {
+    targets: Vec<(&'static str, &'static str)>,
+    console: bool,
+    static_crt: bool,
+    icon: Option<PathBuf>,
+    company: String,
+    description: String,
+}
 
 fn parse_config(game: &GameInfo) -> Result<Config> {
     let targets = parse_targets(game)?;
@@ -45,7 +54,42 @@ fn parse_config(game: &GameInfo) -> Result<Config> {
         Some(v) if v.as_str() == Some("dynamic") => false,
         Some(_) => bail!("windows_crt must be \"static\" or \"dynamic\""),
     };
-    Ok((targets, console, static_crt))
+    let str_opt = |k: &str| {
+        game.setting(k)
+            .map(|v| v.as_str().with_context(|| format!("{k} must be a string")))
+            .transpose()
+    };
+    let icon = str_opt("windows_icon")?
+        .map(|s| resolve_icon(game, s))
+        .transpose()?;
+    let company = str_opt("windows_company")?.unwrap_or_default().into();
+    let description = str_opt("windows_description")?
+        .unwrap_or(&game.display_name)
+        .into();
+    Ok(Config {
+        targets,
+        console,
+        static_crt,
+        icon,
+        company,
+        description,
+    })
+}
+
+fn resolve_icon(game: &GameInfo, raw: &str) -> Result<PathBuf> {
+    let rel = Path::new(raw);
+    let ok = !raw.trim().is_empty()
+        && rel
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    ensure!(
+        ok,
+        "windows_icon {raw:?} must be a relative path without '..'"
+    );
+    [game.dir.join(rel), game.root.join(rel)]
+        .into_iter()
+        .find(|p| p.is_file())
+        .with_context(|| format!("windows_icon {raw:?} not found"))
 }
 
 fn parse_targets(game: &GameInfo) -> Result<Vec<(&'static str, &'static str)>> {
@@ -89,7 +133,7 @@ impl Builder for Windows {
 
     fn needs(&self, game: &GameInfo, _: &Release) -> Vec<Need> {
         match parse_config(game) {
-            Ok((targets, _, _)) => self.tools.needs(game, &targets),
+            Ok(cfg) => self.tools.needs(game, &cfg.targets),
             Err(e) => vec![Need::new(
                 e.to_string(),
                 "Correct it in the game's manifest.",
@@ -102,11 +146,33 @@ impl Builder for Windows {
     }
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
-        let ((targets, console, static_crt), videos) = (parse_config(game)?, load_videos(game)?);
+        let (cfg, videos) = (parse_config(game)?, load_videos(game)?);
         let (ver, bld, name) = (&release.version, release.build, game.name());
-        let mut artifacts = Vec::with_capacity(targets.len());
-        for (target, arch) in targets {
-            let exe = self.tools.build_exe(game, target, (console, static_crt))?;
+        let res_spec = ResourceSpec {
+            package: &game.package,
+            product_name: &game.display_name,
+            description: &cfg.description,
+            company: &cfg.company,
+            version: ver,
+            build: bld,
+            icon_path: cfg.icon.as_deref(),
+        };
+        let mut artifacts = Vec::with_capacity(cfg.targets.len());
+        for (target, arch) in cfg.targets {
+            let rel = PathBuf::from(format!(
+                "target/linterna-windows-res/{}-{target}.res",
+                game.package
+            ));
+            let abs = game.root.join(&rel);
+            write_res(&abs, &res_spec)?;
+            let link = if abs.to_string_lossy().contains(char::is_whitespace) {
+                &rel
+            } else {
+                &abs
+            };
+            let exe =
+                self.tools
+                    .build_exe(game, target, (cfg.console, cfg.static_crt), Some(link))?;
             let exe_bytes = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
             let stem = format!("{name}-{ver}-{bld}-windows-{arch}");
             let meta = serde_json::json!({"version": ver, "build": bld, "target": target});
