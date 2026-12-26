@@ -17,13 +17,10 @@ workspace = true
 [features]
 default = ["std"]
 # Only turns on `std` in the crates below; this crate never uses it.
-std = ["fixed/std", "game/std", "render_mono/std"]
+std = ["fixed/std", "game/std", "render_mono/std", "serde/std"]
 
 [dependencies]
 fixed = { path = "../fixed", default-features = false }
 game = { path = "../game", default-features = false }
 render_mono = { path = "../render_mono", default-features = false }
-
-
-[dev-dependencies]
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }

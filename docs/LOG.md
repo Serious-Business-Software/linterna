@@ -16181,3 +16181,14 @@ First failing test: `crates/handheld/tests/sound_in_and_out.rs` (does not compil
 Results: its 4 tests pass, one of them sending 100,000 samples between two threads.
 
 Gate flags: none.
+
+### [PD-28] Mixing sound in whole numbers
+Plan: `handheld::sound::Mixer` adds up sixteen voices and the music at 44,100 stereo samples a second, for a device without fast fractions: linear resampling, the same volumes as on a computer, and a stop at full scale.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/sound_mixing.rs` (does not compile on the parent: no `Mixer`).
+
+Results: its 6 tests pass; every expected sample is written out by hand.
+
+Gate flags: `--allow-protected-edits crates/handheld/Cargo.toml`. The line is the `std` feature, which gains a dependency.
