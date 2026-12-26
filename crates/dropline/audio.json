@@ -1,0 +1,16 @@
+{
+  "sounds": {
+    "bite": "assets/bite.wav",
+    "click": "assets/click.wav",
+    "end": "assets/end.wav",
+    "land": "assets/land.wav",
+    "sting": "assets/sting.wav"
+  },
+  "events": {
+    "bite": { "sound": "bite", "volume": 0.6, "caption": "a bite" },
+    "click": { "sound": "click", "volume": 0.4 },
+    "end": { "sound": "end", "volume": 0.6, "caption": "time is up" },
+    "land": { "sound": "land", "volume": 0.6, "caption": "a fish in the bucket" },
+    "sting": { "sound": "sting", "volume": 0.7, "caption": "a jellyfish stings" }
+  }
+}

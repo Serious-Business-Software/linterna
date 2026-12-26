@@ -1,0 +1,11 @@
+{
+  "images": {
+    "bed": { "path": "art/bed.png", "frame": [32, 32] },
+    "boat": "art/boat.png",
+    "bream": { "path": "art/bream.png", "frame": [34, 24] },
+    "hook": "art/hook.png",
+    "jelly": { "path": "art/jelly.png", "frame": [26, 32] },
+    "minnow": { "path": "art/minnow.png", "frame": [20, 12] },
+    "pike": { "path": "art/pike.png", "frame": [58, 24] }
+  }
+}

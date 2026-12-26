@@ -16225,3 +16225,14 @@ First failing test: `crates/dropline/tests/rules.rs` and `crates/dropline/tests/
 Results: the 9 tests pass with the standard library and, by `cargo test -p dropline --no-default-features`, without it: the replay recorded in one build has the same hash on all 1,290 ticks in the other.
 
 Gate flags: `--allow-new-member dropline`, `--allow-protected-edits crates/dropline/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
+
+### [PD-32] Drop Line's look, sounds and window
+Plan: Drop Line drawn for black and white pixels: a sea that darkens with depth in patterns, sprites with a white edge that read on any of them, and a reel on the screen that turns with the crank. `dropline::runner` is the one function a device needs, `cargo run -p dropline` opens it in a window, and `dropline-tour` writes the replay and pictures of it.
+
+Hypothesis: none.
+
+First failing test: `crates/dropline/tests/pictures.rs` and `crates/dropline/tests/on_a_device.rs` (neither compiles on the parent: no `look`, no `runner`).
+
+Results: all 14 tests pass in both builds, and the pictures along the replay are the same bytes in both; the pictures of a whole game were looked at. The game was not opened in a window.
+
+Gate flags: `--allow-protected-edits crates/dropline/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
