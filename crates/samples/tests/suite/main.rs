@@ -28,6 +28,8 @@ mod garden;
 mod phone;
 #[path = "../phone_fingers.rs"]
 mod phone_fingers;
+#[path = "../phone_window.rs"]
+mod phone_window;
 #[path = "../platformer.rs"]
 mod platformer;
 #[path = "../platformer_retune.rs"]

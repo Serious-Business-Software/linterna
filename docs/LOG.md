@@ -15348,3 +15348,14 @@ First failing test: `crates/game/tests/touch_controls_window.rs` (it does not co
 Results: `cargo test` passed for game, runtime and web, with 5 new tests, and clippy is clean.
 
 Gate flags: none.
+
+### [RD-10] The phone sample shows its window, and the documentation
+Plan: `samples::phone` bleeds and draws the window's edge, the safe part and the fold from `DrawCtx::window_view`, with their sizes in words, to check a real phone with. The site has a section on windows that change size and folding phones, and the pages on iPhone, Android, the browser, touch modes and known gaps say what changed and what has not been tried.
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/phone_window.rs`.
+
+Results: `cargo test -p samples` and `cargo xtask docs check` passed, and 46 of the 47 docs tests of xtask. The other, `docs_phone_input::a_phone_game_can_be_set_up_from_the_page`, fails on the commit this branch starts from too: it wants a sentence that `2becd8a1` took out of `motion-and-haptics.md`. A capture at the size of an open iPhone Duo was looked at. Nothing of RD-1 to RD-10 has run on an iOS simulator, an iPhone, an iPad or Android: the machine had no simulator runtime. The black picture recorded for the iPhone Duo was not looked into for the same reason.
+
+Gate flags: none.

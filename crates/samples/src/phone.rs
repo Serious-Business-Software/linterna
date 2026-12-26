@@ -1,8 +1,10 @@
 //! Phone: a check of what a phone can feel, on one screen. Tilting rolls a ball onto stars, shaking throws sparks, each
 //! of up to five fingers leaves a trail, and nine buttons play the nine haptics. The raw sensor numbers are on the
-//! screen, so that a wrong axis shows on a real phone. Without a sensor a finger or the arrow keys roll the ball.
+//! screen, so that a wrong axis shows on a real phone. Without a sensor a finger or the arrow keys roll the ball. Lines
+//! show the window's edge (blue), its safe part (green) and a folding phone's fold, as they are now.
 
-use linterna::game::{FillShape, Rgba};
+use linterna::game::progress::DrawCtx;
+use linterna::game::{FillShape, Rgba, ScreenView, WindowView};
 use linterna::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +40,8 @@ const BALL: i32 = 22;
 /// The star's id in the draw list: it jumps to its next place, and everything else glides.
 const STAR_ID: u32 = 3;
 const STAR: i32 = 14;
+/// How thick the lines at the window's edges are.
+const EDGE: i32 = 6;
 /// Pixels a tick with the stick full over.
 const SPEED: i32 = 8;
 
@@ -135,6 +139,7 @@ impl Game for Phone {
     type State = PhoneState;
     const NAME: &'static str = "phone";
     const TICK_RATE: u32 = 60;
+    const SCREEN: Screen = Screen::LANDSCAPE.bleed(true);
     const TOUCH: TouchMode = TouchMode::Fingers;
     const MOTION: bool = true;
 
@@ -261,6 +266,11 @@ impl Game for Phone {
         }
     }
 
+    fn draw_with(state: &PhoneState, ctx: &DrawCtx, out: &mut DrawList) {
+        Self::draw(state, out);
+        draw_window(&ctx.window_view::<Self>(), out);
+    }
+
     fn background(_: &PhoneState) -> Option<Color> {
         Some(Color::Black)
     }
@@ -318,6 +328,52 @@ impl Game for Phone {
             .gap(10);
         });
     }
+}
+
+/// The window as the game is told it: only drawn, because no tick may know it.
+fn draw_window(window: &WindowView, out: &mut DrawList) {
+    let mut strip = |id: u32, area: ScreenView, color: Rgba| {
+        let half = [(area.right - area.left) / 2, (area.bottom - area.top) / 2];
+        let at = [area.left + half[0], area.top + half[1]];
+        fill(out, id, at, half, color, FillShape::Rect);
+    };
+    if let Some(fold) = window.fold {
+        let a = if fold.bent { 150 } else { 50 };
+        strip(800, fold.area, Rgba { a, ..COLORS[0] });
+    }
+    // Where a side is clear, the window's line covers the safe part's.
+    for (id, area, color) in [
+        (820, window.safe, COLORS[2]),
+        (810, window.shown, COLORS[3]),
+    ] {
+        let (right, bottom) = (area.left + EDGE, area.top + EDGE);
+        let (left, top) = (area.right - EDGE, area.bottom - EDGE);
+        strip(id, ScreenView { right, ..area }, color);
+        strip(id + 1, ScreenView { bottom, ..area }, color);
+        strip(id + 2, ScreenView { left, ..area }, color);
+        strip(id + 3, ScreenView { top, ..area }, color);
+    }
+    let size = |v: ScreenView| format!("{} x {}", v.right - v.left, v.bottom - v.top);
+    let fold = match window.fold {
+        Some(fold) if fold.bent => "bent",
+        Some(_) => "flat",
+        None => "none",
+    };
+    let text = DrawItem::Text {
+        pos: WorldPos::from_units(Fx::from_int(FIELD[0] + 12), Fx::from_int(FIELD[3] - 32)),
+        text: format!(
+            "Window {}, safe {}, fold {fold}",
+            size(window.shown),
+            size(window.safe)
+        ),
+        font: FontId::DEFAULT,
+        px: 20,
+        color: Color::White,
+        align: Default::default(),
+        max_width: None,
+        layer: 0,
+    };
+    out.push_in(Space::Screen, 830, true, text);
 }
 
 fn fill(out: &mut DrawList, id: u32, at: [i32; 2], half: [i32; 2], color: Rgba, shape: FillShape) {

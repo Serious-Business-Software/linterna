@@ -126,6 +126,7 @@ Hands and phones differ, so a player can move and resize each control, fade them
 
 - **To open the screen**, hold Start (in `Controls`) or Pause (in `DualControls` and `Pinball`) for two seconds with no other finger down. The game sees that press while it is held, so it may start or pause first.
 - **On the screen**, drag a control to move it. Smaller and Bigger change the control touched last, from 50 to 200 percent. Fainter and Clearer change how strongly all of them are drawn, from 20 to 100 percent. Drag the panel by its title to reach a control under it. Done saves, and so do Escape and Android's Back.
+- **In another window**, such as an opened folding phone, each control is as far from its usual place as the player put it, and is kept inside what the window shows.
 - **While it is open** the game gets no input and no ticks, and turning the phone is not added up for later.
 
 To open it from your own settings menu, call `ctx.adjust_touch_controls()` in the tick where the player picks it. It is an output like `ctx.rumble`, so it changes no state. Nothing happens without touch controls on the screen, in a replay or in a headless run.
