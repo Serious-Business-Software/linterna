@@ -16386,3 +16386,14 @@ First failing test: `crates/build_playdate/tests/a_game_that_fits.rs` (fails on 
 Results: it passes.
 
 Gate flags: none.
+
+### [PX-4] A platform for some games only is released by name
+Plan: `Builders::with_by_name` adds a builder that a release uses only when `--platform` names it. Without `--platform` a release builds every platform it has, and one that lacks something stops all of them, so a builder for one-bit games would have stopped the release of every game in colour.
+
+Hypothesis: none.
+
+First failing test: `crates/builders/tests/a_platform_only_by_name.rs` (does not compile on the parent: no `with_by_name`).
+
+Results: it passes, and the tests of `builders` pass unchanged.
+
+Gate flags: none.

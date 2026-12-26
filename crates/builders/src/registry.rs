@@ -3,10 +3,16 @@
 use crate::Builder;
 use anyhow::{Result, bail, ensure};
 
+struct Entry {
+    builder: Box<dyn Builder>,
+    /// Only for a release that names it.
+    by_name: bool,
+}
+
 /// The platforms a game can be released on, in the order they were added.
 #[derive(Default)]
 pub struct Builders {
-    list: Vec<Box<dyn Builder>>,
+    list: Vec<Entry>,
 }
 
 impl Builders {
@@ -16,16 +22,29 @@ impl Builders {
 
     /// Adds a platform's builder, from this repository or any other crate.
     pub fn with(mut self, builder: impl Builder + 'static) -> Builders {
-        self.list.push(Box::new(builder));
+        self.list.push(Entry {
+            builder: Box::new(builder),
+            by_name: false,
+        });
         self
     }
 
-    /// The builders called `names`, or all of them when `names` is empty, in the order they were added. Every
-    /// registered name is checked, chosen or not.
+    /// As [`with`](Builders::with), for a platform that only some games can run on: a release builds it when
+    /// `--platform` names it, and leaves it out otherwise.
+    pub fn with_by_name(self, builder: impl Builder + 'static) -> Builders {
+        let mut all = self.with(builder);
+        if let Some(entry) = all.list.last_mut() {
+            entry.by_name = true;
+        }
+        all
+    }
+
+    /// The builders called `names`, or all but those [by name](Builders::with_by_name) when `names` is empty, in the
+    /// order they were added. Every registered name is checked, chosen or not.
     pub fn choose(&self, names: &[String]) -> Result<Vec<&dyn Builder>> {
         let mut known: Vec<&str> = Vec::new();
-        for builder in &self.list {
-            let name = builder.platform();
+        for entry in &self.list {
+            let name = entry.builder.platform();
             check_name(name)?;
             ensure!(!known.contains(&name), "two builders are called {name:?}");
             known.push(name);
@@ -34,13 +53,18 @@ impl Builders {
         if let Some(name) = names.iter().find(|n| !known.contains(&n.as_str())) {
             bail!("no builder for {name:?}; choose from {}", known.join(", "));
         }
-        let chosen = |b: &&dyn Builder| names.is_empty() || names.iter().any(|n| n == b.platform());
-        Ok(self
-            .list
-            .iter()
-            .map(|b| b.as_ref())
-            .filter(chosen)
-            .collect())
+        let chosen = |entry: &&Entry| match names {
+            [] => !entry.by_name,
+            _ => names.iter().any(|name| name == entry.builder.platform()),
+        };
+        let chosen = self.list.iter().filter(chosen);
+        let chosen: Vec<&dyn Builder> = chosen.map(|entry| entry.builder.as_ref()).collect();
+        ensure!(
+            !chosen.is_empty(),
+            "name a platform with --platform; there are {}",
+            known.join(", ")
+        );
+        Ok(chosen)
     }
 }
 

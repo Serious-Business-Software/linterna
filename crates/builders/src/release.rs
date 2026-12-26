@@ -12,7 +12,8 @@ use std::process::Command;
 pub struct ReleaseArgs {
     /// The game's package.
     pub game: String,
-    /// Only these platforms, separated by commas (default: every platform this repository has a builder for).
+    /// Only these platforms, separated by commas (default: every platform this repository has a builder for,
+    /// except one that only some games can run on, such as `playdate`).
     #[arg(long, value_delimiter = ',')]
     pub platform: Vec<String>,
     /// Move the version first: `build`, `patch`, `minor`, `major` or a version such as 1.2.0. Every one also raises
