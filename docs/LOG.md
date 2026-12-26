@@ -15557,3 +15557,14 @@ First failing test: `crates/runtime/tests/speed_test_awake.rs` (`SpeedLog::measu
 Results: `cargo test -p runtime --test speed_test_awake --test speed_test_report --test speed_test_headless` passed 5 tests; `linterna` with `d3` passes clippy for both phones. Not run on a phone.
 
 Gate flags: none.
+
+### [PS-17] 120 frames a second on an iPhone 17 Pro
+Plan: write down the owner's iPhone at 120 frames a second.
+
+Hypothesis: iOS gives 120 when asked, and `Full` holds it.
+
+First failing test: none, docs only.
+
+Results: one full run of PS-16's build with `LINTERNA_FRAME_RATE=120`: 119.9 to 120.0 frames a second in all nine sections, 1 dropped frame, the GPU's 99th percentile at most 7.7 ms of 8.3, and the phone cool throughout. The screen stayed on by itself (PS-16) and there was no pause as in PS-15. The table is in `docs/speed-test.md`. Not measured: battery, a hot phone, Low Power Mode, the lower levels on a phone, Android.
+
+Gate flags: none.

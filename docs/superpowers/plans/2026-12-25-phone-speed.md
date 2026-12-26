@@ -99,7 +99,7 @@ A pure `Pacer` decides when a frame is due. `about_to_wait` runs on every wake (
 
 Whether `Full` holds 60 on an iPhone 17 Pro and on older phones; how much each level saves there; whether 15 and 60 seconds suit how fast a phone heats and cools; and whether iOS gives 120 when asked. Android has no test device here.
 
-Measured later: an iPhone 17 Pro holds 60 at `Full` (`docs/speed-test.md`). The link once went quiet there, so PS-15 cut the quarter of a second above to three frames.
+Measured later: an iPhone 17 Pro holds 60 and 120 at `Full` (`docs/speed-test.md`). The link once went quiet there, so PS-15 cut the quarter of a second above to three frames.
 
 ## Review
 
