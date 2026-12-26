@@ -15851,3 +15851,14 @@ First failing test: `crates/devtools/tests/social_setup.rs` (does not compile on
 Results: all 125 tests of `devtools` passed; clippy is clean on it and on `xtask`. The command was run for a small game in a folder of its own: it printed both lists, and refused an id misspelled in the manifest.
 
 Gate flags: none.
+
+### [GS-22] What to enter in Play Console
+Plan: `cargo xtask store <game>` also lists what to enter in Play Console: a one-time product with one purchase option for an unlock or a consumable, a subscription with one auto-renewing base plan and its period, the build that must be on a track first, and that a tester who is not a license tester pays real money.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_store_checklist.rs` (does not compile on the parent: no `play_checklist`).
+
+Results: all 126 tests of `devtools` passed; clippy is clean on it and on `xtask`.
+
+Gate flags: none.
