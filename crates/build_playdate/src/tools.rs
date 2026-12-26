@@ -12,7 +12,7 @@ pub const PROJECT: &str = "LINTERNA_PLAYDATE_PROJECT";
 pub const INTERFACE: u64 = 1;
 
 const KIT: &str = "PLAYDATE_SDK_PATH";
-const TARGET: &str = "thumbv7em-none-eabihf";
+pub(crate) const TARGET: &str = "thumbv7em-none-eabihf";
 
 /// What a release uses of this machine.
 #[derive(Clone, Debug)]
@@ -161,7 +161,7 @@ pub(crate) fn handheld(game: &GameInfo) -> Result<String> {
 }
 
 /// Every package that the game's repository is built from, by its `Cargo.lock`.
-fn metadata(game: &GameInfo) -> Result<Value> {
+pub(crate) fn metadata(game: &GameInfo) -> Result<Value> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .current_dir(&game.root)
         .args(["metadata", "--locked", "--format-version", "1"])

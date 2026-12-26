@@ -16375,3 +16375,14 @@ First failing test: `crates/build_playdate/tests/playdate_builder.rs` (does not 
 Results: it passes.
 
 Gate flags: none.
+
+### [PX-3] A game that cannot run on the Playdate is told so first
+Plan: `needs` and `prepare` read whether a game can run on the device, before anything is built. The game's text has to set `ONE_BIT`; `cargo tree`, for the device's target and with the release's features, has to list `handheld`; and none of the crates it lists may have `std` turned on or a library that never says `no_std`. Those crates are named. With no `Cargo.lock` yet, asking cargo would write one, so `needs` leaves that part to `prepare`. It is read from text, so a crate can still get past it, and the build then says so: the project outside refuses a game without `Game::ONE_BIT` or with another screen than 400 by 240 when it compiles it.
+
+Hypothesis: none.
+
+First failing test: `crates/build_playdate/tests/a_game_that_fits.rs` (fails on the parent: a game in colour lacks nothing).
+
+Results: it passes.
+
+Gate flags: none.
