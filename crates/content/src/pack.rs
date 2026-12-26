@@ -1,9 +1,10 @@
 //! A pack in memory: its manifest, its files and its hash (contract rules 1 to 6).
 
 use crate::hash::pack_hash;
+use crate::prelude::*;
 use crate::{ContentError, Limits, LogicalPath, PackHash, PackManifest};
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 
 /// One file of a pack: its bytes and their digest.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,8 +89,8 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Only the folder loader needs it, which does not exist on the web.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    /// Only the folder loader needs it.
+    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
     pub(crate) fn limits(&self) -> &Limits {
         self.limits
     }

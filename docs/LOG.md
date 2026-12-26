@@ -15925,3 +15925,13 @@ Gate flags: `--allow-protected-edits crates/fixed/Cargo.toml`, `--allow-protecte
 Non-test source diff: 2 lines.
 
 Gate flags: none.
+### [PD-4] Content packs from bytes need no standard library
+Plan: `content` is built from `core` and `alloc`; its default `std` feature adds pack folders on disk and keeps the standard library's locks for the shared empty set and the per-type cache. Without it the new `once` module does both jobs with `once_cell`'s atomics: a value set once, and a list that only grows at its end. `game` uses the same `once::Once` for fonts in PD-5.
+
+Hypothesis: none.
+
+First failing test: `crates/content/tests/no_std.rs` (it scans the source: on the parent the crate is not `no_std`). Its second test, that a set makes each cached type once, also passes on the parent.
+
+Results: every test of `content` passes, and it builds with and without default features.
+
+Gate flags: `--allow-protected-edits crates/content/Cargo.toml`, `--allow-protected-edits crates/content/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`. PD-2 has to be merged to `develop` first.

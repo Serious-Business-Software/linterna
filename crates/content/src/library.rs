@@ -1,7 +1,8 @@
 //! Resolving a recorded manifest back into a content set, or saying exactly why not (contract rule 13).
 
+use crate::prelude::*;
 use crate::{ContentManifest, ContentSet, Limits, MODS_RUNTIME, Pack, PackHash};
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 /// Why a recorded manifest and the available content differ. Its message is one plain sentence.
 #[derive(thiserror::Error, Clone, Debug, PartialEq, Eq)]

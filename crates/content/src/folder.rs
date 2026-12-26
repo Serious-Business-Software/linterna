@@ -1,6 +1,7 @@
 //! Loading a pack folder (contract rule 8). Not built for wasm32, which has no filesystem.
 
 use crate::pack::Builder;
+use crate::prelude::*;
 use crate::{ContentError, Limits, LogicalPath, Pack, PackManifest};
 use std::fs;
 use std::path::Path;
