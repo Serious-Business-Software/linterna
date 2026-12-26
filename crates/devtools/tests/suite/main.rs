@@ -1,5 +1,7 @@
 #[path = "../android_haptics.rs"]
 mod android_haptics;
+#[path = "../android_insets.rs"]
+mod android_insets;
 #[path = "../android_motion.rs"]
 mod android_motion;
 #[path = "../dragonbones_import.rs"]

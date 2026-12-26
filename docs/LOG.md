@@ -15304,3 +15304,14 @@ First failing test: `xtask/tests/ios_fixture_plist.rs` and `xtask/tests/ios_fixt
 Results: `cargo test -p xtask ios_` passed 23 tests and `cargo test -p devtools ios_` passed 10.
 
 Gate flags: `--allow-protected-edits xtask/tests/ios_fixture_plist.rs --allow-protected-edits xtask/tests/ios_fixture_project.rs`.
+
+### [RD-6] The title bar of an Android window is an inset
+Plan: the generated activity reports the caption bar, the title bar a window has in desktop or freeform mode, with the display cutout, so a game keeps its buttons below it. The project could be resized already and keeps its activity over a change of size.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/android_insets.rs`.
+
+Results: `cargo test -p devtools android` and `cargo test -p xtask android` passed. The Kotlin was not compiled in this step, and nothing was run on Android.
+
+Gate flags: none.

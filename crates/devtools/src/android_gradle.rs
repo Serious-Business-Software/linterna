@@ -404,10 +404,13 @@ class MainActivity : GameActivity() {
         hideSystemBars()
 
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, windowInsets ->
-            val cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            lastInsets = intArrayOf(cutout.top, cutout.bottom, cutout.left, cutout.right)
+            // The camera, and the title bar of a window in desktop or freeform mode.
+            val covered = windowInsets.getInsets(
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.captionBar()
+            )
+            lastInsets = intArrayOf(covered.top, covered.bottom, covered.left, covered.right)
             if (nativeReady) {
-                nativeSetInsets(cutout.top, cutout.bottom, cutout.left, cutout.right)
+                nativeSetInsets(covered.top, covered.bottom, covered.left, covered.right)
             }
             windowInsets
         }
