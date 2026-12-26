@@ -16408,3 +16408,14 @@ First failing test: `xtask/tests/release_playdate.rs` (fails on the parent: no b
 Results: it passes. `release_platforms.rs` passes unchanged, where pull request 19 had to edit it.
 
 Gate flags: none.
+
+### [PX-6] A slow crank and its aim are held by tests
+Plan: tests only. The runtime of pull request 19 rounded each frame's turn to whole notches, so a full turn at 7 degrees a frame gave none of its 24, and its aim had the handle's up as right and its right as up. `Pad` and `Crank` do neither. The tests go from what a device reads to what a game asks for: every notch of a turn, both ways, at 7, 1, 0.3 and 0.01 degrees a refresh and with one, two and five refreshes to a tick, and the direction of the handle at four angles.
+
+Hypothesis: none.
+
+First failing test: none, `crates/handheld/tests/a_slow_crank.rs` passes on the parent.
+
+Results: it passes.
+
+Gate flags: `--coverage-only "a slow crank and its aim already work; the tests hold them"`.
