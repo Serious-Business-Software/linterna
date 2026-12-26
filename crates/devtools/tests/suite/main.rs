@@ -36,8 +36,16 @@ mod ios_store_project;
 mod ios_store_upgraded;
 #[path = "../models3d_assets_pack.rs"]
 mod models3d_assets_pack;
+#[path = "../models3d_l3d2_cook.rs"]
+mod models3d_l3d2_cook;
+#[path = "../models3d_lod.rs"]
+mod models3d_lod;
+#[path = "../models3d_opt.rs"]
+mod models3d_opt;
 #[path = "../models3d_partition.rs"]
 mod models3d_partition;
+#[path = "../models3d_stage_profile.rs"]
+mod models3d_stage_profile;
 #[path = "../os9_android_backup_off.rs"]
 mod os9_android_backup_off;
 #[path = "../review_spine.rs"]
@@ -70,19 +78,11 @@ mod spine_import_mesh;
 mod spine_import_skins;
 #[path = "../storekit_file.rs"]
 mod storekit_file;
-#[path = "../video_root_package.rs"]
-mod video_root_package;
-#[path = "../video_web_build.rs"]
-mod video_web_build;
-#[path = "../models3d_opt.rs"]
-mod models3d_opt;
-#[path = "../models3d_l3d2_cook.rs"]
-mod models3d_l3d2_cook;
 #[path = "../tex_encode_bcn.rs"]
 mod tex_encode_bcn;
 #[path = "../tex_encode_etc2.rs"]
 mod tex_encode_etc2;
-#[path = "../models3d_stage_profile.rs"]
-mod models3d_stage_profile;
-#[path = "../models3d_lod.rs"]
-mod models3d_lod;
+#[path = "../video_root_package.rs"]
+mod video_root_package;
+#[path = "../video_web_build.rs"]
+mod video_web_build;

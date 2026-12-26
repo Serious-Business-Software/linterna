@@ -663,12 +663,7 @@ fn dense_to_sparse_morphs(targets: &[MorphTargetAsset3d], vcount: usize) -> Vec<
                     read(&mt.normal_deltas, vi),
                     read(&mt.tangent_deltas, vi),
                 );
-                if dp
-                    .into_iter()
-                    .chain(dn)
-                    .chain(dt)
-                    .any(|c| c.abs() > EPS)
-                {
+                if dp.into_iter().chain(dn).chain(dt).any(|c| c.abs() > EPS) {
                     entries.push(SparseMorphDelta {
                         vertex_index: vi as u32,
                         dpos: q3(dp, ps),
@@ -769,7 +764,11 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
             let packed = pack_l3d1_vertices(&sm.vertices, vertex_format);
             let morph_targets = dense_to_sparse_morphs(&sm.morph_targets, sm.vertices.len());
             let morph_base = (!morph_targets.is_empty()).then(|| MorphBaseVertices {
-                pos: sm.vertices.iter().map(|v| v.pos.map(f32::from_bits)).collect(),
+                pos: sm
+                    .vertices
+                    .iter()
+                    .map(|v| v.pos.map(f32::from_bits))
+                    .collect(),
                 normal: sm
                     .vertices
                     .iter()

@@ -42,15 +42,25 @@ fn upload_premipped(gpu: &Gpu, desc: &L3d2TexDesc, texd: &[u8]) -> Option<Textur
             Some((bsz, _, _)) => (ew.div_ceil(4) as usize)
                 .checked_mul(eh.div_ceil(4) as usize)?
                 .checked_mul(bsz as usize)?,
-            None => (ew as usize).checked_mul(eh as usize)?.checked_mul(uncomp_bpp as usize)?,
+            None => (ew as usize)
+                .checked_mul(eh as usize)?
+                .checked_mul(uncomp_bpp as usize)?,
         };
         let end = (m.byte_offset as usize).checked_add(need)?;
-        if u32::from(m.width) != ew || u32::from(m.height) != eh || m.byte_len as usize != need || end > texd.len() {
+        if u32::from(m.width) != ew
+            || u32::from(m.height) != eh
+            || m.byte_len as usize != need
+            || end > texd.len()
+        {
             return None;
         }
         (ew, eh) = ((ew / 2).max(1), (eh / 2).max(1));
     }
-    let ext = |width, height| wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+    let ext = |width, height| wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
     let mk_tex = |format| {
         gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d3_l3d2_tex"),
@@ -72,7 +82,11 @@ fn upload_premipped(gpu: &Gpu, desc: &L3d2TexDesc, texd: &[u8]) -> Option<Textur
         None => Some(mk_tex(uncomp_fmt)),
     };
     for (level, m) in desc.mips.iter().enumerate() {
-        let (mw, mh, s) = (u32::from(m.width), u32::from(m.height), m.byte_offset as usize);
+        let (mw, mh, s) = (
+            u32::from(m.width),
+            u32::from(m.height),
+            m.byte_offset as usize,
+        );
         let src = &texd[s..s + m.byte_len as usize];
         let (bytes_per_row, rows, copy_ext, owned) = match comp {
             Some((bsz, _, _)) if use_native => {
@@ -92,8 +106,13 @@ fn upload_premipped(gpu: &Gpu, desc: &L3d2TexDesc, texd: &[u8]) -> Option<Textur
         let target = tex.as_ref()?;
         let mut copy = target.as_image_copy();
         copy.mip_level = level as u32;
-        let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: Some(rows) };
-        gpu.queue.write_texture(copy, owned.as_deref().unwrap_or(src), layout, copy_ext);
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(bytes_per_row),
+            rows_per_image: Some(rows),
+        };
+        gpu.queue
+            .write_texture(copy, owned.as_deref().unwrap_or(src), layout, copy_ext);
     }
     Some(tex?.create_view(&Default::default()))
 }
@@ -101,40 +120,77 @@ fn upload_premipped(gpu: &Gpu, desc: &L3d2TexDesc, texd: &[u8]) -> Option<Textur
 fn decode_qtangent_render(q: [i16; 4]) -> ([f32; 3], [f32; 4]) {
     let qf = q.map(|c| (f32::from(c) / 32767.0).clamp(-1.0, 1.0));
     let len = qf.iter().map(|c| c * c).sum::<f32>().sqrt();
-    let [x, y, z, w] = if len > 1e-12 { qf.map(|c| c / len) } else { [0.0, 0.0, 0.0, 1.0] };
-    let n = [2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)];
-    let t = [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y)];
+    let [x, y, z, w] = if len > 1e-12 {
+        qf.map(|c| c / len)
+    } else {
+        [0.0, 0.0, 0.0, 1.0]
+    };
+    let n = [
+        2.0 * (x * z + w * y),
+        2.0 * (y * z - w * x),
+        1.0 - 2.0 * (x * x + y * y),
+    ];
+    let t = [
+        1.0 - 2.0 * (y * y + z * z),
+        2.0 * (x * y + w * z),
+        2.0 * (x * z - w * y),
+    ];
     (n, [t[0], t[1], t[2], if q[3] >= 0 { 1.0 } else { -1.0 }])
 }
 
-fn decode_morph_base(v_slice: &[u8], fmt: VertexFormatId, vertex_count: u32) -> Option<MorphBaseVertices> {
+fn decode_morph_base(
+    v_slice: &[u8],
+    fmt: VertexFormatId,
+    vertex_count: u32,
+) -> Option<MorphBaseVertices> {
     let (stride, vcount) = (fmt.byte_stride(), vertex_count as usize);
     if stride < 20 || v_slice.len() < vcount.checked_mul(stride)? {
         return None;
     }
-    let (mut pos, mut normal, mut tangent) = (Vec::with_capacity(vcount), Vec::with_capacity(vcount), Vec::with_capacity(vcount));
+    let (mut pos, mut normal, mut tangent) = (
+        Vec::with_capacity(vcount),
+        Vec::with_capacity(vcount),
+        Vec::with_capacity(vcount),
+    );
     let f32_at = |b: &[u8], o| f32::from_le_bytes(b[o..o + 4].try_into().expect("4B"));
     let i16_at = |b: &[u8], o| i16::from_le_bytes(b[o..o + 2].try_into().expect("2B"));
     for vi in 0..vcount {
         let v = &v_slice[vi * stride..(vi + 1) * stride];
         pos.push([f32_at(v, 0), f32_at(v, 4), f32_at(v, 8)]);
-        let (n, t) = decode_qtangent_render([i16_at(v, 12), i16_at(v, 14), i16_at(v, 16), i16_at(v, 18)]);
+        let (n, t) =
+            decode_qtangent_render([i16_at(v, 12), i16_at(v, 14), i16_at(v, 16), i16_at(v, 18)]);
         normal.push(n);
         tangent.push(t);
     }
-    Some(MorphBaseVertices { pos, normal, tangent, base_bytes: v_slice.to_vec() })
+    Some(MorphBaseVertices {
+        pos,
+        normal,
+        tangent,
+        base_bytes: v_slice.to_vec(),
+    })
 }
 
-fn index_slice<'a>(indx: &'a [u8], sm: &L3d2SubmeshMeta, all_lods: bool) -> Option<(&'a [u8], u32)> {
-    let Some(lod0) = sm.lods.first() else { return Some((&[], 0)) };
+fn index_slice<'a>(
+    indx: &'a [u8],
+    sm: &L3d2SubmeshMeta,
+    all_lods: bool,
+) -> Option<(&'a [u8], u32)> {
+    let Some(lod0) = sm.lods.first() else {
+        return Some((&[], 0));
+    };
     let stride = sm.index_width.byte_stride();
     let (off, end_elems) = if all_lods {
         let max_end = sm.lods.iter().try_fold(0usize, |m, l| {
-            (l.index_offset as usize).checked_add(l.index_count as usize).map(|e| m.max(e))
+            (l.index_offset as usize)
+                .checked_add(l.index_count as usize)
+                .map(|e| m.max(e))
         })?;
         (0usize, max_end)
     } else {
-        (lod0.index_offset as usize, (lod0.index_offset as usize).checked_add(lod0.index_count as usize)?)
+        (
+            lod0.index_offset as usize,
+            (lod0.index_offset as usize).checked_add(lod0.index_count as usize)?,
+        )
     };
     let start = (sm.index_byte_offset as usize).checked_add(off.checked_mul(stride)?)?;
     let end = (sm.index_byte_offset as usize).checked_add(end_elems.checked_mul(stride)?)?;
@@ -146,7 +202,11 @@ fn index_slice<'a>(indx: &'a [u8], sm: &L3d2SubmeshMeta, all_lods: bool) -> Opti
 /// Uncompressed (`Raw`) chunks upload straight from borrowed slices without copying;
 /// block-compressed textures upload natively when the device supports the feature and base
 /// dimensions are multiples of 4, otherwise fall back to pure-Rust decoding via `tex_decode`.
-pub fn upload_l3d2_model(gpu: &Gpu, pipes: &ModelPipelines, view: &L3dView<'_>) -> Option<CachedModel3d> {
+pub fn upload_l3d2_model(
+    gpu: &Gpu,
+    pipes: &ModelPipelines,
+    view: &L3dView<'_>,
+) -> Option<CachedModel3d> {
     let dev = &gpu.device;
     let (meta, vert_bytes, indx_bytes, texd_bytes) = (
         view.meta().ok()?,
@@ -155,7 +215,11 @@ pub fn upload_l3d2_model(gpu: &Gpu, pipes: &ModelPipelines, view: &L3dView<'_>) 
         view.chunk_bytes(*b"TEXD").ok()?,
     );
     let has_morphs = meta.submeshes.iter().any(|s| !s.morph_names.is_empty());
-    let mut morphs_all = if has_morphs { view.decode_morphs().ok()? } else { Vec::new() };
+    let mut morphs_all = if has_morphs {
+        view.decode_morphs().ok()?
+    } else {
+        Vec::new()
+    };
     if has_morphs && morphs_all.len() != meta.submeshes.len() {
         return None;
     }
@@ -176,8 +240,18 @@ pub fn upload_l3d2_model(gpu: &Gpu, pipes: &ModelPipelines, view: &L3dView<'_>) 
                 tex_for(m.occlusion_tex).unwrap_or_else(|| pipes.default_white.clone()),
                 tex_for(m.emissive_tex).unwrap_or_else(|| pipes.default_white.clone()),
             );
-            let bind_group = make_mat_group(dev, &pipes.mat_layout, [&bc, &nm, &mr, &ao, &em], &pipes.sampler);
-            CachedMaterial3d { mat: m.clone(), bind_group, two_ch_normal: mm.normal_is_rg, two_ch_mr: mm.mr_is_rg }
+            let bind_group = make_mat_group(
+                dev,
+                &pipes.mat_layout,
+                [&bc, &nm, &mr, &ao, &em],
+                &pipes.sampler,
+            );
+            CachedMaterial3d {
+                mat: m.clone(),
+                bind_group,
+                two_ch_normal: mm.normal_is_rg,
+                two_ch_mr: mm.mr_is_rg,
+            }
         })
         .collect();
     let mut submeshes = Vec::with_capacity(meta.submeshes.len());
@@ -190,11 +264,19 @@ pub fn upload_l3d2_model(gpu: &Gpu, pipes: &ModelPipelines, view: &L3dView<'_>) 
             IndexWidth::U16 => IndexFormat::Uint16,
             IndexWidth::U32 => IndexFormat::Uint32,
         };
-        let morph_targets = if has_morphs { std::mem::take(&mut morphs_all[si]) } else { Vec::new() };
+        let morph_targets = if has_morphs {
+            std::mem::take(&mut morphs_all[si])
+        } else {
+            Vec::new()
+        };
         let morph_base = if morph_targets.is_empty() {
             None
         } else {
-            Some(decode_morph_base(v_slice, sm.vertex_format, sm.vertex_count)?)
+            Some(decode_morph_base(
+                v_slice,
+                sm.vertex_format,
+                sm.vertex_count,
+            )?)
         };
         submeshes.push(CachedSubmesh3d {
             vertex_buffer: gpu_buf(dev, v_slice, Usages::VERTEX),
@@ -213,11 +295,16 @@ pub fn upload_l3d2_model(gpu: &Gpu, pipes: &ModelPipelines, view: &L3dView<'_>) 
             morph_targets,
         });
     }
-    Some(CachedModel3d { submeshes, materials })
+    Some(CachedModel3d {
+        submeshes,
+        materials,
+    })
 }
 
 fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(off..off + 4)?.try_into().ok()?))
+    Some(u32::from_le_bytes(
+        bytes.get(off..off + 4)?.try_into().ok()?,
+    ))
 }
 
 fn edges_from_triangles(tri_indices: &[u32], vcount: u32) -> Option<Vec<u32>> {
@@ -230,7 +317,12 @@ fn edges_from_triangles(tri_indices: &[u32], vcount: u32) -> Option<Vec<u32>> {
             edges.insert([a.min(b), a.max(b)]);
         }
     }
-    Some(edges.into_iter().flat_map(IntoIterator::into_iter).collect())
+    Some(
+        edges
+            .into_iter()
+            .flat_map(IntoIterator::into_iter)
+            .collect(),
+    )
 }
 
 fn decode_edge_chunk(raw: &[u8], submesh_idx: usize, vcount: u32) -> Option<Vec<u32>> {
@@ -283,8 +375,14 @@ impl CachedSubmesh3d {
                     let sm = meta.submeshes.get(submesh_idx)?;
                     let (slice, _) = index_slice(&indx, sm, false)?;
                     let tris: Vec<u32> = match sm.index_width {
-                        IndexWidth::U16 => slice.chunks_exact(2).map(|b| u32::from(u16::from_le_bytes([b[0], b[1]]))).collect(),
-                        IndexWidth::U32 => slice.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
+                        IndexWidth::U16 => slice
+                            .chunks_exact(2)
+                            .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+                            .collect(),
+                        IndexWidth::U32 => slice
+                            .chunks_exact(4)
+                            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                            .collect(),
                     };
                     edges_from_triangles(&tris, sm.vertex_count)?
                 }

@@ -87,8 +87,8 @@ fn canonical_tri(tri: [[u32; 3]; 3]) -> [[u32; 3]; 3] {
     tri.min(c1).min(c2)
 }
 
-fn unpack_static_pos(bytes: &[u8], vi: u32) -> [f32; 3] {
-    let base = vi as usize * std::mem::size_of::<L3dStaticVertex>();
+fn unpack_pos(bytes: &[u8], stride: usize, vi: u32) -> [f32; 3] {
+    let base = vi as usize * stride;
     [0, 4, 8].map(|off| {
         f32::from_bits(u32::from_le_bytes([
             bytes[base + off],
@@ -379,14 +379,16 @@ fn forsyth_preserves_triangles_improves_acmr_and_remaps_morphs() {
     let before_fifo = acmr_fifo(&grid.indices, 32);
 
     let opt = optimize_submesh(&grid, false);
+    assert_eq!(opt.format, VertexFormatId::Skinned44);
+    let stride = opt.format.byte_stride();
     let after_set: BTreeMap<_, usize> = opt
         .indices_u32
         .chunks_exact(3)
         .map(|t| {
             canonical_tri([
-                unpack_static_pos(&opt.vertex_bytes, t[0]).map(f32::to_bits),
-                unpack_static_pos(&opt.vertex_bytes, t[1]).map(f32::to_bits),
-                unpack_static_pos(&opt.vertex_bytes, t[2]).map(f32::to_bits),
+                unpack_pos(&opt.vertex_bytes, stride, t[0]).map(f32::to_bits),
+                unpack_pos(&opt.vertex_bytes, stride, t[1]).map(f32::to_bits),
+                unpack_pos(&opt.vertex_bytes, stride, t[2]).map(f32::to_bits),
             ])
         })
         .fold(BTreeMap::new(), |mut m, t| {
@@ -417,7 +419,7 @@ fn forsyth_preserves_triangles_improves_acmr_and_remaps_morphs() {
     let scales = mt.pos_scale.map(f32::from_bits);
     assert_eq!(mt.entries.len(), expected_displaced.len());
     for entry in &mt.entries {
-        let p_bits = unpack_static_pos(&opt.vertex_bytes, entry.vertex_index).map(f32::to_bits);
+        let p_bits = unpack_pos(&opt.vertex_bytes, stride, entry.vertex_index).map(f32::to_bits);
         let want = expected_displaced[&p_bits];
         let got = [
             f32::from(entry.dpos[0]) * scales[0],
@@ -497,6 +499,8 @@ fn sparse_morphs_omit_zero_sort_and_reconstruct_within_tolerance() {
     });
 
     let opt = optimize_submesh(&sm, false);
+    assert_eq!(opt.format, VertexFormatId::Skinned44);
+    let stride = opt.format.byte_stride();
     assert_eq!(opt.morphs.len(), 2);
 
     let expr = &opt.morphs[0];
@@ -514,7 +518,7 @@ fn sparse_morphs_omit_zero_sort_and_reconstruct_within_tolerance() {
     for e in &expr.entries {
         assert!(prev.is_none_or(|p| e.vertex_index > p));
         prev = Some(e.vertex_index);
-        let orig_vi = unpack_static_pos(&opt.vertex_bytes, e.vertex_index)[0] as usize;
+        let orig_vi = unpack_pos(&opt.vertex_bytes, stride, e.vertex_index)[0] as usize;
         let dn = e.dnrm.expect("nrm_scale non-zero requires dnrm Some");
         let dt = e.dtan.expect("tan_scale non-zero requires dtan Some");
         for axis in 0..3 {
@@ -592,6 +596,24 @@ fn selects_all_four_vertex_formats_and_handles_empty_submesh() {
         sk52.vertex_bytes.len(),
         3 * std::mem::size_of::<L3dSkinnedUv1Vertex>()
     );
+
+    let mut rigid_morph = empty_submesh(vec![v, v2, v3], vec![0, 1, 2]);
+    rigid_morph.morph_targets.push(MorphTargetAsset3d {
+        name: "lift".to_owned(),
+        pos_deltas: vec![
+            [0.0, 0.5, 0.0].map(f32::to_bits),
+            [0.0, 0.0, 0.0].map(f32::to_bits),
+            [0.0, 0.0, 0.0].map(f32::to_bits),
+        ],
+        normal_deltas: Vec::new(),
+        tangent_deltas: Vec::new(),
+    });
+    let rm44 = optimize_submesh(&rigid_morph, false);
+    assert_eq!(rm44.format, VertexFormatId::Skinned44);
+    assert!(rm44.vertex_bytes[32..44].iter().all(|&b| b == 0));
+    let rm52 = optimize_submesh(&rigid_morph, true);
+    assert_eq!(rm52.format, VertexFormatId::SkinnedUv1_52);
+    assert!(rm52.vertex_bytes[40..52].iter().all(|&b| b == 0));
 
     let empty = optimize_submesh(&empty_submesh(Vec::new(), Vec::new()), false);
     assert_eq!(empty.vertex_count, 0);

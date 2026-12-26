@@ -158,13 +158,19 @@ fn models_table_emits_cfg_gated_stage_include_and_preserves_portable_include() {
     );
     assert!(
         text.contains(
-            "#[cfg(not(linterna_model_stage))]\n        include_bytes!(\"../packed/models/crate_oak.l3d\"),"
+            concat!(
+                "#",
+                "[cfg(not(linterna_model_stage))]\n        include_bytes!(\"../packed/models/crate_oak.l3d\"),"
+            )
         ),
         "missing portable include:\n{text}"
     );
     assert!(
         text.contains(
-            "#[cfg(linterna_model_stage)]\n        include_bytes!(concat!(env!(\"LINTERNA_MODEL_STAGE\"), \"/crate_oak.l3d\")),"
+            concat!(
+                "#",
+                "[cfg(linterna_model_stage)]\n        include_bytes!(concat!(env!(\"LINTERNA_MODEL_STAGE\"), \"/crate_oak.l3d\")),"
+            )
         ),
         "missing staged include:\n{text}"
     );

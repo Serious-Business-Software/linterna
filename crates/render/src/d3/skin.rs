@@ -154,10 +154,14 @@ pub fn blend_sparse_morphs(
         let Some(mt) = targets.get(usize::from(ti)) else {
             continue;
         };
+        let finite_scale = |w: u32| {
+            let v = f32::from_bits(w);
+            if v.is_finite() { v } else { 0.0 }
+        };
         let (ps, ns, ts) = (
-            mt.pos_scale.map(f32::from_bits),
-            mt.nrm_scale.map(f32::from_bits),
-            mt.tan_scale.map(f32::from_bits),
+            mt.pos_scale.map(finite_scale),
+            mt.nrm_scale.map(finite_scale),
+            mt.tan_scale.map(finite_scale),
         );
         let has_frame = ns != [0.0; 3] || ts != [0.0; 3];
         if has_frame && dirty_bits.is_empty() {
@@ -171,6 +175,9 @@ pub fn blend_sparse_morphs(
             }
             let off = vi * stride;
             for (a, &scale) in ps.iter().enumerate() {
+                if scale == 0.0 {
+                    continue;
+                }
                 let p_off = off + a * 4;
                 let cur = f32::from_le_bytes(out[p_off..p_off + 4].try_into().expect("4B pos"));
                 let next = cur + f32::from(d.dpos[a]) * scale * weight;
@@ -190,16 +197,12 @@ pub fn blend_sparse_morphs(
                 } else {
                     frame_slot[vi] as usize
                 };
-                if has_nrm
-                    && let Some(dn) = d.dnrm
-                {
+                if has_nrm && let Some(dn) = d.dnrm {
                     for a in 0..3 {
                         dirty_frames[slot].0[a] += f32::from(dn[a]) * ns[a] * weight;
                     }
                 }
-                if has_tan
-                    && let Some(dt) = d.dtan
-                {
+                if has_tan && let Some(dt) = d.dtan {
                     for a in 0..3 {
                         dirty_frames[slot].1[a] += f32::from(dt[a]) * ts[a] * weight;
                     }
@@ -492,7 +495,11 @@ impl super::Renderer3d {
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
         reduced_quality: bool,
-        out: (&mut Vec<DrawUniform3d>, &mut Vec<(f32, BlendDraw)>, &mut Vec<MeshJob>),
+        out: (
+            &mut Vec<DrawUniform3d>,
+            &mut Vec<(f32, BlendDraw)>,
+            &mut Vec<MeshJob>,
+        ),
     ) -> (Vec<SkinnedJob>, Vec<SkinUniform3d>) {
         let (draws, blend_draws, mesh_jobs) = out;
         let (mut jobs, mut skins) = (Vec::new(), Vec::new());

@@ -82,6 +82,12 @@ mod d3_gpu_skinning_draw;
 mod d3_hud_and_aovs;
 #[path = "../d3_hud_overlay.rs"]
 mod d3_hud_overlay;
+#[path = "../d3_l3d2_compressed_textures.rs"]
+mod d3_l3d2_compressed_textures;
+#[path = "../d3_l3d2_lod_selection.rs"]
+mod d3_l3d2_lod_selection;
+#[path = "../d3_l3d2_upload_and_draw.rs"]
+mod d3_l3d2_upload_and_draw;
 #[path = "../d3_mesh_aov_capture.rs"]
 mod d3_mesh_aov_capture;
 #[path = "../d3_mesh_aov_gate2_fix.rs"]
@@ -336,9 +342,3 @@ mod virtual_pixel_sizes_follow_the_output_height;
 mod web_pipelines_stay_pending_until_their_scope_resolves;
 #[path = "../web_requests_texture_sizes_the_adapter_allows.rs"]
 mod web_requests_texture_sizes_the_adapter_allows;
-#[path = "../d3_l3d2_upload_and_draw.rs"]
-mod d3_l3d2_upload_and_draw;
-#[path = "../d3_l3d2_compressed_textures.rs"]
-mod d3_l3d2_compressed_textures;
-#[path = "../d3_l3d2_lod_selection.rs"]
-mod d3_l3d2_lod_selection;

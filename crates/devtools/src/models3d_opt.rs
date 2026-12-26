@@ -68,7 +68,7 @@ fn push_u32s(out: &mut Vec<u8>, words: &[u32]) {
     }
 }
 
-fn pack_vertex(v: &L3dVertexWords, format: VertexFormatId) -> Vec<u8> {
+fn pack_vertex(v: &L3dVertexWords, format: VertexFormatId, has_skin: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(format.byte_stride());
     push_u32s(&mut out, &v.pos);
     let q = encode_qtangent(v.normal.map(f32::from_bits), v.tangent.map(f32::from_bits));
@@ -86,14 +86,16 @@ fn pack_vertex(v: &L3dVertexWords, format: VertexFormatId) -> Vec<u8> {
         format,
         VertexFormatId::Skinned44 | VertexFormatId::SkinnedUv1_52
     ) {
-        push_u32s(
-            &mut out,
-            &[
+        let skin_words = if has_skin {
+            [
                 v.joints_u8x4,
                 v.weights_unorm16x4[0],
                 v.weights_unorm16x4[1],
-            ],
-        );
+            ]
+        } else {
+            [0, 0, 0]
+        };
+        push_u32s(&mut out, &skin_words);
     }
     out
 }
@@ -101,7 +103,9 @@ fn pack_vertex(v: &L3dVertexWords, format: VertexFormatId) -> Vec<u8> {
 /// Packs Q-tangents, welds identical rest+morph vertices, runs Forsyth + first-use remap,
 /// selects `u16`/`u32` indices, and emits sorted sparse morph targets.
 pub fn optimize_submesh(sm: &SubmeshAsset3d, uses_uv1: bool) -> OptimizedSubmesh {
-    let format = match (sm.skin.is_some(), uses_uv1) {
+    let has_skin = sm.skin.is_some();
+    let use_skinned_layout = has_skin || !sm.morph_targets.is_empty();
+    let format = match (use_skinned_layout, uses_uv1) {
         (false, false) => VertexFormatId::Static32,
         (false, true) => VertexFormatId::StaticUv1_40,
         (true, false) => VertexFormatId::Skinned44,
@@ -134,7 +138,7 @@ pub fn optimize_submesh(sm: &SubmeshAsset3d, uses_uv1: bool) -> OptimizedSubmesh
             welded_indices.push(seen_orig[oi]);
             continue;
         }
-        let vbytes = pack_vertex(&sm.vertices[oi], format);
+        let vbytes = pack_vertex(&sm.vertices[oi], format, has_skin);
         let mkey: Vec<MorphKey> = sm
             .morph_targets
             .iter()

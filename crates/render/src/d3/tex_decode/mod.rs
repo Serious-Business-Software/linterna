@@ -39,7 +39,11 @@ fn scatter<const N: usize>(
         for bx in 0..bw {
             let tile = decode_block(&blocks[(by * bw + bx) * bsz..][..bsz]);
             for (i, px) in tile.iter().enumerate() {
-                let (dx, dy) = if col_major { (i / 4, i % 4) } else { (i % 4, i / 4) };
+                let (dx, dy) = if col_major {
+                    (i / 4, i % 4)
+                } else {
+                    (i % 4, i / 4)
+                };
                 let (x, y) = (bx * 4 + dx, by * 4 + dy);
                 if x < ws && y < hs {
                     let off = (y * ws + x) * N;
@@ -76,9 +80,18 @@ pub fn decode_block_mip(
         TexFormat::Bc3Srgb => (TextureFormat::Rgba8UnormSrgb, bcn::decode_bc3(blocks, w, h)),
         TexFormat::Bc4 => (TextureFormat::R8Unorm, bcn::decode_bc4(blocks, w, h)),
         TexFormat::Bc5 => (TextureFormat::Rg8Unorm, bcn::decode_bc5(blocks, w, h)),
-        TexFormat::Etc2Rgb8Srgb => (TextureFormat::Rgba8UnormSrgb, etc2::decode_etc2_rgb8(blocks, w, h)),
-        TexFormat::Etc2Rgb8A1Srgb => (TextureFormat::Rgba8UnormSrgb, etc2::decode_etc2_rgb8a1(blocks, w, h)),
-        TexFormat::Etc2Rgba8Srgb => (TextureFormat::Rgba8UnormSrgb, etc2::decode_etc2_rgba8(blocks, w, h)),
+        TexFormat::Etc2Rgb8Srgb => (
+            TextureFormat::Rgba8UnormSrgb,
+            etc2::decode_etc2_rgb8(blocks, w, h),
+        ),
+        TexFormat::Etc2Rgb8A1Srgb => (
+            TextureFormat::Rgba8UnormSrgb,
+            etc2::decode_etc2_rgb8a1(blocks, w, h),
+        ),
+        TexFormat::Etc2Rgba8Srgb => (
+            TextureFormat::Rgba8UnormSrgb,
+            etc2::decode_etc2_rgba8(blocks, w, h),
+        ),
         TexFormat::EacR11 => (TextureFormat::R8Unorm, etc2::decode_eac_r11(blocks, w, h)),
         TexFormat::EacRg11 => (TextureFormat::Rg8Unorm, etc2::decode_eac_rg11(blocks, w, h)),
         _ => return Err("texture format is not block-compressed"),
