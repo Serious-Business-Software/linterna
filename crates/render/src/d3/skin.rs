@@ -1,7 +1,10 @@
-use super::models::{CachedMaterial3d, ModelPipelines, mesh_uniform};
+use super::models::{
+    CachedMaterial3d, ModelPipelines, compact_skin_vertex_layout, mesh_uniform, pack_l3d1_vertices,
+};
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
+use assets3d::l3d2_types::VertexFormatId;
 use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
 use game::d3::{DrawItem3d, DrawList3d, Mesh3dId};
@@ -135,16 +138,27 @@ pub struct SkinnedPipelines {
     pub skin_cap: usize,
     pub bound_draw_cap: usize,
     pub skin_draw_group: BindGroup,
-    pub solid_cull: wgpu::RenderPipeline,
-    pub solid_nocull: wgpu::RenderPipeline,
-    pub blend_cull: wgpu::RenderPipeline,
-    pub blend_nocull: wgpu::RenderPipeline,
-    pub shadow_pipe: wgpu::RenderPipeline,
-    pub aov_cull: wgpu::RenderPipeline,
-    pub aov_nocull: wgpu::RenderPipeline,
-    pub aov_wire: wgpu::RenderPipeline,
+    pub solid_cull: [wgpu::RenderPipeline; 2],
+    pub solid_nocull: [wgpu::RenderPipeline; 2],
+    pub blend_cull: [wgpu::RenderPipeline; 2],
+    pub blend_nocull: [wgpu::RenderPipeline; 2],
+    pub shadow_pipe: [wgpu::RenderPipeline; 2],
+    pub aov_cull: [wgpu::RenderPipeline; 2],
+    pub aov_nocull: [wgpu::RenderPipeline; 2],
+    pub aov_wire: [wgpu::RenderPipeline; 2],
     pub morph_vbufs: MorphVbufCache,
     pub morph_epoch: u64,
+}
+
+const SKIN_VERTEX_FORMATS: [VertexFormatId; 2] =
+    [VertexFormatId::Skinned44, VertexFormatId::SkinnedUv1_52];
+
+const fn skin_fmt_idx(fmt: VertexFormatId) -> Option<usize> {
+    match fmt {
+        VertexFormatId::Skinned44 => Some(0),
+        VertexFormatId::SkinnedUv1_52 => Some(1),
+        VertexFormatId::Static32 | VertexFormatId::StaticUv1_40 => None,
+    }
 }
 
 fn make_skin_draw_group(
@@ -220,8 +234,11 @@ impl SkinnedPipelines {
             bind_group_layouts: &[Some(&r.frame_layout), Some(&skin_draw_layout)],
             immediate_size: 0,
         });
-        let vl = skin_vertex_layout_3d();
-        let mk = |c, b| super::make_solid_pipeline_v(dev, &pl, &sh, r.hdr_format, c, b, vl.clone());
+        let vls = SKIN_VERTEX_FORMATS.map(|f| compact_skin_vertex_layout(f).expect("skinned fmt"));
+        let mk = |c, b| {
+            vls.clone()
+                .map(|vl| super::make_solid_pipeline_v(dev, &pl, &sh, r.hdr_format, c, b, vl))
+        };
         let ds = wgpu::DepthStencilState {
             format: TextureFormat::Depth24Plus,
             depth_write_enabled: Some(true),
@@ -233,28 +250,32 @@ impl SkinnedPipelines {
                 clamp: 0.0,
             },
         };
-        let bufs = [Some(vl.clone())];
-        let shadow_pipe = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("d3_skin_shadow"),
-            layout: Some(&sh_pl),
-            vertex: wgpu::VertexState {
-                module: &sh,
-                entry_point: Some("vs_shadow"),
-                compilation_options: Default::default(),
-                buffers: &bufs,
-            },
-            fragment: None,
-            primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
-                front_face: wgpu::FrontFace::Ccw,
-                ..Default::default()
-            },
-            depth_stencil: Some(ds),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let mk_aov = |vs, topo, cull, cmp, dw| {
+        let mk_sh = |vl: wgpu::VertexBufferLayout<'static>| {
+            let bufs = [Some(vl)];
+            dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("d3_skin_shadow"),
+                layout: Some(&sh_pl),
+                vertex: wgpu::VertexState {
+                    module: &sh,
+                    entry_point: Some("vs_shadow"),
+                    compilation_options: Default::default(),
+                    buffers: &bufs,
+                },
+                fragment: None,
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Back),
+                    front_face: wgpu::FrontFace::Ccw,
+                    ..Default::default()
+                },
+                depth_stencil: Some(ds.clone()),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let shadow_pipe = vls.clone().map(mk_sh);
+        let mk_aov_one = |vs, topo, cull, cmp, dw, vl: wgpu::VertexBufferLayout<'static>| {
+            let bufs = [Some(vl)];
             let aov_ds = wgpu::DepthStencilState {
                 format: TextureFormat::Depth24Plus,
                 depth_write_enabled: Some(dw),
@@ -289,6 +310,10 @@ impl SkinnedPipelines {
                 multiview_mask: None,
                 cache: None,
             })
+        };
+        let mk_aov = |vs, topo, cull, cmp, dw| {
+            vls.clone()
+                .map(|vl| mk_aov_one(vs, topo, cull, cmp, dw, vl))
         };
         use {wgpu::CompareFunction as Cf, wgpu::Face, wgpu::PrimitiveTopology as Pt};
         Self {
@@ -535,7 +560,7 @@ pub(super) fn ensure_morph_vb(
         si,
     );
     let wbits: Vec<(u16, u32)> = active_m.iter().map(|&(i, w)| (i, w.to_bits())).collect();
-    let need = (sm.base_vertices.len() * size_of::<L3dVertexWords>()) as u64;
+    let need = (sm.base_vertices.len() * sm.vertex_format.byte_stride()) as u64;
     let epoch = sp.morph_epoch;
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
         && e.weights == wbits
@@ -545,17 +570,17 @@ pub(super) fn ensure_morph_vb(
         return Some(key);
     }
     let blended = blend_morph_vertices(&sm.base_vertices, &sm.morph_targets, active_m);
-    let bytes: &[u8] = bytemuck::cast_slice(&blended);
+    let bytes = pack_l3d1_vertices(&blended, sm.vertex_format);
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
         && e.buf.size() >= bytes.len() as u64
     {
         e.weights = wbits;
         e.last_used = epoch;
-        gpu.queue.write_buffer(&e.buf, 0, bytes);
+        gpu.queue.write_buffer(&e.buf, 0, &bytes);
     } else {
         let buf = gpu.device.create_buffer_init(&BufferInitDescriptor {
             label: Some("d3_morph_vb"),
-            contents: bytes,
+            contents: &bytes,
             usage: Usages::VERTEX | Usages::COPY_DST,
         });
         sp.morph_vbufs.insert(
@@ -586,7 +611,7 @@ pub(super) fn draw_skinned_pass(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: SkinnedJob,
-    pipes: [&wgpu::RenderPipeline; 2],
+    pipes: [&[wgpu::RenderPipeline; 2]; 2],
     with_mat: bool,
 ) {
     draw_skinned_geom(r, pass, job, pipes, with_mat, false);
@@ -596,7 +621,7 @@ pub(super) fn draw_skinned_wire(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: SkinnedJob,
-    pipe: &wgpu::RenderPipeline,
+    pipe: &[wgpu::RenderPipeline; 2],
 ) {
     draw_skinned_geom(r, pass, job, [pipe, pipe], false, true);
 }
@@ -605,7 +630,7 @@ fn draw_skinned_geom(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: SkinnedJob,
-    pipes: [&wgpu::RenderPipeline; 2],
+    pipes: [&[wgpu::RenderPipeline; 2]; 2],
     with_mat: bool,
     wire: bool,
 ) {
@@ -617,6 +642,9 @@ fn draw_skinned_geom(
         return;
     };
     let sm = &cm.submeshes[job.submesh];
+    let Some(fi) = skin_fmt_idx(sm.vertex_format) else {
+        return;
+    };
     let bg = job
         .mat_idx
         .and_then(|i| cm.materials.get(i))
@@ -625,7 +653,7 @@ fn draw_skinned_geom(
         .morph_key
         .and_then(|k| sp.morph_vbufs.get(&k))
         .map_or(&sm.vertex_buffer, |e| &e.buf);
-    pass.set_pipeline(pipes[usize::from(job.dbl)]);
+    pass.set_pipeline(&pipes[usize::from(job.dbl)][fi]);
     pass.set_bind_group(
         1,
         &sp.skin_draw_group,

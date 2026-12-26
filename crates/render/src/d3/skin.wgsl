@@ -23,12 +23,29 @@ struct SkinUniform { bones: array<vec4<f32>, 192> }
 @group(3) @binding(4) var em_tex: texture_2d<f32>;
 @group(3) @binding(5) var mat_samp: sampler;
 struct VsIn {
-    @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv0: vec2<f32>,
-    @location(3) tangent: vec4<f32>, @location(4) color: vec4<f32>, @location(5) uv1: vec2<f32>,
-    @location(6) joints: vec4<u32>, @location(7) weights: vec4<f32>,
+    @location(0) pos: vec3<f32>, @location(1) qtangent: vec4<f32>, @location(2) color: vec4<f32>,
+    @location(3) uv0: vec2<f32>, @location(4) uv1: vec2<f32>,
+    @location(5) joints: vec4<u32>, @location(6) weights: vec4<f32>,
 }
 struct ShadowIn {
-    @location(0) pos: vec3<f32>, @location(6) joints: vec4<u32>, @location(7) weights: vec4<f32>,
+    @location(0) pos: vec3<f32>, @location(5) joints: vec4<u32>, @location(6) weights: vec4<f32>,
+}
+fn decode_qtangent_n(q: vec4<f32>) -> vec3<f32> {
+    let qn = normalize(q);
+    return vec3<f32>(
+        2.0 * (qn.x * qn.z + qn.w * qn.y),
+        2.0 * (qn.y * qn.z - qn.w * qn.x),
+        1.0 - 2.0 * (qn.x * qn.x + qn.y * qn.y),
+    );
+}
+fn decode_qtangent_t(q: vec4<f32>) -> vec4<f32> {
+    let qn = normalize(q);
+    let t = vec3<f32>(
+        1.0 - 2.0 * (qn.y * qn.y + qn.z * qn.z),
+        2.0 * (qn.x * qn.y + qn.w * qn.z),
+        2.0 * (qn.x * qn.z - qn.w * qn.y),
+    );
+    return vec4<f32>(t, select(-1.0, 1.0, q.w >= 0.0));
 }
 struct SkinOut { p: vec3<f32>, n: vec3<f32>, t: vec3<f32> }
 struct VsOut {
@@ -63,7 +80,9 @@ struct AovOut {
 }
 @vertex
 fn vs_aov(v: VsIn) -> AovOut {
-    let s = skin_vec(v.pos, v.normal, v.tangent.xyz, v.joints, v.weights);
+    let n_loc = decode_qtangent_n(v.qtangent);
+    let t_loc = decode_qtangent_t(v.qtangent);
+    let s = skin_vec(v.pos, n_loc, t_loc.xyz, v.joints, v.weights);
     let wp = draw.model * vec4<f32>(s.p, 1.0);
     let n = draw.normal_cols[0].xyz * s.n.x + draw.normal_cols[1].xyz * s.n.y + draw.normal_cols[2].xyz * s.n.z;
     return AovOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0);
@@ -90,13 +109,15 @@ fn fs_aov(in: AovOut) -> @location(0) vec4<f32> {
 }
 @vertex
 fn vs_main(v: VsIn) -> VsOut {
-    let s = skin_vec(v.pos, v.normal, v.tangent.xyz, v.joints, v.weights);
+    let n_loc = decode_qtangent_n(v.qtangent);
+    let t_loc = decode_qtangent_t(v.qtangent);
+    let s = skin_vec(v.pos, n_loc, t_loc.xyz, v.joints, v.weights);
     let wp = draw.model * vec4<f32>(s.p, 1.0);
     let n = draw.normal_cols[0].xyz * s.n.x + draw.normal_cols[1].xyz * s.n.y + draw.normal_cols[2].xyz * s.n.z;
     let wt = (draw.model * vec4<f32>(s.t, 0.0)).xyz;
     let buv = select(v.uv0, v.uv1, draw.uv_off.z > 0.5);
     let uv = vec2<f32>(draw.uv_mat.x * buv.x + draw.uv_mat.z * buv.y + draw.uv_off.x, draw.uv_mat.y * buv.x + draw.uv_mat.w * buv.y + draw.uv_off.y);
-    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), wt, v.tangent.w, uv, v.color);
+    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), wt, t_loc.w, uv, v.color);
 }
 fn eval_light(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rad: vec3<f32>, albedo: vec3<f32>, f0: vec3<f32>, rough: f32, metal: f32, toon: bool) -> vec3<f32> {
     let ndl = max(dot(n, l), 0.0);

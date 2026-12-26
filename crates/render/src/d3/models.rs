@@ -215,7 +215,8 @@ pub fn encode_qtangent_render(normal: [f32; 3], tangent: [f32; 4]) -> [i16; 4] {
 pub fn pack_l3d1_vertices(verts: &[L3dVertexWords], fmt: VertexFormatId) -> Vec<u8> {
     let mut out = Vec::with_capacity(verts.len() * fmt.byte_stride());
     for v in verts {
-        let qt = encode_qtangent_render(v.normal.map(f32::from_bits), v.tangent.map(f32::from_bits));
+        let qt =
+            encode_qtangent_render(v.normal.map(f32::from_bits), v.tangent.map(f32::from_bits));
         let (color, joints) = (v.color_rgba8.to_le_bytes(), v.joints_u8x4.to_le_bytes());
         let weights = [
             (v.weights_unorm16x4[0] & 0xFFFF) as u16,
@@ -224,12 +225,14 @@ pub fn pack_l3d1_vertices(verts: &[L3dVertexWords], fmt: VertexFormatId) -> Vec<
             (v.weights_unorm16x4[1] >> 16) as u16,
         ];
         match fmt {
-            VertexFormatId::Static32 => out.extend_from_slice(bytemuck::bytes_of(&L3dStaticVertex {
-                pos: v.pos,
-                qtangent: qt,
-                color,
-                uv0: v.uv0,
-            })),
+            VertexFormatId::Static32 => {
+                out.extend_from_slice(bytemuck::bytes_of(&L3dStaticVertex {
+                    pos: v.pos,
+                    qtangent: qt,
+                    color,
+                    uv0: v.uv0,
+                }))
+            }
             VertexFormatId::StaticUv1_40 => {
                 out.extend_from_slice(bytemuck::bytes_of(&L3dStaticUv1Vertex {
                     pos: v.pos,
@@ -271,6 +274,7 @@ pub struct CachedSubmesh3d {
     pub edge_buffer: Buffer,
     pub index_count: u32,
     pub edge_count: u32,
+    pub vertex_format: VertexFormatId,
     pub material: Option<u16>,
     pub group: u8,
     pub bone_palette: Vec<u16>,
@@ -281,6 +285,8 @@ pub struct CachedSubmesh3d {
 pub struct CachedMaterial3d {
     pub mat: MaterialAsset3d,
     pub bind_group: BindGroup,
+    pub two_ch_normal: bool,
+    pub two_ch_mr: bool,
 }
 
 pub struct CachedModel3d {
@@ -290,11 +296,11 @@ pub struct CachedModel3d {
 
 pub struct ModelPipelines {
     pub mat_layout: BindGroupLayout,
-    pub solid_cull: wgpu::RenderPipeline,
-    pub solid_nocull: wgpu::RenderPipeline,
-    pub blend_cull: wgpu::RenderPipeline,
-    pub blend_nocull: wgpu::RenderPipeline,
-    pub shadow_pipe: wgpu::RenderPipeline,
+    pub solid_cull: [wgpu::RenderPipeline; 4],
+    pub solid_nocull: [wgpu::RenderPipeline; 4],
+    pub blend_cull: [wgpu::RenderPipeline; 4],
+    pub blend_nocull: [wgpu::RenderPipeline; 4],
+    pub shadow_pipe: [wgpu::RenderPipeline; 4],
     pub default_white: TextureView,
     pub default_normal: TextureView,
     pub sampler: wgpu::Sampler,
@@ -517,8 +523,11 @@ impl ModelPipelines {
             label: Some("d3_model_shadow_wgsl"),
             source: wgpu::ShaderSource::Wgsl(super::SHADOW_3D_WGSL.into()),
         });
-        let vl = model_vertex_layout_3d();
-        let mk = |c, b| super::make_solid_pipeline_v(dev, &pl, &sh, r.hdr_format, c, b, vl.clone());
+        let vls = ALL_VERTEX_FORMATS.map(compact_model_vertex_layout);
+        let mk = |c, b| {
+            vls.clone()
+                .map(|vl| super::make_solid_pipeline_v(dev, &pl, &sh, r.hdr_format, c, b, vl))
+        };
         let default_white = upload_tex_2d(gpu, 1, 1, &[255; 4], TextureFormat::Rgba8Unorm);
         let default_normal =
             upload_tex_2d(gpu, 1, 1, &[128, 128, 255, 255], TextureFormat::Rgba8Unorm);
@@ -539,7 +548,8 @@ impl ModelPipelines {
             solid_nocull: mk(None, false),
             blend_cull: mk(Some(wgpu::Face::Back), true),
             blend_nocull: mk(None, true),
-            shadow_pipe: super::make_shadow_pipe_v(dev, &r.pipeline_layout, &sh_sh, vl),
+            shadow_pipe: vls
+                .map(|vl| super::make_shadow_pipe_v(dev, &r.pipeline_layout, &sh_sh, vl)),
             default_white,
             default_normal,
             sampler,
@@ -636,6 +646,8 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
             CachedMaterial3d {
                 mat: mat.clone(),
                 bind_group,
+                two_ch_normal: false,
+                two_ch_mr: false,
             }
         })
         .collect();
@@ -650,12 +662,23 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                 }
             }
             let edge_idx: Vec<u32> = edges.into_iter().flat_map(|e| e.into_iter()).collect();
+            let is_skinned = sm.skin.is_some()
+                || !sm.bone_palette.is_empty()
+                || !sm.morph_targets.is_empty()
+                || sm.vertices.iter().any(|v| v.weights_unorm16x4 != [0, 0]);
+            let vertex_format = if is_skinned {
+                VertexFormatId::SkinnedUv1_52
+            } else {
+                VertexFormatId::StaticUv1_40
+            };
+            let packed = pack_l3d1_vertices(&sm.vertices, vertex_format);
             CachedSubmesh3d {
-                vertex_buffer: gpu_buf(dev, bytemuck::cast_slice(&sm.vertices), Usages::VERTEX),
+                vertex_buffer: gpu_buf(dev, &packed, Usages::VERTEX),
                 index_buffer: gpu_buf(dev, bytemuck::cast_slice(&sm.indices), Usages::INDEX),
                 edge_buffer: gpu_buf(dev, bytemuck::cast_slice(&edge_idx), Usages::INDEX),
                 index_count: sm.indices.len() as u32,
                 edge_count: edge_idx.len() as u32,
+                vertex_format,
                 material: sm.material,
                 group: sm.group,
                 bone_palette: sm.bone_palette.clone(),
@@ -751,8 +774,8 @@ pub(super) fn mesh_uniform(
         tex_flags: [
             f32::from(cmat.is_some_and(|c| c.mat.normal_tex.is_some())),
             f32::from(unlit),
-            0.0,
-            0.0,
+            f32::from(cmat.is_some_and(|c| c.mat.normal_tex.is_some() && c.two_ch_normal)),
+            f32::from(cmat.is_some_and(|c| c.mat.metallic_roughness_tex.is_some() && c.two_ch_mr)),
         ],
         _pad: [[0.0; 4]; 3],
     };
@@ -820,7 +843,7 @@ pub(super) fn draw_mesh_pass(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: MeshJob,
-    pipes: [&wgpu::RenderPipeline; 2],
+    pipes: [&[wgpu::RenderPipeline; 4]; 2],
     with_mat: bool,
 ) {
     let (Some(cm), Some(mp)) = (r.model_cache.get(job.mesh), r.model_pipes.as_ref()) else {
@@ -831,7 +854,7 @@ pub(super) fn draw_mesh_pass(
         .mat_idx
         .and_then(|i| cm.materials.get(i))
         .map_or(&mp.default_mat_group, |c| &c.bind_group);
-    pass.set_pipeline(pipes[usize::from(job.dbl)]);
+    pass.set_pipeline(&pipes[usize::from(job.dbl)][sm.vertex_format as usize]);
     pass.set_bind_group(1, &r.draw_group, &[job.draw_idx * DRAW_STRIDE as u32]);
     if with_mat {
         pass.set_bind_group(3, bg, &[]);

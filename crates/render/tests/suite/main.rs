@@ -98,6 +98,8 @@ mod d3_pbr_and_toon;
 mod d3_pipeline_init;
 #[path = "../d3_primitives_capture.rs"]
 mod d3_primitives_capture;
+#[path = "../d3_qtangent_shaders.rs"]
+mod d3_qtangent_shaders;
 #[path = "../d3_shadows.rs"]
 mod d3_shadows;
 #[path = "../d3_skin_pipeline_init.rs"]
