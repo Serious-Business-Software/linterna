@@ -143,6 +143,9 @@ fn classify_image(roles: u8, profile: L3d2Profile) -> (TexFormat, MipKind, bool,
             } else {
                 MipKind::Color
             };
+            if r & !ROLE_COLOR_MASK != 0 {
+                return (TexFormat::Rgba8Srgb, kind, false, false);
+            }
             let (fmt, punch) = match (profile, is_blend, is_mask) {
                 (L3d2Profile::Portable, _, _) => (TexFormat::Rgba8Srgb, false),
                 (L3d2Profile::DesktopBc, true, _) => (TexFormat::Bc3Srgb, false),
