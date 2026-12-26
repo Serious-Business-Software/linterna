@@ -242,7 +242,7 @@ fn dec_submesh(d: &mut Dec<'_>) -> Result<SubmeshAsset3d, Asset3dError> {
     })
 }
 
-fn dec_mat(d: &mut Dec<'_>) -> Result<MaterialAsset3d, Asset3dError> {
+pub(crate) fn dec_mat(d: &mut Dec<'_>) -> Result<MaterialAsset3d, Asset3dError> {
     let b = d.arr::<10>()?;
     let emissive_strength = d.fx()?;
     let alpha_mode = match d.u8()? {
