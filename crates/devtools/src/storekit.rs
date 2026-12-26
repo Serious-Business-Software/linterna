@@ -141,28 +141,25 @@ pub fn checklist(identifier: &str, products: &[Sold]) -> String {
     text
 }
 
-/// The product list of `package`, asked of its binary.
-fn products_of(root: &Path, package: &str) -> Result<Vec<Sold>> {
-    let file = std::env::temp_dir().join(format!(
-        "linterna-store-{}-{package}.json",
-        std::process::id()
-    ));
+/// A list of `package`'s, asked of its binary: with the variable `env` set to a file, the binary writes it there.
+pub(crate) fn list_of(root: &Path, package: &str, env: &str) -> Result<String> {
+    let file = std::env::temp_dir().join(format!("{env}-{}-{package}.json", std::process::id()));
     let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .current_dir(root)
         .args(["run", "--locked", "-p", package, "--bin", package])
-        .env(ENV, &file)
+        .env(env, &file)
         .env("LINTERNA_NO_DEVICES", "1")
         .status()
         .context("could not start cargo")?;
     ensure!(
         status.success(),
-        "{package} did not give its products ({status})"
+        "{package} did not give its list ({status})"
     );
     let text = fs::read_to_string(&file).with_context(|| {
-        format!("{package} wrote no product list; does it play with `linterna::Play::run`?")
+        format!("{package} wrote no list; does it play with `linterna::Play::run`?")
     })?;
     fs::remove_file(&file)?;
-    Ok(serde_json::from_str(&text)?)
+    Ok(text)
 }
 
 /// Writes the `.storekit` file into `ios/<Name>/`, and into `mac/<Name>/` if the game has one. Returns the files.
@@ -170,7 +167,7 @@ pub fn run(root: &Path, package: &str) -> Result<Vec<PathBuf>> {
     let metadata = cargo_metadata(root)?;
     let services = &package_entry(&metadata, package)?["metadata"]["linterna"]["services"];
     let sells = apple_store::sells(Some(services));
-    let products = products_of(root, package)?;
+    let products: Vec<Sold> = serde_json::from_str(&list_of(root, package, ENV)?)?;
     ensure!(
         !products.is_empty(),
         "{package} sells nothing: `Game::products` is empty"

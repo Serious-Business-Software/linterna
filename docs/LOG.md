@@ -15840,3 +15840,14 @@ First failing test: `crates/linterna/tests/social_list.rs` (does not compile on 
 Results: the five `linterna` tests about social and the platform passed; clippy is clean on `linterna`, on this Mac and for `aarch64-linux-android`. Not tested: Play Games on a phone or an emulator.
 
 Gate flags: none.
+
+### [GS-21] What to make in each console
+Plan: `cargo xtask social <game>` asks the game's own binary for its achievements and score tables and prints what to make in App Store Connect and in Play Console: ids, titles, texts, steps, hidden or not, and the order of each board. It says that boards must keep the best score, which achievements and boards Google does not hear about because the manifest has no id for them, and what the manifest or the game still lacks. An id in the manifest that the game does not have is an error. It creates nothing in any account.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/social_setup.rs` (does not compile on the parent: no `social_setup`).
+
+Results: all 125 tests of `devtools` passed; clippy is clean on it and on `xtask`. The command was run for a small game in a folder of its own: it printed both lists, and refused an id misspelled in the manifest.
+
+Gate flags: none.
