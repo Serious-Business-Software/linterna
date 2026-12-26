@@ -336,3 +336,5 @@ mod virtual_pixel_sizes_follow_the_output_height;
 mod web_pipelines_stay_pending_until_their_scope_resolves;
 #[path = "../web_requests_texture_sizes_the_adapter_allows.rs"]
 mod web_requests_texture_sizes_the_adapter_allows;
+#[path = "../d3_l3d2_upload_and_draw.rs"]
+mod d3_l3d2_upload_and_draw;

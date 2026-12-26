@@ -397,6 +397,22 @@ impl Renderer3d {
             }
             self.ensure_depth(gpu, size);
             self.ensure_aov(gpu);
+            if pass_kind == P::Wireframe {
+                let wire_targets = m_jobs
+                    .iter()
+                    .map(|&(_, id, si, _)| (id, si))
+                    .chain(s_jobs.iter().map(|j| (j.mesh, j.submesh)));
+                for (id, si) in wire_targets {
+                    if let Some(blob) = id.pack.blobs.get(usize::from(id.index))
+                        && let Some(sm) = self
+                            .model_cache
+                            .get_mut(id)
+                            .and_then(|cm| cm.submeshes.get_mut(si))
+                    {
+                        sm.ensure_edges(&gpu.device, blob, si);
+                    }
+                }
+            }
             let dv = &self.depth.as_ref().expect("just ensured").2;
             let ap = self.aov.as_ref().expect("just ensured");
             let mut enc = gpu.device.create_command_encoder(&Default::default());

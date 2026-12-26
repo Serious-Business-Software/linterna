@@ -5,10 +5,12 @@ pub mod models;
 pub mod pipelines;
 pub mod skin;
 pub mod terrain;
+pub mod upload;
 pub use aov::*;
 pub use models::*;
 pub use pipelines::*;
 pub use skin::*;
+pub use upload::*;
 
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
@@ -124,6 +126,10 @@ fn bb_model(
 impl Renderer3d {
     pub fn cached_model_count(&self) -> usize {
         self.model_cache.len()
+    }
+
+    pub fn cached_model(&self, id: game::d3::Mesh3dId) -> Option<&CachedModel3d> {
+        self.model_cache.get(id)
     }
 
     pub fn ensure_model(&mut self, gpu: &Gpu, id: game::d3::Mesh3dId) -> Option<&CachedModel3d> {

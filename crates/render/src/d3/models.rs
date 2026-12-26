@@ -598,11 +598,15 @@ impl ModelCache3d {
         self.entries
             .entry(key)
             .or_insert_with(|| {
-                id.pack
-                    .blobs
-                    .get(usize::from(id.index))
-                    .and_then(|b| ModelAsset3d::decode_l3d(b).ok())
-                    .map(|m| upload_model(gpu, pipes, &m))
+                let b = id.pack.blobs.get(usize::from(id.index))?;
+                if b.starts_with(&assets3d::L3D2_MAGIC) {
+                    let view = assets3d::L3dView::parse(b).ok()?;
+                    super::upload::upload_l3d2_model(gpu, pipes, &view)
+                } else {
+                    ModelAsset3d::decode_l3d(b)
+                        .ok()
+                        .map(|m| upload_model(gpu, pipes, &m))
+                }
             })
             .as_ref()
     }
