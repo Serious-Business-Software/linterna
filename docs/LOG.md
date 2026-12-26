@@ -15979,3 +15979,14 @@ First failing test: `crates/game/tests/one_bit_look.rs` (does not compile on the
 Results: all 674 tests of `game` pass.
 
 Gate flags: none.
+
+### [PD-9] A black and white picture
+Plan: a new crate, `render_mono`, without the standard library: the bytes of a one-bit picture, greys and alpha as fixed patterns or a threshold, and runs of pixels written 32 at a time. So far it draws the background only.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/frame_and_tone.rs` (the crate does not exist on the parent).
+
+Results: its 4 tests pass; it also checks with `--no-default-features`.
+
+Gate flags: `--allow-new-member render_mono`, `--allow-protected-edits crates/render_mono/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
