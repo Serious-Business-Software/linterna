@@ -15447,3 +15447,14 @@ Gate flags: `--allow-new-member phone_speed`.
 
 ### [PS-6] The phone speed plan
 `docs/superpowers/plans/2026-12-25-phone-speed.md`: four levels of 3D detail and what each costs, when heat and power saving lower and raise them, what the game and the player control, 120 Hz with 60 ticks, and why phones draw at 60 unless a game asks for more. Reviewed twice by a fresh reviewer. Documentation only.
+
+### [PS-7] Four levels of 3D detail
+Plan: `game::render::Detail` (`Full`, `High`, `Medium`, `Low`) and `Composer::set_detail`. A lower level draws 3D at 85%, 70% or 50% of the pixels a side and enlarges it smoothly before any 2D, with a 1024 or 512 shadow map, and without glow from `Medium` down. The numbers are in `crates/render/src/d3/detail.rs`. `Full`, the default, draws as before, and so does a game with its own `Resolution::Fixed`, except for its shadow map and glow. `Play::quality(Reduced)` now reaches the 3D shadow map; before, only a render plan's own quality did.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_detail_levels.rs` (`Detail` does not exist on the parent).
+
+Results: the 8 new tests and the other 35 3D tests of `render` pass, with no reference picture changed. The two that draw a game with its own size fail when the glow or the level's shadow map size is ignored; both were tried.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_detail_levels.rs`, for the test's `#![cfg(feature = "d3")]`.

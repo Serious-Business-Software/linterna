@@ -1,6 +1,7 @@
 //! 3D wgpu rendering state, pipelines, and frame draw recording.
 
 pub mod aov;
+pub mod detail;
 pub mod models;
 pub mod pipelines;
 pub mod skin;
@@ -13,7 +14,6 @@ pub use skin::*;
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
 use game::d3::{AlphaMode3d, BillboardMode, DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d};
-use game::render::Quality;
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
 use render_core::game_frame::GameFrame;
 use render_core::palette::srgb_to_linear;
@@ -172,30 +172,43 @@ impl Renderer3d {
         target: &wgpu::TextureView,
         size: [u32; 2],
         frame: &GameFrame,
+        reduced: bool,
     ) {
-        let s_res = if frame.plan.quality_override() == Some(Quality::Reduced) {
-            1024
-        } else {
-            2048
+        let cost = detail::detail_cost(self.detail);
+        let s_res = match reduced {
+            true => cost.shadow_map.min(1024),
+            false => cost.shadow_map,
         };
-        let frames = build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, size);
+        let small = cost.size(size, frame.plan.resolution_mode());
+        let frames = build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, small);
         self.last_tonemap_passes = 0;
         if frames.is_empty() {
             return;
         }
         for (i, f3d) in frames.iter().enumerate() {
-            self.render_one(gpu, size, frame.curr_3d, f3d, s_res, i == 0);
+            self.render_one(gpu, small, frame.curr_3d, f3d, s_res, i == 0);
         }
         self.ensure_tonemap_views(gpu, &frames);
+        if small != size {
+            self.ensure_small(gpu, small);
+        }
+        let enlarge = self.enlarge.as_ref().filter(|_| small != size);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
-            let mut pass = crate::light::begin(&mut enc, target, LoadOp::Load, "d3_tonemap");
+            let to = enlarge.map_or(target, |e| &e.small.view);
+            let mut pass = crate::light::begin(&mut enc, to, LoadOp::Load, "d3_tonemap");
             pass.set_pipeline(&self.tonemap_pipe);
             for (f3d, (_, group)) in frames.iter().zip(&self.tonemap_views) {
                 pass.set_bind_group(0, group, &[]);
                 set_vp(&mut pass, f3d.viewport_px);
                 pass.draw(0..3, 0..1);
             }
+        }
+        if let Some(enlarge) = enlarge {
+            let from = frames.iter().map(|f3d| f3d.viewport_px);
+            let parts = from.zip(detail::places(frame, small, size));
+            let mut pass = crate::light::begin(&mut enc, target, LoadOp::Load, "d3_enlarge");
+            enlarge.draw(gpu, &mut pass, parts);
         }
         gpu.queue.submit([enc.finish()]);
         self.last_tonemap_passes += 1;

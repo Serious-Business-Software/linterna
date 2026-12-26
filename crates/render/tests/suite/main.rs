@@ -70,6 +70,8 @@ mod custom_post_passes_read_their_parameters_and_textures;
 mod d3_alpha_blend;
 #[path = "../d3_billboard_25d.rs"]
 mod d3_billboard_25d;
+#[path = "../d3_detail_levels.rs"]
+mod d3_detail_levels;
 #[path = "../d3_glb_pbr_capture.rs"]
 mod d3_glb_pbr_capture;
 #[path = "../d3_glow_and_smoothing.rs"]

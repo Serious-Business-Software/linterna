@@ -23,7 +23,7 @@ use crate::present::Camera;
 use crate::scope::Made;
 use crate::shader::{ShaderError, ShaderSet, ShaderState};
 use crate::video::{VideoDraw, VideoSlots, video_slots};
-use game::render::{Filter, Quality, ShaderSource, TargetContent, TargetId};
+use game::render::{Detail, Filter, Quality, ShaderSource, TargetContent, TargetId};
 use game::{DrawList, Fx, Screen, ScreenSetup, WorldPos};
 pub use render_core::game_frame::{FrameReport, GameFrame};
 use wgpu::util::DeviceExt;
@@ -81,6 +81,10 @@ pub fn effect_format(caps: &DeviceCaps) -> wgpu::TextureFormat {
 pub struct Composer {
     format: wgpu::TextureFormat,
     quality: Quality,
+    /// The override it was made with.
+    #[cfg(feature = "d3")]
+    asked: Option<Quality>,
+    detail: Detail,
     caps: DeviceCaps,
     /// Draws legacy frames straight to the output, and everything else when the output is `OFFSCREEN_FORMAT`.
     renderer: SpriteRenderer,
@@ -127,6 +131,8 @@ impl Composer {
         quality: Option<Quality>,
     ) -> Composer {
         let caps = device_caps(gpu);
+        #[cfg(feature = "d3")]
+        let asked = quality;
         let quality = quality.unwrap_or_else(|| default_quality(&caps, std::env::consts::OS));
         let device = &gpu.device;
         let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -165,6 +171,9 @@ impl Composer {
         let mut composer = Composer {
             format: output_format,
             quality,
+            #[cfg(feature = "d3")]
+            asked,
+            detail: Detail::Full,
             caps,
             renderer: SpriteRenderer::new(gpu, output_format),
             #[cfg(feature = "d3")]
@@ -316,6 +325,19 @@ impl Composer {
         self.caps
     }
 
+    /// How much of the 3D picture to draw from the next frame on. `Full` until this is called.
+    pub fn set_detail(&mut self, detail: Detail) {
+        self.detail = detail;
+        #[cfg(feature = "d3")]
+        {
+            self.d3.detail = detail;
+        }
+    }
+
+    pub fn detail(&self) -> Detail {
+        self.detail
+    }
+
     /// The quality tier chosen when the composer was made.
     pub fn quality(&self) -> Quality {
         self.quality
@@ -417,8 +439,10 @@ impl Composer {
         fill_timed(gpu, &scene.view, clear, first);
         #[cfg(feature = "d3")]
         if frame.has_3d() {
+            let asked = frame.plan.quality_override().or(self.asked);
+            let reduced = asked == Some(Quality::Reduced);
             self.d3
-                .render_game_frame(gpu, &scene.view, scene_size, frame);
+                .render_game_frame(gpu, &scene.view, scene_size, frame, reduced);
         }
         let mut current = scene.clone();
         let out_size = [i64::from(size[0]), i64::from(size[1]), 0, 0];

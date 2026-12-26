@@ -1,0 +1,146 @@
+//! What each level of detail draws, and the pass that enlarges a 3D picture drawn with fewer pixels.
+
+use super::{Renderer3d, set_vp};
+use crate::gpu::Gpu;
+use crate::pool::{Slot, slot_as};
+use game::render::{Detail, Resolution};
+use render_core::game_frame::GameFrame;
+use wgpu::util::{BufferInitDescriptor, DeviceExt};
+
+/// What a level of detail draws. The numbers to change after measuring a phone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DetailCost {
+    /// The share of the pixels along a side, in percent.
+    pub pixels: u32,
+    /// The pixels along a side of the shadow map.
+    pub shadow_map: u32,
+    pub glow: bool,
+}
+
+pub fn detail_cost(detail: Detail) -> DetailCost {
+    let (pixels, shadow_map, glow) = match detail {
+        Detail::Full => (100, 2048, true),
+        Detail::High => (85, 1024, true),
+        Detail::Medium => (70, 1024, false),
+        Detail::Low => (50, 512, false),
+    };
+    DetailCost {
+        pixels,
+        shadow_map,
+        glow,
+    }
+}
+
+impl DetailCost {
+    /// The size to draw 3D at in a picture of `size`. A game that chose its own fixed size keeps it.
+    pub fn size(&self, size: [u32; 2], resolution: Resolution) -> [u32; 2] {
+        match resolution {
+            Resolution::Native => size.map(|side| (side * self.pixels).div_ceil(100).max(1)),
+            Resolution::Fixed { .. } => size,
+        }
+    }
+}
+
+/// The smaller picture and the pipeline that draws it over the scene.
+pub(super) struct Enlarge {
+    pub(super) small: Slot,
+    pipeline: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+}
+
+impl Enlarge {
+    fn new(gpu: &Gpu, size: [u32; 2], format: wgpu::TextureFormat) -> Enlarge {
+        let device = &gpu.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("d3_enlarge"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("enlarge.wgsl").into()),
+        });
+        let targets = [Some(format.into())];
+        Enlarge {
+            small: slot_as(gpu, size, format),
+            pipeline: device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("d3_enlarge"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &targets,
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            }),
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+        }
+    }
+
+    /// Draws each camera's part of the small picture over its part of the scene: `(from, to)` in pixels.
+    pub(super) fn draw(
+        &self,
+        gpu: &Gpu,
+        pass: &mut wgpu::RenderPass<'_>,
+        cameras: impl Iterator<Item = ([u32; 4], [u32; 4])>,
+    ) {
+        pass.set_pipeline(&self.pipeline);
+        for (from, to) in cameras {
+            let numbers = [from, to].map(|part| part.map(|n| n as f32));
+            let places = gpu.device.create_buffer_init(&BufferInitDescriptor {
+                label: Some("d3_enlarge"),
+                contents: bytemuck::bytes_of(&numbers),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("d3_enlarge"),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&self.small.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: places.as_entire_binding(),
+                    },
+                ],
+            });
+            pass.set_bind_group(0, &group, &[]);
+            set_vp(pass, to);
+            pass.draw(0..3, 0..1);
+        }
+    }
+}
+
+/// Where each 3D camera of `frame` draws in a picture of `size`, for those `build_frames_3d` draws at `small`.
+pub(super) fn places(frame: &GameFrame, small: [u32; 2], size: [u32; 2]) -> Vec<[u32; 4]> {
+    let cameras = frame.curr_3d.cameras().iter().map(|c| c.viewport);
+    let drawn = cameras.filter(|v| v.pixels(small).is_some());
+    drawn.filter_map(|v| v.pixels(size)).collect()
+}
+
+impl Renderer3d {
+    /// Makes the smaller picture ready.
+    pub(super) fn ensure_small(&mut self, gpu: &Gpu, size: [u32; 2]) {
+        match self.enlarge.as_mut() {
+            Some(e) if e.small.size == size => {}
+            Some(e) => e.small = slot_as(gpu, size, self.color_format),
+            None => self.enlarge = Some(Enlarge::new(gpu, size, self.color_format)),
+        }
+    }
+}
