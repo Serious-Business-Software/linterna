@@ -72,6 +72,6 @@ Both consoles format a score. For a time, submit milliseconds and choose a forma
 
 - The rules (what waits, for whom, and what is sent again) have tests against the pretend platform.
 - Game Center: the generated framework was built by Xcode 27.1 for the simulator, and the messages between the engine and Apple's framework ran on a Mac with nobody signed in. Nobody has signed in, sent a score or opened Apple's screens, on a simulator or a device.
-- Play Games: the engine's side was compiled for Android. **The Kotlin has not been compiled or run**, and nothing was sent to Google.
+- Play Games: a debug and a shrunk release Android app were built with it, but **its Kotlin was changed a little afterwards and that version has not been compiled**. It has not run on a device or an emulator, and nothing was sent to Google. Google's library adds no permission to the app.
 - Android has no friends screen: `Screen::Friends` answers `Unavailable` there, and `List::FriendList` works on both.
 - Times are all-time only: daily and weekly lists are queued, and so are Game Center challenges.

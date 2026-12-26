@@ -630,7 +630,7 @@ For the "one build command" work (the platform builders contract, PB), whose rul
 |---|---|---|
 | iOS | An embedded `LinternaServices.framework` target with the generated Swift file; `Products.storekit` in the scheme's Run options; the In-App Purchase capability on the app ID; the privacy manifest (open PR #3) must be able to declare collected data once a server receives purchases or player ids, since it now declares none | The Sign in with Apple entitlement; Keychain use for the token |
 | Mac App Store | A real app target with the game's own bundle id, signing, the App Sandbox and the outgoing network entitlement; the same framework and `.storekit` file. StoreKit serves only the Mac App Store copy, so a direct download uses the web store | The same entitlement |
-| Android | `com.android.billingclient:billing:9.2.1`, which adds the billing permission by itself; the generated `LinternaStore.kt`; hooks in `MainActivity`, whose keep rule already covers native methods. The `INTERNET` permission is not needed for Play purchases, only for `store_http` | `androidx.credentials` and Google's `googleid`; a web client id |
+| Android | `com.android.billingclient:billing:9.2.1`, which adds the billing, internet and network state permissions by itself; the generated `LinternaStore.kt`; hooks in `MainActivity`, whose keep rule already covers native methods. The generator adds no permission of its own for Play purchases | `androidx.credentials` and Google's `googleid`; a web client id |
 | Web | The provider's script allowed by the page's security policy; the server address as a build setting; HTTPS; a return address for payment methods that leave the page | Apple's and Google's sign-in scripts, and the page's address registered with each |
 | All | `[package.metadata.linterna]` keys: `services = ["store", "accounts"]`, `server_url`, `google_client_id`. One version number for the game, as that work plans. `PRODUCTS` is compiled in, so every platform offers the same list | One server address |
 
@@ -725,6 +725,7 @@ Each step is one gated commit of at most 300 source lines, and any that grows pa
 | GS-21 | `cargo xtask social` | none |
 | GS-22 | `cargo xtask store` lists Play Console too | none |
 | GS-23 | The guide, the owner's setup list and the known gaps | docs only |
+| GS-24 | What compiling the Kotlin showed | docs only |
 | **D: accounts and the web** | | |
 | HS-18 | `game::account`; then `accounts` with `TestAccounts`; then the panel (three steps) | `--allow-new-member accounts`, protected edit to the `linterna` manifest |
 | HS-19 | The protocol documents, player deletion, an adapter over today's players and link codes | none |

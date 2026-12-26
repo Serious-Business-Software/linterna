@@ -71,7 +71,7 @@ The engine draws less 3D detail and fewer frames when Android says the phone is 
 
 ## Purchases and leaderboards
 
-With `services = ["store", "social"]` in its manifest a game sells through Google Play and has Google Play Games, which also needs the `play_games` table; the project of a game that asks for neither has no trace of them. The Kotlin for both has not been compiled, and nothing was bought or sent. See [Selling things](site/build/selling-things.md), [Leaderboards and friends](site/build/leaderboards-and-friends.md) and [Set up the stores](site/platforms/store-setup.md). `android_native::services` carries JSON messages between `MainActivity` and the engine's `store` and `social` services.
+With `services = ["store", "social"]` in its manifest a game sells through Google Play and has Google Play Games, which also needs the `play_games` table; the project of a game that asks for neither has no trace of them. Both were built once, in debug and in shrunk release apps, but the Kotlin for Play Games was changed a little afterwards and that version has not been compiled. The engine's tests only read the Kotlin's text, neither has run on a device or an emulator, and nothing was bought or sent. See [Selling things](site/build/selling-things.md), [Leaderboards and friends](site/build/leaderboards-and-friends.md) and [Set up the stores](site/platforms/store-setup.md). `android_native::services` carries JSON messages between `MainActivity` and the engine's `store` and `social` services.
 
 ## Architecture
 

@@ -5,7 +5,7 @@ description: "Sell unlocks, consumables and subscriptions from a game, with rest
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page covers purchases and host services, new in v0.10.0. The App Store (iPhone, iPad and Mac) arrived in v0.11.0 and is **tested only against Xcode's test store in the iOS simulator:** not on a device, in the Apple sandbox or in a launched Mac app. Google Play is newer still: its rules are tested on the engine's side, but **its Kotlin has not been compiled and no purchase has been made**. Web payments are not written.
+This page covers purchases and host services, new in v0.10.0. The App Store (iPhone, iPad and Mac) arrived in v0.11.0 and is **tested only against Xcode's test store in the iOS simulator:** not on a device, in the Apple sandbox or in a launched Mac app. Google Play is newer still: its rules are tested on the engine's side, and a debug and a shrunk release app build with it, but **it has not run on a device or an emulator and no purchase has been made**. Web payments are not written.
 
 A game lists what it sells, keeps a `Purchases` in its state, and hands `Play` a store. The engine does the rest: it asks the store, delivers each purchase once even when the game stops halfway, remembers what is owned while offline, and takes back what was refunded. `crates/samples/src/garden.rs` is a whole game with a shop (`cargo run -p samples --bin garden`).
 
@@ -62,7 +62,7 @@ services = ["store"]
 
 `cargo xtask ios <game> --xcode` then adds the framework, which holds the only Swift in the app, and `cargo xtask release` does the same for the Mac App Store (a direct download cannot use the App Store). `cargo xtask store <game>` writes `Products.storekit` from `Game::products` and lists what is left to enter in App Store Connect. Write the project again after that, and pressing Run in Xcode buys from the file: no App Store Connect set-up, no network and no money. Sandbox and TestFlight purchases need the products in App Store Connect. A project generated before a change to the framework must be written again.
 
-To sell through Google Play, the same `services = ["store"]` is enough: `cargo xtask android <game>` adds Google's billing library, a Kotlin file and its hooks to the Android project, and the library adds the billing permission. A game that sells nothing gets none of them. `cargo xtask store <game>` also prints what to enter in Play Console. Three things differ from the App Store:
+To sell through Google Play, the same `services = ["store"]` is enough: `cargo xtask android <game>` adds Google's billing library, a Kotlin file and its hooks to the Android project, and the library adds the permissions for billing, internet and network state. A game that sells nothing gets none of them. `cargo xtask store <game>` also prints what to enter in Play Console. Three things differ from the App Store:
 
 - A purchase can wait for a cash payment for days. Nothing is given until it is paid, and it is delivered at the next start if the game was closed.
 - Changing to another subscription of the same group happens at once, and what is left of the old one becomes time on the new one. A subscription whose payment failed is not owned, and buying it again opens Google's page to put the payment right.

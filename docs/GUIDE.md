@@ -762,7 +762,7 @@ Both consoles format a score. For a time, submit milliseconds and choose a forma
 
 - The rules (what waits, for whom, and what is sent again) have tests against the pretend platform.
 - Game Center: the generated framework was built by Xcode 27.1 for the simulator, and the messages between the engine and Apple's framework ran on a Mac with nobody signed in. Nobody has signed in, sent a score or opened Apple's screens, on a simulator or a device.
-- Play Games: the engine's side was compiled for Android. **The Kotlin has not been compiled or run**, and nothing was sent to Google.
+- Play Games: a debug and a shrunk release Android app were built with it, but **its Kotlin was changed a little afterwards and that version has not been compiled**. It has not run on a device or an emulator, and nothing was sent to Google. Google's library adds no permission to the app.
 - Android has no friends screen: `Screen::Friends` answers `Unavailable` there, and `List::FriendList` works on both.
 - Times are all-time only: daily and weekly lists are queued, and so are Game Center challenges.
 
@@ -1066,7 +1066,7 @@ services = ["store"]
 
 `cargo xtask ios <game> --xcode` then adds the framework, which holds the only Swift in the app, and `cargo xtask release` does the same for the Mac App Store (a direct download cannot use the App Store). `cargo xtask store <game>` writes `Products.storekit` from `Game::products` and lists what is left to enter in App Store Connect. Write the project again after that, and pressing Run in Xcode buys from the file: no App Store Connect set-up, no network and no money. Sandbox and TestFlight purchases need the products in App Store Connect. A project generated before a change to the framework must be written again.
 
-To sell through Google Play, the same `services = ["store"]` is enough: `cargo xtask android <game>` adds Google's billing library, a Kotlin file and its hooks to the Android project, and the library adds the billing permission. A game that sells nothing gets none of them. `cargo xtask store <game>` also prints what to enter in Play Console. Three things differ from the App Store:
+To sell through Google Play, the same `services = ["store"]` is enough: `cargo xtask android <game>` adds Google's billing library, a Kotlin file and its hooks to the Android project, and the library adds the permissions for billing, internet and network state. A game that sells nothing gets none of them. `cargo xtask store <game>` also prints what to enter in Play Console. Three things differ from the App Store:
 
 - A purchase can wait for a cash payment for days. Nothing is given until it is paid, and it is delivered at the next start if the game was closed.
 - Changing to another subscription of the same group happens at once, and what is left of the old one becomes time on the new one. A subscription whose payment failed is not owned, and buying it again opens Google's page to put the payment right.
@@ -1914,8 +1914,8 @@ Linterna's `Game` trait stays single and deterministic for 2.5D and 3D games. Ke
 
 - Content packs and mods work in sessions, replays, saves, `Shell`, the replay queries, tests and `linterna pack` (`build` and `inspect`), but the hosts do not load them yet: the window, the web player, the phone apps and the `linterna mcp` agent server have no pack folder, picker or `packs` argument. Online play does not carry content yet, so a host should not offer it for a session with packs until the room handshake includes the manifest.
 - A `TouchMode::Pointer` game ignores extra fingers while the first is down (iOS and web alike), `TouchMode::PointerAndPinch` uses two for zooming only, and `TouchMode::Fingers` gives a game up to five, which has been tried on one iPhone 17 Pro. A contact in a screen edge band is not treated differently.
-- Selling: the App Store is tested only against Xcode's test store in the iOS simulator (not on a device, in the Apple sandbox or in a launched Mac app). Google Play is written, but its Kotlin has not been compiled and no purchase was made. Web payments are not written.
-- Game Center and Google Play Games are written, but nobody has signed in with either, and the Kotlin for Play Games has not been compiled.
+- Selling: the App Store is tested only against Xcode's test store in the iOS simulator (not on a device, in the Apple sandbox or in a launched Mac app). Google Play is written and builds, but it has not run on a device and no purchase was made. Web payments are not written.
+- Game Center and Google Play Games are written, but nobody has signed in with either, and Play Games has not run on a device; its Kotlin was compiled once and changed since.
 - Saves have no screenshot thumbnails. Cloud saves do not run in the web player yet, and the HTTP backend keeps its token in the save store rather than the system keychain.
 - Images and sounds are embedded at build time. In a debug build, `linterna::play(config).asset_dir("crates/mygame")` reloads them while the game runs: after `cargo xtask assets <game>` the window draws the new atlas pages (as long as no image changed size; that needs a rebuild), and saving a sound file named in the audio config replaces the sound from its next play. Configs and shaders reload too.
 - Video: a paused clip's captions stay drawn over the `Shell` pause menu, and only the desktop has been watched and heard. The web player decodes on its one thread, so long or large clips can stall a frame; Windows is untested for video and has no packaging step for clips.
