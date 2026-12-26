@@ -1,5 +1,5 @@
-//! What a web release adds to the site for wherever it is hosted: RFC 1952 `.gz` sidecars and a PKZIP archive with
-//! `index.html` at its root.
+//! What a web release adds to the site for wherever it is hosted: RFC 1952 `.gz` sidecars, a PKZIP archive with
+//! `index.html` at its root, and the hooks of a games site.
 #![forbid(unsafe_code)]
 
 use anyhow::{Context, Result, bail, ensure};
@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 const FLAG_UTF8: u16 = 0x0800;
 const DOS_TIME: u16 = 0x0000;
 const DOS_DATE: u16 = 0x0021; // 1980-01-01 00:00:00
+/// Tells a games site when the game has loaded and when play starts and stops.
+const PORTAL: &str = include_str!("../assets/portal.js");
+const PORTAL_MARK: &str = "<meta name=\"linterna-portal\"";
 const COMPRESSIBLE_EXTS: &[&str] = &["wasm", "js", "html", "css", "json", "svg"];
 
 /// Validated `[package.metadata.linterna]` web packaging options.
@@ -23,7 +26,9 @@ pub struct PackageOptions {
 fn parse_portal(raw: &str) -> Result<&'static str> {
     match raw {
         "itch" => Ok("itch"),
-        other => bail!("web_portal must be \"itch\", not {other:?}"),
+        "poki" => Ok("poki"),
+        "crazygames" => Ok("crazygames"),
+        other => bail!("web_portal must be \"itch\", \"poki\" or \"crazygames\", not {other:?}"),
     }
 }
 
@@ -48,7 +53,7 @@ pub fn parse_options(game: &GameInfo) -> Result<PackageOptions> {
     })
 }
 
-/// Adds the optional `.gz` sidecars to `site`, and writes the optional `.zip` of it beside it.
+/// Adds the portal's hooks and the optional `.gz` sidecars to `site`, and writes the optional `.zip` of it beside it.
 pub fn package_site(
     game: &GameInfo,
     release: &Release,
@@ -56,6 +61,9 @@ pub fn package_site(
     out: &Path,
 ) -> Result<Vec<Artifact>> {
     let opts = parse_options(game)?;
+    if let Some(portal) = opts.portal {
+        apply_portal(site, portal)?;
+    }
     if opts.precompress {
         precompress_site(site)?;
     }
@@ -70,6 +78,33 @@ pub fn package_site(
         artifacts.push(Artifact::new(filename, "zip", Signing::NotNeeded));
     }
     Ok(artifacts)
+}
+
+/// Puts what `portal` needs into the head of the site's `index.html`, once: the script that reports to Poki or
+/// CrazyGames. itch.io needs nothing.
+pub fn apply_portal(site: &Path, portal: &str) -> Result<()> {
+    let portal = parse_portal(portal)?;
+    if portal == "itch" {
+        return Ok(());
+    }
+    let index = site.join("index.html");
+    let html =
+        fs::read_to_string(&index).with_context(|| format!("reading {}", index.display()))?;
+    if html.contains(PORTAL_MARK) {
+        return Ok(());
+    }
+    let script = PORTAL.replace("{SITE}", portal);
+    let hooks = format!("{PORTAL_MARK} content=\"{portal}\">\n<script>\n{script}</script>\n");
+    // Before the page's own module, which runs once the page is read.
+    let lower = html.to_ascii_lowercase();
+    // A page may leave its head out, but the doctype still comes first.
+    let doctype = lower
+        .find("<!doctype")
+        .and_then(|at| lower[at..].find('>').map(|end| at + end + 1));
+    let head = lower.find("</head>").or(doctype).unwrap_or(0);
+    let (before, after) = html.split_at(head);
+    fs::write(&index, format!("{before}{hooks}{after}"))
+        .with_context(|| format!("writing {}", index.display()))
 }
 
 /// Writes deterministic RFC 1952 `.gz` sidecars beside compressible assets in `site/` when smaller.

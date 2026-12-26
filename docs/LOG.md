@@ -16560,3 +16560,14 @@ First failing test: `crates/web/tests/web_playing.rs` and `crates/game/tests/in_
 Results: all tests of `game` and `web` passed; clippy is clean on both. `web` builds for wasm32, where clippy has one complaint, about a `return` that was there before.
 
 Gate flags: none.
+
+### [PP-B3] Poki and CrazyGames hear the game
+Plan: `web_portal` takes `"poki"` and `"crazygames"`: one small script in the head of the page loads the site's own script, starts it, and passes on the events of PP-B2. Poki hears `gameLoadingFinished`, `gameplayStart` and `gameplayStop`; CrazyGames `loadingStart`, `loadingStop`, `gameplayStart` and `gameplayStop`, by their documentation of today. A hidden page is a stop for Poki; CrazyGames sees that itself and asks not to be told. The site's script loads beside the game and never holds it up, so a blocked, missing or failing one changes nothing. What pull request 18 had for Discord is left out, since it did nothing: an activity needs the handshake of Discord's own SDK, with an application id. So are its calls for happy moments, which nothing made. Advertisements are not connected.
+
+Hypothesis: none.
+
+First failing test: `crates/build_web/tests/web_portals.rs` (does not compile on the parent: no `apply_portal`).
+
+Results: all tests of `build_web` passed, with Node.js running the script against pretend sites; without Node.js those three tests print that they were skipped and check nothing. Clippy is clean. Not tested: the real scripts of Poki and CrazyGames, which need an account and a listed game.
+
+Gate flags: none.
