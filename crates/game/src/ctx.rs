@@ -85,7 +85,8 @@ impl TickCtx {
         &self.mod_logs
     }
 
-    /// Leaves out every request to a host service (an event whose kind starts with `ask.`) from here on.
+    /// Leaves out everything that leaves the game for good from here on: requests to host services (an event whose
+    /// kind starts with `ask.`), and achievements and scores.
     pub(crate) fn drop_asks(&mut self) {
         self.drops_asks = true;
     }
@@ -205,7 +206,8 @@ impl TickCtx {
     }
 
     pub fn emit(&mut self, kind: &'static str, id: u32, value: i32) {
-        if !self.drops_asks || !kind.starts_with(crate::signal::ASK) {
+        let leaves = || kind.starts_with(crate::signal::ASK) || crate::progress::is_report(kind);
+        if !self.drops_asks || !leaves() {
             self.output.events.push(Event { kind, id, value });
         }
     }

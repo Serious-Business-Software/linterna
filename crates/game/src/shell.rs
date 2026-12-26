@@ -450,7 +450,8 @@ impl<G: Game> Game for Shell<G> {
             ShellPhase::Replaying if back => state.set_phase(ShellPhase::Ended),
             ShellPhase::Replaying => {
                 if let Some(recorded) = state.run_inputs.get(state.replay_index) {
-                    // Or watching a run in which the player bought something would open the store (HS rule 10).
+                    // Or watching a run in which the player bought something would open the store (HS rule 10), and its
+                    // score would be entered a second time (rule 38).
                     ctx.drop_asks();
                     ctx.at_seed_tick(state.run_seed, state.inner_tick, |ctx| {
                         G::tick(&mut state.inner, &recorded, ctx)

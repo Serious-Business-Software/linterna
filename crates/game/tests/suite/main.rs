@@ -220,6 +220,8 @@ mod shell_settings;
 mod shell_signals;
 #[path = "../shell_title.rs"]
 mod shell_title;
+#[path = "../shell_watched_runs_report_nothing.rs"]
+mod shell_watched_runs_report_nothing;
 #[path = "../signal_book.rs"]
 mod signal_book;
 #[path = "../signals.rs"]

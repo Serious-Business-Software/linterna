@@ -15642,3 +15642,14 @@ First failing test: `crates/services/tests/reports.rs` (it does not compile on t
 Results: `cargo test -p services -p store` passed, with 1 new test. Clippy is clean on `services`, `store` and `apple_services`.
 
 Gate flags: none.
+
+### [GS-3] Watching a run again reports nothing
+Plan: `Shell` leaves out achievements and scores, as it does requests to services, while a run is watched again. Until now watching a run entered its score in the device's record a second time, and a leaderboard would have got it again too.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/shell_watched_runs_report_nothing.rs` (an assertion on the parent: watching the run reports four things again).
+
+Results: `cargo test -p game` passed, with 1 new test.
+
+Gate flags: none.

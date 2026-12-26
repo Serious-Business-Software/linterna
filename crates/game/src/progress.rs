@@ -15,6 +15,11 @@ pub const ADD_PROGRESS: &str = "achievement_add";
 /// score.
 pub const SCORE: &str = "high_score";
 
+/// Whether an event of this kind reports an achievement or a score.
+pub(crate) fn is_report(kind: &str) -> bool {
+    [UNLOCK, PROGRESS, ADD_PROGRESS, SCORE].contains(&kind)
+}
+
 /// One achievement in a game's fixed list. Its `id` is what the save keeps, so it must never change once shipped;
 /// the list may be reordered or grown freely.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
