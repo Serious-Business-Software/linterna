@@ -15957,3 +15957,14 @@ First failing test: `crates/game/tests/crank_input.rs` and `crates/netplay/tests
 Results: all 673 tests of `game` and 147 of `netplay` pass, with the coordinator contract tests of `runtime`.
 
 Gate flags: `--allow-protected-edits crates/netplay/tests/control.rs --allow-protected-edits crates/netplay/tests/desync_report.rs --allow-protected-edits crates/netplay/tests/rn10c_fuzz.rs --allow-protected-edits crates/netplay/tests/rn10c_hardening.rs --allow-protected-edits crates/netplay/tests/wire.rs --allow-protected-edits crates/netplay/tests/wire_confirmed.rs --allow-protected-edits crates/netplay/tests/wire_runs.rs --allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs` (each gains only `crank: None` in `Inputs` it lists in full).
+
+### [PD-7] The wheel and two keys stand in for a crank
+Plan: in a desktop window, a game with `Game::CRANK` gets a pretend crank: 15 degrees for a step of the wheel, finer on a trackpad, and half a turn a second while `[` or `]` is held. All the turning since the last tick goes to the next one and the part too small to record waits, so its speed does not depend on the frame rate. Nothing turns while the console is open, a rewind is scrubbed or the window has no focus. A replay being watched, a phone and a page in a browser have none.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/input_crank_keys.rs` (does not compile on the parent: no `CrankKeys`).
+
+Results: the four new tests pass and clippy is clean on `runtime`. The window was not opened, so the wiring in the game loop (a few lines) is checked by the compiler only.
+
+Gate flags: none.
