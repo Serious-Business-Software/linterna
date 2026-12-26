@@ -19,6 +19,7 @@ pub mod models3d_cook;
 pub mod models3d_forsyth;
 pub mod models3d_opt;
 pub mod models3d_pack;
+pub mod models3d_qem;
 pub mod models3d_qtangent;
 pub mod models3d_sim_opt;
 pub mod models3d_tex;
