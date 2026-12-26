@@ -1722,19 +1722,7 @@ impl<G: Game> GameRunner<G> {
 impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         // Both at the start and on coming back: a player who only looks or tilts must not lose the screen.
-        #[cfg(target_os = "ios")]
-        if ios_native::scene::keep_awake(G::KEEP_AWAKE) != Some(G::KEEP_AWAKE) {
-            eprintln!("the screen may turn itself off");
-        }
-        #[cfg(target_os = "android")]
-        if G::KEEP_AWAKE {
-            use winit::platform::android::ActiveEventLoopExtAndroid;
-            use winit::platform::android::activity::WindowManagerFlags;
-            el.android_app().set_window_flags(
-                WindowManagerFlags::KEEP_SCREEN_ON,
-                WindowManagerFlags::empty(),
-            );
-        }
+        self.keep_awake();
         self.limits.came_back();
         if self.gfx.is_some() {
             self.suspended = false;

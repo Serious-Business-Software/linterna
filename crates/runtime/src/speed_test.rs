@@ -220,6 +220,11 @@ impl SpeedLog {
         }
     }
 
+    /// Whether a section is running. Nobody touches the phone meanwhile, so its screen has to be kept on.
+    pub fn measuring(&self) -> bool {
+        self.running.is_some()
+    }
+
     pub fn report(&self) -> SpeedReport {
         SpeedReport {
             device: self.device.clone(),

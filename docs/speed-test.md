@@ -55,7 +55,7 @@ LINTERNA_SPEED_TEST=target/speed.json cargo run --release -p phone_speed        
 cargo xtask ios phone_speed --xcode --out target/phone-speed-xcode              # an Xcode project, for an iPhone
 ```
 
-Run the optimized build on a phone: a debug build measures the compiler. Start with the phone cool, off its charger, and with Low Power Mode off, unless that is what you are measuring. Read the report back from an iPhone with:
+Run the optimized build on a phone: a debug build measures the compiler. The screen stays on until the last section ends, whatever the phone's Auto-Lock setting. Start with the phone cool, off its charger, and with Low Power Mode off, unless that is what you are measuring. Read the report back from an iPhone with:
 
 ```sh
 xcrun devicectl device copy from --device <name or id> --domain-type appDataContainer --domain-identifier dev.seriousbusiness.PhoneSpeed --source "Library/Application Support/phone_speed/speed.json" --destination speed.json

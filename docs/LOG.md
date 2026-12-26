@@ -15546,3 +15546,14 @@ First failing test: `a_link_that_goes_quiet_costs_two_frames_at_most` in `crates
 Results: `cargo test -p runtime --test pacer` passed 6 tests. Not run on the phone again. The run at 120 frames a second was interrupted when the phone locked, so it is not counted.
 
 Gate flags: `--allow-protected-edits crates/runtime/tests/pacer.rs`.
+
+### [PS-16] A phone stays awake for its speed test
+Plan: nobody touches the phone during a speed test, so Auto-Lock ended a run on the owner's iPhone in the middle. The window keeps the screen on while a section runs: `idleTimerDisabled` on iOS, `FLAG_KEEP_SCREEN_ON` on Android. The phone's own setting is not changed and counts again after the last section. A game with `Game::KEEP_AWAKE` stays on after it, and coming back to the screen in the middle of a test keeps the test's.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_awake.rs` (`SpeedLog::measuring` does not exist on the parent).
+
+Results: `cargo test -p runtime --test speed_test_awake --test speed_test_report --test speed_test_headless` passed 5 tests; `linterna` with `d3` passes clippy for both phones. Not run on a phone.
+
+Gate flags: none.

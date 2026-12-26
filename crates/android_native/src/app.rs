@@ -9,7 +9,7 @@ use jni::errors::LogErrorAndDefault;
 use jni::objects::{Global, JObject, JString};
 use jni::sys::{jfloat, jint, jlong};
 use jni::{Env, EnvUnowned, JavaVM, NativeMethod, jni_str};
-use winit::platform::android::activity::AndroidApp;
+use winit::platform::android::activity::{AndroidApp, WindowManagerFlags};
 
 const ANDROID_LOG_INFO: c_int = 4;
 const ANDROID_LOG_ERROR: c_int = 6;
@@ -20,6 +20,8 @@ unsafe extern "C" {
 }
 
 static APP: Mutex<Option<AndroidApp>> = Mutex::new(None);
+/// The same app, for its window's flags.
+static WINDOW_APP: Mutex<Option<AndroidApp>> = Mutex::new(None);
 static INTERNAL_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static JAVA_VM: OnceLock<JavaVM> = OnceLock::new();
 /// The hosting Activity, replaced each time `android_main` starts (an Activity can be recreated in one process).
@@ -158,7 +160,24 @@ pub fn start<E: std::fmt::Display>(app: AndroidApp, run: impl FnOnce() -> Result
 
 /// Removes and returns the `AndroidApp` stored by [`start`] so `winit`'s `EventLoopBuilder` can take ownership.
 pub fn take_android_app() -> Option<AndroidApp> {
-    APP.lock().ok().and_then(|mut guard| guard.take())
+    let app = APP.lock().ok()?.take()?;
+    if let Ok(mut kept) = WINDOW_APP.lock() {
+        *kept = Some(app.clone());
+    }
+    Some(app)
+}
+
+/// Keeps the screen on while the app's window shows, without a touch and without a permission.
+pub fn keep_awake(on: bool) {
+    let Ok(kept) = WINDOW_APP.lock() else { return };
+    let (flag, none) = (
+        WindowManagerFlags::KEEP_SCREEN_ON,
+        WindowManagerFlags::empty(),
+    );
+    let (add, remove) = if on { (flag, none) } else { (none, flag) };
+    if let Some(app) = kept.as_ref() {
+        app.set_window_flags(add, remove);
+    }
 }
 
 /// Returns Android's app-private internal files directory (`Context.getFilesDir()`), if available.

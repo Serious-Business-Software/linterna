@@ -15,6 +15,8 @@ pub(super) struct Speed {
     /// Time since the last frame that reached the screen.
     interval_ns: u64,
     gpu_ns: Vec<u64>,
+    /// Whether the phone's screen is kept on.
+    awake: bool,
 }
 
 impl Speed {
@@ -23,6 +25,7 @@ impl Speed {
             log: SpeedLog::new(test),
             interval_ns: 0,
             gpu_ns: Vec::new(),
+            awake: false,
         }
     }
 
@@ -39,9 +42,17 @@ impl<G: Game> GameRunner<G> {
         let Some(speed) = self.speed.as_mut() else {
             return;
         };
-        if !speed.log.events(self.live.session().events()) {
+        let ended = speed.log.events(self.live.session().events());
+        let awake = speed.log.measuring();
+        if std::mem::replace(&mut speed.awake, awake) != awake {
+            self.keep_awake();
+        }
+        if !ended {
             return;
         }
+        let Some(speed) = self.speed.as_ref() else {
+            return;
+        };
         let message = match speed.log.write() {
             Ok(line) => format!("speed test {line}"),
             Err(e) => format!("speed test not written: {e:#}"),
@@ -49,6 +60,20 @@ impl<G: Game> GameRunner<G> {
         println!("{message}");
         #[cfg(target_os = "android")]
         android_native::app::log_info(&message);
+    }
+
+    /// Keeps a phone's screen on for a game that wants it ([`Game::KEEP_AWAKE`]) and while a section is measured, and
+    /// else lets it lock.
+    pub(super) fn keep_awake(&self) {
+        let on = G::KEEP_AWAKE || self.speed.as_ref().is_some_and(|speed| speed.awake);
+        #[cfg(target_os = "ios")]
+        if ios_native::scene::keep_awake(on) != Some(on) {
+            eprintln!("the screen may turn itself off");
+        }
+        #[cfg(target_os = "android")]
+        android_native::app::keep_awake(on);
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let _ = on;
     }
 
     /// Counts the frame that began at `began`, `elapsed_ns` after the one before it.
