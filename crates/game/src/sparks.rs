@@ -1,5 +1,6 @@
 //! Short-lived hit effects of a game's own type, kept in a bounded list that saves and hashes with the state.
 
+use crate::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use crate::{HashState, StateHasher};
@@ -51,7 +52,7 @@ impl<T: Spark, const CAP: usize> HitSparks<T, CAP> {
     }
 
     /// The items, oldest first.
-    pub fn iter(&self) -> std::slice::Iter<'_, T> {
+    pub fn iter(&self) -> core::slice::Iter<'_, T> {
         self.items.iter()
     }
 
@@ -75,7 +76,7 @@ impl<T: Spark + HashState, const CAP: usize> HitSparks<T, CAP> {
 
 impl<'a, T: Spark, const CAP: usize> IntoIterator for &'a HitSparks<T, CAP> {
     type Item = &'a T;
-    type IntoIter = std::slice::Iter<'a, T>;
+    type IntoIter = core::slice::Iter<'a, T>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()

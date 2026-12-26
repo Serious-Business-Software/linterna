@@ -124,5 +124,5 @@ impl HashState for Touches {
 }
 
 fn between(from: [i16; 2], to: [i16; 2]) -> [i16; 2] {
-    std::array::from_fn(|axis| to[axis].saturating_sub(from[axis]))
+    core::array::from_fn(|axis| to[axis].saturating_sub(from[axis]))
 }

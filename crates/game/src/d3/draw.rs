@@ -1,7 +1,8 @@
 use crate::d3::camera::Camera3d;
 use crate::draw::{Color, Rgba, SpriteId};
+use crate::prelude::*;
+use core::hash::{Hash, Hasher};
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec2Fx, Vec3Fx, WorldPos3};
-use std::hash::{Hash, Hasher};
 #[derive(Debug)]
 pub struct ModelPack {
     pub blobs: &'static [&'static [u8]],
@@ -13,18 +14,18 @@ pub struct Mesh3dId {
 }
 impl PartialEq for Mesh3dId {
     fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self.pack, other.pack) && self.index == other.index
+        core::ptr::eq(self.pack, other.pack) && self.index == other.index
     }
 }
 impl Eq for Mesh3dId {}
 impl Hash for Mesh3dId {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        std::ptr::hash(self.pack, state);
+        core::ptr::hash(self.pack, state);
         self.index.hash(state);
     }
 }
-impl std::fmt::Debug for Mesh3dId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for Mesh3dId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "Mesh3dId({})", self.index)
     }
 }

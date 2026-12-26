@@ -2,8 +2,8 @@
 
 use crate::signal::SignalBook;
 use crate::{Signal, StateHasher};
+use alloc::collections::VecDeque;
 use serde::Serialize;
-use std::collections::VecDeque;
 
 /// How much news waits through a pause; the oldest goes first.
 const NEWS: usize = 8;
@@ -52,8 +52,8 @@ impl Mail {
 
     /// The game runs again: if it missed state it hears all of it, and then the news.
     pub(super) fn resume(&mut self) {
-        if std::mem::take(&mut self.missed) {
-            let waiting = std::mem::take(&mut self.waiting);
+        if core::mem::take(&mut self.missed) {
+            let waiting = core::mem::take(&mut self.waiting);
             let news = waiting.into_iter().filter(|s| !s.kind.is_state());
             self.waiting = self.book.retell().chain(news).collect();
         }

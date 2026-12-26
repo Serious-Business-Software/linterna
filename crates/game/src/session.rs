@@ -2,6 +2,7 @@
 
 use crate::ctx::TickEvents;
 use crate::launch::LaunchContext;
+use crate::prelude::*;
 use crate::probe::ProbeLog;
 use crate::profile::ScopeRecorder;
 use crate::replay::{

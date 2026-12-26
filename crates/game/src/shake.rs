@@ -61,7 +61,7 @@ impl ScreenShake {
     /// Call once per simulation tick: samples this tick's offset from the trauma, then decays the trauma.
     pub fn tick(&mut self, tick: u64) {
         let amplitude = self.trauma.mul(self.trauma).mul(self.shake_amplitude);
-        self.shake_offset = std::array::from_fn(|axis| {
+        self.shake_offset = core::array::from_fn(|axis| {
             let bits = rand(
                 self.shake_seed,
                 tick as u32,

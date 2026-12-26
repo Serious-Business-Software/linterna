@@ -3,6 +3,7 @@
 
 use crate::Game;
 use crate::launch::LaunchContext;
+use crate::prelude::*;
 use crate::session::{Session, SessionError};
 use content::{ContentLibrary, ContentManifest, ContentSet, Limits, Mismatch};
 use serde::de::DeserializeOwned;
@@ -10,9 +11,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod slots;
+#[cfg(feature = "std")]
+pub use slots::SharedStore;
 pub use slots::{
-    CONFLICT_PREFIX, ConflictCopy, Listed, MemoryStore, SaveStore, Saves, SharedStore,
-    conflict_name, parse_conflict_name, valid_slot,
+    CONFLICT_PREFIX, ConflictCopy, Listed, MemoryStore, SaveStore, Saves, conflict_name,
+    parse_conflict_name, valid_slot,
 };
 
 /// The `format` every save document carries.

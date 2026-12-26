@@ -1,5 +1,6 @@
 //! The per-tick context and the ordered state hasher.
 
+use crate::prelude::*;
 use crate::probe::ProbeLog;
 use crate::profile::{ScopeRecorder, ScopeRecorderInner, run_attached, run_scope};
 use crate::{EventPosition, EventPosition3d, EventPositions, EventPositions3d};
@@ -114,8 +115,8 @@ impl TickCtx {
             inner,
         };
         run(&mut guard.inner);
-        let mut output = std::mem::take(&mut guard.inner.output);
-        let mut logs = std::mem::take(&mut guard.inner.mod_logs);
+        let mut output = core::mem::take(&mut guard.inner.output);
+        let mut logs = core::mem::take(&mut guard.inner.mod_logs);
         drop(guard);
         self.mod_logs.append(&mut logs);
         if self.output.events.is_empty() {
@@ -185,7 +186,7 @@ impl TickCtx {
         log: &mut ProbeLog,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        self.probes = Some(std::mem::take(log));
+        self.probes = Some(core::mem::take(log));
         let r = f(self);
         *log = self.probes.take().unwrap_or_default();
         r

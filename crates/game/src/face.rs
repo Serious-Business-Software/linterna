@@ -145,7 +145,7 @@ impl Blinks {
             }
             return None;
         }
-        let Blinks { ticks, shut } = std::mem::take(self);
+        let Blinks { ticks, shut } = core::mem::take(self);
         // Eyes rarely shut on the very same tick, so a wink is one eye shut for over twice as long as the other.
         let [left, right] = shut.map(u32::from);
         let eyes = match () {

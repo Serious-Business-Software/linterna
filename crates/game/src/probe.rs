@@ -5,6 +5,7 @@
 //! [`TickCtx::probe`]: crate::TickCtx::probe
 //! [`Session::step_probed`]: crate::session::Session::step_probed
 
+use crate::prelude::*;
 use serde_json::Value;
 
 /// So a game can build probe values without depending on `serde_json` itself.
@@ -87,7 +88,7 @@ impl ProbeLog {
     /// What each filter saw since the last call, in the order they were added, leaving them empty for the next step.
     pub fn take(&mut self) -> Vec<ProbeMatches> {
         (self.filters.iter_mut())
-            .map(|f| std::mem::take(&mut f.seen))
+            .map(|f| core::mem::take(&mut f.seen))
             .collect()
     }
 

@@ -3,6 +3,7 @@
 //! A tick here is a state index, as [`Session::tick_index`] counts: tick N is the state after N ticks.
 
 use crate::Game;
+use crate::prelude::*;
 use crate::query::{Condition, QueryError};
 use crate::replay::GameReplay;
 use crate::session::{Session, SessionError};
@@ -114,6 +115,7 @@ impl BugBundle {
     /// The report file in a report folder: `bundle.json`, or `replay.json` for a report written before bundles. A
     /// folder whose report was written without a bundle ([`NO_BUNDLE_FILE`] says why) is refused with that reason,
     /// since its replay does not reach the state it reports.
+    #[cfg(feature = "std")]
     pub fn file_in(folder: &std::path::Path) -> Result<std::path::PathBuf, SessionError> {
         let bundle = folder.join(BUNDLE_FILE);
         if bundle.exists() {
@@ -435,7 +437,7 @@ fn kind(value: &Value) -> &'static str {
 /// found to be a plain file. A folder inside an agent's root must not make it echo a file from elsewhere, so the
 /// marker is quoted only when the file opened is the one checked (no swap to a link in between) and has no other
 /// hard link. Elsewhere than Unix, where that cannot be checked, it is never quoted.
-#[cfg(unix)]
+#[cfg(all(feature = "std", unix))]
 fn marker_reason(path: &std::path::Path, meta: &std::fs::Metadata) -> Option<String> {
     use std::io::Read;
     use std::os::unix::fs::MetadataExt;
@@ -451,7 +453,7 @@ fn marker_reason(path: &std::path::Path, meta: &std::fs::Metadata) -> Option<Str
     Some(head.lines().next().unwrap_or_default().trim().to_string())
 }
 
-#[cfg(not(unix))]
+#[cfg(all(feature = "std", not(unix)))]
 fn marker_reason(_path: &std::path::Path, _meta: &std::fs::Metadata) -> Option<String> {
     None
 }

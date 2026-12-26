@@ -1,6 +1,7 @@
 //! Tick-indexed playback for clips of atlas sprites.
 
 use crate::SpriteId;
+use crate::prelude::*;
 
 /// How a clip advances after its last frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

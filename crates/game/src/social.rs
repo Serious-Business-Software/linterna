@@ -5,6 +5,7 @@
 //! screens, and lists of scores and friends. Other people's names and scores are text for the screen only
 //! ([`row_name`] and its siblings), so a tick, a save or a replay never holds them.
 
+use crate::prelude::*;
 use crate::widget::TextRef;
 use crate::{Inputs, SignalKind, StateHasher, TickCtx};
 use serde::{Deserialize, Serialize};

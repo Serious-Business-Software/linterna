@@ -6,8 +6,9 @@
 //! from the first font. There is no system font lookup: the chain holds only fonts the game embeds, the engine's
 //! [`DEFAULT_FONT`] included when the game lists it.
 
+use crate::prelude::*;
+use content::once::Once;
 use fixed::Fx;
-use std::sync::OnceLock;
 
 mod layout;
 pub use layout::{Align, Line, PlacedGlyph, TextLayout, layout, measure};
@@ -181,8 +182,8 @@ impl<'a> From<&'a FontSize> for FontChain<'a> {
     }
 }
 
-impl std::fmt::Debug for FontChain<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for FontChain<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let fallbacks: Vec<bool> = self.fallbacks.iter().map(Option::is_some).collect();
         write!(
             f,
@@ -275,7 +276,7 @@ impl Font {
             return None;
         }
         self.sizes()
-            .min_by_key(|&s| (s.abs_diff(px), std::cmp::Reverse(s)))
+            .min_by_key(|&s| (s.abs_diff(px), core::cmp::Reverse(s)))
     }
 }
 
@@ -288,7 +289,7 @@ pub fn default_font() -> Font {
 pub struct FontAsset {
     pub json: &'static str,
     pub atlas: &'static [u8],
-    parsed: OnceLock<Font>,
+    parsed: Once<Font>,
 }
 
 impl FontAsset {
@@ -296,7 +297,7 @@ impl FontAsset {
         FontAsset {
             json,
             atlas,
-            parsed: OnceLock::new(),
+            parsed: Once::new(),
         }
     }
 
@@ -354,7 +355,7 @@ impl FontId {
 
     /// Every asset in the chain, the first font first.
     pub fn assets(self) -> impl Iterator<Item = &'static FontAsset> {
-        std::iter::once(self.first).chain(self.fallbacks.iter().copied())
+        core::iter::once(self.first).chain(self.fallbacks.iter().copied())
     }
 
     /// The first font, parsed. Panics if the asset's metrics do not parse, which the packer and its tests rule out.
@@ -429,7 +430,7 @@ impl Default for FontId {
 
 impl PartialEq for FontId {
     fn eq(&self, other: &FontId) -> bool {
-        let same = |a: &FontAsset, b: &FontAsset| std::ptr::eq(a, b);
+        let same = |a: &FontAsset, b: &FontAsset| core::ptr::eq(a, b);
         same(self.first, other.first)
             && self.fallbacks.len() == other.fallbacks.len()
             && self
@@ -442,8 +443,8 @@ impl PartialEq for FontId {
 
 impl Eq for FontId {}
 
-impl std::fmt::Debug for FontId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for FontId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let names: Vec<String> = self
             .assets()
             .map(|a| format!("{:?}", a.font().name))

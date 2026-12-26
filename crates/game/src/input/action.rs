@@ -1,8 +1,8 @@
 //! The recorded UI action: one semantic action per tick, naming a widget by its stable id.
 
+use alloc::borrow::Cow;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::borrow::Cow;
 
 /// A widget's stable name. `of` is FNV-1a 32 over the key's UTF-8 bytes, then the index's four little-endian
 /// bytes, with offset basis 0x811C9DC5 and prime 0x01000193. Same value on every platform; usable in consts.
@@ -68,7 +68,7 @@ impl UiText {
     /// Greedy chunks of at most 23 bytes, split only between characters; `""` gives one empty chunk.
     pub fn chunks(s: &str) -> impl Iterator<Item = UiText> + '_ {
         let mut rest = Some(s);
-        std::iter::from_fn(move || {
+        core::iter::from_fn(move || {
             let left = rest?;
             let mut end = left.len().min(Self::CAPACITY);
             while !left.is_char_boundary(end) {
@@ -81,12 +81,12 @@ impl UiText {
     }
 
     pub fn as_str(&self) -> &str {
-        std::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("")
+        core::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or("")
     }
 }
 
-impl std::fmt::Debug for UiText {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for UiText {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "UiText({:?})", self.as_str())
     }
 }

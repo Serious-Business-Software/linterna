@@ -7,6 +7,7 @@
 
 mod book;
 
+use crate::prelude::*;
 pub use book::SignalBook;
 
 use crate::{StateHasher, TickCtx};

@@ -100,6 +100,8 @@ mod net_inputs;
 mod netplay_declaration;
 #[path = "../nineslice.rs"]
 mod nineslice;
+#[path = "../no_std.rs"]
+mod no_std;
 #[path = "../parallax.rs"]
 mod parallax;
 #[path = "../parallax_cover.rs"]

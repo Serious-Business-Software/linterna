@@ -1,13 +1,14 @@
 //! Replay-based saves for the whole shell, including its menu transitions.
 
 use super::Shell;
+use crate::prelude::*;
 use crate::session::{Session, SessionError};
 use crate::{ConfigError, Game, Inputs, StateHasher};
+use alloc::sync::Arc;
 use content::{ContentLibrary, ContentManifest, ContentSet, Limits, Mismatch};
 use fixed::StateHash;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::Arc;
 
 /// Enough to replay a shell from its title screen and verify the saved state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,7 +51,7 @@ impl InputLog {
     pub(super) fn push(&mut self, inputs: Inputs) {
         self.pending.push(inputs);
         if self.pending.len() == CHUNK_TICKS {
-            self.chunks.push(std::mem::take(&mut self.pending).into());
+            self.chunks.push(core::mem::take(&mut self.pending).into());
         }
     }
 

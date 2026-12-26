@@ -1,6 +1,6 @@
 use crate::{Inputs, SignalKind, StateHasher, TickCtx};
+use alloc::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// The request [`Purchases::buy`] makes: `id` is the product.
 pub const BUY: &str = "ask.store.buy";

@@ -1,6 +1,8 @@
 //! Base64url without padding (RFC 4648 section 5), strict: decoding refuses padding, other alphabets and a final
 //! group whose unused bits are not zero, so every byte string has exactly one text form.
 
+use crate::prelude::*;
+
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 pub fn encode(bytes: &[u8]) -> String {
