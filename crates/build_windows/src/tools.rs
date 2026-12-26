@@ -158,7 +158,7 @@ fn dir_has_tool(dir: &Path, name: &str) -> bool {
     dir.join(name).is_file() || dir.join(format!("{name}.exe")).is_file()
 }
 
-fn has_program(program: &Path) -> bool {
+pub(crate) fn has_program(program: &Path) -> bool {
     if program.components().count() > 1 {
         return program.is_file();
     }

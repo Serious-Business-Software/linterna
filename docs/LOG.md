@@ -16648,3 +16648,14 @@ First failing test: `crates/build_windows/tests/signing_properties.rs` (does not
 Results: all tests of `build_windows` passed; clippy is clean.
 
 Gate flags: none.
+
+### [PP-W3] Windows programs are signed, and the password stays private
+Plan: with `windows_sign`, a signed release signs the program with `signtool` on Windows and `osslsigncode` elsewhere. Pull request 18 put the password on the command line of both, where every program on the machine can read it. Now `osslsigncode` gets it in a file only this user can read (`-readpass`), made after the program is built and removed when signing ends, also when it fails. `signtool` can take a password only on its command line, so there a `.pfx` with a password is refused with the way out: import it into the certificate store and give its thumbprint. What a signer prints is told with the password taken out. A missing signer, certificate or variable is a need before anything is built.
+
+Hypothesis: none.
+
+First failing test: `crates/build_windows/tests/signer.rs` (does not compile on the parent: no `with_signer`).
+
+Results: all tests of `build_windows` passed, with pretend signers that note how they are called, the file's mode and that it is gone; clippy is clean. Not tested: the real `osslsigncode` and `signtool`, a certificate and a time server. A build stopped by force (such as Ctrl-C) while it signs can leave the password file in the temporary folder.
+
+Gate flags: none.

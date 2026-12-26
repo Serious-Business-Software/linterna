@@ -4,6 +4,7 @@
 
 pub mod archive;
 pub mod resources;
+mod signer;
 pub mod signing;
 pub mod tools;
 pub use tools::Tools;
@@ -12,6 +13,8 @@ use crate::archive::{ZipEntry, write_zip};
 use crate::resources::{ResourceSpec, write_res};
 use anyhow::{Context, Result, bail, ensure};
 use builders::{Artifact, Builder, GameInfo, Need, Release, Signing};
+use signer::Signer;
+use signing::SigningConfig;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -25,12 +28,34 @@ const TARGETS: [(&str, &str); 2] = [
 #[derive(Clone, Debug, Default)]
 pub struct Windows {
     tools: Tools,
+    signer: Option<PathBuf>,
 }
 
 impl Windows {
     /// Returns a Windows builder configured with explicit [`Tools`].
     pub fn with_tools(tools: Tools) -> Windows {
-        Windows { tools }
+        Windows {
+            tools,
+            signer: None,
+        }
+    }
+
+    /// The same builder with this `signtool` (on Windows) or `osslsigncode` (elsewhere).
+    pub fn with_signer(mut self, program: impl Into<PathBuf>) -> Windows {
+        self.signer = Some(program.into());
+        self
+    }
+
+    fn signer_name(&self) -> &'static str {
+        match self.tools.host_os {
+            "windows" => "signtool",
+            _ => "osslsigncode",
+        }
+    }
+
+    fn signer(&self) -> PathBuf {
+        let program = self.signer.clone();
+        program.unwrap_or_else(|| self.signer_name().into())
     }
 }
 
@@ -41,6 +66,7 @@ struct Config {
     icon: Option<PathBuf>,
     company: String,
     description: String,
+    sign: bool,
 }
 
 fn parse_config(game: &GameInfo) -> Result<Config> {
@@ -67,6 +93,10 @@ fn parse_config(game: &GameInfo) -> Result<Config> {
     let description = str_opt("windows_description")?
         .unwrap_or(&game.display_name)
         .into();
+    let sign = match game.setting("windows_sign") {
+        None => false,
+        Some(v) => v.as_bool().context("windows_sign must be true or false")?,
+    };
     Ok(Config {
         targets,
         console,
@@ -74,6 +104,7 @@ fn parse_config(game: &GameInfo) -> Result<Config> {
         icon,
         company,
         description,
+        sign,
     })
 }
 
@@ -132,9 +163,15 @@ impl Builder for Windows {
         "windows"
     }
 
-    fn needs(&self, game: &GameInfo, _: &Release) -> Vec<Need> {
+    fn needs(&self, game: &GameInfo, release: &Release) -> Vec<Need> {
         match parse_config(game) {
-            Ok(cfg) => self.tools.needs(game, &cfg.targets),
+            Ok(cfg) => {
+                let mut needs = self.tools.needs(game, &cfg.targets);
+                if cfg.sign && release.signed {
+                    needs.extend(signer::needs(game, self));
+                }
+                needs
+            }
             Err(e) => vec![Need::new(
                 e.to_string(),
                 "Correct it in the game's manifest.",
@@ -143,12 +180,20 @@ impl Builder for Windows {
     }
 
     fn prepare(&self, game: &GameInfo, _: &Release) -> Result<()> {
-        parse_config(game).map(|_| ())
+        if parse_config(game)?.sign {
+            signing::prepare(game)?;
+        }
+        Ok(())
     }
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
         let (cfg, videos) = (parse_config(game)?, load_videos(game)?);
         let (ver, bld, name) = (&release.version, release.build, game.name());
+        let (mode, sign) = match (cfg.sign, release.signed) {
+            (false, _) => (Signing::NotNeeded, None),
+            (true, false) => (Signing::Unsigned, None),
+            (true, true) => (Signing::Signed, Some(SigningConfig::load(game, self)?)),
+        };
         let res_spec = ResourceSpec {
             package: &game.package,
             product_name: &game.display_name,
@@ -171,11 +216,20 @@ impl Builder for Windows {
             } else {
                 &abs
             };
-            let exe =
+            let mut exe =
                 self.tools
                     .build_exe(game, target, (cfg.console, cfg.static_crt), Some(link))?;
-            let exe_bytes = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
             let stem = format!("{name}-{ver}-{bld}-windows-{arch}");
+            // Made after the build, so that a password is not in a file for longer than it takes to sign.
+            let signer = sign.as_ref().map(|s| Signer::new(self, s)).transpose()?;
+            if let Some(signer) = &signer {
+                let signed = game.root.join("target/linterna-windows-sign");
+                fs::create_dir_all(&signed)?;
+                let signed = signed.join(format!("{stem}.exe"));
+                signer.sign(&exe, &signed)?;
+                exe = signed;
+            }
+            let exe_bytes = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
             let meta = serde_json::json!({"version": ver, "build": bld, "target": target});
             let mk = |p, bytes| ZipEntry {
                 path: format!("{stem}/{p}"),
@@ -190,7 +244,7 @@ impl Builder for Windows {
             }
             let filename = format!("{stem}.zip");
             write_zip(&out.join(&filename), &entries)?;
-            artifacts.push(Artifact::new(filename, "zip", Signing::NotNeeded));
+            artifacts.push(Artifact::new(filename, "zip", mode));
         }
         Ok(artifacts)
     }
