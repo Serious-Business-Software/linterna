@@ -4,6 +4,7 @@
 
 pub mod archive;
 pub mod resources;
+pub mod signing;
 pub mod tools;
 pub use tools::Tools;
 
@@ -24,22 +25,41 @@ const TARGETS: [(&str, &str); 2] = [
 #[derive(Clone, Debug, Default)]
 pub struct Windows {
     tools: Tools,
+    signer: Option<PathBuf>,
+    makensis: Option<PathBuf>,
 }
 
 impl Windows {
     /// Returns a Windows builder configured with explicit [`Tools`].
     pub fn with_tools(tools: Tools) -> Windows {
-        Windows { tools }
+        Windows {
+            tools,
+            signer: None,
+            makensis: None,
+        }
+    }
+    /// Overrides the Authenticode signer binary (`signtool` / `osslsigncode`).
+    pub fn with_signer(mut self, p: impl Into<PathBuf>) -> Windows {
+        self.signer = Some(p.into());
+        self
+    }
+    /// Overrides the NSIS `makensis` binary.
+    pub fn with_makensis(mut self, p: impl Into<PathBuf>) -> Windows {
+        self.makensis = Some(p.into());
+        self
     }
 }
 
-struct Config {
+pub(crate) struct Config {
     targets: Vec<(&'static str, &'static str)>,
     console: bool,
     static_crt: bool,
     icon: Option<PathBuf>,
     company: String,
     description: String,
+    sign: bool,
+    installer: &'static str,
+    steam_app_id: Option<u32>,
 }
 
 fn parse_config(game: &GameInfo) -> Result<Config> {
@@ -66,6 +86,26 @@ fn parse_config(game: &GameInfo) -> Result<Config> {
     let description = str_opt("windows_description")?
         .unwrap_or(&game.display_name)
         .into();
+    let sign = match game.setting("windows_sign") {
+        None => false,
+        Some(v) => v.as_bool().context("windows_sign must be a boolean")?,
+    };
+    let installer = match str_opt("windows_installer")? {
+        None | Some("zip") => "zip",
+        Some("nsis") => "nsis",
+        Some("both") => "both",
+        Some(_) => bail!("windows_installer must be \"zip\", \"nsis\", or \"both\""),
+    };
+    let steam_app_id = match game.setting("steam_app_id") {
+        None => None,
+        Some(v) => {
+            let n = v
+                .as_u64()
+                .and_then(|x| u32::try_from(x).ok())
+                .filter(|&x| x > 0);
+            Some(n.context("steam_app_id must be a positive integer")?)
+        }
+    };
     Ok(Config {
         targets,
         console,
@@ -73,6 +113,9 @@ fn parse_config(game: &GameInfo) -> Result<Config> {
         icon,
         company,
         description,
+        sign,
+        installer,
+        steam_app_id,
     })
 }
 
@@ -131,9 +174,13 @@ impl Builder for Windows {
         "windows"
     }
 
-    fn needs(&self, game: &GameInfo, _: &Release) -> Vec<Need> {
+    fn needs(&self, game: &GameInfo, release: &Release) -> Vec<Need> {
         match parse_config(game) {
-            Ok(cfg) => self.tools.needs(game, &cfg.targets),
+            Ok(cfg) => {
+                let mut needs = self.tools.needs(game, &cfg.targets);
+                needs.extend(signing::needs(game, self, &cfg, release.signed));
+                needs
+            }
             Err(e) => vec![Need::new(
                 e.to_string(),
                 "Correct it in the game's manifest.",
@@ -142,12 +189,21 @@ impl Builder for Windows {
     }
 
     fn prepare(&self, game: &GameInfo, _: &Release) -> Result<()> {
-        parse_config(game).map(|_| ())
+        if parse_config(game)?.sign {
+            signing::prepare(game)?;
+        }
+        Ok(())
     }
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
         let (cfg, videos) = (parse_config(game)?, load_videos(game)?);
         let (ver, bld, name) = (&release.version, release.build, game.name());
+        let mode = [Signing::NotNeeded, Signing::Unsigned, Signing::Signed]
+            [usize::from(cfg.sign) + usize::from(cfg.sign && release.signed)];
+        let props = signing::project_dir(game).join("signing.properties");
+        let sign_cfg = (mode == Signing::Signed)
+            .then(|| signing::parse_signing_properties(&props))
+            .transpose()?;
         let res_spec = ResourceSpec {
             package: &game.package,
             product_name: &game.display_name,
@@ -158,7 +214,7 @@ impl Builder for Windows {
             icon_path: cfg.icon.as_deref(),
         };
         let mut artifacts = Vec::with_capacity(cfg.targets.len());
-        for (target, arch) in cfg.targets {
+        for &(target, arch) in &cfg.targets {
             let rel = PathBuf::from(format!(
                 "target/linterna-windows-res/{}-{target}.res",
                 game.package
@@ -170,11 +226,19 @@ impl Builder for Windows {
             } else {
                 &abs
             };
-            let exe =
+            let mut exe =
                 self.tools
                     .build_exe(game, target, (cfg.console, cfg.static_crt), Some(link))?;
-            let exe_bytes = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
             let stem = format!("{name}-{ver}-{bld}-windows-{arch}");
+            if let Some(sc) = &sign_cfg {
+                let s = game
+                    .root
+                    .join("target/linterna-windows-sign")
+                    .join(format!("{stem}.exe"));
+                signing::sign_file(self, sc, &exe, &s)?;
+                exe = s;
+            }
+            let exe_bytes = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
             let meta = serde_json::json!({"version": ver, "build": bld, "target": target});
             let mk = |p, bytes| ZipEntry {
                 path: format!("{stem}/{p}"),
@@ -184,12 +248,22 @@ impl Builder for Windows {
                 mk(format!("{}.exe", game.package), exe_bytes),
                 mk("version.json".into(), format!("{meta}\n").into_bytes()),
             ];
+            if let Some(id) = cfg.steam_app_id {
+                entries.push(mk("steam_appid.txt".into(), format!("{id}\n").into_bytes()));
+            }
             for (rel, bytes) in &videos {
                 entries.push(mk(format!("videos/{rel}"), bytes.clone()));
             }
-            let filename = format!("{stem}.zip");
-            write_zip(&out.join(&filename), &entries)?;
-            artifacts.push(Artifact::new(filename, "zip", Signing::NotNeeded));
+            if cfg.installer != "nsis" {
+                let filename = format!("{stem}.zip");
+                write_zip(&out.join(&filename), &entries)?;
+                artifacts.push(Artifact::new(filename, "zip", mode));
+            }
+            if cfg.installer != "zip" {
+                let ctx = (game, self, &cfg, [ver.as_str(), &stem]);
+                let setup = signing::build_nsis(ctx, (&entries, sign_cfg.as_ref(), out))?;
+                artifacts.push(Artifact::new(setup, "exe", mode));
+            }
         }
         Ok(artifacts)
     }
