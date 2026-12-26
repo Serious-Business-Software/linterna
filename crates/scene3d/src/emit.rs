@@ -4,7 +4,8 @@ use crate::format::{
     ColliderKindDoc, LightKindDoc, MaterialDoc, NodeMeta, NodePayload, PrimitiveKind,
 };
 use crate::{BoundModel3d, Node3dId, Scene3d, Transform3d};
-use assets3d::extract::ColliderTag3d;
+use assets3d::L3dSimBundle;
+use assets3d::extract::{ColliderTag3d, ModelSimData};
 use assets3d::model::ModelAsset3d;
 use fixed::{Aabb3, Affine3, Angle, Fx, Vec3Fx, WorldPos3};
 use game::d3::{
@@ -62,23 +63,28 @@ fn eff_scale(base: Vec3Fx, size: Option<[crate::format::DecimalFx; 3]>) -> Vec3F
     }
 }
 
-fn match_model<'a>(id: &str, models: &'a [ModelAsset3d]) -> Option<&'a ModelAsset3d> {
+fn match_sim<'a, T>(
+    id: &str,
+    items: &'a [T],
+    sim_of: impl Fn(&T) -> &ModelSimData,
+) -> Option<&'a T> {
     if let Ok(idx) = id.parse::<usize>()
-        && let Some(m) = models.get(idx)
+        && let Some(item) = items.get(idx)
     {
-        return Some(m);
+        return Some(item);
     }
-    models
+    items
         .iter()
-        .find(|m| {
-            m.sim.equipment_sets.iter().any(|e| e.id == id)
-                || m.sim.sockets.iter().any(|s| s.name == id)
-                || m.sim
+        .find(|item| {
+            let sim = sim_of(item);
+            sim.equipment_sets.iter().any(|e| e.id == id)
+                || sim.sockets.iter().any(|s| s.name == id)
+                || sim
                     .colliders
                     .iter()
                     .any(|c| c.name == id || c.name.starts_with(id))
         })
-        .or_else(|| (models.len() == 1).then(|| &models[0]))
+        .or_else(|| (items.len() == 1).then(|| &items[0]))
 }
 
 impl Scene3d {
@@ -98,8 +104,19 @@ impl Scene3d {
     /// extracted `.glb` colliders for [`Self::describe_spatial`].
     pub fn bind_models(&mut self, models: &[ModelAsset3d]) {
         for (id, node_name, mid) in self.model_nodes() {
-            if let Some(m) = match_model(&mid, models) {
-                self.bind_node_model(id, &node_name, m);
+            if let Some(m) = match_sim(&mid, models, |m| &m.sim) {
+                self.bind_node_sim(id, &node_name, &m.sim);
+            }
+        }
+    }
+
+    /// Binds packed `L3dSimBundle` simulation data onto `NodePayload::Model` nodes,
+    /// spawning child `Socket3d` landmarks, populating `EquipmentSet3d` masks, and registering
+    /// extracted `.glb` colliders for [`Self::describe_spatial`].
+    pub fn bind_sim(&mut self, bundles: &[L3dSimBundle]) {
+        for (id, node_name, mid) in self.model_nodes() {
+            if let Some(b) = match_sim(&mid, bundles, |b| &b.sim) {
+                self.bind_node_sim(id, &node_name, &b.sim);
             }
         }
     }
@@ -108,19 +125,19 @@ impl Scene3d {
     pub fn bind_named_models(&mut self, models: &[(&str, &ModelAsset3d)]) {
         for (id, node_name, mid) in self.model_nodes() {
             if let Some((_, m)) = models.iter().find(|(name, _)| *name == mid) {
-                self.bind_node_model(id, &node_name, m);
+                self.bind_node_sim(id, &node_name, &m.sim);
             }
         }
     }
 
-    fn bind_node_model(&mut self, id: Node3dId, node_name: &str, model: &ModelAsset3d) {
+    fn bind_node_sim(&mut self, id: Node3dId, node_name: &str, sim: &ModelSimData) {
         let mut mask = 1u64;
-        for es in &model.sim.equipment_sets {
+        for es in &sim.equipment_sets {
             if es.group < 64 {
                 mask |= 1u64 << es.group;
             }
         }
-        for sock in &model.sim.sockets {
+        for sock in &sim.sockets {
             let clean: String = sock
                 .name
                 .chars()
@@ -151,10 +168,10 @@ impl Scene3d {
         self.set_bound_model(
             id,
             BoundModel3d {
-                equipment_sets: model.sim.equipment_sets.clone(),
-                submesh_groups: model.sim.submesh_groups.clone(),
+                equipment_sets: sim.equipment_sets.clone(),
+                submesh_groups: sim.submesh_groups.clone(),
                 equipment_mask: mask,
-                colliders: model.sim.colliders.clone(),
+                colliders: sim.colliders.clone(),
             },
         );
     }
