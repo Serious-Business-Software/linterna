@@ -170,7 +170,7 @@ fn decode_l3d2_sim(bytes: &[u8]) -> Result<L3dSimBundle, Asset3dError> {
     let count = usize::from(d.u8()?);
     ensure(count > 0 && count <= MAX_L3D2_CHUNKS, "chunk count")?;
     let (res, total) = (d.u16()?, d.u32()?);
-    let (_, _, sim_sha256) = (d.arr::<32>()?, d.arr::<32>()?, d.arr::<32>()?);
+    let (sim_fp, _, sim_sha256) = (d.arr::<32>()?, d.arr::<32>()?, d.arr::<32>()?);
     ensure(res == 0 && d.arr::<16>()? == [0u8; 16], "reserved")?;
     ensure(total as usize == bytes.len(), "length")?;
     let dir_end = L3D2_HEADER_LEN + count * L3D2_DIR_ENTRY_LEN;
@@ -202,7 +202,9 @@ fn decode_l3d2_sim(bytes: &[u8]) -> Result<L3dSimBundle, Asset3dError> {
         Sha256::digest(sim_raw).as_slice() == sim_sha256.as_slice(),
         "checksum",
     )?;
-    decode_sim0(sim_raw)
+    let bundle = decode_sim0(sim_raw)?;
+    ensure(bundle.sim_fingerprint == sim_fp, "sim fingerprint")?;
+    Ok(bundle)
 }
 
 impl L3dSimBundle {

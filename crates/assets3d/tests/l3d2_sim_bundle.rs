@@ -452,6 +452,31 @@ fn l3d2_sim_decode_rejects_wrong_order_compressed_sim0_or_missing_chunks() {
 }
 
 #[test]
+fn l3d2_sim_decode_rejects_mismatched_header_sim_fingerprint() {
+    let bundle = sample_bundle();
+    let sim_raw = encode_sim0(&bundle);
+    let container = write_l3d2_container(
+        &header_for([0x99; 32]),
+        &[L3d2ChunkSpec {
+            tag: *b"SIM0",
+            codec: ChunkCodec::Raw,
+            align_log2: 4,
+            flags: 0,
+            raw: &sim_raw,
+        }],
+    )
+    .expect("mismatched fingerprint container");
+    assert!(matches!(
+        L3dSimBundle::decode(&container),
+        Err(Asset3dError::InvalidL3d("sim fingerprint"))
+    ));
+    assert!(matches!(
+        ModelAsset3d::decode_l3d_sim(&container),
+        Err(Asset3dError::InvalidL3d("sim fingerprint"))
+    ));
+}
+
+#[test]
 fn l3d_sim_bundle_decode_falls_back_to_l3d1() {
     let mut bin = Vec::new();
     for w in [0u32, 0, 0, 0x3F80_0000, 0, 0, 0, 0x3F80_0000, 0] {
