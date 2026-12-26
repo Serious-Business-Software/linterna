@@ -49,6 +49,8 @@ Draw with sprites, shapes, text and meshes as usual. One unit of `Space::Screen`
 - Text is sharpest at 12, 16, 20 and 24 pixels and at the larger sizes the default font is packed at. Other sizes work and look rougher.
 - Sprites whose pixels are all pure black, pure white or fully clear are the smallest in memory and the fastest to draw.
 - `cargo xtask assets` writes an atlas page of nothing but such pixels as `packed/page-N.bits`, two bits a pixel, when the game depends on `handheld`. The renderer draws from it where it is in the program, so nothing is unpacked and it takes no working memory. One grey pixel makes the whole page a PNG, which a small processor takes seconds to unpack, so draw the patterns into the art. A game with its own packer makes the same file with `game::one_bit::BitPage::pack`, and puts it in `Atlas::pages` where the PNG was.
+- Art that is turned, or that has greys, is worked out pixel by pixel, about twenty times slower than a copy. Any tint, alpha and blend is a copy, and so is exactly twice the size.
+- A PNG page is unpacked when an image on it is first drawn. Say what comes next with `list.prepare(sprites::HERO)` in `draw`, and it is unpacked a little with each picture before. Pages of `.bits` need no preparing.
 - Lights, materials and shaders, render targets, video, 3D and widgets are not drawn. The window prints a line the first time a game uses one, and a capture says so too. The engine's `Shell` menus are made for the landscape screen, so draw your own title and pause.
 
 ## Look at it and test it
@@ -99,7 +101,7 @@ assert!(device.shows_all_of(runner.picture()));
 
 **Buttons.** A is `ACTION` and B is `SECONDARY`. Many handhelds keep their menu button, so do not depend on `START`.
 
-**Saves** are the ones in [Saves](../build/saves.md): `save_to`, `load_from` and `delete_save`, in the same files as on a computer. A save can take longer than a frame, so save at a quiet moment.
+**Saves** are the ones in [Saves](../build/saves.md): `save_to`, `load_from` and `delete_save`, in the same files as on a computer. A large save is made over about five frames while the game plays on, and until the last of them a loss of power leaves the save before. Each of those frames has more to do, so still save at a quiet moment.
 
 **Sound** uses the same `audio.json`, with 8 or 16-bit WAV files built into the program. Ogg Vorbis, falloff, panning and fades are not carried. `Bank::lacks()` lists what your file asks for beyond that, and `Bank::bytes()` how much memory the sounds take. Prefer 11,025 or 22,050 samples a second.
 
