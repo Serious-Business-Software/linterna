@@ -26,6 +26,7 @@ pub mod input;
 pub mod input_state;
 pub mod keys;
 pub mod launch;
+pub mod one_bit;
 pub mod overlay;
 pub mod pacer;
 pub mod plans;
