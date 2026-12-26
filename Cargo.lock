@@ -231,6 +231,7 @@ name = "android_native"
 version = "0.15.0"
 dependencies = [
  "jni",
+ "services",
  "winit",
 ]
 

@@ -10,10 +10,12 @@
 pub mod conformance;
 mod host;
 mod link;
+mod mail;
 mod retry;
 
 pub use host::ServiceHost;
 pub use link::Link;
+pub use mail::Mail;
 pub use retry::Retry;
 
 use game::progress::Report;

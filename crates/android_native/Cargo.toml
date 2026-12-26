@@ -17,3 +17,4 @@ publish = false
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "android-game-activity"] }
 jni = "0.22"
+services = { path = "../services" }
