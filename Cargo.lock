@@ -1734,6 +1734,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "handheld"
+version = "0.15.0"
+dependencies = [
+ "fixed",
+ "game",
+ "render_mono",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
