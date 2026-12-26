@@ -1,0 +1,18 @@
+//! Draws a [`DrawList`](game::DrawList) in black and white pixels, without a GPU, a floating-point number or the
+//! standard library: the picture of a handheld with a one-bit display, and of the same game on a computer.
+//!
+//! [`Renderer::draw`] makes one [`Frame`] from one [`Scene`]. It is not state: the same scene always gives the same
+//! frame, and nothing it does reaches a hash. The rules are in
+//! `docs/superpowers/specs/2026-12-26-one-bit-handheld-contract.md`.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod canvas;
+mod frame;
+mod ink;
+mod renderer;
+
+pub use frame::Frame;
+pub use renderer::{Renderer, Scene};
