@@ -1,8 +1,9 @@
-//! Pure-Rust Playdate runtime crate: 1-bit LCD quantization and hardware input mapping.
+//! Pure-Rust Playdate runtime crate: 1-bit LCD quantization, hardware input mapping, and player.
 #![forbid(unsafe_code)]
 
 pub mod display;
 pub mod input;
+pub mod runner;
 
 pub use display::{
     DisplayConfig, Dither, LCD_BUFFER_LEN, LCD_COLUMNS, LCD_ROWS, LCD_ROWSIZE, lcd_to_rgba,
@@ -11,3 +12,4 @@ pub use display::{
 pub use input::{
     BTN_A, BTN_B, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_UP, CrankMode, PlaydateRawInput, map_inputs,
 };
+pub use runner::{PlaydatePlayer, PlayerConfig};
