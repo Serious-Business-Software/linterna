@@ -6,13 +6,14 @@ use crate::image::Images;
 use crate::ink::{Ink, NONE, Tones};
 use crate::place::Place;
 use crate::report::{Kind, Report};
-use crate::shape::turned;
+use crate::shape::{Point, turned};
 use crate::sprite::{Shade, Stamp};
 use alloc::vec::Vec;
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::one_bit::OneBit;
 use game::{
     BlendMode, Color, DrawItem, DrawList, FillShape, Rgba, SourceRect, Space, SpriteId, View,
+    mesh_is_drawable,
 };
 
 /// Everything one picture is made from.
@@ -211,7 +212,14 @@ impl Renderer {
                 ..
             } => {
                 let to = how.place.rect(center, *half);
-                self.sprite(to, (*sprite, *frame), None, *flip_x, *tint, how);
+                self.sprite(
+                    to,
+                    (*sprite, *frame),
+                    None,
+                    [*flip_x, false],
+                    tint.rgba(),
+                    how,
+                );
             }
             DrawItem::SpriteRect {
                 center,
@@ -224,8 +232,59 @@ impl Renderer {
                 ..
             } => {
                 let to = how.place.rect(center, *half);
-                self.sprite(to, (*sprite, *frame), Some(source), *flip_x, *tint, how);
+                self.sprite(
+                    to,
+                    (*sprite, *frame),
+                    Some(source),
+                    [*flip_x, false],
+                    tint.rgba(),
+                    how,
+                );
             }
+            DrawItem::SpriteEx {
+                center,
+                half,
+                angle,
+                scale,
+                sprite,
+                frame,
+                flip_x,
+                flip_y,
+                tint,
+                ..
+            } => {
+                let half_turn = *angle == Angle::HALF_TURN;
+                let flip = [*flip_x ^ half_turn, *flip_y ^ half_turn];
+                if *angle == Angle::ZERO || half_turn {
+                    let whole = Vec2Fx::new(half.x.mul(scale.x).abs(), half.y.mul(scale.y).abs());
+                    let to = how.place.rect(center, whole);
+                    return self.sprite(to, (*sprite, *frame), None, flip, tint.rgba(), how);
+                }
+                let at = turned(&how.place, center, *half, *scale, *angle);
+                let end = |flip: bool| if flip { [u16::MAX, 0] } else { [0, u16::MAX] };
+                let ([left, right], [top, bottom]) = (end(*flip_x), end(*flip_y));
+                let uv = [[left, top], [right, top], [left, bottom]];
+                let tie = ([at[0], at[1], at[3]], uv);
+                self.cover(&at, tie, (*sprite, *frame), tint.rgba(), center, how);
+            }
+            DrawItem::Mesh {
+                origin,
+                sprite,
+                frame,
+                points,
+                uvs,
+                indices,
+                tint,
+                ..
+            } if mesh_is_drawable(points, uvs, indices) => {
+                for corners in indices.chunks_exact(3) {
+                    let [a, b, c] = [0, 1, 2].map(|k| usize::from(corners[k]));
+                    let at = [a, b, c].map(|i| how.place.fine(origin, points[i]));
+                    let tie = (at, [uvs[a], uvs[b], uvs[c]]);
+                    self.cover(&at, tie, (*sprite, *frame), *tint, origin, how);
+                }
+            }
+            DrawItem::Mesh { .. } => {}
             DrawItem::Light { .. } | DrawItem::LightEx { .. } | DrawItem::Occluder { .. } => {
                 self.report.add(Kind::Light);
             }
@@ -251,11 +310,10 @@ impl Renderer {
         to: [i32; 4],
         (sprite, frame): (SpriteId, u16),
         source: Option<&SourceRect>,
-        flip_x: bool,
-        tint: Color,
+        flip: [bool; 2],
+        tint: Rgba,
         how: &How,
     ) {
-        let tint = tint.rgba();
         if tint.a <= NONE {
             return;
         }
@@ -271,11 +329,43 @@ impl Renderer {
         let stamp = Stamp {
             image,
             from: part,
-            flip_x,
+            flip,
             shade: Shade::new(tint, how.flash),
             blend: how.blend,
         };
         self.canvas.stamp(&self.tones, &stamp, to);
+    }
+
+    /// Lays an image over a convex shape: `tie` is three points of it with the place in the image each shows, from 0 to
+    /// 65535 across and down. The pattern stays on `middle`, so it is still while the shape turns.
+    fn cover(
+        &mut self,
+        shape: &[Point],
+        tie: ([Point; 3], [[u16; 2]; 3]),
+        (sprite, frame): (SpriteId, u16),
+        tint: Rgba,
+        middle: &WorldPos,
+        how: &How,
+    ) {
+        if tint.a <= NONE {
+            return;
+        }
+        let Some(image) = self.images.get(sprite, frame) else {
+            return self.report.add(Kind::Image);
+        };
+        let texel = |uv: [u16; 2]| {
+            [0, 1].map(|k| i64::from(uv[k]) * i64::from(image.size[k]) * 65536 / 65535)
+        };
+        let stamp = Stamp {
+            image,
+            from: [0; 4],
+            flip: [false; 2],
+            shade: Shade::new(tint, how.flash),
+            blend: how.blend,
+        };
+        let anchor = [0, 1].map(|axis| how.place.edge(axis, middle, 0));
+        let tie = (tie.0, tie.1.map(texel));
+        self.canvas.cover(&self.tones, &stamp, shape, tie, anchor);
     }
 
     fn disc(&mut self, center: &WorldPos, half: Vec2Fx, color: Rgba, how: &How) {

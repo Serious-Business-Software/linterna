@@ -112,7 +112,7 @@ impl Renderer {
 
 **Black and white.** Brightness is `(77 r + 150 g + 29 b) / 256` on the sRGB bytes, after tint and flash. 243 and up is always white and 12 and below always black, so solid art has no stray pixels. Between them, `Threshold` compares and `Pattern` compares with an 8 by 8 Bayer matrix. No background means white.
 
-**Patterns stay still.** A moving sprite carries its pattern with it: the matrix is anchored to the item's own top-left pixel. Fills, shapes and strokes in the world are anchored to the world (the camera's whole-pixel offset), so ground does not crawl when the camera moves, and those on the screen to the screen. Grey tiles whose drawn size is not a multiple of 8 pixels can show a seam in the pattern where they meet; draw them at a multiple of 8, or as black and white art.
+**Patterns stay still.** A moving sprite carries its pattern with it: the matrix is anchored to the item's own top-left pixel, or to its centre once it is turned, and a mesh's to its origin. Fills, shapes and strokes in the world are anchored to the world (the camera's whole-pixel offset), so ground does not crawl when the camera moves, and those on the screen to the screen. Grey tiles whose drawn size is not a multiple of 8 pixels can show a seam in the pattern where they meet; draw them at a multiple of 8, or as black and white art.
 
 **Alpha and blends.** Alpha is coverage: pixels are kept or skipped by a matrix of the same kind whose half tone is alternate rows instead of a checkerboard, so tone and coverage do not line up and a half-clear shadow over a half grey is a quarter grey. In `Threshold`, a pixel is kept at half alpha or more. `Add` and `Screen` can only turn pixels white; `Multiply` only black.
 
