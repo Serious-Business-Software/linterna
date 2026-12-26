@@ -59,7 +59,7 @@ targets:
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations:
 {PHONE_ORIENTATIONS}        UISupportedInterfaceOrientations~ipad:
-{PAD_ORIENTATIONS}{ASKS}    settings:
+{PAD_ORIENTATIONS}{FRAME_RATE}{ASKS}    settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: {ID}
         PRODUCT_NAME: {NAME}
@@ -139,6 +139,7 @@ pub struct XcodeProject {
     motion: Option<String>,
     /// What iOS says when the game asks for the camera.
     camera: Option<String>,
+    fastest_frames: bool,
     has_assets: bool,
     store: StoreParts,
     videos: Vec<String>,
@@ -166,6 +167,7 @@ impl XcodeProject {
             },
             motion: None,
             camera: None,
+            fastest_frames: false,
             has_assets: false,
             store: StoreParts::new(false, Path::new(""), "iOS", "16.0", ""),
             videos: Vec::new(),
@@ -206,6 +208,12 @@ impl XcodeProject {
     /// The same project with the text iOS shows when the game asks for the camera.
     pub fn with_camera(mut self, text: Option<String>) -> XcodeProject {
         self.camera = text;
+        self
+    }
+
+    /// The same project allowed more than 60 frames a second on an iPhone.
+    pub fn with_fastest_frames(mut self, fastest: bool) -> XcodeProject {
+        self.fastest_frames = fastest;
         self
     }
 
@@ -279,7 +287,9 @@ impl XcodeProject {
             let text = serde_json::Value::from(text.as_deref()?);
             Some(format!("        NS{what}UsageDescription: {text}\n"))
         });
+        let rate = self.fastest_frames.then(crate::frame_rate::project_line);
         self.fill(PROJECT_YML)
+            .replace("{FRAME_RATE}", &rate.unwrap_or_default())
             .replace("{ASKS}", &asks.into_iter().flatten().collect::<String>())
     }
 
@@ -355,6 +365,7 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
         .with_version(&IosVersion::of_package(root, package)?)
         .with_motion(motion_text(&metadata, package)?)
         .with_camera(camera_text(&metadata, package)?)
+        .with_fastest_frames(crate::frame_rate::wants_fastest(&metadata, package)?)
         .with_assets(dir.join("Assets.xcassets").is_dir())
         .with_video_dir(clips.strip_prefix(root)?.to_string_lossy().into_owned())
         .with_videos(videos)

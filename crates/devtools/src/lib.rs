@@ -12,6 +12,7 @@ pub mod aseprite;
 pub mod assets;
 pub mod audio;
 pub mod engine_source;
+pub mod frame_rate;
 pub mod ios;
 pub mod ios_xcode;
 pub mod models3d;

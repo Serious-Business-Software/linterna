@@ -18,6 +18,8 @@ window = ["linterna/window"]
 # The app `cargo xtask ios phone_speed` and `cargo xtask android phone_speed` make.
 [package.metadata.linterna]
 orientation = "landscape"
+# Lets `LINTERNA_FRAME_RATE=120` try the fast rate. The test itself draws at 60.
+frame-rate = "fastest"
 
 [dependencies]
 linterna = { path = "../linterna", default-features = false, features = ["d3", "skel3d"] }

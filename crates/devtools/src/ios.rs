@@ -130,6 +130,15 @@ fn usage_text(metadata: &serde_json::Value, package: &str, what: &str) -> Result
     }
 }
 
+/// Writes the key for more than 60 frames a second into the app's Info.plist, for a package that asks.
+fn allow_fast_frames(root: &Path, package: &str, plist: &Path) -> Result<()> {
+    if crate::frame_rate::wants_fastest(&cargo_metadata(root)?, package)? {
+        let xml = crate::frame_rate::allow_fastest(&fs::read_to_string(plist)?)?;
+        fs::write(plist, xml)?;
+    }
+    Ok(())
+}
+
 /// The workspace at `root` as `cargo metadata --no-deps --format-version 1` describes it.
 pub fn cargo_metadata(root: &Path) -> Result<serde_json::Value> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
@@ -493,6 +502,7 @@ pub fn build(
         let xml = plist.to_xml_asking(orientation, motion.as_deref(), camera.as_deref());
         fs::write(app.join("Info.plist"), xml)?;
     }
+    allow_fast_frames(root, package, &app.join("Info.plist"))?;
     crate::assets::copy_videos(root, package, &app.join("videos"))?;
     let app_text = app.to_string_lossy().into_owned();
     println!("wrote {app_text}");

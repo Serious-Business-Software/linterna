@@ -15513,3 +15513,14 @@ First failing test: `crates/runtime/tests/screen_link.rs` (`PhoneScreen::apple` 
 Results: `cargo test -p runtime --test screen_link --test pacer --test screen_rate` passed 11 tests; `ios_native` and `linterna` with `d3` pass clippy for `aarch64-apple-ios`. Not run on a phone, an iPad or a simulator.
 
 Gate flags: none.
+
+### [PS-13] An iPhone app that may draw more than 60 frames a second
+Plan: `frame-rate = "fastest"` under `[package.metadata.linterna]` writes `CADisableMinimumFrameDurationOnPhone` into the Info.plist of both kinds of iOS app: the Xcode project and `cargo xtask ios`'s own bundle. Without it iOS holds an iPhone app to 60. The key only allows the fast rate: a game still has to ask with `FrameRate::Fastest`. The speed test has the key so that `LINTERNA_FRAME_RATE` can try 120, and draws at 60.
+
+Hypothesis: none.
+
+First failing test: `xtask/tests/ios_frame_rate.rs` (`devtools::frame_rate` does not exist on the parent).
+
+Results: `cargo test -p xtask ios_` passed, 3 new tests among them; clippy passes for `devtools` and `xtask`. Not tried on a phone.
+
+Gate flags: none.

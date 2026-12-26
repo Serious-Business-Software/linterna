@@ -294,6 +294,8 @@ mod ios_bump_build;
 mod ios_fixture_plist;
 #[path = "../ios_fixture_project.rs"]
 mod ios_fixture_project;
+#[path = "../ios_frame_rate.rs"]
+mod ios_frame_rate;
 #[path = "../ios_privacy_manifest.rs"]
 mod ios_privacy_manifest;
 #[path = "../ios_videos.rs"]
