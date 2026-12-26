@@ -236,6 +236,8 @@ struct GameRunner<G: Game> {
     touch: TouchDesk,
     /// The first finger as the pointer, for games whose `Game::TOUCH` makes a finger the pointer (M-31).
     pointer: TouchPointer,
+    /// What the fingers on widgets did since the last frame, in the modes with touch controls.
+    widget_touches: Vec<input::DeviceEvent>,
     /// How the phone is held and moved, for games with `Game::MOTION`.
     motion: MotionSampler,
     #[cfg(target_os = "ios")]
@@ -421,6 +423,7 @@ impl<G: Game> GameRunner<G> {
         if suppress_controls {
             self.touch.release_all();
             self.pointer.release_all();
+            self.widget_touches.clear();
             self.touch.drain(&mut touched);
             // Drain any split release tail queued by TouchPointer without forwarding to game input.
             let mut discarded = Vec::new();
@@ -435,6 +438,7 @@ impl<G: Game> GameRunner<G> {
             let before = touched.len();
             self.touch.drain(&mut touched);
             self.pointer.drain(&mut touched);
+            touched.append(&mut self.widget_touches);
             if touched.len() > before {
                 self.platform.last_input = InputKind::Touch;
             }
@@ -1478,6 +1482,7 @@ impl<G: Game> GameRunner<G> {
         }
         self.platform.safe_area = self.place.safe_area();
         if change == WindowChange::Moved {
+            self.widget_touches.extend(self.touch.cancel_others());
             self.touch.let_go();
             self.pointer.let_go();
             self.motion.drop_turning();
@@ -1938,9 +1943,16 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                     winit::event::TouchPhase::Cancelled => TouchPhase::Cancel,
                 };
                 let px = [t.location.x as f32, t.location.y as f32];
-                let playing = self.touch.contact(t.id, phase, px);
+                let state = self.live.session().state();
+                // Without touch controls the finger is the mouse, for widgets too.
+                let on_widget = |px| !G::TOUCH.is_pointer() && self.ui.takes_touch::<G>(state, px);
+                let finger = self.touch.finger((t.id, phase, px), on_widget);
                 match G::TOUCH {
-                    _ if !playing => {}
+                    _ if finger == input::Finger::Adjusting => {}
+                    _ if finger == input::Finger::Game => {
+                        let id = t.id;
+                        (self.widget_touches).push(input::DeviceEvent::Touch { id, phase, px });
+                    }
                     TouchMode::Controls | TouchMode::Pinball => {}
                     TouchMode::DualControls => self.pointer.contact(t.id, phase, px),
                     TouchMode::Pointer | TouchMode::PointerAndPinch | TouchMode::Fingers => {
@@ -2335,6 +2347,7 @@ fn play_configured<G: Game>(
             TouchMode::Fingers => TouchPointer::with_fingers(),
             _ => TouchPointer::default(),
         },
+        widget_touches: Vec::new(),
         touch,
         motion: MotionSampler::default(),
         #[cfg(target_os = "ios")]

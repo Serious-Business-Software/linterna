@@ -155,7 +155,7 @@ The words on the screen are English unless your string tables have `linterna.tou
 
 | | iPhone and iPad | Android | Browser |
 |---|---|---|---|
-| `Controls` | stick and buttons | stick and buttons | stick and buttons; taps and drags also reach UI panels as gestures |
+| `Controls` | yes | yes | yes |
 | `DualControls` | yes | yes | yes |
 | `Pinball` | yes | yes | yes |
 | `Pointer` | yes | yes | yes |
@@ -164,9 +164,10 @@ The words on the screen are English unless your string tables have `linterna.tou
 
 The iPhone, iPad and Android apps share one runner, so they behave the same (see [Linterna on iPhone and iPad](../platforms/ios.md) and [Linterna on Android](../platforms/android.md)). Android is a preview.
 
-In a browser the controls show from the first frame on a phone and after the first touch elsewhere, and hide once a gamepad is used. A few things differ from the apps, because UI widgets take touches there:
+A finger that lands on a widget is the widget's until it lifts and presses no control, so menus and panels work with a tap in every mode with controls. While a modal is open or a menu captures navigation, every finger is the widgets'.
 
-- A finger that lands on a widget is the widget's until it lifts and presses no control. While a modal is open or a menu captures navigation, every finger is the widgets'.
+In a browser the controls show from the first frame on a phone and after the first touch elsewhere, and hide once a gamepad is used. A few things differ from the apps:
+
 - In a 3D game whose view turns with the pointer, only a finger that lands on a drawn control presses it. Every other finger turns the view, so there is no floating stick.
 - The canvas takes `touch-action: none` in every mode, so taps and drags on it never zoom or scroll the page. A page that puts a game among other content needs room beside the canvas to scroll by. The browser's own mouse events that follow a touch are dropped, so a tap is never counted twice.
 

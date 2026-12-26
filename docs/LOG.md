@@ -16429,3 +16429,14 @@ First failing test: `crates/ui/tests/a_menus_press_is_not_the_games.rs` (all thr
 Results: reproduced: on the parent the press was in the game's inputs on the next tick, and a held Back closed a menu it had just opened. All tests of `ui`, `runtime` and `game` passed. This is decided before inputs are recorded, so recorded games replay the same and no replay hash changes; a new recording of a game with menus no longer holds the leaked presses.
 
 Gate flags: none.
+
+### [HG-2] Taps press menu buttons in phone apps with touch controls
+Plan: in the iPhone, iPad and Android apps, as in the browser, a finger that lands on a widget is the widget's until it lifts and presses no touch control, and every finger is the widgets' while a modal is open or a menu captures navigation. The rule for whose a finger is moved from the browser player into `TouchDesk::finger`, which both now use.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/a_tap_on_a_menu_button_presses_it.rs` (does not compile on the parent: no `TouchDesk::finger`).
+
+Results: reproduced by reading the parent: with `TouchMode::Controls` and `Pinball` the window's runner gave a finger to the controls' keys alone, so a tap on a button pressed Action, which confirms whatever has the focus; with `DualControls` it pressed Action and moved the pointer. The new tests put together the parts the runner uses, without its window. The touch tests of `web` pass unchanged on the shared rule. No replay hash changes.
+
+Gate flags: none.

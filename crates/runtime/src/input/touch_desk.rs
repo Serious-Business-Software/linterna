@@ -16,6 +16,17 @@ const HOLD_NS: u64 = 2_000_000_000;
 /// The most one frame adds to the hold, so a stalled frame does not open the screen.
 const FRAME_NS: u64 = 100_000_000;
 
+/// Whose a finger is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finger {
+    /// The game's own: a widget, a gesture or the look of a 3D game.
+    Game,
+    /// The touch controls', which press their keys. Gestures may still read it.
+    Controls,
+    /// The adjusting screen's. Nothing else may read it.
+    Adjusting,
+}
+
 /// The touch controls of a game as its host runs them.
 pub struct TouchDesk {
     pad: TouchPad,
@@ -33,6 +44,8 @@ pub struct TouchDesk {
     /// Fingers that were down when the screen opened or closed or the window changed. Nobody gets them until they
     /// land again: an end that never comes blocks nothing.
     ignored: Vec<ContactId>,
+    /// Fingers that landed somewhere the controls do not reach. They stay the game's until they lift.
+    others: Vec<ContactId>,
     closed: bool,
     changed: bool,
     problems: Vec<String>,
@@ -57,6 +70,7 @@ impl TouchDesk {
             hold: None,
             down: Vec::new(),
             ignored: Vec::new(),
+            others: Vec::new(),
             closed: false,
             changed: false,
             problems: Vec::new(),
@@ -199,6 +213,42 @@ impl TouchDesk {
         true
     }
 
+    /// One touch in drawable pixels, where some places are not the controls': `on_other` says whether a finger landing
+    /// there is a widget's. Such a finger shows the controls but presses none of them until it has lifted.
+    pub fn finger(
+        &mut self,
+        (id, phase, px): (ContactId, TouchPhase, [f32; 2]),
+        on_other: impl FnOnce([f32; 2]) -> bool,
+    ) -> Finger {
+        if phase == TouchPhase::Start && !self.is_adjusting() {
+            self.others.retain(|finger| *finger != id);
+            if on_other(px) {
+                self.others.push(id);
+                self.show();
+            }
+        }
+        if self.others.contains(&id) {
+            if matches!(phase, TouchPhase::End | TouchPhase::Cancel) {
+                self.others.retain(|finger| *finger != id);
+            }
+            return Finger::Game;
+        }
+        match self.contact(id, phase, px) {
+            true => Finger::Controls,
+            false => Finger::Adjusting,
+        }
+    }
+
+    /// Forgets the fingers that are the game's own and returns a cancel for each, for a host whose window changed
+    /// under them.
+    pub fn cancel_others(&mut self) -> impl Iterator<Item = DeviceEvent> + '_ {
+        self.others.drain(..).map(|id| DeviceEvent::Touch {
+            id,
+            phase: TouchPhase::Cancel,
+            px: [0.; 2],
+        })
+    }
+
     /// Time passed: a finger that has held Start or Pause long enough, alone, opens the adjusting screen.
     pub fn advance(&mut self, elapsed_ns: u64) {
         let Some((id, held_ns)) = self.hold else {
@@ -265,6 +315,7 @@ impl TouchDesk {
     pub fn leave(&mut self) {
         self.release_all();
         self.ignored.clear();
+        self.others.clear();
         for id in std::mem::take(&mut self.down) {
             if let Some(editor) = self.editor.as_mut() {
                 editor.contact(id, TouchPhase::Cancel, [0.; 2]);
