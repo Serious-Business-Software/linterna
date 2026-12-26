@@ -15873,3 +15873,14 @@ First failing test: none, documentation only.
 Results: `cargo xtask docs check` found no problems. Of the 47 `docs_` tests of `xtask`, 46 pass. `docs_phone_input::a_phone_game_can_be_set_up_from_the_page` fails, as it does on the base commit: it looks for a sentence that PH-13 removed from `motion-and-haptics.md`, which this step does not touch.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+### [GS-24] The Kotlin for Google's services builds
+Plan: say in the guide, the site and the contract what was learned by compiling the Kotlin of GS-17 and GS-19, which those steps could not do.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: with the owner's permission to download them, Gradle 9.4.1, Android Gradle plugin 9.2.0, Play Billing 9.2.1, Play Games 22.1.0 and what they need built a game that sells and has leaderboards: a debug app, and a release app shrunk by R8, both with the engine's library for arm64. The Kotlin compiled at once, with no error or warning. After that, `LinternaPlayGames.kt` was changed in GS-19: a list is asked for and answered with a ticket. That version has not been compiled, and the documents say so; `LinternaStore.kt` is the one that was. Debug and shrunk release apps also build for a game with only one of the two services and for one with neither (those without the engine's library, which is the same). In all four shrunk apps every method of `MainActivity` that the Rust side calls by name is still there, except the service hooks in the game with neither service, which the Rust side takes as a no; and the number from Play Console is text in it. In the merged manifests, the billing library adds the permissions for billing, internet and network state, the Play Games library none, and a game with neither service has no new one. Not tested: a device or an emulator (this Mac has no Android system image), a signed-in player, a purchase.
+
+Gate flags: `--no-test-reason "documentation only"`.
