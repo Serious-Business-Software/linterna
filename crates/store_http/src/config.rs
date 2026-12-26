@@ -15,6 +15,11 @@ pub struct HttpStoreConfig {
     /// The player's device token, as `docs/cloud-protocol.md` hands them out.
     pub token: Option<String>,
     pub timeout: Duration,
+    /// How often to ask whether an open checkout is paid: every three seconds.
+    pub check_every: Duration,
+    /// How long to wait for one: a little less than the ten minutes after which `StoreService` frees the shop. A
+    /// payment that comes later still counts.
+    pub wait: Duration,
 }
 
 impl HttpStoreConfig {
@@ -25,6 +30,8 @@ impl HttpStoreConfig {
             game: game.into(),
             token: None,
             timeout: TIMEOUT,
+            check_every: Duration::from_secs(3),
+            wait: Duration::from_secs(590),
         }
     }
 

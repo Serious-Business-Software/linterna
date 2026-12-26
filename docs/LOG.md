@@ -16593,3 +16593,14 @@ First failing test: `crates/store_http/tests/store_server.rs` (does not compile 
 Results: all tests of `store_http` passed against a small server on this machine; clippy is clean. Not tested: a real server, since the reference one does not speak this yet.
 
 Gate flags: none.
+
+### [PP-S3] A purchase is paid in the player's browser
+Plan: `POST .../checkout` answers with a name and an address. The client opens the address, then asks for the entitlements every three seconds until the server lists the checkout as paid, or as ended without a payment. Only the server's list makes a `Bought`: nothing in the answer to `checkout` can, which was the fault in pull request 18. It opens only what PP-S1 accepts (`https://`, or `http://` on this machine, no user part). The store trait needed no addition: its question over the game offers to open the page again or to stop waiting, and a payment after that arrives at the next refresh. `POST .../manage` answers with the customer page the same way; the contract names that page but no path. `HttpStore::opening_with` takes the function that opens a page, so no test opens one.
+
+Hypothesis: none.
+
+First failing test: `crates/store_http/tests/checkout.rs` (does not compile on the parent: no `opening_with`).
+
+Results: all tests of `store_http` passed, `store::conformance::check` among them, over HTTP against a small server on this machine; clippy is clean. Not tested: the browser really opening (macOS `open`, `xdg-open`, `rundll32`), a real server and a real payment provider.
+
+Gate flags: none.

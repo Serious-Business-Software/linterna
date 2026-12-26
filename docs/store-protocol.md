@@ -16,10 +16,12 @@ This extends the [cloud saves protocol](cloud-protocol.md): one server can speak
 | Request | Answer |
 |---|---|
 | `GET /v1/games/:game/products` | `200 {"products": [...]}`: what is sold, and for how much |
-| `GET /v1/games/:game/entitlements` | `200 {"owned": [...], "unfinished": [...]}`: what the player has |
+| `GET /v1/games/:game/entitlements` | `200 {"owned": [...], "unfinished": [...], "checkouts": [...]}`: what the player has |
+| `POST /v1/games/:game/checkout` with `{"product"}` | `200 {"checkout", "url"}`: a page to pay on |
 | `POST /v1/games/:game/finish` with `{"transaction"}` | any `2xx`: the game has recorded this purchase |
+| `POST /v1/games/:game/manage` with `{}` | `200 {"url"}`: the provider's page for changing or cancelling a subscription; `404` if there is none |
 
-The contract also plans `checkout` (the next step here), `transactions`, `spent`, `identities` and player deletion. This client does not use them yet. `finish` is what the contract's "the server records it" became.
+The contract also plans `transactions`, `spent`, `identities` and player deletion. This client does not use them yet. `finish` and `manage` are what the contract's "the server records it" and "the provider's customer page" became.
 
 ## Products
 
@@ -34,14 +36,31 @@ The contract also plans `checkout` (the next step here), `transactions`, `spent`
 ```json
 {
   "owned": ["full_game"],
-  "unfinished": [{"product": "full_game", "transaction": "tx-42", "quantity": 1}]
+  "unfinished": [{"product": "full_game", "transaction": "tx-42", "quantity": 1, "checkout": "co-7"}],
+  "checkouts": [{"checkout": "co-8", "state": "cancelled"}]
 }
 ```
 
 - `owned`: every unlock the player owns and every subscription active now, from every store. It replaces what the game knew, so a refunded unlock or a subscription that ended is left out.
-- `unfinished`: every paid purchase no `finish` has named yet. `quantity` is 1 if left out. A server MUST list a purchase with the same `transaction` until it is finished, across restarts and devices, and never again after that: this is what makes a paid purchase arrive exactly once, even if the game stops at the wrong moment.
+- `unfinished`: every paid purchase no `finish` has named yet. `quantity` is 1 if left out. `checkout` names the checkout it was paid in and must be there if there was one. A server MUST list a purchase with the same `transaction` until it is finished, across restarts and devices, and never again after that: this is what makes a paid purchase arrive exactly once, even if the game stops at the wrong moment.
+- `checkouts`: how the player's recent checkouts ended when nothing was paid: `cancelled` (the player left, or the page ran out of time), `failed` (the payment was refused) or `pending` (the provider waits for something, such as a bank transfer; it is listed as `unfinished` if it is paid later). It may be left out. One that is not listed is still open.
 
-`owned` is required; the client asks at the start, whenever the game comes back to the foreground and for Restore.
+`owned` is required; the client asks at the start, whenever the game comes back to the foreground, for Restore, and while a checkout is open.
+
+## Checkout
+
+1. The player presses Buy. The client sends `POST .../checkout` with `{"product": "full_game"}`. The server starts a checkout for that player and product with its payment provider, at its own price, and answers:
+
+   ```json
+   {"checkout": "co-7", "url": "https://pay.example.com/c/co-7"}
+   ```
+
+   `checkout` is the server's name for it, never used again. `url` is the page to pay on. If the product cannot be sold (unknown, or already owned) the server answers `409` or another `4xx`, and the purchase ends as failed.
+2. The client opens `url` in the player's browser. It opens only `https://` addresses (and `http://` on this machine), without a user name, made only of the characters an address may hold: anything else must be percent-encoded. The game shows a note over itself with the buttons "Open the page again" and "Cancel".
+3. The payment provider tells the server when it is paid, by its webhook. The server checks that, then lists the purchase under `owned` and `unfinished`. It MUST NOT take the word of the game, or of the page the player comes back to, for it.
+4. The client asks for the entitlements every three seconds until this checkout is among `unfinished` (the game delivers the purchase) or `checkouts` (the purchase ends that way). A request that fails is tried again.
+
+After about ten minutes the client stops waiting and the purchase ends as failed; "Cancel" ends it at once. Neither closes the page, so the player may still pay there. That is not lost: the purchase is under `unfinished` the next time the game asks.
 
 ## Finishing
 
@@ -52,7 +71,10 @@ The contract also plans `checkout` (the next step here), `transactions`, `spent`
 | What happens | What the game hears |
 |---|---|
 | `401`, `403`, `408`, `429`, `5xx`, no connection, or an answer that is not as above | The store is unavailable, with the reason in the developer's log; it is tried again every 30 seconds |
+| Any other `4xx` to `checkout` | This purchase failed |
+| `404` to `manage` | Nothing |
+| An address the client will not open, or no browser | The store is unavailable, with the reason in the log |
 
 ## Checking a server
 
-`store::conformance::check` runs what every store must keep to, through an `HttpStore` pointed at a test player who has bought nothing yet: prices, a cancelled and a paid purchase, delivery again after a restart under the same transaction, finishing twice, ownership and restore. It needs a checkout, so it cannot run yet.
+`store::conformance::check` runs what every store must keep to, through an `HttpStore` pointed at a test player who has bought nothing yet: prices, a cancelled and a paid purchase, delivery again after a restart under the same transaction, finishing twice, ownership and restore. `HttpStore::opening_with` hands the page's address to the check instead of a browser.

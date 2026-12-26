@@ -1,4 +1,5 @@
 use crate::HttpStoreConfig;
+use game::purchases::Outcome;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::fmt::Display;
@@ -25,12 +26,23 @@ struct Priced {
     price: String,
 }
 
+/// A page to open in the player's browser.
+#[derive(Deserialize)]
+pub struct Page {
+    /// The server's name for the checkout; the customer page has none.
+    #[serde(default)]
+    pub checkout: String,
+    pub url: String,
+}
+
 /// What the player has, from every store.
 #[derive(Deserialize)]
 pub struct Entitlements {
     owned: Vec<String>,
     #[serde(default)]
     unfinished: Vec<Paid>,
+    #[serde(default)]
+    checkouts: Vec<Unpaid>,
 }
 
 /// A paid purchase the game has not finished yet.
@@ -40,6 +52,14 @@ struct Paid {
     transaction: TransactionId,
     #[serde(default = "one")]
     quantity: u32,
+    checkout: Option<String>,
+}
+
+/// A checkout that ended, and how, when nothing was paid.
+#[derive(Deserialize)]
+struct Unpaid {
+    checkout: String,
+    state: String,
 }
 
 fn one() -> u32 {
@@ -47,6 +67,21 @@ fn one() -> u32 {
 }
 
 impl Entitlements {
+    /// How `checkout` ended, or `None` while it is open.
+    pub fn end_of(&self, checkout: &str) -> Option<Outcome> {
+        let paid = |p: &Paid| p.checkout.as_deref() == Some(checkout);
+        if self.unfinished.iter().any(paid) {
+            return Some(Outcome::Purchased);
+        }
+        let ended = self.checkouts.iter().find(|c| c.checkout == checkout)?;
+        match ended.state.as_str() {
+            "cancelled" => Some(Outcome::Cancelled),
+            "failed" => Some(Outcome::Failed),
+            "pending" => Some(Outcome::Pending),
+            _ => None,
+        }
+    }
+
     pub fn answers(self) -> Vec<StoreAnswer> {
         let bought = self.unfinished.into_iter().map(|paid| StoreAnswer::Bought {
             product: paid.product,
@@ -56,6 +91,18 @@ impl Entitlements {
         std::iter::once(StoreAnswer::Owned(self.owned))
             .chain(bought)
             .collect()
+    }
+}
+
+/// A request that did not work, and the status if there was an answer.
+struct Fault {
+    status: Option<u16>,
+    why: String,
+}
+
+impl From<Fault> for String {
+    fn from(fault: Fault) -> String {
+        fault.why
     }
 }
 
@@ -85,7 +132,7 @@ impl Client {
     }
 
     pub fn entitlements(&self) -> Result<Entitlements, String> {
-        self.json("entitlements", None)
+        Ok(self.json("entitlements", None)?)
     }
 
     pub fn finish(&self, transaction: &TransactionId) -> Result<(), String> {
@@ -94,13 +141,37 @@ impl Client {
         Ok(())
     }
 
-    fn json<T: DeserializeOwned>(&self, path: &str, body: Option<Value>) -> Result<T, String> {
+    /// Starts a checkout, or `None` if the server will not sell the product.
+    pub fn checkout(&self, product: &str) -> Result<Option<Page>, String> {
+        match self.json("checkout", Some(json!({ "product": product }))) {
+            Err(Fault {
+                status: Some(400 | 402 | 404..=407 | 409..=428 | 430..=499),
+                ..
+            }) => Ok(None),
+            Ok(Page { checkout, .. }) if checkout.is_empty() => {
+                Err("checkout: the server gave it no name".into())
+            }
+            page => Ok(Some(page?)),
+        }
+    }
+
+    /// The payment provider's page for the player's subscriptions, if there is one.
+    pub fn manage(&self) -> Result<Option<Page>, String> {
+        match self.json("manage", Some(json!({}))) {
+            Err(Fault {
+                status: Some(404), ..
+            }) => Ok(None),
+            page => Ok(Some(page?)),
+        }
+    }
+
+    fn json<T: DeserializeOwned>(&self, path: &str, body: Option<Value>) -> Result<T, Fault> {
         let bytes = self.send(path, body)?;
         serde_json::from_slice(&bytes).map_err(|e| self.why(path, &e))
     }
 
     /// Sends one request about the game, a `POST` if there is a body, and returns what a success answered.
-    fn send(&self, path: &str, body: Option<Value>) -> Result<Vec<u8>, String> {
+    fn send(&self, path: &str, body: Option<Value>) -> Result<Vec<u8>, Fault> {
         let (url, game) = (&self.config.url, &self.config.game);
         let mut request = ureq::http::Request::builder()
             .method(if body.is_some() { "POST" } else { "GET" })
@@ -116,17 +187,21 @@ impl Client {
         let mut answer = self.agent.run(request).map_err(|e| self.why(path, &e))?;
         if !answer.status().is_success() {
             let status = answer.status().as_u16();
-            return Err(self.why(path, &status));
+            return Err(Fault {
+                status: Some(status),
+                ..self.why(path, &status)
+            });
         }
         let body = answer.body_mut().with_config().limit(MAX_BODY);
         body.read_to_vec().map_err(|e| self.why(path, &e))
     }
 
-    fn why(&self, path: &str, error: &dyn Display) -> String {
+    fn why(&self, path: &str, error: &dyn Display) -> Fault {
         let why = format!("{path}: {error}");
-        match &self.config.token {
+        let why = match &self.config.token {
             Some(token) => why.replace(token.as_str(), ".."),
             None => why,
-        }
+        };
+        Fault { status: None, why }
     }
 }
