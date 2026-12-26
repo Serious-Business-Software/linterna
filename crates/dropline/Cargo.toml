@@ -1,0 +1,25 @@
+[package]
+name = "dropline"
+description = "Drop Line: a small fishing game for a one-bit handheld. The crank is the reel."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["desktop"]
+# The window on a computer. Without it the game needs no standard library, as a device builds it.
+desktop = ["std", "dep:anyhow", "dep:linterna"]
+std = ["handheld/std", "serde/std", "schemars/std"]
+
+[dependencies]
+handheld = { path = "../handheld", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+schemars = { version = "1", default-features = false, features = ["derive"] }
+anyhow = { version = "1", optional = true }
+linterna = { path = "../linterna", default-features = false, features = ["audio", "window"], optional = true }

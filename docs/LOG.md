@@ -16221,3 +16221,14 @@ First failing test: `xtask/tests/assets_handheld.rs` (fails on the parent: the t
 Results: both pass, with the other asset tests.
 
 Gate flags: none.
+
+### [PD-31] Drop Line, a fishing game for a crank
+Plan: a small sample game for a one-bit handheld, a crate without the standard library: the crank lets a line down into the sea and reels in what bit, heavier fish live deeper, and a jellyfish takes the catch. A script plays a whole game, whose replay is kept with a hash for every tick. How it looks is the next step.
+
+Hypothesis: none.
+
+First failing test: `crates/dropline/tests/rules.rs` and `crates/dropline/tests/tour.rs` (the crate does not exist on the parent).
+
+Results: the 9 tests pass with the standard library and, by `cargo test -p dropline --no-default-features`, without it: the replay recorded in one build has the same hash on all 1,290 ticks in the other.
+
+Gate flags: `--allow-new-member dropline`, `--allow-protected-edits crates/dropline/src/lib.rs`. The crate line is `extern crate alloc`, with or without `macro_use`.
