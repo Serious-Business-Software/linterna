@@ -15730,3 +15730,14 @@ First failing test: `crates/social/tests/bridge.rs` (it does not compile on the 
 Results: `cargo test -p social` passed 41 tests, 3 of them new.
 
 Gate flags: none.
+
+### [GS-11] A pretend platform
+Plan: add `TestSocial`, a platform that is only in the program: two players to sign in as, boards, private friends and a switch for being offline, played through sheets the engine draws. It exists in debug builds and with the `test-social` feature.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/test_social.rs` (it does not compile on the parent, E0432: no `TestSocial`).
+
+Results: `cargo test -p social` passed 44 tests, 3 of them new.
+
+Gate flags: `--allow-protected-edits crates/social/Cargo.toml` (a new feature, and the crate's own tests turn it on).

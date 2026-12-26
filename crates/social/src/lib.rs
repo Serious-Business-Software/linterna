@@ -8,9 +8,13 @@ pub mod bridge;
 mod earned;
 mod outbox;
 mod service;
+#[cfg(any(debug_assertions, feature = "test-social"))]
+mod test_social;
 
 pub use earned::{Earned, Unsent};
 pub use service::SocialService;
+#[cfg(any(debug_assertions, feature = "test-social"))]
+pub use test_social::TestSocial;
 
 use game::social::{Asked, SocialOutcome};
 use services::Sheet;
