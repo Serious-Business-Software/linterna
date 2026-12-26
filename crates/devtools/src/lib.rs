@@ -16,6 +16,7 @@ pub mod ios;
 pub mod ios_xcode;
 pub mod models3d;
 pub mod models3d_forsyth;
+pub mod models3d_opt;
 pub mod models3d_pack;
 pub mod models3d_qtangent;
 pub mod scan_private;

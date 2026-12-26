@@ -74,3 +74,5 @@ mod storekit_file;
 mod video_root_package;
 #[path = "../video_web_build.rs"]
 mod video_web_build;
+#[path = "../models3d_opt.rs"]
+mod models3d_opt;
