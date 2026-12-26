@@ -34,12 +34,13 @@ pub fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-/// Writes a deterministic USTAR `.tar.gz` archive containing `entries` (sorted by normalized path) to `dest`.
-pub fn write_tar_gz(dest: &Path, entries: &[TarEntry]) -> Result<()> {
+/// Encodes `entries` (sorted by normalized path) into deterministic USTAR `.tar.gz` bytes.
+pub fn encode_tar_gz_bytes(entries: &[TarEntry]) -> Result<Vec<u8>> {
     let mut prepared: Vec<(String, &TarEntry)> = Vec::with_capacity(entries.len());
     let mut seen = BTreeSet::new();
     for entry in entries {
         let normalized = normalize_path(&entry.path)?;
+        let dedup_key = normalized.strip_prefix("./").unwrap_or(&normalized);
         ensure!(
             entry.mode <= 0o7777,
             "invalid Unix file mode {:#o} for {}",
@@ -47,7 +48,7 @@ pub fn write_tar_gz(dest: &Path, entries: &[TarEntry]) -> Result<()> {
             normalized
         );
         ensure!(
-            seen.insert(normalized.clone()),
+            seen.insert(dedup_key.to_string()),
             "duplicate archive entry path: {normalized}"
         );
         prepared.push((normalized, entry));
@@ -61,7 +62,12 @@ pub fn write_tar_gz(dest: &Path, entries: &[TarEntry]) -> Result<()> {
     // Two 512-byte zero blocks terminate a USTAR archive.
     tar.resize(tar.len() + BLOCK_SIZE * 2, 0);
 
-    let gz = encode_gzip(&tar);
+    Ok(encode_gzip(&tar))
+}
+
+/// Writes a deterministic USTAR `.tar.gz` archive containing `entries` (sorted by normalized path) to `dest`.
+pub fn write_tar_gz(dest: &Path, entries: &[TarEntry]) -> Result<()> {
+    let gz = encode_tar_gz_bytes(entries)?;
     if let Some(parent) = dest.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -78,11 +84,12 @@ fn normalize_path(raw: &str) -> Result<String> {
         "archive entry path must not contain NUL bytes"
     );
     let normalized = raw.replace('\\', "/");
+    let rest = normalized.strip_prefix("./").unwrap_or(&normalized);
     ensure!(
-        !normalized.starts_with('/') && !normalized.ends_with('/'),
+        !rest.is_empty() && !rest.starts_with('/') && !rest.ends_with('/'),
         "archive entry path must be relative without leading or trailing slash: {normalized}"
     );
-    for part in normalized.split('/') {
+    for part in rest.split('/') {
         ensure!(
             !part.is_empty() && part != "." && part != "..",
             "archive entry path has invalid component {part:?}: {normalized}"
