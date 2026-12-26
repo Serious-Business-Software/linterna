@@ -15,6 +15,7 @@ mod ink;
 mod place;
 mod renderer;
 mod report;
+mod shape;
 
 pub use canvas::Work;
 pub use frame::Frame;

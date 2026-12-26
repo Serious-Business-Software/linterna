@@ -16001,3 +16001,14 @@ First failing test: `crates/render_mono/tests/blocks_land_on_pixels.rs` (does no
 Results: its 10 tests pass, one of them over 240 cameras and views.
 
 Gate flags: none.
+
+### [PD-11] Shapes in black and white
+Plan: `render_mono` draws ellipses, digits, turned boxes, polygons and strokes. A pixel belongs to a shape when its centre does, so shapes that share an edge neither gap nor overlap, and a line is never thinner than a pixel. An ellipse is fitted to whole pixels, so it keeps its shape as it moves. Materials, render targets and video are named in the report.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/shapes_in_black_and_white.rs` (its pictures differ on the parent, and `Kind::Target` does not exist there).
+
+Results: its 8 tests pass, with a golden picture of a page of shapes, looked at.
+
+Gate flags: none.

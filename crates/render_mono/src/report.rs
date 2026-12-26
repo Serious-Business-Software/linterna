@@ -7,16 +7,33 @@ pub enum Kind {
     Item,
     /// A light, or something that casts a shadow in one.
     Light,
+    /// An item's material; the item is drawn without it.
+    Material,
+    /// A render target drawn as an item.
+    Target,
+    /// A video frame.
+    Video,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::Item, Kind::Light];
+    pub const ALL: [Kind; 5] = [
+        Kind::Item,
+        Kind::Light,
+        Kind::Material,
+        Kind::Target,
+        Kind::Video,
+    ];
 
     /// What a person is told.
     pub fn message(self) -> &'static str {
         match self {
             Kind::Item => "an item that a one-bit picture cannot show was left out",
             Kind::Light => "lights and shadows are left out of a one-bit picture",
+            Kind::Material => {
+                "materials are left out of a one-bit picture; the item is drawn plainly"
+            }
+            Kind::Target => "render targets are left out of a one-bit picture",
+            Kind::Video => "video is left out of a one-bit picture",
         }
     }
 }

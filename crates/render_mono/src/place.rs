@@ -6,6 +6,9 @@ use game::View;
 /// The furthest a position is told from the camera, in chunks: far past any view, and safe from overflow.
 const FAR: i64 = 1 << 12;
 
+/// How finely shapes are placed: the parts of a pixel.
+pub(crate) const FINE: i32 = 16;
+
 /// One axis: `mul / div` pixels a raw unit.
 #[derive(Clone, Copy, Debug)]
 struct Axis {
@@ -105,6 +108,29 @@ impl Place {
             self.edge(0, center, hx),
             bottom,
         ]
+    }
+
+    /// `offset` from `origin` in parts of a pixel.
+    pub fn fine(&self, origin: &WorldPos, offset: Vec2Fx) -> [i32; 2] {
+        let at = |axis: usize, offset: Fx| {
+            let raw = i64::from(origin.local[axis].raw()) + i64::from(offset.raw());
+            self.0[axis].at(origin.chunk[axis], raw, i64::from(FINE))
+        };
+        [at(0, offset.x), at(1, offset.y)]
+    }
+
+    /// A length in parts of a pixel.
+    pub fn length(&self, length: Fx) -> i64 {
+        i64::from(length.raw()) * self.0[0].mul * i64::from(FINE) / self.0[0].div
+    }
+
+    /// How far to go along y to go `by` upwards.
+    pub fn up_raw(&self, by: i64) -> i64 {
+        if self.0[1].flip { by } else { -by }
+    }
+
+    pub fn up(&self, by: Fx) -> Fx {
+        if self.0[1].flip { by } else { by.neg() }
     }
 
     /// A pixel where the patterns of this space start, so they stay still on it.
