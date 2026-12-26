@@ -30,6 +30,8 @@ mod fx_helpers;
 mod hash;
 #[path = "../ieee754.rs"]
 mod ieee754;
+#[path = "../no_std.rs"]
+mod no_std;
 #[path = "../operators.rs"]
 mod operators;
 #[path = "../ops.rs"]
