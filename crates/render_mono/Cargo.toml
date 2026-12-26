@@ -22,6 +22,7 @@ std = ["fixed/std", "game/std"]
 [dependencies]
 fixed = { path = "../fixed", default-features = false }
 game = { path = "../game", default-features = false }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 
 [dev-dependencies]
 png = "0.17"

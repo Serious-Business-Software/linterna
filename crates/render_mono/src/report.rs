@@ -5,6 +5,8 @@
 pub enum Kind {
     /// An item this renderer has no way to draw.
     Item,
+    /// An image whose atlas page cannot be read.
+    Image,
     /// A light, or something that casts a shadow in one.
     Light,
     /// An item's material; the item is drawn without it.
@@ -16,8 +18,9 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Item,
+        Kind::Image,
         Kind::Light,
         Kind::Material,
         Kind::Target,
@@ -28,6 +31,7 @@ impl Kind {
     pub fn message(self) -> &'static str {
         match self {
             Kind::Item => "an item that a one-bit picture cannot show was left out",
+            Kind::Image => "an image could not be read and was left out",
             Kind::Light => "lights and shadows are left out of a one-bit picture",
             Kind::Material => {
                 "materials are left out of a one-bit picture; the item is drawn plainly"
@@ -41,6 +45,8 @@ impl Kind {
 /// How many of each [`Kind`] the last frame had.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
+    /// Bytes of image and font pixels the renderer keeps.
+    pub memory: usize,
     counts: [u32; Kind::ALL.len()],
 }
 

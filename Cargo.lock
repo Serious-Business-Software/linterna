@@ -3361,6 +3361,7 @@ version = "0.15.0"
 dependencies = [
  "fixed",
  "game",
+ "miniz_oxide 0.8.9",
  "png",
 ]
 

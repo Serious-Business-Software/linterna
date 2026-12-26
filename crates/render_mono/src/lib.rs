@@ -11,8 +11,10 @@ extern crate alloc;
 
 mod canvas;
 mod frame;
+mod image;
 mod ink;
 mod place;
+mod png;
 mod renderer;
 mod report;
 mod shape;
