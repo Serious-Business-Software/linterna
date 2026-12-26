@@ -1,0 +1,293 @@
+//! Deterministic shared-vertex-buffer Garland-Heckbert QEM half-edge collapse LOD generator.
+//!
+//! Every collapse `u -> v` targets an existing vertex index `v`, so all LOD index ranges share
+//! `LOD0`'s vertex buffer with zero extra vertex memory. `LOD0` preserves input index order;
+//! coarser LODs (`k >= 1`) are Forsyth-reordered before concatenation.
+//!
+//! `LodRange3d` thresholds:
+//! - `LOD0`: `max_screen_error_px = 0`, `min_distance_fx = Fx::ZERO`.
+//! - `LODk` (`k >= 1`): `error_world = sqrt(max_collapsed_qem)`,
+//!   `min_distance_fx = max(error_world * 16 * k, bounding_radius * 4 * k)` (strictly increasing),
+//!   `max_screen_error_px = max(k, ceil((error_world / bounding_radius) * 64))`.
+
+pub use crate::models3d_qem::{SubmeshLodInputs, submesh_lod_inputs};
+
+use crate::models3d_forsyth::forsyth_reorder;
+use crate::models3d_qem::{
+    Quadric, add_quadric, bounding_radius, collapse_err_bits, dot3, fx_from_f64_clamped, sort3,
+    tri_cross, tri_plane_quadric,
+};
+use assets3d::l3d2_meta::LodRange3d;
+use fixed::Fx;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Minimum `LOD0` triangle count before automatic LOD generation activates.
+pub const AUTO_LOD_MIN_TRIS: usize = 500;
+/// Default LOD triangle-ratio ladder used when a manifest omits explicit `"lods"`.
+pub const DEFAULT_LOD_RATIOS: [f32; 3] = [1.0, 0.5, 0.25];
+const MIN_NORMAL_DOT: f64 = 0.1;
+
+fn normalize_ratios(ratios: &[f32]) -> Vec<f32> {
+    let mut targets: Vec<f32> = ratios
+        .iter()
+        .copied()
+        .filter(|&r| r.is_finite() && r > 0.0 && r < 1.0)
+        .collect();
+    targets.sort_by(|a, b| b.total_cmp(a));
+    targets.dedup();
+    targets
+}
+
+struct Collapse<'a> {
+    pos: Vec<[f64; 3]>,
+    tris: Vec<[u32; 3]>,
+    tri_alive: Vec<bool>,
+    vert_tris: Vec<Vec<u32>>,
+    alive: Vec<bool>,
+    locked: Vec<bool>,
+    bones: Option<&'a [[u8; 4]]>,
+    quadrics: Vec<Quadric>,
+    heap: BTreeSet<(u64, u32, u32)>,
+    edge_key: BTreeMap<(u32, u32), u64>,
+    live_tris: usize,
+    max_qem_err: f64,
+}
+
+impl<'a> Collapse<'a> {
+    fn push_edge(&mut self, u: u32, v: u32) {
+        let (ui, vi) = (u as usize, v as usize);
+        if u == v
+            || !self.alive[ui]
+            || !self.alive[vi]
+            || self.locked[ui]
+            || self.bones.is_some_and(|b| b[ui] != b[vi])
+        {
+            return;
+        }
+        let bits = collapse_err_bits(ui, vi, &self.pos, &self.quadrics);
+        if let Some(old) = self.edge_key.insert((u, v), bits) {
+            self.heap.remove(&(old, u, v));
+        }
+        self.heap.insert((bits, u, v));
+    }
+
+    fn remove_edge(&mut self, u: u32, v: u32) {
+        if let Some(old) = self.edge_key.remove(&(u, v)) {
+            self.heap.remove(&(old, u, v));
+        }
+    }
+
+    fn neighbors(&self, v: u32) -> BTreeSet<u32> {
+        self.vert_tris[v as usize]
+            .iter()
+            .filter(|&&ti| self.tri_alive[ti as usize])
+            .flat_map(|&ti| self.tris[ti as usize])
+            .filter(|&x| x != v)
+            .collect()
+    }
+
+    fn can_collapse(&self, u: u32, v: u32) -> bool {
+        let (nu, nv) = (self.neighbors(u), self.neighbors(v));
+        if !nu.contains(&v) {
+            return false;
+        }
+        let v_tris: BTreeSet<[u32; 3]> = self.vert_tris[v as usize]
+            .iter()
+            .filter(|&&ti| self.tri_alive[ti as usize])
+            .map(|&ti| sort3(self.tris[ti as usize]))
+            .collect();
+        let mut shared = Vec::with_capacity(2);
+        for &ti in &self.vert_tris[u as usize] {
+            if !self.tri_alive[ti as usize] {
+                continue;
+            }
+            let t = self.tris[ti as usize];
+            if t.contains(&v) {
+                shared.extend(t.iter().copied().filter(|&x| x != u && x != v));
+                continue;
+            }
+            let nt = t.map(|x| if x == u { v } else { x });
+            if v_tris.contains(&sort3(nt)) {
+                return false;
+            }
+            let (on, nn) = (tri_cross(&self.pos, t), tri_cross(&self.pos, nt));
+            let (ol, nl) = (dot3(on, on).sqrt(), dot3(nn, nn).sqrt());
+            if ol <= 1e-12 || nl <= 1e-12 || dot3(on, nn) <= MIN_NORMAL_DOT * ol * nl {
+                return false;
+            }
+        }
+        shared.len() == 2
+            && shared[0] != shared[1]
+            && nu
+                .intersection(&nv)
+                .all(|w| *w == shared[0] || *w == shared[1])
+    }
+
+    fn collapse(&mut self, u: u32, v: u32, bits: u64) {
+        let (ui, vi) = (u as usize, v as usize);
+        for w in self.neighbors(u) {
+            self.remove_edge(u, w);
+            self.remove_edge(w, u);
+        }
+        self.alive[ui] = false;
+        self.quadrics[vi] = add_quadric(self.quadrics[vi], self.quadrics[ui]);
+        self.max_qem_err = self.max_qem_err.max(f64::from_bits(bits));
+        for ti in std::mem::take(&mut self.vert_tris[ui]) {
+            if !self.tri_alive[ti as usize] {
+                continue;
+            }
+            let t = self.tris[ti as usize];
+            if t.contains(&v) {
+                self.tri_alive[ti as usize] = false;
+                self.live_tris -= 1;
+                for &x in t.iter().filter(|&&x| x != u) {
+                    self.vert_tris[x as usize].retain(|&id| id != ti);
+                }
+            } else {
+                self.tris[ti as usize] = t.map(|x| if x == u { v } else { x });
+                self.vert_tris[vi].push(ti);
+            }
+        }
+        for w in self.neighbors(v) {
+            self.push_edge(v, w);
+            self.push_edge(w, v);
+        }
+    }
+
+    fn collapse_until(&mut self, target_tris: usize) {
+        while self.live_tris > target_tris {
+            let Some((bits, u, v)) = self.heap.pop_first() else {
+                break;
+            };
+            if self.edge_key.remove(&(u, v)) != Some(bits)
+                || !self.alive[u as usize]
+                || !self.alive[v as usize]
+                || self.locked[u as usize]
+            {
+                continue;
+            }
+            if self.can_collapse(u, v) {
+                self.collapse(u, v, bits);
+            }
+        }
+    }
+}
+
+/// Generates concatenated `LOD0..LODk` index ranges referencing `positions` without adding vertices.
+pub fn generate_shared_vb_lods(
+    positions: &[[f32; 3]],
+    indices: &[u32],
+    locked_vertices: &[bool],
+    bone_ids: Option<&[[u8; 4]]>,
+    ratios: &[f32],
+) -> (Vec<u32>, Vec<LodRange3d>) {
+    assert_eq!(
+        locked_vertices.len(),
+        positions.len(),
+        "locked_vertices length mismatch"
+    );
+    if let Some(b) = bone_ids {
+        assert_eq!(b.len(), positions.len(), "bone_ids length mismatch");
+    }
+    let mut out = indices.to_vec();
+    let mut lods = if indices.is_empty() {
+        Vec::new()
+    } else {
+        vec![LodRange3d {
+            index_offset: 0,
+            index_count: indices.len() as u32,
+            max_screen_error_px: 0,
+            min_distance_fx: Fx::ZERO,
+        }]
+    };
+    let targets = normalize_ratios(ratios);
+    if indices.len() < 3 || positions.is_empty() || targets.is_empty() {
+        return (out, lods);
+    }
+
+    let vc = positions.len();
+    let pos: Vec<[f64; 3]> = positions.iter().map(|p| p.map(f64::from)).collect();
+    let radius = bounding_radius(&pos);
+    let tris: Vec<[u32; 3]> = indices
+        .chunks_exact(3)
+        .map(|c| [c[0], c[1], c[2]])
+        .collect();
+    let orig_tris = tris.len();
+    let mut locked = locked_vertices.to_vec();
+    let mut vert_tris = vec![Vec::new(); vc];
+    let mut quadrics = vec![[0.0; 10]; vc];
+    let mut edges: BTreeMap<[u32; 2], u32> = BTreeMap::new();
+    for (ti, &t) in tris.iter().enumerate() {
+        let k = tri_plane_quadric(&pos, t);
+        for &v in &t {
+            vert_tris[v as usize].push(ti as u32);
+            quadrics[v as usize] = add_quadric(quadrics[v as usize], k);
+        }
+        for [a, b] in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] {
+            *edges.entry([a.min(b), a.max(b)]).or_insert(0) += 1;
+            if bone_ids.is_some_and(|bs| bs[a as usize] != bs[b as usize]) {
+                locked[a as usize] = true;
+                locked[b as usize] = true;
+            }
+        }
+    }
+    for (&[a, b], &cnt) in &edges {
+        if cnt != 2 {
+            (locked[a as usize], locked[b as usize]) = (true, true);
+        }
+    }
+    let mut st = Collapse {
+        pos,
+        tris,
+        tri_alive: vec![true; orig_tris],
+        vert_tris,
+        alive: vec![true; vc],
+        locked,
+        bones: bone_ids,
+        quadrics,
+        heap: BTreeSet::new(),
+        edge_key: BTreeMap::new(),
+        live_tris: orig_tris,
+        max_qem_err: 0.0,
+    };
+    for &[a, b] in edges.keys() {
+        st.push_edge(a, b);
+        st.push_edge(b, a);
+    }
+
+    let (mut prev_tris, mut prev_dist) = (orig_tris, Fx::ZERO);
+    for ratio in targets {
+        let target_tris = ((orig_tris as f64) * f64::from(ratio)).floor().max(1.0) as usize;
+        st.collapse_until(target_tris);
+        if st.live_tris >= prev_tris {
+            continue;
+        }
+        let lod_idx = lods.len() as f64;
+        let err_world = st.max_qem_err.sqrt();
+        let err_px = if radius > 1e-6 {
+            ((err_world / radius) * 64.0).ceil().max(lod_idx)
+        } else {
+            lod_idx
+        };
+        let min_d = fx_from_f64_clamped((err_world * 16.0 * lod_idx).max(radius * 4.0 * lod_idx));
+        let min_distance_fx = Fx(min_d.0.max(prev_dist.0.saturating_add(1)));
+        let raw: Vec<u32> = st
+            .tris
+            .iter()
+            .enumerate()
+            .filter(|&(ti, _)| st.tri_alive[ti])
+            .flat_map(|(_, t)| *t)
+            .collect();
+        let reordered = forsyth_reorder(&raw, vc);
+        lods.push(LodRange3d {
+            index_offset: out.len() as u32,
+            index_count: reordered.len() as u32,
+            max_screen_error_px: err_px.clamp(1.0, f64::from(u16::MAX)) as u16,
+            min_distance_fx,
+        });
+        out.extend_from_slice(&reordered);
+        prev_tris = st.live_tris;
+        prev_dist = min_distance_fx;
+    }
+    (out, lods)
+}
