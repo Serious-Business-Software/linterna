@@ -140,7 +140,7 @@ enum Command {
         path: Option<PathBuf>,
     },
     /// Write a game's `.storekit` file from its products, for trying purchases in Xcode, and list what is left to
-    /// enter in App Store Connect. It creates nothing in any account.
+    /// enter in App Store Connect and Play Console. It creates nothing in any account.
     Store {
         /// The game's package, which must have a binary of the same name that plays with `linterna::Play::run`.
         package: String,

@@ -8,6 +8,8 @@ mod android_motion;
 mod android_play_games;
 #[path = "../android_store.rs"]
 mod android_store;
+#[path = "../android_store_checklist.rs"]
+mod android_store_checklist;
 #[path = "../dragonbones_import.rs"]
 mod dragonbones_import;
 #[path = "../dragonbones_import_anim.rs"]
