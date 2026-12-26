@@ -86,6 +86,12 @@ impl Limits {
         self.pacer.drew(nanos_since(self.started));
     }
 
+    /// The window's size, insets or fold changed, and it may be on another screen: a folding phone has two.
+    pub(super) fn window_changed(&mut self) {
+        self.pacer.hurry();
+        self.screen.look_again();
+    }
+
     pub(super) fn left_screen(&mut self) {
         self.left = Some(SystemTime::now());
     }
@@ -146,6 +152,10 @@ impl<G: Game> GameRunner<G> {
             let now = nanos_since(limits.started);
             let pace = pace(limits.hz, screen.now_hz, screen.link);
             limits.pacer.set(pace, now);
+            #[cfg(target_os = "ios")]
+            if matches!(pace, Pace::Link(_)) && ios_native::display_link::on_another_screen() {
+                limits.told.new_window();
+            }
             #[cfg(target_os = "ios")]
             if limits.told.tell(pace) {
                 match pace {

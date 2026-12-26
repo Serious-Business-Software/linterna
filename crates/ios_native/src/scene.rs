@@ -290,6 +290,13 @@ pub fn fold() -> Option<FoldRegion> {
     }
 }
 
+/// The `UIScreen` the game's window scene is on, once one is connected. A folding iPhone has two.
+pub(crate) fn screen() -> Option<Retained<AnyObject>> {
+    let scene = SCENE.with(|s| s.borrow().clone())?;
+    // SAFETY: `scene` is the live `UIWindowScene` UIKit connected on this thread, and `screen` is its read-only getter.
+    unsafe { msg_send![&*scene, screen] }
+}
+
 /// Whether the device is a phone, and not an iPad. False off the main thread, where UIKit may not be asked.
 pub fn is_phone() -> bool {
     if MainThreadMarker::new().is_none() {

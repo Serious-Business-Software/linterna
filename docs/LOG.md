@@ -15612,3 +15612,14 @@ First failing test: `crates/runtime/tests/speed_test_keeps_awake.rs` (`KeepAwake
 Results: the new test and `speed_test_awake` pass. The two platform calls themselves have no test: on the owner's iPhone the screen stayed on through a whole run of PS-16 as it was before the rebase onto the face input and resizing steps, whether Auto-Lock came back afterwards was not checked, and Android's has not run at all.
 
 Gate flags: none.
+
+### [PS-22] A phone's pace follows its window
+Plan: the pacing of PS-10 to PS-19 and the window of RD-0 to RD-13 were written apart. A window that changes its size, insets or fold now has a frame drawn at once, so at 30 frames a second it does not show the old one for up to 33 ms. The screen is asked for its rates again in that frame. On iOS the rates and the link come from the screen the window scene is on, and no longer from the main one, and a link on another screen is replaced: a folding iPhone has two screens. iOS changes some insets with no event; they are taken in by the next frame, as before.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/pacer_window_change.rs` (`Pacer::hurry` does not exist on the parent).
+
+Results: the new tests pass, with `pacer`, `screen_link_health`, `screen_rate` and `screen_link` unchanged and passing. Clippy passes for `aarch64-apple-ios` and `aarch64-linux-android`. Not run on a phone, a folding one or a simulator.
+
+Gate flags: none.

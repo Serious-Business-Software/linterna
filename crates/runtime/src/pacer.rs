@@ -95,6 +95,11 @@ impl ScreenWatch {
         ScreenWatch { screen, since_ns }
     }
 
+    /// Has the next [`ScreenWatch::advance`] ask, for a window that may be on another screen now.
+    pub fn look_again(&mut self) {
+        self.since_ns = SCREEN_EVERY_NS;
+    }
+
     pub fn screen(&self) -> PhoneScreen {
         self.screen
     }
@@ -141,6 +146,8 @@ pub struct Pacer {
     /// When the link's wait began: the end of the last frame, or when it was due until [`Pacer::drew`] says it ended.
     quiet_from_ns: u64,
     lost: bool,
+    /// Whether a frame is due whatever the pace says.
+    hurried: bool,
 }
 
 impl Pacer {
@@ -164,7 +171,8 @@ impl Pacer {
 
     /// Whether to draw a frame now. `pulse` is whether the link pulsed since the last call.
     pub fn due(&mut self, now_ns: u64, pulse: bool) -> bool {
-        let due = match self.pace {
+        let hurried = std::mem::take(&mut self.hurried);
+        let paced = match self.pace {
             Pace::Screen => true,
             Pace::Clock(hz) => self.clock(now_ns, hz),
             Pace::Link(_) if pulse => {
@@ -180,16 +188,24 @@ impl Pacer {
                 self.lost && self.clock(now_ns, hz)
             }
         };
+        let due = paced || hurried;
         if due {
             self.quiet_from_ns = now_ns;
         }
         due
     }
 
+    /// Has the next frame drawn at once: the window changed, and what it shows no longer fits. The pace goes on after it.
+    pub fn hurry(&mut self) {
+        self.hurried = true;
+    }
+
     /// The frame that was due ended at `now_ns`. The link is not heard while a frame is drawn, so a slow frame is no
     /// sign that it stopped, and its wait begins here.
     pub fn drew(&mut self, now_ns: u64) {
         self.quiet_from_ns = self.quiet_from_ns.max(now_ns);
+        // A change the frame itself found is in it.
+        self.hurried = false;
     }
 
     /// Frames are due on a fixed grid, so small delays do not add up. The next one is always ahead: frames missed in
@@ -210,6 +226,7 @@ impl Pacer {
     /// The time to sleep until when nothing else happens; `None` to look again at once.
     pub fn sleep_until(&self) -> Option<u64> {
         match self.pace {
+            _ if self.hurried => None,
             Pace::Screen => None,
             Pace::Link(hz) if !self.lost => Some(self.quiet_from_ns.saturating_add(lost_ns(hz))),
             Pace::Link(_) | Pace::Clock(_) => Some(self.next_ns),

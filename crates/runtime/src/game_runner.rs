@@ -1440,6 +1440,7 @@ impl<G: Game> GameRunner<G> {
         if change == WindowChange::None {
             return;
         }
+        self.limits.window_changed();
         g.composer.set_screen(setup);
         self.input.set_viewport(size);
         self.input.set_screen(setup);

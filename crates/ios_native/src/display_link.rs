@@ -25,8 +25,14 @@ unsafe impl Encode for RateRange {
     );
 }
 
+/// A link and the `UIScreen` it pulses with.
+struct Link {
+    link: Retained<AnyObject>,
+    screen: Retained<AnyObject>,
+}
+
 thread_local! {
-    static LINK: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    static LINK: RefCell<Option<Link>> = const { RefCell::new(None) };
     static PULSED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -48,11 +54,16 @@ define_class!(
 
 /// Pulses at a rate in `[least, most, preferred]` from now on. False when the link cannot be made.
 pub fn run([least, most, preferred]: [f32; 3]) -> bool {
+    let moved = on_another_screen();
     LINK.with_borrow_mut(|link| {
+        if let Some(old) = link.take_if(|_| moved) {
+            // SAFETY: `old` is a live display link on the main thread. This takes it off the run loop for good.
+            let _: () = unsafe { msg_send![&*old.link, invalidate] };
+        }
         if link.is_none() {
             *link = make();
         }
-        let Some(link) = link.as_ref() else {
+        let Some(Link { link, .. }) = link.as_ref() else {
             return false;
         };
         let range = RateRange {
@@ -70,12 +81,27 @@ pub fn run([least, most, preferred]: [f32; 3]) -> bool {
     })
 }
 
-fn make() -> Option<Retained<AnyObject>> {
+/// The screen the game's window is on, or the main one before there is a window scene.
+fn screen() -> Option<Retained<AnyObject>> {
+    crate::scene::screen().or_else(|| {
+        // SAFETY: `mainScreen` returns the shared screen.
+        unsafe { msg_send![AnyClass::get(c"UIScreen")?, mainScreen] }
+    })
+}
+
+/// Whether the window left the screen the link pulses with. [`run`] then makes a new link.
+pub fn on_another_screen() -> bool {
+    LINK.with_borrow(|link| {
+        let (Some(link), Some(now)) = (link, screen()) else {
+            return false;
+        };
+        Retained::as_ptr(&link.screen) != Retained::as_ptr(&now)
+    })
+}
+
+fn make() -> Option<Link> {
     let mtm = MainThreadMarker::new()?;
-    let (links, loops) = (
-        AnyClass::get(c"CADisplayLink")?,
-        AnyClass::get(c"NSRunLoop")?,
-    );
+    let (screen, loops) = (screen()?, AnyClass::get(c"NSRunLoop")?);
     let common = NSString::from_str("kCFRunLoopCommonModes");
     // SAFETY: `init` of an `NSObject` subclass without instance variables. The link keeps its target alive, and the
     // selector is the method above. `mainRunLoop` returns the shared run loop, and the mode is the value of
@@ -83,18 +109,18 @@ fn make() -> Option<Retained<AnyObject>> {
     unsafe {
         let target: Retained<Pulse> = msg_send![Pulse::alloc(mtm), init];
         let link: Option<Retained<AnyObject>> =
-            msg_send![links, displayLinkWithTarget: &*target, selector: sel!(pulse:)];
+            msg_send![&*screen, displayLinkWithTarget: &*target, selector: sel!(pulse:)];
         let link = link?;
         let main: Retained<AnyObject> = msg_send![loops, mainRunLoop];
         let _: () = msg_send![&*link, addToRunLoop: &*main, forMode: &*common];
-        Some(link)
+        Some(Link { link, screen })
     }
 }
 
 /// Stops the pulses and gives up the rate.
 pub fn pause() {
     LINK.with_borrow(|link| {
-        if let Some(link) = link {
+        if let Some(Link { link, .. }) = link {
             // SAFETY: a setter of a live display link, on the main thread.
             let _: () = unsafe { msg_send![&**link, setPaused: Bool::YES] };
         }
@@ -107,16 +133,13 @@ pub fn take_pulse() -> bool {
     PULSED.replace(false)
 }
 
-/// The most frames a second the screen can show.
+/// The most frames a second the window's screen can show.
 pub fn fastest_rate() -> u32 {
-    let Some(screens) = AnyClass::get(c"UIScreen") else {
+    let Some(screen) = screen() else {
         return 60;
     };
-    // SAFETY: `mainScreen` returns the shared screen and `maximumFramesPerSecond` is its `NSInteger` getter.
-    let hz: isize = unsafe {
-        let screen: Retained<AnyObject> = msg_send![screens, mainScreen];
-        msg_send![&*screen, maximumFramesPerSecond]
-    };
+    // SAFETY: `maximumFramesPerSecond` is a `UIScreen`'s `NSInteger` getter.
+    let hz: isize = unsafe { msg_send![&*screen, maximumFramesPerSecond] };
     u32::try_from(hz).unwrap_or(60)
 }
 
