@@ -10,7 +10,7 @@
 
 use fixed::{Fx, Vec2Fx, WorldPos};
 use game::platform::TouchMode;
-use game::touch_controls::{TouchControl, TouchControls, TouchLayout, TouchSpot};
+use game::touch_controls::{TouchControl, TouchControls, TouchLayout, TouchSpot, controls_view};
 use game::{Color, DrawItem, DrawList, FillShape, Rgba, Screen, ScreenView, Space};
 
 use super::{ContactId, DeviceEvent, KeyCode, TouchPhase};
@@ -183,12 +183,16 @@ impl TouchPad {
 
     /// Where the controls are now.
     pub fn controls(&self) -> TouchControls {
-        let mode = match self.layout {
+        let size = self.screen.screen.size;
+        TouchControls::resolve(self.mode(), size, self.view(), &self.adjusted)
+    }
+
+    fn mode(&self) -> TouchMode {
+        match self.layout {
             PadLayout::Classic => TouchMode::Controls,
             PadLayout::Dual => TouchMode::DualControls,
             PadLayout::Pinball => TouchMode::Pinball,
-        };
-        TouchControls::resolve(mode, self.screen.screen.size, self.view(), &self.adjusted)
+        }
     }
 
     /// Drawable pixel `px` is on one of the controls.
@@ -203,9 +207,10 @@ impl TouchPad {
         self.screen.screen
     }
 
-    /// What the drawable shows of the screen.
+    /// What the drawable shows of the screen, as far down as the controls go.
     pub(super) fn view(&self) -> ScreenView {
-        self.screen.place(self.viewport).view
+        let window = self.screen.window(self.viewport, None);
+        controls_view(self.mode(), self.screen.screen, &window)
     }
 
     /// Whether finger `id` holds the button that opens the adjusting screen: Start, or Pause where there is one.

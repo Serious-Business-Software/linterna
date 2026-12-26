@@ -4,7 +4,7 @@
 //! layout never reaches a tick, a recording or a hash.
 
 use crate::platform::TouchMode;
-use crate::{ScreenView, TickCtx};
+use crate::{Screen, ScreenView, TickCtx, WindowView};
 
 /// The event kind a request for the adjusting screen travels as ([`TickCtx::adjust_touch_controls`]).
 pub const ADJUST_TOUCH: &str = "adjust_touch";
@@ -156,6 +156,19 @@ pub struct TouchControls {
 /// The least distance, in virtual pixels, from a moved control's centre to the edge of what the screen shows.
 const MARGIN: i32 = 40;
 
+/// The view that `mode`'s controls are placed in, for [`TouchControls::resolve`]: what the window shows. The stick and
+/// Action of `Controls` follow the bottom of the window's safe part where that is lower than `screen`'s frame, as with
+/// a landscape game in an upright window, so for that mode the view ends there and at the frame's edge elsewhere.
+pub fn controls_view(mode: TouchMode, screen: Screen, window: &WindowView) -> ScreenView {
+    match mode {
+        TouchMode::Controls => ScreenView {
+            bottom: window.safe.bottom.max(i32::from(screen.size[1])),
+            ..window.shown
+        },
+        _ => window.shown,
+    }
+}
+
 /// `control`'s centre and reach before any change, for a mode that has it on a screen of `size` showing `view`.
 fn default_spot(
     mode: TouchMode,
@@ -164,9 +177,10 @@ fn default_spot(
     view: ScreenView,
 ) -> Option<([i32; 2], [i32; 2])> {
     use TouchControl as C;
+    let low = h.max(view.bottom);
     let spot = match (mode, control) {
-        (TouchMode::Controls, C::Stick) => ([180, h - 160], [80; 2]),
-        (TouchMode::Controls, C::Action) => ([w - 120, h - 120], [60; 2]),
+        (TouchMode::Controls, C::Stick) => ([180, low - 160], [80; 2]),
+        (TouchMode::Controls, C::Action) => ([w - 120, low - 120], [60; 2]),
         (TouchMode::Controls, C::Start) => ([w / 2, 40], [90, 70]),
         (TouchMode::DualControls, C::Stick) => ([view.left + 90, 544], [148; 2]),
         (TouchMode::DualControls, C::Action) => ([view.right - 88, 610], [82; 2]),
@@ -203,7 +217,8 @@ fn kept_inside(at: [i32; 2], view: ScreenView) -> [i32; 2] {
 
 impl TouchControls {
     /// The controls of `mode` with `layout`, on a screen of `size` (`Game::SCREEN.size`) that shows `view`
-    /// ([`Screen::frame_view`](crate::Screen::frame_view) when it shows the frame exactly). A control the player moved
+    /// ([`Screen::frame_view`](crate::Screen::frame_view) when it shows the frame exactly, [`controls_view`] in a
+    /// window). A control the player moved
     /// stays inside the view, so a layout saved on another screen leaves none out of reach.
     pub fn resolve(
         mode: TouchMode,

@@ -279,7 +279,8 @@ impl DrawCtx<'_> {
     /// `Pinball`): as the player set them on a phone, and at their default spots anywhere else.
     pub fn touch_controls<G: crate::Game>(&self) -> crate::touch_controls::TouchControls {
         self.touch.unwrap_or_else(|| {
-            let view = self.screen.unwrap_or(G::SCREEN.frame_view());
+            let window = self.window_view::<G>();
+            let view = crate::touch_controls::controls_view(G::TOUCH, G::SCREEN, &window);
             let layout = crate::touch_controls::TouchLayout::default();
             crate::touch_controls::TouchControls::resolve(G::TOUCH, G::SCREEN.size, view, &layout)
         })

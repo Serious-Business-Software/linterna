@@ -15337,3 +15337,14 @@ First failing test: `crates/render/tests/engine_items_past_the_frame.rs` (it doe
 Results: `cargo test` passed for game, render_core, render and runtime (1,810 tests, 4 of them new), and clippy is clean.
 
 Gate flags: none.
+
+### [RD-9] The stick and Action are under the thumbs
+Plan: the default spots of the stick and Action in `TouchMode::Controls` are measured from the bottom of the window's safe part where that is lower than the frame, as with a landscape game on a closed iPhone Duo or in an upright iPad window. `game::touch_controls::controls_view` works the view out, and the pad, the adjusting screen and `DrawCtx::touch_controls` all use it. Start, the other modes and an ordinary iPhone do not change, and a saved layout keeps how far a control was moved, so it returns when the window does. A control the player moved is now kept above the home indicator.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/touch_controls_window.rs` (it does not compile on the parent, E0432: there is no `controls_view`).
+
+Results: `cargo test` passed for game, runtime and web, with 5 new tests, and clippy is clean.
+
+Gate flags: none.
