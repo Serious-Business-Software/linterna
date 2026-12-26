@@ -6,13 +6,14 @@
 //! which builds, checks and packs the game.
 #![forbid(unsafe_code)]
 
+mod fit;
 mod settings;
 mod tools;
 
 pub use settings::Settings;
 pub use tools::{INTERFACE, PROJECT, Tools};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use builders::{Artifact, Builder, GameInfo, Need, Release, Signing};
 use serde_json::json;
 use std::fs;
@@ -38,14 +39,19 @@ impl Builder for Playdate {
 
     fn needs(&self, game: &GameInfo, _: &Release) -> Vec<Need> {
         let mut needs = self.tools.needs();
-        if let Err(why) = Settings::of(game) {
-            needs.push(Need::new(why.to_string(), "Fix it in Cargo.toml."));
+        match Settings::of(game).and_then(|settings| fit::check(game, &settings)) {
+            Ok(need) => needs.extend(need),
+            Err(why) => needs.push(Need::new(why.to_string(), "Fix it in Cargo.toml.")),
         }
         needs
     }
 
     fn prepare(&self, game: &GameInfo, _: &Release) -> Result<()> {
-        Settings::of(game).map(|_| ())
+        // Again: before its first release a game may have had no `Cargo.lock` to go by.
+        match fit::check(game, &Settings::of(game)?)? {
+            Some(need) => bail!("{}. {}", need.what, need.fix),
+            None => Ok(()),
+        }
     }
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
