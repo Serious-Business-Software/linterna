@@ -376,6 +376,7 @@ impl<G: Game> Game for Shell<G> {
     const CRANK: bool = G::CRANK;
     const KEEP_AWAKE: bool = G::KEEP_AWAKE;
     const SCREEN: crate::Screen = G::SCREEN;
+    const ONE_BIT: Option<crate::one_bit::OneBit> = G::ONE_BIT;
     const ACHIEVEMENT_TOASTS: bool = G::ACHIEVEMENT_TOASTS;
     const DEBUG_OVERLAY_KEY: bool = G::DEBUG_OVERLAY_KEY;
     const DEV_CONSOLE_KEY: bool = G::DEV_CONSOLE_KEY;

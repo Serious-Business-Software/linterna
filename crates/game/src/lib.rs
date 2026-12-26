@@ -25,6 +25,7 @@ pub mod moment;
 pub mod motion;
 pub mod net;
 pub mod nineslice;
+pub mod one_bit;
 pub mod overrides;
 pub mod parallax;
 pub mod particles;
@@ -180,6 +181,9 @@ pub trait Game: Sized {
     /// The virtual screen `Space::Screen` draws on and how hosts place it (E5): [`Screen::LANDSCAPE`] by default,
     /// or [`Screen::PORTRAIT`] for a portrait frame. Sessions, hashing and replays never read it.
     const SCREEN: Screen = Screen::LANDSCAPE;
+    /// Draws the game in black and white, for a one-bit display: `None` by default, which is colour. Every host then
+    /// makes the same picture, exactly [`Game::SCREEN`] pixels. Sessions, hashing and replays never read it.
+    const ONE_BIT: Option<one_bit::OneBit> = None;
     /// Whether the window and the web player show their own small toast when an achievement unlocks: true by default.
     /// A game that announces its achievements itself sets it to false; they are kept all the same. Sessions, hashing
     /// and replays never read it.
