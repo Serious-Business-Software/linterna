@@ -27,6 +27,9 @@ pub struct Scene<'a> {
     pub background: Option<Color>,
 }
 
+/// The pixels of atlas pages read with one picture for the ones to come.
+const AHEAD: u32 = 4096;
+
 /// Draws scenes into one [`Frame`], keeping what it needs from one to the next.
 pub struct Renderer {
     canvas: Canvas,
@@ -72,9 +75,10 @@ impl Renderer {
         self.canvas.work
     }
 
-    /// Reads every frame of an image ahead of time, so the first picture with it is not slow.
+    /// Reads every frame of an image ahead of time, so the first picture with it is not slow. A game asks with
+    /// [`DrawList::prepare`] instead, and it is read a little with each picture.
     pub fn warm(&mut self, sprite: SpriteId) {
-        self.images.read(sprite);
+        self.images.read(sprite, &mut { u32::MAX });
     }
 
     /// Reads the letters of a font and its fallbacks ahead of time.
@@ -124,6 +128,12 @@ impl Renderer {
             self.canvas.work.items += u32::from(self.canvas.work.spans > before);
         }
         self.order = order;
+        let mut most = AHEAD;
+        for sprite in list.prepared() {
+            if !self.images.read(*sprite, &mut most) {
+                break;
+            }
+        }
         self.report.memory = self.images.memory() + self.fonts.memory();
         &self.canvas.frame
     }
