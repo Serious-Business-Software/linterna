@@ -2,6 +2,10 @@
 //! [`Game::ONE_BIT`](crate::Game::ONE_BIT) is drawn by the one-bit renderer on every host: exactly
 //! [`Game::SCREEN`](crate::Game::SCREEN) pixels, one screen unit to a pixel. None of it is state.
 
+mod page;
+
+pub use page::BitPage;
+
 /// How a game's colours become black and white.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OneBit {

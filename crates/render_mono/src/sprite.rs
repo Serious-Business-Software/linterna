@@ -55,7 +55,7 @@ impl Canvas {
         if w <= 0 || h <= 0 || from_w <= 0 || from_h <= 0 {
             return;
         }
-        let how = Stretch {
+        let mut how = Stretch {
             from: [x, from_w],
             to: [left, right],
             flip: stamp.flip[0],
@@ -77,7 +77,8 @@ impl Canvas {
                 row - top
             };
             let from_y = y + near(line, h, from_h);
-            if let Some(bits) = stamp.image.bits(from_y) {
+            if let Some((bits, first)) = stamp.image.bits(from_y) {
+                how.from[0] = first + x;
                 self.bits(row, bits, &how, &inks);
                 continue;
             }
