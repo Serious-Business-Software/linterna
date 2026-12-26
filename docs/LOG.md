@@ -15273,3 +15273,12 @@ First failing test: `crates/runtime/tests/window_place.rs` (it does not compile 
 Results: `cargo test -p runtime` and `cargo test -p web` passed with 11 new tests. One plays a game through a fold and back with a thumb held, and its recording verifies.
 
 Gate flags: none.
+
+### [RD-3] The phone and desktop runner follows its window
+Plan: one function, `follow_window`, takes in the size, the insets and a new surface at the start of every frame and on every `Resized`, before input is read. When something changed it places the game's screen, lets go of every finger and drops unrecorded turning if the frame moved, and draws the 2D and 3D lists again without a tick, so a paused game is right at once and nothing slides between two window shapes. A window with no area keeps the last place. `ios_native` now only reads UIKit's insets in points, and `settle_insets` puts a wide phone's upright ones right; an iPad's and an upright open Duo's are kept.
+
+Hypothesis: none.
+
+Results: the runner needs a window, so its plain parts have their tests in RD-2. `cargo test -p runtime` passed, and clippy is clean for macOS, iOS, wasm and Android and without default features. What was seen in a simulator is in the entry of the step that checks it.
+
+Gate flags: `--no-test-reason "runner wiring that needs a window; its plain parts are tested in RD-2"`.

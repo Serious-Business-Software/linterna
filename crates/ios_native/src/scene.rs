@@ -6,7 +6,7 @@
 use objc2::encode::{Encode, Encoding};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, AnyProtocol, NSObject};
-use objc2::{ClassType, MainThreadOnly, Message, define_class, msg_send};
+use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -156,65 +156,59 @@ unsafe impl Encode for CgRect {
     const ENCODING: Encoding = Encoding::Struct("CGRect", &[CgPoint::ENCODING, CgSize::ENCODING]);
 }
 
-/// Real UIKit `safeAreaInsets` in physical pixels: `[top, bottom, left, right]`.
-///
-/// When winit 0.30 creates a `UIWindow` via `initWithFrame:` before `LinternaSceneDelegate` attaches
-/// it to a `UIWindowScene`, UIKit can keep reporting portrait `safeAreaInsets` (e.g. `top = 62pt`
-/// Dynamic Island, `bottom = 34pt`, `left = 0`, `right = 0`) even after the scene and window are
-/// running in landscape (`width > height`). When that mismatch is detected on a notched/Dynamic-Island
-/// landscape iPhone (`top >= 40pt`, `left == 0`, `right == 0`), we map the hardware cutout to the true
-/// landscape edges (`top = 0`, `left = right = notch`, `bottom = min(bottom, 21pt)`) so games fill the
-/// full landscape display cleanly without a phantom top margin.
-pub fn safe_area_insets() -> Option<[u32; 4]> {
+/// What UIKit says of the edges of the game's view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SafeAreaInsets {
+    /// Top, bottom, left and right, in points.
+    pub points: [f64; 4],
+    /// The view's width and height in points.
+    pub size: [f64; 2],
+    /// Pixels to a point.
+    pub scale: f64,
+}
+
+/// UIKit's `safeAreaInsets` for the game's view, or for its window while the view has no size. `None` before the
+/// window is made. A phone's may be the upright ones for a while after the window has become wide.
+pub fn safe_area_insets() -> Option<SafeAreaInsets> {
     let view = VIEW.with(|v| v.borrow().clone())?;
     let window = WINDOW.with(|w| w.borrow().clone());
-    let orient = interface_orientation();
-    // SAFETY: `view` and `window` are live UIKit objects accessed on the main thread;
-    // `safeAreaInsets`, `contentScaleFactor` and `bounds` are read-only getters.
-    let (v_insets, scale, v_bounds, w_bounds, w_insets): (
-        UiEdgeInsets,
-        f64,
-        CgRect,
-        Option<CgRect>,
-        Option<UiEdgeInsets>,
-    ) = unsafe {
-        let v_insets: UiEdgeInsets = msg_send![&*view, safeAreaInsets];
-        let scale: f64 = msg_send![&*view, contentScaleFactor];
-        let v_bounds: CgRect = msg_send![&*view, bounds];
-        let w_bounds: Option<CgRect> = window.as_ref().map(|w| msg_send![&**w, bounds]);
-        let w_insets: Option<UiEdgeInsets> =
-            window.as_ref().map(|w| msg_send![&**w, safeAreaInsets]);
-        (v_insets, scale, v_bounds, w_bounds, w_insets)
+    // SAFETY: `view` is a live `UIView` used on the main thread, and `contentScaleFactor` is a read-only getter.
+    let scale: f64 = unsafe { msg_send![&*view, contentScaleFactor] };
+    let read = |view: &AnyObject| -> (UiEdgeInsets, CgRect) {
+        // SAFETY: `view` is a live `UIView` (a `UIWindow` is one) used on the main thread, and `safeAreaInsets` and
+        // `bounds` are read-only getters.
+        unsafe { (msg_send![view, safeAreaInsets], msg_send![view, bounds]) }
     };
-    let (bounds, mut insets) = if v_bounds.size.width > 0.0 && v_bounds.size.height > 0.0 {
-        (v_bounds, v_insets)
-    } else if let (Some(wb), Some(wi)) = (w_bounds, w_insets) {
-        (wb, wi)
-    } else {
-        (v_bounds, v_insets)
+    let has_size =
+        |(_, bounds): &(UiEdgeInsets, CgRect)| bounds.size.width > 0.0 && bounds.size.height > 0.0;
+    let of_view = read(&view);
+    let (insets, bounds) = match window {
+        Some(window) if !has_size(&of_view) => read(&window),
+        _ => of_view,
     };
-    // UIInterfaceOrientationLandscapeRight = 3, UIInterfaceOrientationLandscapeLeft = 4.
-    let is_landscape = matches!(orient, Some(3 | 4)) || bounds.size.width > bounds.size.height;
-    if is_landscape && insets.top >= 40.0 && insets.left == 0.0 && insets.right == 0.0 {
-        let notch = insets.top;
-        insets = UiEdgeInsets {
-            top: 0.0,
-            left: notch,
-            bottom: insets.bottom.min(21.0),
-            right: notch,
-        };
+    Some(SafeAreaInsets {
+        points: [insets.top, insets.bottom, insets.left, insets.right],
+        size: [bounds.size.width, bounds.size.height],
+        scale: if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        },
+    })
+}
+
+/// Whether the device is a phone, and not an iPad. False off the main thread, where UIKit may not be asked.
+pub fn is_phone() -> bool {
+    if MainThreadMarker::new().is_none() {
+        return false;
     }
-    let s = if scale.is_finite() && scale > 0.0 {
-        scale
-    } else {
-        1.0
+    // SAFETY: this is the main thread, as checked above. `currentDevice` returns the shared `UIDevice`, and
+    // `userInterfaceIdiom` is a read-only getter of an `NSInteger`; 0 is `UIUserInterfaceIdiomPhone`.
+    let idiom: isize = unsafe {
+        let device: Retained<AnyObject> = msg_send![objc2::class!(UIDevice), currentDevice];
+        msg_send![&*device, userInterfaceIdiom]
     };
-    Some([
-        (insets.top.max(0.0) * s).round() as u32,
-        (insets.bottom.max(0.0) * s).round() as u32,
-        (insets.left.max(0.0) * s).round() as u32,
-        (insets.right.max(0.0) * s).round() as u32,
-    ])
+    idiom == 0
 }
 
 fn attach() {
