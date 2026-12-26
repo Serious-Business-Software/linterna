@@ -10,6 +10,7 @@ extern crate std;
 pub mod a11y;
 pub mod anim;
 pub mod camera;
+pub mod crank;
 pub mod ctx;
 pub mod d3;
 pub mod dialogue;
@@ -68,6 +69,7 @@ use crate::prelude::*;
 pub use anim::{Clip, ClipFrame, Playback, millis_to_ticks};
 pub use camera::Camera;
 pub use content::{self, ContentLibrary, ContentSet};
+pub use crank::Crank;
 pub use ctx::{Event, Randomness, StateHasher, TickCtx};
 pub use draw::{
     Atlas, AtlasRect, AtlasSprite, BlendMode, ClipRect, Color, DrawIds, DrawItem, DrawList,
@@ -168,6 +170,9 @@ pub trait Game: Sized {
     /// Whether hosts watch the player's face with the front camera into [`Inputs::face`]: false by default, and then
     /// no host starts the camera or asks the player for permission. Sessions never read it.
     const FACE: bool = false;
+    /// Whether hosts read a crank into [`Inputs::crank`]: false by default. On a computer the mouse wheel and the `[`
+    /// and `]` keys then turn a pretend one. Sessions never read it.
+    const CRANK: bool = false;
     /// Whether a phone or tablet keeps its screen on while the game is in front: by default true for a game played
     /// with [`Game::MOTION`] or [`Game::FACE`], whose player may not touch the screen for minutes. Sessions never
     /// read it.
