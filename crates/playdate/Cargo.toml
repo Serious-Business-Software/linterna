@@ -1,0 +1,26 @@
+[package]
+name = "playdate"
+description = "Pure-Rust Playdate runtime: 1-bit LCD quantization, crank/D-pad/accelerometer input mapping, and fixed-step game player."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+game = { path = "../game" }
+port = { path = "../port" }
+render_core = { path = "../render_core" }
+serde_json = "1"
+
+[dev-dependencies]
+lantern = { path = "../lantern" }
+pong = { path = "../pong", default-features = false }
