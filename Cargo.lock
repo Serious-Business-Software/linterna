@@ -5293,6 +5293,7 @@ dependencies = [
  "build_android",
  "build_apple",
  "build_linux",
+ "build_playdate",
  "build_web",
  "build_windows",
  "builders",
