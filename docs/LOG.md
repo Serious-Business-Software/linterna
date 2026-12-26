@@ -16159,3 +16159,14 @@ First failing test: `crates/handheld/tests/running_a_game.rs` (does not compile 
 Results: its 7 tests pass, one of them playing what the runner recorded again in a plain session with the same hash on every tick.
 
 Gate flags: none.
+
+### [PD-26] Saves on a device
+Plan: a game with `SaveGame` keeps using `save_to`, `load_from` and `delete_save` on a handheld: `Runner::with_saves` carries them out with `FileStore`, one file a slot in the engine's own format, written beside the old one and then renamed over it. Halves left by a loss of power are removed at the next start, and the time a save takes is not caught up.
+
+Hypothesis: none.
+
+First failing test: `crates/handheld/tests/saves_on_a_device.rs` (does not compile on the parent: no `with_saves`).
+
+Results: its 6 tests pass: a save from a plain session loads on the device and the device writes the same bytes; a disk that breaks at each step keeps the old save.
+
+Gate flags: none.
