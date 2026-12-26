@@ -868,8 +868,7 @@ impl<G: game::Game> Play<G> {
                 sections: self.speed_test,
                 file: Some(out.into()),
             };
-            let report =
-                headless::run::<G>(&mut self.session()?, test, headless::SIZE, 6, u32::MAX)?;
+            let report = headless::measure::<G>(&mut self.session()?, test, headless::SIZE)?;
             println!("{}", serde_json::to_string_pretty(&report)?);
             return Ok(());
         }

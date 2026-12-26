@@ -30,7 +30,7 @@ The numbers are in three places: on the screen while it runs, with every section
 
 ## Without a window
 
-With `LINTERNA_SPEED_TEST` set to a file, the same binary opens no window. It draws every section offscreen at 2622 by 1206 pixels (an iPhone 17 Pro held sideways) as fast as the computer can and writes the report there. Use it to compare scenes and settings with each other. The numbers are the computer's, never a phone's.
+With `LINTERNA_SPEED_TEST` set to a file, the same binary opens no window. It draws every section offscreen at 2622 by 1206 pixels (an iPhone 17 Pro held sideways) as fast as the computer can and writes the report there. Use it to compare scenes and settings with each other. The numbers are the computer's, never a phone's. It stops with an error if the game named no sections, or has not called `speed_done` after two minutes of play for each section.
 
 Two more settings fix what the engine otherwise decides, in a window and offscreen, on a computer and a phone: `LINTERNA_DETAIL` (`full`, `high`, `medium` or `low`) and, in a window on a phone, `LINTERNA_FRAME_RATE` (`30`, `60` or `120`). `LINTERNA_HEAT` (`cool`, `warm`, `hot` or `critical`) and `LINTERNA_LOW_POWER=1` pretend a state in a window, to see what the engine does about it.
 

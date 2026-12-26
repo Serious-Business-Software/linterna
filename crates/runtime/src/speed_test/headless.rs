@@ -25,6 +25,36 @@ const AHEAD: usize = 3;
 /// section before it come in.
 const WARM_UP_FRAMES: u64 = 10;
 
+/// One tick in this many is drawn by [`measure`].
+const EVERY: u32 = 6;
+/// The longest a section may take on average, in seconds of play. The engine's own longest takes one minute.
+const LONGEST_SECTION: u32 = 120;
+
+/// Runs a game's whole speed test. An error if it has no sections, or has not ended after two minutes of play for each.
+pub fn measure<G: Game>(
+    session: &mut Session<G>,
+    test: SpeedTest,
+    size: [u32; 2],
+) -> anyhow::Result<SpeedReport> {
+    let sections = u32::try_from(test.sections.len()).unwrap_or(u32::MAX);
+    anyhow::ensure!(
+        sections > 0,
+        "{} has no speed test: name its sections with Play::speed_test (docs/speed-test.md)",
+        G::NAME
+    );
+    let seconds = sections.saturating_mul(LONGEST_SECTION);
+    let most_ticks = seconds.saturating_mul(G::TICK_RATE.max(1));
+    let report = run(session, test, size, EVERY, most_ticks)?;
+    anyhow::ensure!(
+        report.finished,
+        "{}'s speed test did not end within {seconds} seconds of play: call ctx.speed_done() after its last section \
+         ({} of {sections} ended)",
+        G::NAME,
+        report.sections.len()
+    );
+    Ok(report)
+}
+
 /// Plays `session` from where it is until its speed test is done, or for `most_ticks`, drawing one tick in `every`. The
 /// report's `frame_ms` is the sum of the processor's and the GPU's time, since nothing waits for a screen.
 pub fn run<G: Game>(

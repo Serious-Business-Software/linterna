@@ -15590,3 +15590,14 @@ First failing test: `crates/runtime/tests/screen_link_health.rs` (`Pacer::drew` 
 Results: the new tests pass, with `pacer`, `screen_rate` and `screen_link` unchanged and passing. That the runner calls both is checked only by clippy for `aarch64-apple-ios` and `aarch64-linux-android`: neither was run on a phone, and the numbers in `docs/speed-test.md` are from before this step.
 
 Gate flags: none.
+
+### [PS-20] An offscreen speed test always ends
+Plan: `LINTERNA_SPEED_TEST` on a game with no speed test, or one that never calls `speed_done`, played up to `u32::MAX` ticks. `headless::measure` now refuses a game that named no sections before playing anything, and stops with an error after two minutes of play for each named section. A game names its sections but not their length, so the limit is a fixed time for each; the longest of `phone_speed` is one minute. The sections that ended are still in the file.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/speed_test_limit.rs` (`measure` does not exist on the parent).
+
+Results: `cargo test -p runtime --test speed_test_limit --test speed_test_headless` passed.
+
+Gate flags: none.
