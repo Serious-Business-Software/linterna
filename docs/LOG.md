@@ -15259,4 +15259,7 @@ Results:
 - `CARGO_INCREMENTAL=0 cargo test -p render --features d3 --locked`: passed 508 tests, 0 failed.
 - `CARGO_INCREMENTAL=0 cargo test -p samples --features d3 --locked`: passed 88 tests, 0 failed.
 - `CARGO_INCREMENTAL=0 cargo check -p samples --no-default-features --locked`: passed (exit 0).
+- Measured `L3D2` probe timings (`dev` profile, headless Metal `Gpu::new_headless()`; full release `L3D1` vs `L3D2` `Portable`/`DesktopBc`/`MobileEtc2` benchmark sweep deferred to Task 14):
+  - `beacon_prop.l3d`: `L3dSimBundle::decode` 268.0 us cold (14.6 us median50); first-draw `ModelCache3d::ensure` 1572.8 us.
+  - `hero_actor.l3d`: `L3dSimBundle::decode` 81.0 us cold (61.7 us median50); first-draw `ModelCache3d::ensure` 765.5 us.
 
