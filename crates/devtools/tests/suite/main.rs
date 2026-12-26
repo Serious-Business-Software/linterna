@@ -60,6 +60,8 @@ mod skel_assets_table;
 mod skel_import_hostile;
 #[path = "../skel_import_reader.rs"]
 mod skel_import_reader;
+#[path = "../social_setup.rs"]
+mod social_setup;
 #[path = "../spine_import.rs"]
 mod spine_import;
 #[path = "../spine_import_anim_bones.rs"]
