@@ -12,6 +12,7 @@ use devtools::models3d_cook::{ModelPackOptions, cook_model_to_l3d2};
 use devtools::models3d_lod::{generate_shared_vb_lods, submesh_lod_inputs};
 use devtools::models3d_opt::OptimizedSubmesh;
 use devtools::models3d_pack::{ModelSpec, pack_models};
+use devtools::models3d_qem::{dot3, eval_quadric, tri_plane_quadric};
 use fixed::{Aabb3, Fx, Vec3Fx};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -760,4 +761,108 @@ fn cook_model_to_l3d2_keeps_morph_vertices_locked_and_lod0_edges() {
         .collect();
     let edge_count = u32::from_le_bytes(edge_raw[4..8].try_into().unwrap()) as usize;
     assert_eq!(edge_count, lod0_edges.len() * 2);
+}
+
+#[test]
+fn eval_quadric_matches_squared_plane_distance_off_origin() {
+    let p0 = [10.0f64, 20.0, -15.0];
+    let p1 = [12.0, 21.0, -15.0];
+    let p2 = [10.0, 22.0, -12.0];
+    let tri_pos = [p0, p1, p2];
+    let q = tri_plane_quadric(&tri_pos, [0, 1, 2]);
+    let e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+    let e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+    let n_raw = [
+        e1[1] * e2[2] - e1[2] * e2[1],
+        e1[2] * e2[0] - e1[0] * e2[2],
+        e1[0] * e2[1] - e1[1] * e2[0],
+    ];
+    let n_len = dot3(n_raw, n_raw).sqrt();
+    let n = n_raw.map(|c| c / n_len);
+    let d = -dot3(n, p0);
+    for probe in [
+        p0,
+        p1,
+        p2,
+        [13.0, 21.0, -12.0],
+        [7.5, 18.25, -19.0],
+        [0.0, 0.0, 0.0],
+    ] {
+        let dist = dot3(n, probe) + d;
+        let expected = dist * dist;
+        let actual = eval_quadric(q, probe);
+        assert!(
+            (actual - expected).abs() <= 1e-9,
+            "probe={probe:?} expected={expected} actual={actual}"
+        );
+    }
+}
+
+#[test]
+fn qem_lods_are_translation_invariant_and_preserve_ridge_on_off_origin_grid() {
+    let (nx, nz) = (16usize, 32usize);
+    let stride = nx + 1;
+    let shift = [10.0f32, 20.0, -15.0];
+    let flat_grid = |offset: [f32; 3]| -> (Vec<[f32; 3]>, Vec<u32>) {
+        let (mut pos, idx) = curved_grid(nx, nz);
+        for p in &mut pos {
+            p[0] += offset[0];
+            p[1] = offset[1];
+            p[2] += offset[2];
+        }
+        (pos, idx)
+    };
+    let (orig_pos, orig_idx) = flat_grid([0.0, 0.0, 0.0]);
+    let (off_pos, off_idx) = flat_grid(shift);
+    let locked = vec![false; orig_pos.len()];
+    let (orig_out, orig_lods) =
+        generate_shared_vb_lods(&orig_pos, &orig_idx, &locked, None, &[1.0, 0.5, 0.25]);
+    let (off_out, off_lods) =
+        generate_shared_vb_lods(&off_pos, &off_idx, &locked, None, &[1.0, 0.5, 0.25]);
+    assert_eq!(off_lods.len(), 3);
+    assert_eq!(orig_out, off_out);
+    assert_eq!(orig_lods, off_lods);
+    assert_eq!(off_lods[1].max_screen_error_px, 1);
+    assert_eq!(off_lods[2].max_screen_error_px, 2);
+
+    let (mut ridge_pos, ridge_idx) = flat_grid(shift);
+    let mut ridge_verts = BTreeSet::new();
+    for z in 12..=20 {
+        let vi = z * stride + (nx / 2);
+        ridge_pos[vi][1] += 0.5;
+        ridge_verts.insert(vi as u32);
+    }
+    let (r_out, r_lods) =
+        generate_shared_vb_lods(&ridge_pos, &ridge_idx, &locked, None, &[1.0, 0.5]);
+    assert_eq!(r_lods.len(), 2);
+    assert!(r_lods[1].index_count / 3 <= 563);
+    assert_eq!(r_lods[1].max_screen_error_px, 1);
+    let lod1 = lod_slice(&r_out, &r_lods[1]);
+    let used_lod1 = used_vertices(lod1);
+    // Both ridge step endpoints sit on non-coplanar planes, so any collapse has nonzero QEM error,
+    // while strictly coplanar interior vertices collapse at zero error.
+    for corner in [(12 * stride + nx / 2) as u32, (20 * stride + nx / 2) as u32] {
+        assert!(
+            used_lod1.contains(&corner),
+            "ridge corner vertex {corner} collapsed before coplanar interior"
+        );
+    }
+    // Every surviving vertex along the raised ridge line keeps full height; total ridge span is preserved.
+    let mut ridge_edges = BTreeSet::new();
+    for t in lod1.chunks_exact(3) {
+        for [a, b] in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] {
+            if ridge_verts.contains(&a) && ridge_verts.contains(&b) {
+                ridge_edges.insert([a.min(b), a.max(b)]);
+            }
+        }
+    }
+    let ridge_span: f32 = ridge_edges
+        .iter()
+        .map(|&[a, b]| (ridge_pos[a as usize][2] - ridge_pos[b as usize][2]).abs())
+        .sum();
+    let expected_span = (20 - 12) as f32 * (4.0 / nz as f32);
+    assert!(
+        (ridge_span - expected_span).abs() <= 1e-5,
+        "ridge_span={ridge_span} expected={expected_span}"
+    );
 }

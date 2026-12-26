@@ -21,13 +21,10 @@ pub fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// Evaluates `p^T * q * p` for homogeneous point `[x, y, z, 1]`.
 pub fn eval_quadric(q: Quadric, [x, y, z]: [f64; 3]) -> f64 {
     q[0] * x * x
-        + 2.0 * (q[1] * x * y + q[2] * x * z + q[5] * y * z)
-        + q[3] * x
         + q[4] * y * y
-        + q[6] * y
         + q[7] * z * z
-        + q[8] * z
         + q[9]
+        + 2.0 * (q[1] * x * y + q[2] * x * z + q[5] * y * z + q[3] * x + q[6] * y + q[8] * z)
 }
 
 /// Unnormalized face normal `(b - a) x (c - a)` for triangle `t`.
