@@ -250,6 +250,8 @@ mod time_scale_ticks;
 mod touch_adjust_api;
 #[path = "../touch_controls_layout.rs"]
 mod touch_controls_layout;
+#[path = "../touch_controls_strip.rs"]
+mod touch_controls_strip;
 #[path = "../touch_controls_window.rs"]
 mod touch_controls_window;
 #[path = "../touches.rs"]

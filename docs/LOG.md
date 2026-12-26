@@ -15359,3 +15359,14 @@ First failing test: `crates/samples/tests/phone_window.rs`.
 Results: `cargo test -p samples` and `cargo xtask docs check` passed, and 46 of the 47 docs tests of xtask. The other, `docs_phone_input::a_phone_game_can_be_set_up_from_the_page`, fails on the commit this branch starts from too: it wants a sentence that `2becd8a1` took out of `motion-and-haptics.md`. A capture at the size of an open iPhone Duo was looked at. Nothing of RD-1 to RD-10 has run on an iOS simulator, an iPhone, an iPad or Android: the machine had no simulator runtime. The black picture recorded for the iPhone Duo was not looked into for the same reason.
 
 Gate flags: none.
+
+### [RD-11] The stick and Action keep clear of the camera strip
+Plan: on a closed iPhone Duo on its side, a landscape frame fills the width and the camera strip lies over one end of it, so Action was drawn in the strip beside the lens. `controls_view` now ends where the safe part does on a side the device covers, and the stick and Action are measured from there and mirrored within it. Start stays in the middle of the frame. A moved control is kept out of the strip. Ordinary iPhones do not change, because the strip there lies in the bars. The documentation says what the simulator showed.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/touch_controls_strip.rs` (both tests fail on the parent).
+
+Results: `cargo test` passed for game, runtime and web (1,526 tests, 2 of them new), and clippy is clean. On the iOS 27.1 iPhone Duo simulator the `samples` app ran through closed, open and bent, on its side and upright, in one process, and showed the fold and the safe part each time. The `starter` app's stick worked in three of four tries after opening and once after closing; the miss followed a touch the simulator tool had refused for want of a screen size, and it did not come back. A finger held through a fold left nothing pressed, and the moment it let go was not seen. The black picture came from `simctl io screenshot` of the display that is off: the app of `2becd8a1` draws correctly on the display that is on. The runtime runs only the iPhone Duo, so no ordinary iPhone was looked at, and nothing ran on a device.
+
+Gate flags: `--allow-protected-edits crates/game/tests/touch_controls_window.rs`.

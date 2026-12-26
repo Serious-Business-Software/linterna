@@ -38,10 +38,11 @@ fn the_stick_and_action_go_down_to_the_thumbs() {
         insets: CLOSED.1,
         phone: true,
     };
-    let bottom = setup.window(CLOSED.0, None).safe.bottom;
+    let safe = setup.window(CLOSED.0, None).safe;
+    let (bottom, right) = (safe.bottom, safe.right);
     assert!(bottom > 1000, "far below the frame's 720: {bottom}");
     assert_eq!(spot(TouchControl::Stick), [180, bottom - 160]);
-    assert_eq!(spot(TouchControl::Action), [1160, bottom - 120]);
+    assert_eq!(spot(TouchControl::Action), [right - 120, bottom - 120]);
     assert_eq!(spot(TouchControl::Start), [640, 40], "with the frame");
 }
 

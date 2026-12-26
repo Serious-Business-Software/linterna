@@ -158,15 +158,29 @@ const MARGIN: i32 = 40;
 
 /// The view that `mode`'s controls are placed in, for [`TouchControls::resolve`]: what the window shows. The stick and
 /// Action of `Controls` follow the bottom of the window's safe part where that is lower than `screen`'s frame, as with
-/// a landscape game in an upright window, so for that mode the view ends there and at the frame's edge elsewhere.
+/// a landscape game in an upright window, so for that mode the view ends there and at the frame's edge elsewhere. A
+/// side of the frame that the device covers, as the camera strip of a closed iPhone Duo does, is left out too.
 pub fn controls_view(mode: TouchMode, screen: Screen, window: &WindowView) -> ScreenView {
     match mode {
         TouchMode::Controls => ScreenView {
+            left: match window.safe.left {
+                covered @ 1.. => covered,
+                _ => window.shown.left,
+            },
+            right: match window.safe.right {
+                end if end < i32::from(screen.size[0]) => end,
+                _ => window.shown.right,
+            },
             bottom: window.safe.bottom.max(i32::from(screen.size[1])),
             ..window.shown
         },
         _ => window.shown,
     }
+}
+
+/// The left and right ends of the part of a frame `width` wide that `view` has.
+fn sides(width: i32, view: ScreenView) -> [i32; 2] {
+    [view.left.max(0), view.right.min(width)]
 }
 
 /// `control`'s centre and reach before any change, for a mode that has it on a screen of `size` showing `view`.
@@ -178,9 +192,10 @@ fn default_spot(
 ) -> Option<([i32; 2], [i32; 2])> {
     use TouchControl as C;
     let low = h.max(view.bottom);
+    let [left, right] = sides(w, view);
     let spot = match (mode, control) {
-        (TouchMode::Controls, C::Stick) => ([180, low - 160], [80; 2]),
-        (TouchMode::Controls, C::Action) => ([w - 120, low - 120], [60; 2]),
+        (TouchMode::Controls, C::Stick) => ([left + 180, low - 160], [80; 2]),
+        (TouchMode::Controls, C::Action) => ([right - 120, low - 120], [60; 2]),
         (TouchMode::Controls, C::Start) => ([w / 2, 40], [90, 70]),
         (TouchMode::DualControls, C::Stick) => ([view.left + 90, 544], [148; 2]),
         (TouchMode::DualControls, C::Action) => ([view.right - 88, 610], [82; 2]),
@@ -195,10 +210,14 @@ fn default_spot(
 }
 
 /// The sum of a point's x and its mirror image's: what a swap mirrors the controls about.
-fn mirror(mode: TouchMode, size: [i32; 2], view: ScreenView) -> i32 {
+fn mirror(mode: TouchMode, control: TouchControl, size: [i32; 2], view: ScreenView) -> i32 {
     match mode {
         // These sit at the edges of what the screen shows, not of the frame.
         TouchMode::DualControls => view.left + view.right,
+        TouchMode::Controls if control != TouchControl::Start => {
+            let [left, right] = sides(size[0], view);
+            left + right
+        }
         _ => size[0],
     }
 }
@@ -233,7 +252,7 @@ impl TouchControls {
             let [dx, dy] = change.shift.map(i32::from);
             let mut at = [home[0] + dx, home[1] + dy];
             if layout.swapped {
-                at[0] = mirror(mode, size, view) - at[0];
+                at[0] = mirror(mode, control, size, view) - at[0];
             }
             if change.shift != [0; 2] {
                 at = kept_inside(at, view);
@@ -278,7 +297,7 @@ impl TouchLayout {
         };
         let mut to = kept_inside(to, view);
         if self.swapped {
-            to[0] = mirror(mode, size, view) - to[0];
+            to[0] = mirror(mode, control, size, view) - to[0];
         }
         let shift = |axis: usize| {
             let by = to[axis] - home[axis];
