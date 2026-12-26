@@ -15697,3 +15697,14 @@ First failing test: `crates/social/tests/no_platform.rs` and `crates/game/tests/
 Results: `cargo test -p social` and the `social` tests of `game` passed, 2 of them new.
 
 Gate flags: none.
+
+### [GS-8] The social service answers a game
+Plan: add `SocialService`, which answers a game's `Social` from a `SocialBackend`: who is signed in, one sign-in or list at a time with a limit of two minutes, the platform's screens, and rows as screen text. A list belongs to the player who asked for it: it ends when they are gone, and a ticket keeps an older answer from being shown for a newer request. It does not send achievements and scores yet.
+
+Hypothesis: none.
+
+First failing test: `crates/social/tests/service.rs` (it does not compile on the parent, E0432: there is no `SocialService`).
+
+Results: `cargo test -p social` passed 27 tests, 11 of them new. The service passes `services::conformance` with no platform, a silent one and one with a player.
+
+Gate flags: none.

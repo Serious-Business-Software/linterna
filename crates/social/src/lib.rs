@@ -1,12 +1,14 @@
 #![forbid(unsafe_code)]
 //! Leaderboards, achievements and friends for Linterna games (HS). A game sets `Game::SOCIAL` and reports as it always
-//! did; this crate is the host's side. [`Earned`] remembers what each player on
+//! did; this crate is the host's side. [`SocialService`] answers the game, [`Earned`] remembers what each player on
 //! this device earned and what their platform still has to be sent, and a [`SocialBackend`] talks to one platform,
 //! such as Game Center.
 
 mod earned;
+mod service;
 
 pub use earned::{Earned, Unsent};
+pub use service::SocialService;
 
 use game::social::{Asked, SocialOutcome};
 use services::Sheet;
