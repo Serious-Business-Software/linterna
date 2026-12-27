@@ -12,7 +12,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-/// Environment variable pointing staged release builds at profile-cooked `.l3d` files.
+/// Environment variable pointing staged release builds at profile-cooked `.l3d` files, in a folder for each crate.
 pub const MODEL_STAGE_ENV: &str = "LINTERNA_MODEL_STAGE";
 /// `rustc` flags enabling staged `include_bytes!` entries in generated `src/models.rs`.
 pub const MODEL_STAGE_RUSTFLAGS: &str =
@@ -45,7 +45,7 @@ pub fn model_stage_rustflags(existing: Option<&str>) -> String {
     }
 }
 
-/// Canonical staging directory under `target/` for a crate's profile-cooked `.l3d` files.
+/// Canonical staging directory under `target/` for a game's profile-cooked `.l3d` files, one folder per crate.
 pub fn model_stage_root(workspace_root: &Path, crate_name: &str, profile: L3d2Profile) -> PathBuf {
     let slug = match profile {
         L3d2Profile::Portable => "portable",
@@ -276,7 +276,7 @@ pub fn models_table(models: &[PackedModel], engine: &str) -> Option<String> {
             "        #[cfg(not(linterna_model_stage))]\n\
              \x20       include_bytes!(\"../packed/models/{name}.l3d\"),\n\
              \x20       #[cfg(linterna_model_stage)]\n\
-             \x20       include_bytes!(concat!(env!(\"{MODEL_STAGE_ENV}\"), \"/{name}.l3d\")),\n",
+             \x20       include_bytes!(concat!(env!(\"{MODEL_STAGE_ENV}\"), \"/\", env!(\"CARGO_PKG_NAME\"), \"/{name}.l3d\")),\n",
             name = m.name
         );
     }

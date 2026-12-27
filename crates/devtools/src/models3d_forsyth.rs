@@ -1,10 +1,8 @@
 //! Deterministic 32-entry Forsyth linear-speed vertex-cache triangle reorder.
 
 const CACHE_SIZE: usize = 32;
-const CACHE_DECAY_POWER: f32 = 1.5;
 const LAST_TRI_SCORE: f32 = 0.75;
 const VALENCE_BOOST_SCALE: f32 = 2.0;
-const VALENCE_BOOST_POWER: f32 = 0.5;
 
 fn distinct_tri_verts(tri: [u32; 3]) -> impl Iterator<Item = u32> {
     [
@@ -27,9 +25,11 @@ fn vertex_score(cache_pos: i8, active_tris: u32) -> f32 {
     } else {
         let scaler = 1.0 / (CACHE_SIZE as f32 - 3.0);
         let s = 1.0 - (f32::from(cache_pos) - 3.0) * scaler;
-        s.max(0.0).powf(CACHE_DECAY_POWER)
+        // To the power 1.5. `sqrt` is exact on every platform and `powf` is not.
+        let s = s.max(0.0);
+        s * s.sqrt()
     };
-    base + VALENCE_BOOST_SCALE * (active_tris as f32).powf(-VALENCE_BOOST_POWER)
+    base + VALENCE_BOOST_SCALE / (active_tris as f32).sqrt()
 }
 
 /// Reorders triangle indices for a 32-entry LRU post-transform vertex cache.

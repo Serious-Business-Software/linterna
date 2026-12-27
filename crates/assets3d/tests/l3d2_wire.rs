@@ -1,8 +1,8 @@
 use assets3d::{
     Asset3dError, ChunkCodec, IndexWidth, L3D2_HEADER_LEN, L3D2_MAGIC, L3D2_VERSION, L3d2ChunkSpec,
     L3d2Header, L3d2Profile, L3dSkinnedUv1Vertex, L3dSkinnedVertex, L3dStaticUv1Vertex,
-    L3dStaticVertex, L3dView, MAX_RAW_CHUNK_BYTES, MipKind, TexFormat, VertexFormatId, crc32_ieee,
-    write_l3d2_container,
+    L3dStaticVertex, L3dView, MAX_RAW_CHUNK_BYTES, MAX_RAW_TEXTURE_BYTES, MipKind, TexFormat,
+    VertexFormatId, crc32_ieee, write_l3d2_container,
 };
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
@@ -333,13 +333,17 @@ fn rejects_zip_bomb_raw_len_and_wrong_inflated_len() {
     let base =
         write_l3d2_container(&sample_header(L3d2Profile::Portable), &chunks).expect("encode");
 
-    let mut bomb = base.clone();
-    patch_u32(
-        &mut bomb,
-        L3D2_HEADER_LEN + 16,
-        MAX_RAW_CHUNK_BYTES as u32 + 1,
-    );
-    assert_invalid_l3d(L3dView::parse(&bomb));
+    for (tag, limit) in [
+        (*b"TEXD", MAX_RAW_TEXTURE_BYTES),
+        (*b"VERT", MAX_RAW_CHUNK_BYTES),
+    ] {
+        let mut bomb = base.clone();
+        bomb[L3D2_HEADER_LEN..L3D2_HEADER_LEN + 4].copy_from_slice(&tag);
+        patch_u32(&mut bomb, L3D2_HEADER_LEN + 16, limit as u32);
+        assert!(L3dView::parse(&bomb).is_ok());
+        patch_u32(&mut bomb, L3D2_HEADER_LEN + 16, limit as u32 + 1);
+        assert_invalid_l3d(L3dView::parse(&bomb));
+    }
 
     let mut wrong_raw = base.clone();
     patch_u32(&mut wrong_raw, L3D2_HEADER_LEN + 16, 128);

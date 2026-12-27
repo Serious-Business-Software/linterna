@@ -1,6 +1,5 @@
 use build_apple::{Ios, Mac, Tools};
 use builders::{Builder, GameInfo, conformance};
-use devtools::models3d_pack::MODEL_STAGE_RUSTFLAGS;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -62,7 +61,6 @@ const XCODEBUILD_LOG_ENV: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 {
     printf 'STAGE=%s\n' "${LINTERNA_MODEL_STAGE:-<unset>}"
-    printf 'RUSTFLAGS=%s\n' "${RUSTFLAGS:-<unset>}"
 } > "$here/env.txt"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -112,9 +110,9 @@ fn mac_and_ios_builders_stage_models_and_forward_env_through_build_scripts() {
     let mac_stage = game
         .root
         .join("target/linterna-model-stage/desktop-bc/coin_rush");
-    assert!(mac_stage.join("prop.l3d").is_file());
+    assert!(mac_stage.join("coin_rush/prop.l3d").is_file());
     assert!(mac_env.contains(&format!("STAGE={}\n", mac_stage.display())));
-    assert!(mac_env.contains(MODEL_STAGE_RUSTFLAGS), "{mac_env}");
+    assert!(mac_stage.join("cargo.toml").is_file());
     assert!(!game.dir.join("packed/models").exists());
 
     let ios = Ios::with_tools(tools_for(&game));
@@ -124,9 +122,9 @@ fn mac_and_ios_builders_stage_models_and_forward_env_through_build_scripts() {
     let ios_stage = game
         .root
         .join("target/linterna-model-stage/mobile-etc2/coin_rush");
-    assert!(ios_stage.join("prop.l3d").is_file());
+    assert!(ios_stage.join("coin_rush/prop.l3d").is_file());
     assert!(ios_env.contains(&format!("STAGE={}\n", ios_stage.display())));
-    assert!(ios_env.contains(MODEL_STAGE_RUSTFLAGS), "{ios_env}");
+    assert!(ios_stage.join("cargo.toml").is_file());
 
     let fake_home = game.root.join("fake-home");
     let cargo_bin = fake_home.join(".cargo/bin");
@@ -135,7 +133,7 @@ fn mac_and_ios_builders_stage_models_and_forward_env_through_build_scripts() {
         &cargo_bin,
         "cargo",
         &format!(
-            "#!/bin/sh\nprintf 'S=%s|R=%s\\n' \"${{LINTERNA_MODEL_STAGE:-<unset>}}\" \"${{RUSTFLAGS:-<unset>}}\" >> \"{}\"\n",
+            "#!/bin/sh\nprintf '%s|' \"${{LINTERNA_MODEL_STAGE:-<unset>}}\" \"$@\" >> \"{0}\"\necho >> \"{0}\"\n",
             cargo_log.display()
         ),
     );
@@ -161,7 +159,6 @@ fn mac_and_ios_builders_stage_models_and_forward_env_through_build_scripts() {
         .env("CONTENTS_FOLDER_PATH", "CoinRush.app")
         .env("EXECUTABLE_PATH", "CoinRush.app/coin_rush")
         .env_remove("LINTERNA_MODEL_STAGE")
-        .env_remove("RUSTFLAGS")
         .status()
         .unwrap();
     assert!(st.success());
@@ -177,17 +174,46 @@ fn mac_and_ios_builders_stage_models_and_forward_env_through_build_scripts() {
         .env("CONTENTS_FOLDER_PATH", "CoinRush.app")
         .env("EXECUTABLE_PATH", "CoinRush.app/coin_rush")
         .env("LINTERNA_MODEL_STAGE", &stage_with_space)
-        .env("RUSTFLAGS", MODEL_STAGE_RUSTFLAGS)
         .status()
         .unwrap();
     assert!(st.success());
     let log = std::fs::read_to_string(&cargo_log).unwrap();
     let lines: Vec<&str> = log.lines().collect();
     assert_eq!(lines.len(), 2, "{log}");
-    assert_eq!(lines[0], "S=<unset>|R=<unset>");
+    let build = "build|--locked|-p|coin_rush|--bin|coin_rush|--target|aarch64-apple-ios|--release|";
+    assert_eq!(lines[0], format!("<unset>|{build}"));
+    let stage = stage_with_space.display();
     assert_eq!(
         lines[1],
-        format!("S={}|R={MODEL_STAGE_RUSTFLAGS}", stage_with_space.display())
+        format!("{stage}|{build}--config|{stage}/cargo.toml|")
     );
+
+    // The Mac's script builds for both kinds of chip.
+    let mac_proj = game.root.join("mac/CoinRush");
+    let st = Command::new("/bin/sh")
+        .arg(mac_proj.join("build-rust.sh"))
+        .env("HOME", &fake_home)
+        .env("SRCROOT", &mac_proj)
+        .env("CONFIGURATION", "Release")
+        .env("DEVELOPER_DIR", "/dev/null")
+        .env("MACOSX_DEPLOYMENT_TARGET", "12.0")
+        .env("TARGET_BUILD_DIR", &exec_dir)
+        .env("EXECUTABLE_FOLDER_PATH", "CoinRush.app")
+        .env("EXECUTABLE_PATH", "CoinRush.app/coin_rush")
+        .env("LINTERNA_MODEL_STAGE", &stage_with_space)
+        .output()
+        .unwrap();
+    let log = std::fs::read_to_string(&cargo_log).unwrap();
+    let staged = log.lines().skip(2).collect::<Vec<_>>();
+    // It stops at lipo, which has no real programs to join.
+    let err = String::from_utf8_lossy(&st.stderr);
+    assert_eq!(staged.len(), 2, "{log}{err}");
+    for line in staged {
+        assert!(line.starts_with(&format!("{stage}|build|")), "{line}");
+        assert!(
+            line.ends_with(&format!("--config|{stage}/cargo.toml|")),
+            "{line}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&game.root);
 }

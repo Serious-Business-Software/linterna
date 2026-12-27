@@ -122,15 +122,17 @@ fn pos_key(p: [f32; 3]) -> [u32; 3] {
     p.map(|c| if c == 0.0 { 0 } else { c.to_bits() })
 }
 
-/// Extracted geometry, seam/morph lock flags, and optional joint IDs for LOD generation.
+/// Extracted geometry, attributes, seam/morph lock flags, and optional joint IDs for LOD generation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubmeshLodInputs {
     pub positions: Vec<[f32; 3]>,
     pub locked: Vec<bool>,
     pub bone_ids: Option<Vec<[u8; 4]>>,
+    /// Colour (0 to 1), then both texture coordinates; the second is zero in formats without it.
+    pub attrs: Vec<[f32; 8]>,
 }
 
-/// Extracts positions, locked seam/morph flags, and optional skin joint IDs from `opt`.
+/// Extracts positions, attributes, locked seam/morph flags, and optional skin joint IDs from `opt`.
 ///
 /// Marks any vertex sharing a quantized position with another welded vertex (UV/normal/color
 /// split seam) and any vertex targeted by a sparse morph delta as locked.
@@ -141,12 +143,22 @@ pub fn submesh_lod_inputs(opt: &OptimizedSubmesh) -> SubmeshLodInputs {
         VertexFormatId::SkinnedUv1_52 => Some(40usize),
         VertexFormatId::Static32 | VertexFormatId::StaticUv1_40 => None,
     };
-    let mut positions = Vec::with_capacity(vc);
+    let has_uv1 = matches!(
+        opt.format,
+        VertexFormatId::StaticUv1_40 | VertexFormatId::SkinnedUv1_52
+    );
+    let (mut positions, mut attrs) = (Vec::with_capacity(vc), Vec::with_capacity(vc));
     let mut counts: BTreeMap<[u32; 3], usize> = BTreeMap::new();
     let mut bone_ids = joint_off.map(|_| Vec::with_capacity(vc));
     for vi in 0..vc {
         let v = &opt.vertex_bytes[vi * stride..(vi + 1) * stride];
-        let p = [0, 4, 8].map(|o| f32::from_le_bytes([v[o], v[o + 1], v[o + 2], v[o + 3]]));
+        let float = |o: usize| f32::from_le_bytes([v[o], v[o + 1], v[o + 2], v[o + 3]]);
+        let p = [0, 4, 8].map(float);
+        attrs.push(std::array::from_fn(|k| match k {
+            0..4 => f32::from(v[20 + k]) / 255.0,
+            6.. if !has_uv1 => 0.0,
+            _ => float(8 + k * 4),
+        }));
         *counts.entry(pos_key(p)).or_insert(0) += 1;
         positions.push(p);
         if let (Some(jo), Some(bs)) = (joint_off, bone_ids.as_mut()) {
@@ -166,5 +178,6 @@ pub fn submesh_lod_inputs(opt: &OptimizedSubmesh) -> SubmeshLodInputs {
         positions,
         locked,
         bone_ids,
+        attrs,
     }
 }

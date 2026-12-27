@@ -169,7 +169,7 @@ fn models_table_emits_cfg_gated_stage_include_and_preserves_portable_include() {
         text.contains(
             concat!(
                 "#",
-                "[cfg(linterna_model_stage)]\n        include_bytes!(concat!(env!(\"LINTERNA_MODEL_STAGE\"), \"/crate_oak.l3d\")),"
+                "[cfg(linterna_model_stage)]\n        include_bytes!(concat!(env!(\"LINTERNA_MODEL_STAGE\"), \"/\", env!(\"CARGO_PKG_NAME\"), \"/crate_oak.l3d\")),"
             )
         ),
         "missing staged include:\n{text}"

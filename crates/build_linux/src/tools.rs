@@ -3,7 +3,7 @@
 use crate::sysroot;
 use anyhow::{Context, Result, bail, ensure};
 use builders::{GameInfo, Need, tools as btools};
-use devtools::models3d_pack::{MODEL_STAGE_ENV, model_stage_rustflags};
+use devtools::model_stage::{process_env, stage_command};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -87,20 +87,14 @@ impl Tools {
         } else {
             ("build", target.to_string())
         };
-        if let Some(stage_dir) = model_stage {
-            let upper = target.to_ascii_uppercase().replace('-', "_");
-            let rf_key = format!("CARGO_TARGET_{upper}_RUSTFLAGS");
-            let existing = std::env::var(&rf_key)
-                .ok()
-                .or_else(|| std::env::var("RUSTFLAGS").ok());
-            cmd.env(MODEL_STAGE_ENV, stage_dir)
-                .env(&rf_key, model_stage_rustflags(existing.as_deref()));
-        }
         let pkg = &game.package;
-        let out = cmd
-            .args([sub, "--locked", "--release", "-p", pkg, "--bin", pkg])
+        cmd.args([sub, "--locked", "--release", "-p", pkg, "--bin", pkg])
             .args(["--target", &target_arg])
-            .arg("--message-format=json-render-diagnostics")
+            .arg("--message-format=json-render-diagnostics");
+        if let Some(stage) = model_stage {
+            stage_command(&mut cmd, stage, &process_env);
+        }
+        let out = cmd
             .output()
             .with_context(|| format!("running {} for {target}", self.cargo.display()))?;
         let (st, err) = (out.status, String::from_utf8_lossy(&out.stderr));

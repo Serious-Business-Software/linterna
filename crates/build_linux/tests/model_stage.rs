@@ -3,6 +3,7 @@ use builders::{Builder, GameInfo, conformance};
 use devtools::models3d_pack::MODEL_STAGE_RUSTFLAGS;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 fn unique_dir() -> PathBuf {
@@ -68,6 +69,8 @@ here=$(dirname "$0")
 {
     printf 'STAGE=%s\n' "${LINTERNA_MODEL_STAGE:-<unset>}"
     printf 'RF=%s\n' "${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS:-<unset>}"
+    printf 'RUSTFLAGS=%s\n' "${RUSTFLAGS:-<unset>}"
+    printf 'ARGS=%s\n' "$*"
 } > "$here/env.txt"
 mkdir -p target/x86_64-unknown-linux-gnu/release
 echo elf > target/x86_64-unknown-linux-gnu/release/coin_rush
@@ -95,11 +98,33 @@ fn linux_builder_stages_desktop_bc_only_when_models_exist() {
     if !cfg!(unix) {
         return;
     }
+    if std::env::var_os("BUILD_STAGE_INNER").is_none() {
+        for flags in ["", "--cfg own_flag"] {
+            let mut run = Command::new(std::env::current_exe().unwrap());
+            run.args([
+                "--exact",
+                "linux_builder_stages_desktop_bc_only_when_models_exist",
+            ])
+            .args(["--nocapture"])
+            .env("BUILD_STAGE_INNER", "1")
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env_remove("RUSTFLAGS");
+            if !flags.is_empty() {
+                run.env("RUSTFLAGS", flags);
+            }
+            let out = run.output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "RUSTFLAGS {flags:?}: {text}");
+        }
+        return;
+    }
+    let own = std::env::var("RUSTFLAGS").ok();
     let dir = unique_dir();
     let game = conformance::sample_game(&dir).unwrap();
     let env_2d = run_build(&game);
     assert!(env_2d.contains("STAGE=<unset>\n"), "{env_2d}");
-    assert!(env_2d.contains("RF=<unset>\n"), "{env_2d}");
+    assert!(!env_2d.contains("linterna_model_stage"), "{env_2d}");
+    assert!(!env_2d.contains("--config"), "{env_2d}");
 
     std::fs::create_dir_all(game.dir.join("art")).unwrap();
     std::fs::write(game.dir.join("art/prop.glb"), minimal_glb()).unwrap();
@@ -112,12 +137,21 @@ fn linux_builder_stages_desktop_bc_only_when_models_exist() {
     let stage = game
         .root
         .join("target/linterna-model-stage/desktop-bc/coin_rush");
-    assert!(stage.join("prop.l3d").is_file());
+    assert!(stage.join("coin_rush/prop.l3d").is_file());
     assert!(
         env_3d.contains(&format!("STAGE={}\n", stage.display())),
         "{env_3d}"
     );
-    assert!(env_3d.contains(MODEL_STAGE_RUSTFLAGS), "{env_3d}");
+    let config = stage.join("cargo.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("\"linterna_model_stage\""), "{text}");
+    let arg = format!("--config {}", config.display());
+    assert!(env_3d.contains(&arg), "{env_3d}");
+    // RUSTFLAGS makes cargo ignore every other source of flags, so ours join it.
+    let want = own.map_or("RUSTFLAGS=<unset>\n".to_owned(), |own| {
+        format!("RUSTFLAGS={own} {MODEL_STAGE_RUSTFLAGS}\n")
+    });
+    assert!(env_3d.contains(&want), "{env_3d}");
     assert!(!game.dir.join("packed/models").exists());
     let _ = std::fs::remove_dir_all(&game.root);
 }

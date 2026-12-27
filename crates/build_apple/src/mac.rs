@@ -6,7 +6,8 @@ use anyhow::{Result, bail};
 use builders::{Artifact, Builder, GameInfo, Need, Release};
 use devtools::apple_social::GameCenter;
 use devtools::apple_store;
-use devtools::models3d_pack::{L3d2Profile, model_stage_root, stage_models_for_profile};
+use devtools::model_stage::ModelStage;
+use devtools::models3d_pack::L3d2Profile;
 use std::path::Path;
 
 /// Builds a game for the Mac App Store, or for a direct download.
@@ -68,8 +69,16 @@ impl Builder for Mac {
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
         let project = project(game)?;
-        let stage_root = model_stage_root(&game.root, &game.package, L3d2Profile::DesktopBc);
-        let model_stage = stage_models_for_profile(&game.dir, &stage_root, L3d2Profile::DesktopBc)?;
+        let model_stage = ModelStage {
+            root: &game.root,
+            package: &game.package,
+            dir: &game.dir,
+            profile: L3d2Profile::DesktopBc,
+            targets: &mac_xcode::TARGETS,
+            // Xcode's build script gives cargo a clean environment.
+            env: &|_| None,
+        }
+        .write()?;
         let made = self
             .tools
             .build(&project, release, out, model_stage.as_deref())?;

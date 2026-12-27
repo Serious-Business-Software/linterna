@@ -1,7 +1,6 @@
 use super::models::{
-    CachedMaterial3d, MeshJob, ModelPipelines, MorphBaseVertices, cam_dist_of,
-    compact_skin_vertex_layout, encode_qtangent_render, frame_proj_scale_px, lod_draw_range,
-    mesh_uniform, select_lod_index,
+    CachedMaterial3d, LodView, MeshJob, ModelPipelines, MorphBaseVertices,
+    compact_skin_vertex_layout, encode_qtangent_render, lod_draw_range, mesh_uniform,
 };
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
@@ -503,7 +502,7 @@ impl super::Renderer3d {
     ) -> (Vec<SkinnedJob>, Vec<SkinUniform3d>) {
         let (draws, blend_draws, mesh_jobs) = out;
         let (mut jobs, mut skins) = (Vec::new(), Vec::new());
-        let proj_scale = frame_proj_scale_px(f3d);
+        let lod_view = LodView::new(f3d);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::SkinnedMesh { mesh, .. } = inst.kind {
                 self.ensure_model(gpu, mesh);
@@ -531,7 +530,6 @@ impl super::Renderer3d {
                 _ => None,
             };
             let (mm, nc) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
-            let cam_dist = cam_dist_of(inst.cam_rel_pos);
             let pal = f3d
                 .skin_palettes
                 .get(palette_index as usize)
@@ -549,7 +547,8 @@ impl super::Renderer3d {
                 let (du, dbl, is_blend) = mesh_uniform(mm, nc, cmat, ov);
                 let draw_idx = draws.len() as u32;
                 let cast = inst.cast_shadows && !is_blend;
-                let lod_idx = select_lod_index(&sm.lods, cam_dist, proj_scale, reduced_quality);
+                let bones = lod_bones(sm, pal);
+                let lod_idx = lod_view.pick(sm, &mm, bones, reduced_quality);
                 draws.push(du);
                 if skin_fmt_idx(sm.vertex_format).is_none() {
                     let mj = MeshJob {
@@ -632,8 +631,8 @@ impl super::Renderer3d {
             } => material_override,
             _ => None,
         };
-        let proj_scale = frame_proj_scale_px(f3d);
-        let cam_dist = cam_dist_of(inst.cam_rel_pos);
+        let lod_view = LodView::new(f3d);
+        let (mm, _) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
         let pal = f3d
             .skin_palettes
             .get(palette_index as usize)
@@ -657,7 +656,7 @@ impl super::Renderer3d {
             let lod_idx = if force_lod0 {
                 0
             } else {
-                select_lod_index(&sm.lods, cam_dist, proj_scale, false)
+                lod_view.pick(sm, &mm, lod_bones(sm, pal), false)
             };
             let draw_idx = draws.len() as u32;
             draws.push(du_base);
@@ -681,6 +680,11 @@ impl super::Renderer3d {
             });
         }
     }
+}
+
+/// The pose that moves `sm`: none for a rigid part of a skinned model, which its shader draws unposed.
+fn lod_bones<'a>(sm: &super::models::CachedSubmesh3d, pal: &'a [BoneMat3x4]) -> &'a [BoneMat3x4] {
+    skin_fmt_idx(sm.vertex_format).map_or(&[], |_| pal)
 }
 
 pub(super) fn ensure_morph_vb(

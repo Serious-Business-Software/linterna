@@ -286,6 +286,7 @@ pub fn upload_l3d2_model(
             vertex_count: sm.vertex_count,
             index_count,
             lods: sm.lods.clone(),
+            center: vertex_center(v_slice, sm.vertex_format.byte_stride()),
             edge_count: 0,
             vertex_format: sm.vertex_format,
             material: sm.material,
@@ -299,6 +300,18 @@ pub fn upload_l3d2_model(
         submeshes,
         materials,
     })
+}
+
+/// The average position in `verts`, the point from which the cooker measured the part's radius.
+fn vertex_center(verts: &[u8], stride: usize) -> [f32; 3] {
+    let (mut sum, mut n) = ([0.0f64; 3], 0.0f64);
+    for v in verts.chunks_exact(stride) {
+        for (s, b) in sum.iter_mut().zip(v.chunks_exact(4)) {
+            *s += f64::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        }
+        n += 1.0;
+    }
+    sum.map(|s| (s / n.max(1.0)) as f32)
 }
 
 fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {

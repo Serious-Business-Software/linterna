@@ -16592,3 +16592,25 @@ Results:
 - `CARGO_INCREMENTAL=0 cargo clippy -p assets3d -p skel3d -p scene3d -p devtools -p render -p samples --all-targets --all-features -- -D warnings`: passed (0 warnings, 0 errors).
 
 Gate flags: none.
+
+### [L3D2-16] Fix the findings of the pull request review
+Plan: fix the 12 findings of the review of the whole `L3D2` branch, tests first.
+- Drawing: choose a LOD from the size on screen. Measure the distance to the submesh's own centre, divide it by the instance's scale, and use `half_height` under an orthographic camera (`crates/render/src/d3/{models,skin,aov,upload}.rs`).
+- Cooking: refuse collapses that move colours or UVs (`models3d_lod_attrs.rs`), encode cut-outs with full alpha, store an image used as colour and as data twice, use no `powf`, and allow 1 GiB of raw `TEXD`.
+- Decoding: `ModelAsset3d::decode_l3d` returns the geometry, morph targets and textures of an `L3D2` pack, in integer arithmetic (`crates/assets3d/src/l3d2_decode.rs`). The block decoders move there from `render`.
+- Releases: a new `devtools::model_stage` stages the models of every crate a game uses, one folder per crate, and passes the compiler flag in a cargo config file, so a game keeps the flags it has. All five native builders use it.
+
+Hypothesis: none (review fixes).
+
+First failing tests: `crates/render/tests/d3_lod_follows_size_on_screen.rs` (4 of 4 failed), `crates/devtools/tests/models3d_cook_fidelity.rs` (5 failed), `crates/assets3d/tests/l3d2_full_decode.rs` (4 of 4 failed). The `model_stage.rs` tests of the builders were changed and failed before the builders were. `crates/devtools/tests/models3d_stage_build.rs`, which builds a real workspace with cargo, was written together with `model_stage.rs` and was not seen failing.
+
+Results:
+- `cargo test --workspace --locked`: passed 6,388 tests (24 of them doc tests), 0 failed.
+- `cargo test -p render -p samples --features render/d3,samples/d3 --locked`: passed 625 tests, 0 failed.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`, and the same with `--all-features`: passed.
+- `cargo check -p web --target wasm32-unknown-unknown --locked`, `cargo deny check`, `cargo fmt --all --check`: passed.
+- `cargo run -p xtask -- assets --check samples`: passed. The sample packs did not change; `crates/samples/src/models.rs` did.
+- `cargo run -p xtask -- docs check`: 0 problems.
+- Not run: `cargo xtask gate`, and real release builds with zig, xwin, Xcode or Gradle. The builder tests use stand-ins for those programs.
+
+Gate flags: none.

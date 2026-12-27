@@ -551,7 +551,8 @@ fn multi_profile_cook_emits_target_formats_caps_and_identical_sim0() {
             TexFormat::Rgba8Srgb,
             TexFormat::Rgba8Srgb,
             TexFormat::Rgba8,
-            TexFormat::Rgba8Srgb
+            TexFormat::Rgba8Srgb,
+            TexFormat::R8
         ]
     );
     assert_eq!(
@@ -561,10 +562,11 @@ fn multi_profile_cook_emits_target_formats_caps_and_identical_sim0() {
             TexFormat::Bc5,
             TexFormat::Bc5,
             TexFormat::Bc4,
-            TexFormat::Bc1Srgb,
+            TexFormat::Bc3Srgb,
             TexFormat::Bc3Srgb,
             TexFormat::Rgba8,
-            TexFormat::Rgba8Srgb
+            TexFormat::Bc1Srgb,
+            TexFormat::Bc4
         ]
     );
     assert_eq!(
@@ -574,10 +576,11 @@ fn multi_profile_cook_emits_target_formats_caps_and_identical_sim0() {
             TexFormat::EacRg11,
             TexFormat::EacRg11,
             TexFormat::EacR11,
-            TexFormat::Etc2Rgb8A1Srgb,
+            TexFormat::Etc2Rgba8Srgb,
             TexFormat::Etc2Rgba8Srgb,
             TexFormat::Rgba8,
-            TexFormat::Rgba8Srgb
+            TexFormat::Etc2Rgb8Srgb,
+            TexFormat::EacR11
         ]
     );
     assert_eq!(

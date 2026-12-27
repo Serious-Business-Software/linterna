@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 use builders::{GameInfo, Need, tools};
-use devtools::models3d_pack::{MODEL_STAGE_ENV, model_stage_rustflags};
+use devtools::model_stage::{process_env, stage_command};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -98,19 +98,12 @@ impl Tools {
             "--message-format=json-render-diagnostics",
         ]);
         let key = rustflags_env_key(target);
-        let cur = std::env::var(&key)
-            .ok()
-            .or_else(|| model_stage.and_then(|_| std::env::var("RUSTFLAGS").ok()));
-        let rf = merged_rustflags(cur.as_deref(), flags.0, flags.1);
-        let rf = match (model_stage, rf) {
-            (Some(_), prev) => Some(model_stage_rustflags(prev.as_deref())),
-            (None, prev) => prev,
-        };
-        if let Some(rf) = rf {
+        let cur = std::env::var(&key).ok();
+        if let Some(rf) = merged_rustflags(cur.as_deref(), flags.0, flags.1) {
             cmd.env(&key, rf);
         }
-        if let Some(stage_dir) = model_stage {
-            cmd.env(MODEL_STAGE_ENV, stage_dir);
+        if let Some(stage) = model_stage {
+            stage_command(&mut cmd, stage, &process_env);
         }
         let out = cmd
             .output()

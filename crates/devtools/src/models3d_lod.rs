@@ -4,6 +4,9 @@
 //! `LOD0`'s vertex buffer with zero extra vertex memory. `LOD0` preserves input index order;
 //! coarser LODs (`k >= 1`) are Forsyth-reordered before concatenation.
 //!
+//! Vertex colours and texture coordinates count too: a collapse that would visibly shift them is refused, even when
+//! that leaves a level with more triangles than its ratio asks for.
+//!
 //! `LodRange3d` thresholds:
 //! - `LOD0`: `max_screen_error_px = 0`, `min_distance_fx = Fx::ZERO`.
 //! - `LODk` (`k >= 1`): `error_world = sqrt(max_collapsed_qem)`,
@@ -13,6 +16,7 @@
 pub use crate::models3d_qem::{SubmeshLodInputs, submesh_lod_inputs};
 
 use crate::models3d_forsyth::forsyth_reorder;
+use crate::models3d_lod_attrs::{AttrQuadrics, MAX_UV_SHIFT};
 use crate::models3d_qem::{
     Quadric, add_quadric, bounding_radius, collapse_err_bits, dot3, fx_from_f64_clamped, sort3,
     tri_cross, tri_plane_quadric,
@@ -51,6 +55,9 @@ struct Collapse<'a> {
     edge_key: BTreeMap<(u32, u32), u64>,
     live_tris: usize,
     max_qem_err: f64,
+    attrs: Option<AttrQuadrics>,
+    /// The squared distance that the largest allowed attribute error counts as when ordering collapses.
+    attr_weight: f64,
 }
 
 impl<'a> Collapse<'a> {
@@ -64,7 +71,16 @@ impl<'a> Collapse<'a> {
         {
             return;
         }
-        let bits = collapse_err_bits(ui, vi, &self.pos, &self.quadrics);
+        let attr_err = self
+            .attrs
+            .as_ref()
+            .map_or(0.0, |a| a.error(ui, vi, self.pos[vi]));
+        if attr_err > 1.0 {
+            self.remove_edge(u, v);
+            return;
+        }
+        let err = f64::from_bits(collapse_err_bits(ui, vi, &self.pos, &self.quadrics));
+        let bits = (err + attr_err * self.attr_weight).to_bits();
         if let Some(old) = self.edge_key.insert((u, v), bits) {
             self.heap.remove(&(old, u, v));
         }
@@ -123,14 +139,18 @@ impl<'a> Collapse<'a> {
                 .all(|w| *w == shared[0] || *w == shared[1])
     }
 
-    fn collapse(&mut self, u: u32, v: u32, bits: u64) {
+    fn collapse(&mut self, u: u32, v: u32) {
         let (ui, vi) = (u as usize, v as usize);
         for w in self.neighbors(u) {
             self.remove_edge(u, w);
             self.remove_edge(w, u);
         }
         self.alive[ui] = false;
+        let bits = collapse_err_bits(ui, vi, &self.pos, &self.quadrics);
         self.quadrics[vi] = add_quadric(self.quadrics[vi], self.quadrics[ui]);
+        if let Some(attrs) = &mut self.attrs {
+            attrs.merge(ui, vi);
+        }
         self.max_qem_err = self.max_qem_err.max(f64::from_bits(bits));
         for ti in std::mem::take(&mut self.vert_tris[ui]) {
             if !self.tri_alive[ti as usize] {
@@ -167,7 +187,7 @@ impl<'a> Collapse<'a> {
                 continue;
             }
             if self.can_collapse(u, v) {
-                self.collapse(u, v, bits);
+                self.collapse(u, v);
             }
         }
     }
@@ -179,6 +199,19 @@ pub fn generate_shared_vb_lods(
     indices: &[u32],
     locked_vertices: &[bool],
     bone_ids: Option<&[[u8; 4]]>,
+    ratios: &[f32],
+) -> (Vec<u32>, Vec<LodRange3d>) {
+    generate_shared_vb_lods_with_attrs(positions, indices, locked_vertices, bone_ids, &[], ratios)
+}
+
+/// [`generate_shared_vb_lods`], keeping `attrs`: for each vertex its colour (0 to 1) and its two texture coordinates.
+/// Empty means there are none to keep.
+pub fn generate_shared_vb_lods_with_attrs(
+    positions: &[[f32; 3]],
+    indices: &[u32],
+    locked_vertices: &[bool],
+    bone_ids: Option<&[[u8; 4]]>,
+    attrs: &[[f32; 8]],
     ratios: &[f32],
 ) -> (Vec<u32>, Vec<LodRange3d>) {
     assert_eq!(
@@ -236,7 +269,10 @@ pub fn generate_shared_vb_lods(
             (locked[a as usize], locked[b as usize]) = (true, true);
         }
     }
+    let attr_quadrics = AttrQuadrics::new(&pos, &tris, attrs, radius);
     let mut st = Collapse {
+        attrs: attr_quadrics,
+        attr_weight: radius * MAX_UV_SHIFT * radius * MAX_UV_SHIFT,
         pos,
         tris,
         tri_alive: vec![true; orig_tris],

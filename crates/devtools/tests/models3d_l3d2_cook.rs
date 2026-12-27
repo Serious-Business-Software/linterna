@@ -232,7 +232,7 @@ fn separate_roles_cook_to_specialized_formats_with_full_mip_chains() {
 }
 
 #[test]
-fn shared_orm_and_incompatible_roles_stay_single_unstripped_texture() {
+fn shared_orm_stays_one_texture_and_colour_with_data_becomes_two() {
     let mut orm = blank_mat();
     orm.occlusion_tex = Some(0);
     orm.metallic_roughness_tex = Some(0);
@@ -254,8 +254,11 @@ fn shared_orm_and_incompatible_roles_stay_single_unstripped_texture() {
     mixed.occlusion_tex = Some(0);
     let mixed_model = base_model(vec![mixed], vec![solid_tex(4, 4, [90, 80, 70, 255])]);
     let (mm, md, _) = cook_textures_portable(&mixed_model, 2048);
-    assert_eq!(md.len(), 1);
+    assert_eq!(md.len(), 2);
     assert_eq!(md[0].format, TexFormat::Rgba8Srgb);
+    assert_eq!(md[1].format, TexFormat::R8);
+    assert_eq!(mm[0].mat.base_color_tex, Some(0));
+    assert_eq!(mm[0].mat.occlusion_tex, Some(1));
     assert!(!mm[0].mr_is_rg);
     assert!(!mm[0].normal_is_rg);
 }

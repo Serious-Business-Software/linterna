@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 use builders::{Artifact, GameInfo, Need, Release, Signing, tools};
-use devtools::models3d_pack::{MODEL_STAGE_ENV, model_stage_rustflags};
+use devtools::models3d_pack::MODEL_STAGE_ENV;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -176,19 +176,13 @@ impl Tools {
         }));
         args.push("archive".as_ref());
         match model_stage {
-            Some(stage_dir) => {
-                let existing = std::env::var("RUSTFLAGS").ok();
-                let rustflags = model_stage_rustflags(existing.as_deref());
-                run_with_env(
-                    &self.xcodebuild,
-                    &project.dir,
-                    &args,
-                    &[
-                        (MODEL_STAGE_ENV, stage_dir.as_os_str()),
-                        ("RUSTFLAGS", OsStr::new(&rustflags)),
-                    ],
-                )?;
-            }
+            // The project's build script passes the rest of the stage to cargo.
+            Some(stage) => run_with_env(
+                &self.xcodebuild,
+                &project.dir,
+                &args,
+                &[(MODEL_STAGE_ENV, stage.as_os_str())],
+            )?,
             None => run(&self.xcodebuild, &project.dir, &args)?,
         }
         let artifact = if release.signed {

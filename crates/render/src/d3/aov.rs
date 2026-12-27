@@ -1,7 +1,7 @@
 //! Diagnostic 3D AOV capture types, portable WGSL shader, pipelines, and readback decoders.
 
 use super::Renderer3d;
-use super::models::{cam_dist_of, frame_proj_scale_px, lod_draw_range, select_lod_index};
+use super::models::{LodView, lod_draw_range};
 use super::pipelines::{CameraUniform3d, DRAW_STRIDE, DrawUniform3d, vertex_layout_3d};
 use super::skin::{draw_skinned_pass, draw_skinned_wire};
 use super::{model_and_normal, ops, set_vp};
@@ -304,7 +304,7 @@ impl Renderer3d {
                     DrawKind3d::Primitive(_) => {}
                 }
             }
-            let proj_scale = frame_proj_scale_px(&f3d);
+            let lod_view = LodView::new(&f3d);
             let force_lod0 = pass_kind == P::Wireframe;
             let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs, mut skins) = (
                 Vec::new(),
@@ -349,12 +349,7 @@ impl Renderer3d {
                                 let lod_idx = if force_lod0 {
                                     0
                                 } else {
-                                    select_lod_index(
-                                        &cm.submeshes[si].lods,
-                                        cam_dist_of(inst.cam_rel_pos),
-                                        proj_scale,
-                                        false,
-                                    )
+                                    lod_view.pick(&cm.submeshes[si], &model, &[], false)
                                 };
                                 m_jobs.push((draws.len() as u32, mesh, si, dbl, lod_idx));
                                 draws.push(du);

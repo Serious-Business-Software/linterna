@@ -46,6 +46,8 @@ mod ios_store_project;
 mod ios_store_upgraded;
 #[path = "../models3d_assets_pack.rs"]
 mod models3d_assets_pack;
+#[path = "../models3d_cook_fidelity.rs"]
+mod models3d_cook_fidelity;
 #[path = "../models3d_l3d2_cook.rs"]
 mod models3d_l3d2_cook;
 #[path = "../models3d_lod.rs"]
@@ -54,6 +56,8 @@ mod models3d_lod;
 mod models3d_opt;
 #[path = "../models3d_partition.rs"]
 mod models3d_partition;
+#[path = "../models3d_stage_build.rs"]
+mod models3d_stage_build;
 #[path = "../models3d_stage_profile.rs"]
 mod models3d_stage_profile;
 #[path = "../os9_android_backup_off.rs"]

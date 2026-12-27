@@ -149,7 +149,7 @@ fn sample_input(geometry_codec: ChunkCodec, tex_codec: ChunkCodec) -> L3d2Cooked
         index_bytes.extend_from_slice(&idx.to_le_bytes());
     }
 
-    let tex_bytes = (0u8..96).collect::<Vec<u8>>();
+    let tex_bytes = (0u8..120).collect::<Vec<u8>>();
     let textures = vec![
         L3d2TexDesc {
             width: 4,
@@ -159,12 +159,12 @@ fn sample_input(geometry_codec: ChunkCodec, tex_codec: ChunkCodec) -> L3d2Cooked
             mips: vec![
                 L3d2MipSlice {
                     byte_offset: 0,
-                    byte_len: 32,
+                    byte_len: 64,
                     width: 4,
                     height: 4,
                 },
                 L3d2MipSlice {
-                    byte_offset: 32,
+                    byte_offset: 64,
                     byte_len: 16,
                     width: 2,
                     height: 2,
@@ -178,14 +178,14 @@ fn sample_input(geometry_codec: ChunkCodec, tex_codec: ChunkCodec) -> L3d2Cooked
             mip_kind: MipKind::Normal,
             mips: vec![
                 L3d2MipSlice {
-                    byte_offset: 48,
+                    byte_offset: 80,
                     byte_len: 32,
                     width: 4,
                     height: 4,
                 },
                 L3d2MipSlice {
-                    byte_offset: 80,
-                    byte_len: 16,
+                    byte_offset: 112,
+                    byte_len: 8,
                     width: 2,
                     height: 2,
                 },
@@ -463,7 +463,13 @@ fn model_asset_decode_l3d_populates_metadata_from_l3d2() {
             .map(|m| m.mat.clone())
             .collect::<Vec<_>>()
     );
-    assert!(model.textures.is_empty());
+    assert_eq!(model.textures.len(), 2);
+    assert_eq!(model.textures[0].rgba, input.tex_bytes[..64]);
+    // Roughness and metalness, back in green and blue.
+    assert_eq!(
+        model.textures[1].rgba[..8],
+        [255, 80, 81, 255, 255, 82, 83, 255]
+    );
     assert_eq!(model.submeshes.len(), 2);
 
     let s0 = &model.submeshes[0];
@@ -473,8 +479,9 @@ fn model_asset_decode_l3d_populates_metadata_from_l3d2() {
     assert_eq!(s0.material, Some(0));
     assert_eq!(s0.skin, None);
     assert!(s0.bone_palette.is_empty());
-    assert!(s0.vertices.is_empty());
-    assert!(s0.indices.is_empty());
+    assert_eq!(s0.vertices.len(), 4);
+    assert_eq!(s0.vertices[3].pos, [3, 0, 0]);
+    assert_eq!(s0.indices, [0, 1, 2, 0, 2, 3]);
     assert!(s0.morph_targets.is_empty());
     assert!(s0.default_morph_weights.is_empty());
 
@@ -485,8 +492,10 @@ fn model_asset_decode_l3d_populates_metadata_from_l3d2() {
     assert_eq!(s1.material, Some(1));
     assert_eq!(s1.skin, Some(0));
     assert_eq!(s1.bone_palette, vec![0, 1]);
-    assert!(s1.vertices.is_empty());
-    assert!(s1.indices.is_empty());
+    assert_eq!(s1.vertices.len(), 3);
+    assert_eq!(s1.vertices[2].pos, [2, 1, 0]);
+    assert_eq!(s1.vertices[2].weights_unorm16x4, [40000 | (25535 << 16), 0]);
+    assert_eq!(s1.indices, [0, 1, 2]);
     assert_eq!(
         s1.morph_targets
             .iter()
@@ -494,9 +503,12 @@ fn model_asset_decode_l3d_populates_metadata_from_l3d2() {
             .collect::<Vec<_>>(),
         vec!["blink", "smile"]
     );
-    assert!(s1.morph_targets.iter().all(|t| t.pos_deltas.is_empty()
-        && t.normal_deltas.is_empty()
-        && t.tangent_deltas.is_empty()));
+    let blink = &s1.morph_targets[0];
+    assert_eq!(blink.pos_deltas[0], [10, 40 | (1 << 31), 90]);
+    assert_eq!(blink.pos_deltas[1], [0; 3]);
+    assert_eq!(blink.normal_deltas[2], [0, 35, 0]);
+    assert_eq!(blink.tangent_deltas[2], [56, 0, 72 | (1 << 31)]);
+    assert!(s1.morph_targets[1].normal_deltas.is_empty());
     assert_eq!(s1.default_morph_weights, vec![Fx(16384), Fx::ZERO]);
 
     let (fp, sim) = ModelAsset3d::decode_l3d_sim(&blob).expect("decode_l3d_sim");

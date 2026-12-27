@@ -5,7 +5,7 @@ use crate::l3d2_meta::{L3d2Meta, ensure, validate_meta};
 use crate::l3d2_sim::{L3dSimBundle, encode_sim0};
 use crate::{
     Asset3dError, Asset3dError::InvalidL3d, ChunkCodec, L3d2ChunkSpec, L3d2Header, L3d2Profile,
-    ModelAsset3d, MorphTargetAsset3d, SkinBindAsset3d, SubmeshAsset3d,
+    SkinBindAsset3d,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +42,7 @@ fn dec_i16x3(d: &mut Dec<'_>) -> Result<[i16; 3], Asset3dError> {
     let b = d.arr::<6>()?;
     Ok([0, 2, 4].map(|i| i16::from_le_bytes([b[i], b[i + 1]])))
 }
-fn validate_skins(m: &L3d2Meta, skins: &[SkinBindAsset3d]) -> Result<(), Asset3dError> {
+pub(crate) fn validate_skins(m: &L3d2Meta, skins: &[SkinBindAsset3d]) -> Result<(), Asset3dError> {
     for s in &m.submeshes {
         if let Some(si) = s.skin {
             let sk = skins.get(usize::from(si)).ok_or(InvalidL3d("skin"))?;
@@ -230,40 +230,4 @@ impl<'a> L3dView<'a> {
         validate_morphs(&meta, &out)?;
         Ok(out)
     }
-}
-pub(crate) fn decode_l3d2_model(bytes: &[u8]) -> Result<ModelAsset3d, Asset3dError> {
-    let (view, bundle) = (L3dView::parse(bytes)?, L3dSimBundle::decode(bytes)?);
-    let meta = view.meta()?;
-    validate_skins(&meta, &bundle.skins)?;
-    let mt = |name| MorphTargetAsset3d {
-        name,
-        pos_deltas: Vec::new(),
-        normal_deltas: Vec::new(),
-        tangent_deltas: Vec::new(),
-    };
-    let submeshes = meta
-        .submeshes
-        .into_iter()
-        .map(|s| SubmeshAsset3d {
-            name: s.name,
-            part_order: s.part_order,
-            group: s.group,
-            material: s.material,
-            skin: s.skin,
-            bone_palette: s.bone_palette,
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            morph_targets: s.morph_names.into_iter().map(mt).collect(),
-            default_morph_weights: s.default_morph_weights,
-        })
-        .collect();
-    Ok(ModelAsset3d {
-        fingerprint: bundle.sim_fingerprint,
-        sim: bundle.sim,
-        submeshes,
-        materials: meta.materials.into_iter().map(|m| m.mat).collect(),
-        textures: Vec::new(),
-        skins: bundle.skins,
-        clips: bundle.clips,
-    })
 }

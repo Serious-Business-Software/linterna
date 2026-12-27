@@ -8,11 +8,11 @@ pub static MODELS: linterna::d3::ModelPack = linterna::d3::ModelPack {
         #[cfg(not(linterna_model_stage))]
         include_bytes!("../packed/models/beacon_prop.l3d"),
         #[cfg(linterna_model_stage)]
-        include_bytes!(concat!(env!("LINTERNA_MODEL_STAGE"), "/beacon_prop.l3d")),
+        include_bytes!(concat!(env!("LINTERNA_MODEL_STAGE"), "/", env!("CARGO_PKG_NAME"), "/beacon_prop.l3d")),
         #[cfg(not(linterna_model_stage))]
         include_bytes!("../packed/models/hero_actor.l3d"),
         #[cfg(linterna_model_stage)]
-        include_bytes!(concat!(env!("LINTERNA_MODEL_STAGE"), "/hero_actor.l3d")),
+        include_bytes!(concat!(env!("LINTERNA_MODEL_STAGE"), "/", env!("CARGO_PKG_NAME"), "/hero_actor.l3d")),
     ],
 };
 

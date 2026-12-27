@@ -6,6 +6,7 @@ use assets3d::l3d2_types::{L3d2Profile, MipKind, TexFormat};
 use assets3d::material::DecodedTexture3d;
 use assets3d::model::ModelAsset3d;
 use game::d3::AlphaMode3d;
+use std::sync::LazyLock;
 
 const ROLE_BASE_OPAQUE: u8 = 1 << 0;
 const ROLE_BASE_MASK: u8 = 1 << 1;
@@ -16,23 +17,35 @@ const ROLE_AO: u8 = 1 << 5;
 const ROLE_BASE_BLEND: u8 = 1 << 6;
 const ROLE_COLOR_MASK: u8 = ROLE_BASE_OPAQUE | ROLE_BASE_MASK | ROLE_BASE_BLEND | ROLE_EMISSIVE;
 
-fn srgb_to_linear(b: u8) -> f32 {
-    let s = f32::from(b) / 255.0;
+/// The linear value of an sRGB one, both 0 to 1. `powf` differs between platforms in its last bit, and these values end
+/// up in committed files, so this uses only operations that every platform rounds the same way.
+fn decode_srgb(s: f64) -> f64 {
     if s <= 0.04045 {
-        s / 12.92
-    } else {
-        ((s + 0.055) / 1.055).powf(2.4)
+        return s / 12.92;
     }
+    // x to the power 2.4 is x squared times the fifth root of x squared, found by Newton's method.
+    let x = (s + 0.055) / 1.055;
+    let square = x * x;
+    let mut root = 1.0f64;
+    for _ in 0..40 {
+        let fourth = root * root * root * root;
+        root -= (root * fourth - square) / (5.0 * fourth);
+    }
+    square * root
+}
+
+static SRGB_TO_LINEAR: LazyLock<[f32; 256]> =
+    LazyLock::new(|| std::array::from_fn(|i| decode_srgb(i as f64 / 255.0) as f32));
+/// The linear values halfway between neighbouring sRGB bytes.
+static LINEAR_STEPS: LazyLock<[f32; 255]> =
+    LazyLock::new(|| std::array::from_fn(|i| decode_srgb((i as f64 + 0.5) / 255.0) as f32));
+
+fn srgb_to_linear(b: u8) -> f32 {
+    SRGB_TO_LINEAR[usize::from(b)]
 }
 
 fn linear_to_srgb_u8(v: f32) -> u8 {
-    let c = v.clamp(0.0, 1.0);
-    let s = if c <= 0.003_130_8 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
-    };
-    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+    LINEAR_STEPS.partition_point(|&step| step <= v) as u8
 }
 
 /// Downsamples an RGBA8 image by 2x using the specified mip filter semantics.
@@ -111,52 +124,42 @@ fn collect_roles(model: &ModelAsset3d) -> Vec<u8> {
     roles
 }
 
-fn classify_image(roles: u8, profile: L3d2Profile) -> (TexFormat, MipKind, bool, bool) {
+/// The format, mip filter and metallic-roughness swizzle for an image whose roles are all colour or all data.
+fn classify_image(roles: u8, profile: L3d2Profile) -> (TexFormat, MipKind, bool) {
     let pick = |p, b, e| match profile {
         L3d2Profile::Portable => p,
         L3d2Profile::DesktopBc => b,
         L3d2Profile::MobileEtc2 => e,
     };
+    let two_channels = pick(TexFormat::Rg8, TexFormat::Bc5, TexFormat::EacRg11);
     match roles {
         ROLE_AO => (
             pick(TexFormat::R8, TexFormat::Bc4, TexFormat::EacR11),
             MipKind::Linear,
             false,
+        ),
+        ROLE_NORMAL => (two_channels, MipKind::Normal, false),
+        ROLE_MR => (two_channels, MipKind::Linear, true),
+        // A cut-out needs its whole alpha too: the material sets where it cuts, and one-bit formats cut at the middle.
+        r if r & (ROLE_BASE_BLEND | ROLE_BASE_MASK) != 0 => (
+            pick(
+                TexFormat::Rgba8Srgb,
+                TexFormat::Bc3Srgb,
+                TexFormat::Etc2Rgba8Srgb,
+            ),
+            MipKind::CutOut,
             false,
         ),
-        ROLE_NORMAL => (
-            pick(TexFormat::Rg8, TexFormat::Bc5, TexFormat::EacRg11),
-            MipKind::Normal,
-            false,
-            false,
-        ),
-        ROLE_MR => (
-            pick(TexFormat::Rg8, TexFormat::Bc5, TexFormat::EacRg11),
-            MipKind::Linear,
-            true,
+        r if r & ROLE_COLOR_MASK != 0 => (
+            pick(
+                TexFormat::Rgba8Srgb,
+                TexFormat::Bc1Srgb,
+                TexFormat::Etc2Rgb8Srgb,
+            ),
+            MipKind::Color,
             false,
         ),
-        r if r & ROLE_COLOR_MASK != 0 => {
-            let (is_blend, is_mask) = (r & ROLE_BASE_BLEND != 0, r & ROLE_BASE_MASK != 0);
-            let kind = if is_blend || is_mask {
-                MipKind::CutOut
-            } else {
-                MipKind::Color
-            };
-            if r & !ROLE_COLOR_MASK != 0 {
-                return (TexFormat::Rgba8Srgb, kind, false, false);
-            }
-            let (fmt, punch) = match (profile, is_blend, is_mask) {
-                (L3d2Profile::Portable, _, _) => (TexFormat::Rgba8Srgb, false),
-                (L3d2Profile::DesktopBc, true, _) => (TexFormat::Bc3Srgb, false),
-                (L3d2Profile::DesktopBc, false, m) => (TexFormat::Bc1Srgb, m),
-                (L3d2Profile::MobileEtc2, true, _) => (TexFormat::Etc2Rgba8Srgb, false),
-                (L3d2Profile::MobileEtc2, false, true) => (TexFormat::Etc2Rgb8A1Srgb, true),
-                (L3d2Profile::MobileEtc2, false, false) => (TexFormat::Etc2Rgb8Srgb, false),
-            };
-            (fmt, kind, false, punch)
-        }
-        _ => (TexFormat::Rgba8, MipKind::Linear, false, false),
+        _ => (TexFormat::Rgba8, MipKind::Linear, false),
     }
 }
 
@@ -184,20 +187,12 @@ fn pack_rg(rgba: &[u8], mr_swizzle: bool) -> Vec<u8> {
     rgba.chunks_exact(4).flat_map(|p| [p[a], p[b]]).collect()
 }
 
-fn pack_mip(
-    rgba: &[u8],
-    w: u32,
-    h: u32,
-    format: TexFormat,
-    mr: bool,
-    punch: bool,
-    out: &mut Vec<u8>,
-) {
+fn pack_mip(rgba: &[u8], w: u32, h: u32, format: TexFormat, mr: bool, out: &mut Vec<u8>) {
     match format {
         TexFormat::R8 => out.extend(rgba.chunks_exact(4).map(|p| p[0])),
         TexFormat::Rg8 => out.extend_from_slice(&pack_rg(rgba, mr)),
         TexFormat::Bc1Srgb => {
-            out.extend_from_slice(&tex_encode::encode_bc1_rgba(rgba, w, h, punch))
+            out.extend_from_slice(&tex_encode::encode_bc1_rgba(rgba, w, h, false))
         }
         TexFormat::Bc3Srgb => out.extend_from_slice(&tex_encode::encode_bc3_rgba(rgba, w, h)),
         TexFormat::Bc4 => out.extend_from_slice(&tex_encode::encode_bc4_r(&pack_r(rgba), w, h)),
@@ -224,9 +219,9 @@ fn pack_mip(
 /// Specializes each image by material role for `profile`, caps dimensions to `max_size`, and
 /// cooks full 4-byte-aligned mip chains into a `TEXD` payload.
 ///
-/// Images shared across `occlusion_tex` and `metallic_roughness_tex` (packed ORM) or across
-/// incompatible roles stay a single unstripped `Rgba8` / `Rgba8Srgb` texture with
-/// `normal_is_rg = false` and `mr_is_rg = false`.
+/// An image shared across data slots, such as `occlusion_tex` and `metallic_roughness_tex` (packed ORM), stays a
+/// single unstripped `Rgba8` texture with `normal_is_rg = false` and `mr_is_rg = false`. An image used both as colour
+/// and as data is stored twice, since only colour is sRGB: the copy for the data slots follows the model's own textures.
 pub fn cook_textures(
     model: &ModelAsset3d,
     profile: L3d2Profile,
@@ -234,24 +229,45 @@ pub fn cook_textures(
 ) -> (Vec<L3d2MaterialMeta>, Vec<L3d2TexDesc>, Vec<u8>) {
     let roles = collect_roles(model);
     let cap = max_size.clamp(1, u32::from(u16::MAX));
+    // What to store: the source image and the roles that copy serves.
+    let mut stored: Vec<(usize, u8)> = roles.iter().copied().enumerate().collect();
+    let mut data_copy: Vec<usize> = (0..roles.len()).collect();
+    for (i, &r) in roles.iter().enumerate() {
+        let (color, data) = (r & ROLE_COLOR_MASK, r & !ROLE_COLOR_MASK);
+        if color != 0 && data != 0 {
+            stored[i].1 = color;
+            data_copy[i] = stored.len();
+            stored.push((i, data));
+        }
+    }
+    let data_tex = |idx: Option<u32>| match idx {
+        Some(i) => data_copy.get(i as usize).map(|&c| c as u32).or(idx),
+        None => None,
+    };
+    let serves_only = |idx: Option<u32>, role: u8| {
+        idx.and_then(|i| stored.get(i as usize)).map(|s| s.1) == Some(role)
+    };
     let materials = model
         .materials
         .iter()
-        .map(|m| L3d2MaterialMeta {
-            mat: m.clone(),
-            normal_is_rg: m
-                .normal_tex
-                .is_some_and(|i| roles.get(i as usize).copied() == Some(ROLE_NORMAL)),
-            mr_is_rg: m
-                .metallic_roughness_tex
-                .is_some_and(|i| roles.get(i as usize).copied() == Some(ROLE_MR)),
+        .map(|m| {
+            let mut mat = m.clone();
+            mat.normal_tex = data_tex(m.normal_tex);
+            mat.metallic_roughness_tex = data_tex(m.metallic_roughness_tex);
+            mat.occlusion_tex = data_tex(m.occlusion_tex);
+            L3d2MaterialMeta {
+                normal_is_rg: serves_only(mat.normal_tex, ROLE_NORMAL),
+                mr_is_rg: serves_only(mat.metallic_roughness_tex, ROLE_MR),
+                mat,
+            }
         })
         .collect();
 
-    let mut descs = Vec::with_capacity(model.textures.len());
+    let mut descs = Vec::with_capacity(stored.len());
     let mut texd = Vec::new();
-    for (tex, &role) in model.textures.iter().zip(&roles) {
-        let (format, mip_kind, mr_swizzle, punch) = classify_image(role, profile);
+    for &(src, role) in &stored {
+        let tex = &model.textures[src];
+        let (format, mip_kind, mr_swizzle) = classify_image(role, profile);
         let (mut w, mut h, mut cur) = normalize_rgba(tex);
         while w > cap || h > cap {
             (w, h, cur) = half_size(&cur, w, h, mip_kind);
@@ -264,7 +280,7 @@ pub fn cook_textures(
                 texd.push(0);
             }
             let byte_offset = texd.len() as u32;
-            pack_mip(&cur, w, h, format, mr_swizzle, punch, &mut texd);
+            pack_mip(&cur, w, h, format, mr_swizzle, &mut texd);
             let byte_len = (texd.len() as u32) - byte_offset;
             mips.push(L3d2MipSlice {
                 byte_offset,

@@ -104,7 +104,7 @@ fn android_builder_stages_mobile_etc2_only_when_models_exist() {
     let stage = game
         .root
         .join("target/linterna-model-stage/mobile-etc2/coin_rush");
-    assert!(stage.join("prop.l3d").is_file());
+    assert!(stage.join("coin_rush/prop.l3d").is_file());
     assert!(
         env_3d.contains(&format!("STAGE={}\n", stage.display())),
         "{env_3d}"

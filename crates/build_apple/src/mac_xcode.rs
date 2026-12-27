@@ -73,7 +73,8 @@ root=$(cd \"$SRCROOT/{ROOT}\" && pwd)
 
 # Cargo runs in a clean environment, because Xcode's settings break the build scripts it also runs. Release builds are
 # not stripped: the macOS 27 loader refuses stripped proc-macro libraries.
-run_cargo() {
+set --
+for triple in $triples; do
     env -i \\
         HOME=\"$HOME\" \\
         USER=\"${USER:-}\" \\
@@ -83,19 +84,9 @@ run_cargo() {
         CARGO_PROFILE_RELEASE_STRIP=none \\
         TERM=dumb \\
         SSH_AUTH_SOCK=\"${SSH_AUTH_SOCK:-}\" \\
-        ${1+\"$@\"} \\
-        sh -c 'cd \"$1\" && cargo build --locked -p {PACKAGE} --bin {PACKAGE} --target \"$2\" $3' \\
-        sh \"$root\" \"$triple\" \"$release_flag\"
-}
-set --
-for triple in $triples; do
-    if [ -n \"${LINTERNA_MODEL_STAGE:-}\" ] && [ -n \"${RUSTFLAGS:-}\" ]; then
-        run_cargo \"LINTERNA_MODEL_STAGE=$LINTERNA_MODEL_STAGE\" \"RUSTFLAGS=$RUSTFLAGS\"
-    elif [ -n \"${LINTERNA_MODEL_STAGE:-}\" ]; then
-        run_cargo \"LINTERNA_MODEL_STAGE=$LINTERNA_MODEL_STAGE\"
-    else
-        run_cargo
-    fi
+        ${LINTERNA_MODEL_STAGE:+\"LINTERNA_MODEL_STAGE=$LINTERNA_MODEL_STAGE\"} \\
+        sh -c 'cd \"$1\" && cargo build --locked -p {PACKAGE} --bin {PACKAGE} --target \"$2\" $3 ${4:+--config \"$4/cargo.toml\"}' \\
+        sh \"$root\" \"$triple\" \"$release_flag\" \"${LINTERNA_MODEL_STAGE:-}\"
     set -- \"$@\" \"$root/target/$triple/$profile/{PACKAGE}\"
 done
 

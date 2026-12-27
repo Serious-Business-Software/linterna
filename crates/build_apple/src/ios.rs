@@ -3,7 +3,8 @@
 use crate::xcode::{Project, STORE, Tools};
 use anyhow::Result;
 use builders::{Artifact, Builder, GameInfo, Need, Release};
-use devtools::models3d_pack::{L3d2Profile, model_stage_root, stage_models_for_profile};
+use devtools::model_stage::ModelStage;
+use devtools::models3d_pack::L3d2Profile;
 use devtools::{ios::IosTarget, ios_xcode};
 use std::path::Path;
 
@@ -47,9 +48,16 @@ impl Builder for Ios {
     }
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
-        let stage_root = model_stage_root(&game.root, &game.package, L3d2Profile::MobileEtc2);
-        let model_stage =
-            stage_models_for_profile(&game.dir, &stage_root, L3d2Profile::MobileEtc2)?;
+        let model_stage = ModelStage {
+            root: &game.root,
+            package: &game.package,
+            dir: &game.dir,
+            profile: L3d2Profile::MobileEtc2,
+            targets: &[IosTarget::Device.triple()],
+            // Xcode's build script gives cargo a clean environment.
+            env: &|_| None,
+        }
+        .write()?;
         Ok(vec![self.tools.build(
             &project(game),
             release,

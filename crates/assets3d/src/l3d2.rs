@@ -47,7 +47,7 @@ pub fn write_l3d2_container(
         let dup = chunks[..idx].iter().any(|p| p.tag == s.tag);
         ensure(!dup, "duplicate chunk")?;
         ensure(s.align_log2 <= MAX_ALIGN_LOG2, "chunk align")?;
-        ensure(s.raw.len() <= MAX_RAW_CHUNK_BYTES, "raw chunk limit")?;
+        ensure(s.raw.len() <= max_raw_chunk_bytes(s.tag), "raw chunk limit")?;
         if s.tag == *b"SIM0" {
             sim_sha256 = Sha256::digest(s.raw).into();
         }
@@ -128,7 +128,10 @@ impl<'a> L3dView<'a> {
                 (d.u32()?, d.u32()?, d.u32()?, d.u32()?);
             ensure(align_log2 <= MAX_ALIGN_LOG2, "chunk align")?;
             ensure(d.u64()? == 0, "chunk reserved")?;
-            ensure(raw_len as usize <= MAX_RAW_CHUNK_BYTES, "raw chunk limit")?;
+            ensure(
+                raw_len as usize <= max_raw_chunk_bytes(tag),
+                "raw chunk limit",
+            )?;
             let raw_ok = codec != ChunkCodec::Raw || raw_len == stored_len;
             ensure(raw_ok, "raw length mismatch")?;
             let off = byte_offset as usize;
@@ -179,7 +182,7 @@ impl<'a> L3dView<'a> {
             ChunkCodec::Raw => Ok(Cow::Borrowed(stored)),
             ChunkCodec::Deflate => {
                 let want = e.raw_len as usize;
-                ensure(want <= MAX_RAW_CHUNK_BYTES, "raw chunk limit")?;
+                ensure(want <= max_raw_chunk_bytes(tag), "raw chunk limit")?;
                 let out = inflate::decompress_to_vec_with_limit(stored, want)
                     .map_err(|_| err("inflate failed"))?;
                 ensure(out.len() == want, "raw length mismatch")?;

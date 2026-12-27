@@ -101,26 +101,17 @@ root=$(cd \"$SRCROOT/{ROOT}\" && pwd)
 # only what it needs: rustup and cargo from ~/.cargo/bin, the selected Xcode, and the deployment target, which rustc
 # reads for the iOS link, and the SSH agent, for fetching git dependencies. The toolchain is the one pinned in
 # rust-toolchain.toml.
-run_cargo() {
-    env -i \\
-        HOME=\"$HOME\" \\
-        USER=\"${USER:-}\" \\
-        PATH=\"$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin\" \\
-        DEVELOPER_DIR=\"$DEVELOPER_DIR\" \\
-        IPHONEOS_DEPLOYMENT_TARGET=\"$IPHONEOS_DEPLOYMENT_TARGET\" \\
-        TERM=dumb \\
-        SSH_AUTH_SOCK=\"${SSH_AUTH_SOCK:-}\" \\
-        ${1+\"$@\"} \\
-        sh -c 'cd \"$1\" && cargo build --locked -p {PACKAGE} --bin {PACKAGE} --target \"$2\" $3' \\
-        sh \"$root\" \"$triple\" \"$release_flag\"
-}
-if [ -n \"${LINTERNA_MODEL_STAGE:-}\" ] && [ -n \"${RUSTFLAGS:-}\" ]; then
-    run_cargo \"LINTERNA_MODEL_STAGE=$LINTERNA_MODEL_STAGE\" \"RUSTFLAGS=$RUSTFLAGS\"
-elif [ -n \"${LINTERNA_MODEL_STAGE:-}\" ]; then
-    run_cargo \"LINTERNA_MODEL_STAGE=$LINTERNA_MODEL_STAGE\"
-else
-    run_cargo
-fi
+env -i \\
+    HOME=\"$HOME\" \\
+    USER=\"${USER:-}\" \\
+    PATH=\"$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin\" \\
+    DEVELOPER_DIR=\"$DEVELOPER_DIR\" \\
+    IPHONEOS_DEPLOYMENT_TARGET=\"$IPHONEOS_DEPLOYMENT_TARGET\" \\
+    TERM=dumb \\
+    SSH_AUTH_SOCK=\"${SSH_AUTH_SOCK:-}\" \\
+    ${LINTERNA_MODEL_STAGE:+\"LINTERNA_MODEL_STAGE=$LINTERNA_MODEL_STAGE\"} \\
+    sh -c 'cd \"$1\" && cargo build --locked -p {PACKAGE} --bin {PACKAGE} --target \"$2\" $3 ${4:+--config \"$4/cargo.toml\"}' \\
+    sh \"$root\" \"$triple\" \"$release_flag\" \"${LINTERNA_MODEL_STAGE:-}\"
 
 mkdir -p \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"
 cp \"$root/target/$triple/$profile/{PACKAGE}\" \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"

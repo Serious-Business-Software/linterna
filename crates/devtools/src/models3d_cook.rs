@@ -2,7 +2,7 @@
 //! submesh optimization, portable texture mip cooking, and chunk assembly.
 
 use crate::models3d_lod::{
-    AUTO_LOD_MIN_TRIS, DEFAULT_LOD_RATIOS, generate_shared_vb_lods, submesh_lod_inputs,
+    AUTO_LOD_MIN_TRIS, DEFAULT_LOD_RATIOS, generate_shared_vb_lods_with_attrs, submesh_lod_inputs,
 };
 use crate::models3d_opt::optimize_submesh;
 use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins};
@@ -204,11 +204,12 @@ pub fn cook_model_to_l3d2(
         let (lod_indices, lods) = match ratios {
             Some(rs) => {
                 let inputs = submesh_lod_inputs(&opt);
-                generate_shared_vb_lods(
+                generate_shared_vb_lods_with_attrs(
                     &inputs.positions,
                     &opt.indices_u32,
                     &inputs.locked,
                     inputs.bone_ids.as_deref(),
+                    &inputs.attrs,
                     rs,
                 )
             }

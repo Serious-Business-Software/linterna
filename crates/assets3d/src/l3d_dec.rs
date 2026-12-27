@@ -366,9 +366,15 @@ impl ModelAsset3d {
         Ok((fingerprint, sim))
     }
 
+    /// Reads a packed model whole: what it simulates with, every vertex and triangle at full detail, and its textures.
+    /// For a rig, colliders or sockets alone, [`crate::L3dSimBundle::decode`] is far cheaper.
+    ///
+    /// Newer packs (`L3D2`) round what they store, so normals, morph targets and compressed textures come back close to
+    /// the source and not exact. A model may have one more texture than its source for each image that was used both as
+    /// colour and as data.
     pub fn decode_l3d(bytes: &[u8]) -> Result<Self, Asset3dError> {
         if bytes.len() >= 4 && bytes[..4] == crate::l3d2_types::L3D2_MAGIC {
-            return crate::l3d2_morph::decode_l3d2_model(bytes);
+            return crate::l3d2_decode::decode_l3d2_model(bytes);
         }
         let (mut d, fingerprint) = verify_l3d_body(bytes)?;
         let sim = dec_sim(&mut d)?;

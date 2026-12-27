@@ -12,7 +12,7 @@ use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
 use fixed::Fx;
 use game::d3::{AlphaMode3d, DrawItem3d, DrawList3d, Material3d, Mesh3dId, Shading3d};
-use render_core::frame3d::{DrawKind3d, Frame3d};
+use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d};
 use render_core::palette::srgb_to_linear;
 use std::collections::{BTreeSet, HashMap};
 use std::mem::size_of;
@@ -287,6 +287,8 @@ pub struct CachedSubmesh3d {
     pub vertex_count: u32,
     pub index_count: u32,
     pub lods: Vec<LodRange3d>,
+    /// The middle of the part's vertices in the model's own space, where its level of detail is measured.
+    pub center: [f32; 3],
     pub edge_count: u32,
     pub vertex_format: VertexFormatId,
     pub material: Option<u16>,
@@ -795,6 +797,7 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                     max_screen_error_px: 0,
                     min_distance_fx: Fx::ZERO,
                 }],
+                center: [0.0; 3],
                 edge_count: edge_idx.len() as u32,
                 vertex_format,
                 material: sm.material,
@@ -849,21 +852,67 @@ pub fn select_lod_index(
     best
 }
 
-pub(super) fn frame_proj_scale_px(f3d: &Frame3d) -> f32 {
-    let (cvp, crot, vp_h) = (
-        f3d.camera_view_proj,
-        f3d.camera_rot,
-        f3d.viewport_px[3] as f32,
-    );
-    if cvp[3][3] > 0.5 || vp_h <= 0.0 {
-        return 720.0;
-    }
-    let p11: f32 = (0..4).map(|k| cvp[k][1] * crot[1][k]).sum();
-    0.5 * vp_h * p11.abs()
+/// What a frame's camera needs to choose levels of detail by size on screen.
+#[derive(Clone, Copy)]
+pub(super) struct LodView {
+    proj_scale_px: f32,
+    /// Under an orthographic camera, the distance at which a 720 px perspective camera shows things at the same size.
+    /// The real distance changes nothing there.
+    fixed_dist: Option<f32>,
 }
 
-pub(super) fn cam_dist_of(pos: [f32; 3]) -> f32 {
-    (pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]).sqrt()
+impl LodView {
+    pub fn new(f3d: &Frame3d) -> Self {
+        let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
+        let p11: f32 = (0..4).map(|k| cvp[k][1] * crot[1][k]).sum();
+        // Pixels per unit: at distance 1 in perspective, at any distance when orthographic.
+        let px = 0.5 * f3d.viewport_px[3] as f32 * p11.abs();
+        let orthographic = cvp[3][3] > 0.5;
+        Self {
+            proj_scale_px: if orthographic || px <= 0.0 { 720.0 } else { px },
+            fixed_dist: orthographic.then_some(720.0 / px),
+        }
+    }
+
+    /// The level of `sm` to draw with the camera-relative `model` matrix, its bones posed by `palette`.
+    pub fn pick(
+        &self,
+        sm: &CachedSubmesh3d,
+        model: &[[f32; 4]; 4],
+        palette: &[BoneMat3x4],
+        reduced_quality: bool,
+    ) -> usize {
+        if sm.lods.len() <= 1 {
+            return 0;
+        }
+        let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let longest = |f: &dyn Fn(usize) -> [f32; 3]| (0..3).map(|c| len(f(c))).fold(0.0, f32::max);
+        let (mut at, mut scale) = (sm.center, longest(&|c| [0, 1, 2].map(|r| model[c][r])));
+        let used: Vec<&BoneMat3x4> = if sm.bone_palette.is_empty() {
+            palette.iter().collect()
+        } else {
+            let bone = |&b: &u16| palette.get(usize::from(b));
+            sm.bone_palette.iter().filter_map(bone).collect()
+        };
+        if !used.is_empty() {
+            // The pose moves and may resize the part: use the average of its bones.
+            let mut m = [[0.0f32; 4]; 3];
+            for bone in &used {
+                for (sum, v) in m.iter_mut().flatten().zip(bone.iter().flatten()) {
+                    *sum += v / used.len() as f32;
+                }
+            }
+            let sizes = used
+                .iter()
+                .map(|b| longest(&|c| [0, 1, 2].map(|r| b[r][c])));
+            scale *= sizes.fold(0.0, f32::max);
+            at = m.map(|r| r[0] * at[0] + r[1] * at[1] + r[2] * at[2] + r[3]);
+        }
+        let p = [0, 1, 2]
+            .map(|r| model[0][r] * at[0] + model[1][r] * at[1] + model[2][r] * at[2] + model[3][r]);
+        let dist = self.fixed_dist.unwrap_or_else(|| len(p)) / scale;
+        select_lod_index(&sm.lods, dist, self.proj_scale_px, reduced_quality)
+    }
 }
 
 pub(super) fn lod_draw_range(sm: &CachedSubmesh3d, lod_idx: usize) -> Option<std::ops::Range<u32>> {
@@ -978,7 +1027,7 @@ impl super::Renderer3d {
         blend_draws: &mut Vec<(f32, BlendDraw)>,
     ) -> Vec<MeshJob> {
         let mut jobs = Vec::new();
-        let proj_scale = frame_proj_scale_px(f3d);
+        let lod_view = LodView::new(f3d);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::Mesh { mesh, .. } = inst.kind {
                 self.ensure_model(gpu, mesh);
@@ -998,7 +1047,6 @@ impl super::Renderer3d {
                 _ => None,
             };
             let (mm, nc) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
-            let cam_dist = cam_dist_of(inst.cam_rel_pos);
             let rng = submesh.map_or(0..cm.submeshes.len(), |s| {
                 let i = usize::from(s).min(cm.submeshes.len());
                 i..(i + usize::from(i < cm.submeshes.len()))
@@ -1008,7 +1056,7 @@ impl super::Renderer3d {
                 let mi = sm.material.map(usize::from);
                 let (du, dbl, is_blend) =
                     mesh_uniform(mm, nc, mi.and_then(|i| cm.materials.get(i)), ov);
-                let lod_idx = select_lod_index(&sm.lods, cam_dist, proj_scale, reduced_quality);
+                let lod_idx = lod_view.pick(sm, &mm, &[], reduced_quality);
                 let job = MeshJob {
                     draw_idx: draws.len() as u32,
                     mesh,

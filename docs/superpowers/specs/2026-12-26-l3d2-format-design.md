@@ -138,7 +138,7 @@ Because `crates/assets3d` is in `FLOAT_FREE_CRATES` and existing immutable tests
    - `ModelAsset3d::from_glb_bytes*` and `ModelAsset3d::encode_l3d()` (`L3D1`) remain unchanged so every existing `assets3d` and `render/tests/d3_*.rs` test passes verbatim.
    - `ModelAsset3d::decode_l3d(bytes)` inspects `bytes[..4]`:
      - `*b"L3D1"` → existing full `L3D1` decoder.
-     - `*b"L3D2"` → parses `SIM0` + `META` and returns `ModelAsset3d` with `fingerprint = sim_fingerprint`, full `sim`, `skins`, `clips`, `materials`, and `submeshes` metadata (`name`, `part_order`, `group`, `material`, `skin`, `bone_palette`, `morph_targets` names, `default_morph_weights`, with `vertices`/`indices` empty because cooked packed streams live in `L3dView`). This keeps existing `models3d_assets_pack.rs` and `arena_3d_glb_models.rs` assertions passing unmodified.
+     - `*b"L3D2"` → decodes the whole pack in integer arithmetic: `fingerprint = sim_fingerprint`, full `sim`, `skins`, `clips` and `materials`, and for each submesh its metadata, `LOD0` vertices and indices, and dense morph deltas. Each texture's largest mip comes back as RGBA8, block-compressed formats included. Normals, tangents, morph deltas and compressed textures are as close to the source as the pack stores them. The engine never calls this for `L3D2`: the renderer uploads from `L3dView`, and the simulation loads `L3dSimBundle`.
    - `ModelAsset3d::decode_l3d_sim(bytes)` keeps its exact signature `Result<([u8; 32], ModelSimData), Asset3dError>`, routing `*b"L3D2"` through `SIM0` + `sim_sha256` only (never hashing or decoding render chunks).
 2. **Add `L3dSimBundle` (fast headless simulation load):**
    - `pub struct L3dSimBundle { pub sim_fingerprint: [u8; 32], pub sim: ModelSimData, pub skins: Vec<SkinBindAsset3d>, pub clips: Vec<RawClipAsset3d>, pub morph_count: u16, pub default_morph_weights: Vec<Fx> }`
@@ -205,9 +205,9 @@ Run deterministically during `prepare_model_for_pack`:
 4. **Shared-Vertex-Buffer LOD Index Chains (`LOD0..LOD2`):**
    - Each submesh stores `lods: Vec<LodRange { index_offset: u32, index_count: u32, max_screen_error_px: u16, min_distance_fx: Fx }>` pointing into the **same** vertex buffer and `INDX` buffer.
    - `LOD0` is always the exact authored mesh.
-   - Optional `LOD1` (~50% triangles) and `LOD2` (~25% triangles) are generated in `devtools` via pure-Rust Quadric Error Metric (QEM) edge-collapse restricted to existing vertex indices (so LODs reuse `LOD0`'s vertex buffer with **zero extra vertex VRAM**, preserve boundary/UV/material seams, and preserve bone-palette membership on skinned meshes).
+   - Optional `LOD1` (~50% triangles) and `LOD2` (~25% triangles) are generated in `devtools` via pure-Rust Quadric Error Metric (QEM) edge-collapse restricted to existing vertex indices (so LODs reuse `LOD0`'s vertex buffer with **zero extra vertex VRAM**, preserve boundary/UV/material seams, and preserve bone-palette membership on skinned meshes). A collapse is refused when it would visibly move vertex colours or UVs across the surface, so painted meshes keep more triangles and may get no coarser level.
    - Controlled in `assets.json` (default: enabled for meshes with `>= 500` triangles, opt-out via `"lods": false` or custom triangle ratios).
-   - At draw time, `Renderer3d` picks the coarsest LOD whose projected screen-space error stays below the active `Quality` budget (using `cam_space_z` + model bounding sphere radius already computed in `Frame3d`). Simulation never sees LODs.
+   - At draw time, `Renderer3d` picks the coarsest LOD whose projected screen-space error stays below the active `Quality` budget. The distance is measured from the eye to the submesh's own centre, placed by the instance (and by its bones when skinned), and divided by the instance's largest scale. An orthographic camera uses its `half_height` in place of distance. Simulation never sees LODs.
 
 ---
 
@@ -255,23 +255,23 @@ Every texture descriptor in `META` declares `TexFormat` (`u8`), `MipKind` (`u8`)
 | `Rgba8` | 32 | `Rgba8Unorm` | Linear RGBA fallback | `Portable` |
 | `Rg8` | 16 | `Rg8Unorm` | 2-channel Normal (XY) or MR (RG) | `Portable` |
 | `R8` | 8 | `R8Unorm` | Single-channel Occlusion (AO) | `Portable` |
-| `Bc1Srgb` | 4 | `Bc1RgbaUnormSrgb` | Opaque / 1-bit cutout Base Color & Emissive (**8× smaller**) | `DesktopBc` |
-| `Bc3Srgb` | 8 | `Bc3RgbaUnormSrgb` | Smooth-alpha Base Color (**4× smaller**) | `DesktopBc` |
+| `Bc1Srgb` | 4 | `Bc1RgbaUnormSrgb` | Opaque Base Color & Emissive (**8× smaller**) | `DesktopBc` |
+| `Bc3Srgb` | 8 | `Bc3RgbaUnormSrgb` | Cutout and smooth-alpha Base Color (**4× smaller**) | `DesktopBc` |
 | `Bc4` | 4 | `Bc4RUnorm` | Single-channel AO (**8× smaller**) | `DesktopBc` |
 | `Bc5` | 8 | `Bc5RgUnorm` | 2-channel Normal (XY) or MR (RG) (**4× smaller**) | `DesktopBc` |
 | `Etc2Rgb8Srgb` | 4 | `Etc2Rgb8UnormSrgb` | Opaque Base Color & Emissive (**8× smaller**) | `MobileEtc2` |
-| `Etc2Rgb8A1Srgb` | 4 | `Etc2Rgb8A1UnormSrgb` | 1-bit cutout Base Color (**8× smaller**) | `MobileEtc2` |
-| `Etc2Rgba8Srgb` | 8 | `Etc2Rgba8UnormSrgb` | Smooth-alpha Base Color (**4× smaller**) | `MobileEtc2` |
+| `Etc2Rgb8A1Srgb` | 4 | `Etc2Rgb8A1UnormSrgb` | Decoded, but not written by the cooker: 1-bit alpha ignores a material's cutoff | `MobileEtc2` |
+| `Etc2Rgba8Srgb` | 8 | `Etc2Rgba8UnormSrgb` | Cutout and smooth-alpha Base Color (**4× smaller**) | `MobileEtc2` |
 | `EacR11` | 4 | `EacR11Unorm` | Single-channel AO (**8× smaller**) | `MobileEtc2` |
 | `EacRg11` | 8 | `EacRg11Unorm` | 2-channel Normal (XY) or MR (RG) (**4× smaller**) | `MobileEtc2` |
 
 #### Offline Cooking Pipeline & Encoder Quality Tier (`crates/devtools`)
-1. **Usage-aware texture specialization:** Inspect material slots referencing each image (`base_color`, `normal`, `metallic_roughness`, `occlusion`, `emissive`) and alpha mode (`Opaque`, `Mask`, `Blend`). If one image is shared across packed ORM slots (`occlusion_tex` + `metallic_roughness_tex`), keep it as a single shared ORM texture (`Rgba8`/`Bc1`/`Etc2Rgb8` with `R=AO, G=Roughness, B=Metallic` — zero duplicate storage); when separate, pack AO into 1-channel (`R8`/`Bc4`/`EacR11`) and normals / MR into 2-channel (`Rg8`/`Bc5`/`EacRg11`).
+1. **Usage-aware texture specialization:** Inspect material slots referencing each image (`base_color`, `normal`, `metallic_roughness`, `occlusion`, `emissive`) and alpha mode (`Opaque`, `Mask`, `Blend`). If one image is shared across packed ORM slots (`occlusion_tex` + `metallic_roughness_tex`), keep it as a single shared ORM texture (`Rgba8`/`Bc1`/`Etc2Rgb8` with `R=AO, G=Roughness, B=Metallic` — zero duplicate storage); when separate, pack AO into 1-channel (`R8`/`Bc4`/`EacR11`) and normals / MR into 2-channel (`Rg8`/`Bc5`/`EacRg11`). An image used both as colour and as data is stored twice, once sRGB and once linear, because a texture has one format.
 2. **Default resolution caps per profile *(Engineer Call)*:** Overridable per model in `assets.json` (`"max_texture_size"`):
    - **`Portable` (repo default & `build_web`):** `2048` (reuses tracked packs directly on Web with zero extra staging step and preserves existing `samples` visual goldens; games targeting ultra-light Web bundles can set `"max_texture_size": 1024` in `assets.json`).
    - **`DesktopBc` (`build_linux`, `build_windows`, `build_apple` macOS):** `2048`.
    - **`MobileEtc2` (`build_apple` iOS, `build_android`):** `1024` (4× fewer texels on constrained mobile GPUs on top of 4×–8× ETC2/EAC compression).
-3. **Offline mipmap chain generation:** Move `half_size` (`Color`, `CutOut` alpha-weighted, `Linear`, `Normal` renormalized) from `render/src/d3/models.rs` into `devtools` so all mip levels `0..=ilog2(max(w, h))` are pre-baked at cook time.
+3. **Offline mipmap chain generation:** Move `half_size` (`Color`, `CutOut` alpha-weighted, `Linear`, `Normal` renormalized) from `render/src/d3/models.rs` into `devtools` so all mip levels `0..=ilog2(max(w, h))` are pre-baked at cook time. The sRGB conversions use only correctly rounded operations (no `powf`), so packs are the same bytes on every platform.
 4. **Pure-Rust fast heuristic encoders (`crates/devtools/src/tex_encode/`) *(Engineer Call)*:**
    - Deterministic, `#![forbid(unsafe_code)]`, zero external crates, parallelized across 4×4 blocks with `rayon`, producing bit-identical blocks regardless of thread scheduling.
    - **Phase 2 baseline quality tier (fast heuristic, clean architecture):**
@@ -314,7 +314,7 @@ Every texture descriptor in `META` declares `TexFormat` (`u8`), `MipKind` (`u8`)
              #[cfg(not(linterna_model_stage))]
              include_bytes!("../packed/models/crate_oak.l3d"),
              #[cfg(linterna_model_stage)]
-             include_bytes!(concat!(env!("LINTERNA_MODEL_STAGE"), "/crate_oak.l3d")),
+             include_bytes!(concat!(env!("LINTERNA_MODEL_STAGE"), "/", env!("CARGO_PKG_NAME"), "/crate_oak.l3d")),
          ],
      };
      ```
@@ -322,7 +322,7 @@ Every texture descriptor in `META` declares `TexFormat` (`u8`), `MipKind` (`u8`)
      - **Zero `build.rs` / `proc-macro`** (passes `xtask/src/gate/checks/targets.rs`).
      - **Preserves verbatim `include_bytes!("../packed/models/<name>.l3d")`** (passes immutable `crates/devtools/tests/models3d_assets_pack.rs`).
      - **Zero git churn:** Tracked `packed/models/*.l3d` remain `Portable` (so `cargo test`, `cargo xtask assets --check`, and **`build_web`** work straight out of a clean checkout with zero staging step and zero desktop WebGL2 CPU block-decode hitches).
-     - **Release native builds get native block compression:** `build_linux`, `build_windows`, `build_apple` (macOS → `desktop-bc`, iOS → `mobile-etc2`), and `build_android` (`mobile-etc2`) cook profile-specific `.l3d` files into `target/linterna-model-stage/<profile>/<crate>/` and pass `LINTERNA_MODEL_STAGE=<abs_path>` plus `--cfg linterna_model_stage --check-cfg=cfg(linterna_model_stage)` in `RUSTFLAGS` (including Xcode/Gradle build invocations). Note: `build_web` uses the tracked `portable` pack directly by default, with an optional `--model-profile` / `--max-texture-size` override if a game opts into a smaller Web texture cap.
+     - **Release native builds get native block compression:** `build_linux`, `build_windows`, `build_apple` (macOS → `desktop-bc`, iOS → `mobile-etc2`), and `build_android` (`mobile-etc2`) cook profile-specific `.l3d` files into `target/linterna-model-stage/<profile>/<game>/<crate>/`, for the game and every crate it uses that has models, and set `LINTERNA_MODEL_STAGE` to the game's folder there. A crate whose source `.glb` files are missing is staged as it was packed. `--cfg linterna_model_stage` comes from a cargo config file in the stage, passed with `--config`, which cargo adds to the flags a game already has in its config or target variables. Only `RUSTFLAGS` and `CARGO_ENCODED_RUSTFLAGS` make cargo ignore configs, so when either is set the flag is appended to it. The Android script already builds with `RUSTFLAGS`, and takes the flag from `LINTERNA_RUSTFLAGS`. Note: `build_web` uses the tracked `portable` pack directly by default, with an optional `--model-profile` / `--max-texture-size` override if a game opts into a smaller Web texture cap.
    - `assets.json` supports optional per-model tuning under `DetailedModelSpec`:
      ```json
      {
@@ -366,7 +366,7 @@ Each phase breaks into small gated commits (`<= 300` changed engine lines per st
 
 Every phase must pass `cargo xtask gate` (with zero protected-edit or answer-key overrides) plus targeted quantitative checks:
 - **Determinism:** Packing twice produces byte-identical `.l3d`; `Portable` / `DesktopBc` / `MobileEtc2` packs of the same `.glb` produce identical `sim_sha256`, `sim_fingerprint`, and headless `Session::hash()` across a full 3D replay.
-- **Corruption & fuzz resilience:** Truncated headers, bad magic/version, misaligned chunk offsets, overlapping/out-of-bounds chunks, inflate bomb (`raw_len > 64 MiB`), bad `crc32`/`sim_sha256`, and out-of-range vertex/index/LOD/morph/bone indices all return structured `Asset3dError` without panicking or OOMing.
+- **Corruption & fuzz resilience:** Truncated headers, bad magic/version, misaligned chunk offsets, overlapping/out-of-bounds chunks, inflate bomb (`raw_len` over 64 MiB, or 1 GiB for `TEXD`), bad `crc32`/`sim_sha256`, and out-of-range vertex/index/LOD/morph/bone indices all return structured `Asset3dError` without panicking or OOMing.
 - **Shader portability:** `portable_violations` returns empty on all updated 3D shaders (`pbr_textured.wgsl`, `skin.wgsl`, `aov.rs`, `shadow.wgsl`).
 - **Visual fidelity:**
   - `L3D2 Portable` matches existing `L3D1` reference renders within strict golden tolerances (checking mirrored UV normal seams, alpha-cutout mip edges, skinned deformation, and morph targets).

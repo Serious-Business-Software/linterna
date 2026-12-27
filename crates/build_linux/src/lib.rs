@@ -11,7 +11,8 @@ pub use tools::Tools;
 use anyhow::{Context, Result, ensure};
 use archive::{TarEntry, write_tar_gz};
 use builders::{Artifact, Builder, GameInfo, Need, Release, Signing};
-use devtools::models3d_pack::{L3d2Profile, model_stage_root, stage_models_for_profile};
+use devtools::model_stage::{ModelStage, process_env};
+use devtools::models3d_pack::L3d2Profile;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -133,8 +134,16 @@ impl Builder for Linux {
         let mut artifacts = Vec::with_capacity(targets.len());
         let entry = |path, bytes, mode| TarEntry { path, bytes, mode };
         let (name, version, build_num) = (game.name(), &release.version, release.build);
-        let stage_root = model_stage_root(&game.root, &game.package, L3d2Profile::DesktopBc);
-        let model_stage = stage_models_for_profile(&game.dir, &stage_root, L3d2Profile::DesktopBc)?;
+        let triples: Vec<&str> = targets.iter().map(|t| t.as_ref()).collect();
+        let model_stage = ModelStage {
+            root: &game.root,
+            package: &game.package,
+            dir: &game.dir,
+            profile: L3d2Profile::DesktopBc,
+            targets: &triples,
+            env: &process_env,
+        }
+        .write()?;
         for target in &targets {
             let zig = self.tools.use_zig_mode(target, explicit);
             let exe = self
