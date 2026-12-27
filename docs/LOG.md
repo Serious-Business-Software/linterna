@@ -16611,6 +16611,7 @@ Results:
 - `cargo check -p web --target wasm32-unknown-unknown --locked`, `cargo deny check`, `cargo fmt --all --check`: passed.
 - `cargo run -p xtask -- assets --check samples`: passed. The sample packs did not change; `crates/samples/src/models.rs` did.
 - `cargo run -p xtask -- docs check`: 0 problems.
-- Not run: `cargo xtask gate`, and real release builds with zig, xwin, Xcode or Gradle. The builder tests use stand-ins for those programs.
+- First gate of the whole pull request, squashed onto `develop` (g-2518): `GATE: FAIL`. `size` failed at 7142 changed engine source lines, and `protected` because `tex_encode_etc2.rs` embedded a `.glb`; that test now reads the file when it runs. Every other active check passed.
+- Not run: real release builds with zig, xwin, Xcode or Gradle. The builder tests use stand-ins for those programs.
 
-Gate flags: none.
+Gate flags: `--allow-large-step "L3D2 format, squashed from PR 20"`.

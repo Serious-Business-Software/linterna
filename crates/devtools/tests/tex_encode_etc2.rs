@@ -412,8 +412,12 @@ fn etc2_meets_psnr_floors_planar_and_column_major() {
 
 #[test]
 fn multi_profile_cook_emits_target_formats_caps_and_identical_sim0() {
-    let glb = include_bytes!("../../samples/art/hero_actor.glb");
-    let (hero, _) = ModelAsset3d::from_glb_bytes(glb).expect("load hero_actor.glb");
+    let glb = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../samples/art/hero_actor.glb"
+    ))
+    .unwrap();
+    let (hero, _) = ModelAsset3d::from_glb_bytes(&glb).expect("load hero_actor.glb");
     let cook = |m: &ModelAsset3d, profile| {
         cook_model_to_l3d2(
             m,
