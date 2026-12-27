@@ -91,6 +91,7 @@ fn item_bounds(d3: &DrawList3d, sp: &SpatialWorld3d) -> BTreeMap<u32, Aabb3> {
                 pos,
                 Vec3Fx::new(size.x * half, size.y * half, Fx::ratio(1, 4)),
             )),
+            DrawItem3d::Particles { ref cloud } => cloud.bounds(),
             _ => None,
         };
         if let Some((pos, h)) = pair {

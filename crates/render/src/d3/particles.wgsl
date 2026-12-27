@@ -1,8 +1,9 @@
 struct CameraUniform { view_proj: mat4x4<f32>, cam_rot: mat4x4<f32>, params: vec4<f32> }
 struct LightsEnvUniform { dir_hemi: array<vec4<f32>, 4>, point_pos: array<vec4<f32>, 8>, point_color: array<vec4<f32>, 8>, spot_dir: array<vec4<f32>, 8>, spot_extra: array<vec4<f32>, 8>, fog_sky: array<vec4<f32>, 5>, shadow_vp: mat4x4<f32>, shadow_params: vec4<f32> }
-// One cloud. `texture` is the size of its pages; `look` is the light's strength, then 1 for each of glowing and lit;
-// `floor` is its height, the distance over which particles fade above it, and 1 when there is one.
-struct CloudUniform { texture: vec4<f32>, look: vec4<f32>, floor: vec4<f32> }
+// One cloud. `texture` is the size of its pages, then 1 for a perspective camera; `look` is the light's strength, then 1 for each of glowing and lit;
+// `floor` is its height, the distance over which particles fade above it, and 1 when there is one; `id` is its colour in the
+// diagnostic pass that names items.
+struct CloudUniform { texture: vec4<f32>, look: vec4<f32>, floor: vec4<f32>, id: vec4<f32> }
 @group(0) @binding(0) var<uniform> cam: CameraUniform;
 @group(0) @binding(1) var<uniform> env: LightsEnvUniform;
 @group(1) @binding(0) var<uniform> cloud: CloudUniform;
@@ -28,7 +29,7 @@ fn linear(c: vec3<f32>) -> vec3<f32> {
 }
 // From a particle at `at` to the camera. An orthographic camera looks the same way everywhere.
 fn to_eye(at: vec3<f32>) -> vec3<f32> {
-    let perspective = cam.params.x != 0.0 && dot(at, at) > 1e-8;
+    let perspective = cloud.texture.z > 0.5 && dot(at, at) > 1e-8;
     return select(cam.cam_rot[2].xyz, normalize(-at), perspective);
 }
 // The corner `q`, from -1 to 1, relative to the particle's middle.
@@ -90,9 +91,16 @@ fn fog_at(at: vec3<f32>) -> f32 {
     let deep = max(length(at) - env.fog_sky[1].x, 0.0);
     return clamp(1.0 - exp(-max(env.fog_sky[0].w, 0.0) * deep * thin), 0.0, 1.0);
 }
+// The corner of the square that vertex `vi` is.
+fn square(vi: u32) -> vec2<f32> {
+    return vec2<f32>(select(-1.0, 1.0, vi == 1u || vi == 2u || vi == 4u), select(-1.0, 1.0, vi >= 2u && vi != 3u));
+}
+fn uv_at(p: Particle, q: vec2<f32>) -> vec2<f32> {
+    return (vec2<f32>(p.rect.xy) + vec2<f32>(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5) * vec2<f32>(p.rect.zw)) / cloud.texture.xy;
+}
 @vertex
 fn vs_main(@builtin(vertex_index) vi: u32, p: Particle) -> VsOut {
-    let q = vec2<f32>(select(-1.0, 1.0, vi == 1u || vi == 2u || vi == 4u), select(-1.0, 1.0, vi >= 2u && vi != 3u));
+    let q = square(vi);
     let out_by = corner(p, q);
     let at = p.place.xyz + out_by;
     var rgb = linear(p.color.rgb) * cloud.look.x;
@@ -102,13 +110,12 @@ fn vs_main(@builtin(vertex_index) vi: u32, p: Particle) -> VsOut {
     }
     // One right in front of the camera fades, rather than filling the picture and then vanishing.
     let ahead = -dot(p.place.xyz, cam.cam_rot[2].xyz) / max(p.place.w * 1.5, 1e-4);
-    let alpha = p.color.a * select(1.0, clamp(ahead, 0.0, 1.0), cam.params.x != 0.0);
+    let alpha = p.color.a * select(1.0, clamp(ahead, 0.0, 1.0), cloud.texture.z > 0.5);
     let fog = fog_at(p.place.xyz);
     let glowing = cloud.look.y;
-    let uv = (vec2<f32>(p.rect.xy) + vec2<f32>(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5) * vec2<f32>(p.rect.zw)) / cloud.texture.xy;
     return VsOut(
         cam.view_proj * vec4<f32>(at, 1.0),
-        uv,
+        uv_at(p, q),
         p.page,
         vec4<f32>(rgb * (1.0 - fog), alpha),
         vec4<f32>(env.fog_sky[0].rgb * (fog * (1.0 - glowing)), 1.0 - glowing),
@@ -122,4 +129,38 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let a = tex.a * in.color.a * select(1.0, above, cloud.floor.z > 0.5);
     // Adding light and covering are one blend: light has no alpha of its own.
     return vec4<f32>((tex.rgb * in.color.rgb + in.fog.rgb) * a, a * in.fog.a);
+}
+struct AovOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) @interpolate(flat) page: u32,
+    @location(2) alpha: f32,
+    @location(3) at: vec3<f32>,
+    @location(4) facing: vec3<f32>,
+    @location(5) corner: vec2<f32>,
+}
+// The diagnostic passes, as in `aov.rs`: `cam.params` is the pass and the depths it spans, and there are no lights.
+@vertex
+fn vs_aov(@builtin(vertex_index) vi: u32, p: Particle) -> AovOut {
+    let q = square(vi);
+    let at = p.place.xyz + corner(p, q);
+    return AovOut(cam.view_proj * vec4<f32>(at, 1.0), uv_at(p, q), p.page, p.color.a, at, to_eye(p.place.xyz), q);
+}
+@fragment
+fn fs_aov(in: AovOut) -> @location(0) vec4<f32> {
+    let pass_kind = cam.params.x;
+    let alpha = textureSample(pages, samp, in.uv, in.page).a * in.alpha;
+    let edge = max(abs(in.corner.x), abs(in.corner.y));
+    // What can hardly be seen is not there. The wireframe shows each particle's square.
+    let wires = pass_kind > 2.5;
+    if ((wires && edge < 0.9) || (!wires && alpha < 0.1)) { discard; }
+    if (pass_kind < 0.5) {
+        let depth = -dot(cam.cam_rot[2].xyz, in.at);
+        let t = clamp((depth - cam.params.y) / max(cam.params.z - cam.params.y, 1e-5), 0.0, 1.0);
+        let v = u32(floor(t * 16777215.0 + 0.5));
+        return vec4<f32>(f32((v >> 16u) & 255u) / 255.0, f32((v >> 8u) & 255u) / 255.0, f32(v & 255u) / 255.0, 1.0);
+    }
+    if (pass_kind < 1.5) { return vec4<f32>(normalize(in.facing) * 0.5 + 0.5, 1.0); }
+    if (pass_kind < 2.5) { return cloud.id; }
+    return vec4<f32>(1.0);
 }

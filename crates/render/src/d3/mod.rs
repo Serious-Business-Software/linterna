@@ -523,7 +523,7 @@ impl Renderer3d {
                             );
                         }
                     }
-                    BlendDraw::Particles(job) => self.draw_particles(&mut pass, job),
+                    BlendDraw::Particles(job) => self.draw_particles(&mut pass, job, false),
                     BlendDraw::Skinned(job) => {
                         if let Some(sp) = &self.skin_pipes {
                             pass.set_bind_group(2, shadow_group, &[]);

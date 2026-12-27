@@ -16811,3 +16811,14 @@ First failing test: `crates/render/tests/d3_particles_detail.rs` (does not compi
 Results: the 3 new tests and every other `d3_` test (60 in all) passed on the Linux server with llvmpipe, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-11] 3D particles: diagnostic passes and agent tools
+Plan: The depth, normal, id and wireframe passes include particles, as solid shapes where they can be seen (a tenth or more covered); a wireframe shows each particle's square. So `inspect_3d` can pick a cloud and say how much of it shows, and the framing check finds one out of sight. A cloud counts towards what a capture frames only when it is asked for by id or is all there is, since smoke and rain reach far past the scene. `scene3d` makes no particles and needed no change; a scene file node for emitters is queued.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles_diagnostic.rs` and `crates/agent/tests/spatial3d_particles.rs` (all but `particles_too_faint_to_see_do_not_hide_what_is_behind` fail on the parent, where the passes and tools leave particles out).
+
+Results: every `d3_` test of `render` (63) and every `spatial` test of `agent` (10) passed on the Linux server, and clippy is clean for both.
+
+Gate flags: none.

@@ -26,7 +26,11 @@ pub(super) struct ParticleJob {
 }
 
 pub(super) struct ParticlePipes {
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
     pipeline: wgpu::RenderPipeline,
+    /// For the diagnostic passes, made when one is first drawn.
+    diagnostic: Option<wgpu::RenderPipeline>,
     shapes: wgpu::BindGroup,
     buffer: wgpu::Buffer,
     /// Kept from frame to frame, so that a steady effect allocates nothing.
@@ -75,6 +79,56 @@ fn shape_pages() -> Vec<Page> {
     (0..=PUFFS).map(page).collect()
 }
 
+/// Draws particles into a picture of format `hdr`, or as solid shapes for the diagnostic passes when there is none.
+fn pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    hdr: Option<wgpu::TextureFormat>,
+) -> wgpu::RenderPipeline {
+    let (vertex, fragment) = match hdr {
+        Some(_) => ("vs_main", "fs_main"),
+        None => ("vs_aov", "fs_aov"),
+    };
+    let targets = [Some(wgpu::ColorTargetState {
+        format: hdr.unwrap_or(wgpu::TextureFormat::Rgba8Unorm),
+        blend: hdr.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        write_mask: wgpu::ColorWrites::ALL,
+    })];
+    let buffers = [Some(wgpu::VertexBufferLayout {
+        array_stride: INSTANCE,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &ATTRIBUTES,
+    })];
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("d3_particles"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vertex),
+            compilation_options: Default::default(),
+            buffers: &buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fragment),
+            compilation_options: Default::default(),
+            targets: &targets,
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth24Plus,
+            depth_write_enabled: Some(hdr.is_none()),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 impl ParticlePipes {
     fn new(r: &Renderer3d, gpu: &Gpu) -> ParticlePipes {
         let device = &gpu.device;
@@ -91,43 +145,7 @@ impl ParticlePipes {
             ],
             immediate_size: 0,
         });
-        let targets = [Some(wgpu::ColorTargetState {
-            format: r.hdr_format,
-            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
-        let buffers = [Some(wgpu::VertexBufferLayout {
-            array_stride: INSTANCE,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &ATTRIBUTES,
-        })];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("d3_particles"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &buffers,
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth24Plus,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = pipeline(device, &shader, &layout, Some(r.hdr_format));
         let view = crate::atlas::upload_pages(gpu, Some(shape_pages()), None);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("d3_particles"),
@@ -145,7 +163,10 @@ impl ParticlePipes {
             ],
         });
         ParticlePipes {
+            shader,
+            layout,
             pipeline,
+            diagnostic: None,
             shapes,
             buffer: instance_buffer(gpu, 1024),
             instances: Vec::new(),
@@ -170,6 +191,7 @@ impl Renderer3d {
         let mut pipes = pipes.unwrap_or_else(|| ParticlePipes::new(self, gpu));
         pipes.instances.clear();
         let [x, y, z, _] = f3d.camera_rot[2];
+        let perspective = f32::from(u8::from(f3d.camera_view_proj[3][3] <= 0.5));
         let keep = super::detail::detail_cost(self.detail).particles as f32 / 100.0;
         for batch in &f3d.particles {
             let DrawItem3d::Particles { cloud } = &lists[1].items()[batch.item_index as usize].2
@@ -194,7 +216,7 @@ impl Renderer3d {
             let flag = |on: bool| f32::from(u8::from(on));
             let [height, soft] = batch.floor.unwrap_or([0.0, 1.0]);
             // In the order of `CloudUniform` in the shader.
-            uniform.model[0] = [size[0] as f32, size[1] as f32, 0.0, 0.0];
+            uniform.model[0] = [size[0] as f32, size[1] as f32, perspective, 0.0];
             uniform.model[1] = [
                 gain * cloud.glow.0 as f32 / 65_536.0,
                 flag(cloud.blend == ParticleBlend3d::Add),
@@ -202,6 +224,8 @@ impl Renderer3d {
                 0.0,
             ];
             uniform.model[2] = [height, soft, flag(batch.floor.is_some()), 0.0];
+            let part = |shift: u32| ((batch.item_index >> shift) & 255) as f32 / 255.0;
+            uniform.model[3] = [part(0), part(8), part(16), 1.0];
             let job = ParticleJob {
                 draw: draws.len() as u32,
                 first,
@@ -219,13 +243,29 @@ impl Renderer3d {
         self.particle_pipes = Some(pipes);
     }
 
-    pub(super) fn draw_particles(&self, pass: &mut wgpu::RenderPass<'_>, job: ParticleJob) {
+    /// Makes the pipeline for the diagnostic passes, once there are particles.
+    pub(super) fn ensure_particle_diagnostic(&mut self, gpu: &Gpu) {
+        if let Some(p) = &mut self.particle_pipes
+            && p.diagnostic.is_none()
+        {
+            p.diagnostic = Some(pipeline(&gpu.device, &p.shader, &p.layout, None));
+        }
+    }
+
+    /// Draws one cloud, for a diagnostic pass or for the picture.
+    pub(super) fn draw_particles(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        job: ParticleJob,
+        diagnostic: bool,
+    ) {
         let Some(pipes) = &self.particle_pipes else {
             return;
         };
         let shapes = job.atlas.map_or(&pipes.shapes, |key| &self.atlases[&key].0);
         let first = u64::from(job.first) * INSTANCE;
-        pass.set_pipeline(&pipes.pipeline);
+        let solid = pipes.diagnostic.as_ref().filter(|_| diagnostic);
+        pass.set_pipeline(solid.unwrap_or(&pipes.pipeline));
         pass.set_bind_group(1, &self.draw_group, &[job.draw * DRAW_STRIDE as u32]);
         pass.set_bind_group(2, shapes, &[]);
         // Sliced rather than drawn from a first instance, which WebGL2 does not have.

@@ -98,6 +98,8 @@ mod d3_morph_cache_isolation;
 mod d3_particles;
 #[path = "../d3_particles_detail.rs"]
 mod d3_particles_detail;
+#[path = "../d3_particles_diagnostic.rs"]
+mod d3_particles_diagnostic;
 #[path = "../d3_particles_light.rs"]
 mod d3_particles_light;
 #[path = "../d3_pbr_and_toon.rs"]

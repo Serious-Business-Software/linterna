@@ -110,6 +110,8 @@ mod sessions_expose_the_ui_tree;
 mod spatial3d_cameras;
 #[path = "../spatial3d_gate2_fixes.rs"]
 mod spatial3d_gate2_fixes;
+#[path = "../spatial3d_particles.rs"]
+mod spatial3d_particles;
 #[path = "../spatial3d_sheet.rs"]
 mod spatial3d_sheet;
 #[path = "../spatial_check.rs"]
