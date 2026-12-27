@@ -1,4 +1,5 @@
 use crate::d3::camera::Camera3d;
+use crate::d3::nanite::{ClusterMeshId, ClusterRenderMode};
 use crate::draw::{Color, Rgba, SpriteId};
 use crate::prelude::*;
 use core::hash::{Hash, Hasher};
@@ -248,6 +249,16 @@ pub enum DrawItem3d {
         mode: SplatRenderMode,
         cast_shadows: bool,
     },
+    ClusterMesh {
+        pose: Pose3d,
+        scale: Vec3Fx,
+        mesh: ClusterMeshId,
+        skin_pose: DrawSlice3d,
+        tint: Color,
+        pixel_error_target: Fx,
+        mode: ClusterRenderMode,
+        cast_shadows: bool,
+    },
     Billboard {
         pos: WorldPos3,
         size: Vec2Fx,
@@ -273,10 +284,48 @@ pub enum DrawItem3d {
         shadows: bool,
     },
 }
+/// Real-time Neural Radiance Caching & AI Ray Reconstruction post-processing configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NeuralRefine3d {
+    /// Enables the lightweight MRT G-buffer pass (color, depth, normals, motion vectors)
+    /// feeding the real-time neural radiance cache & ray reconstruction pass.
+    pub enabled: bool,
+    /// Horizontal split-screen slider in `[0.0, 1.0]`:
+    /// pixels with `uv.x < split_x` show the raw lightweight base pass,
+    /// pixels with `uv.x >= split_x` show the neural-refined lighting, bounce & micro-detail pass.
+    pub split_x: Fx,
+    /// Multiplier for multi-bounce neural radiance cache GI & contact ambient occlusion (default 1.0).
+    pub bounce_strength: Fx,
+    /// Multiplier for AI ray-reconstructed glossy reflections & micro-normal detail (default 1.0).
+    pub detail_strength: Fx,
+    /// Motion-vector temporal radiance cache accumulation weight in `[0.0, 0.95]` (default 0.85).
+    pub temporal_weight: Fx,
+    /// Diagnostic G-buffer / Neural buffer view:
+    /// `0` = Split-Screen / Composite (Raw Base vs Neural Enhanced),
+    /// `1` = World Normals G-Buffer,
+    /// `2` = Motion Vectors G-Buffer,
+    /// `3` = Reconstructed Neural Bounce & Radiance Cache Only.
+    pub debug_view: u8,
+}
+
+impl Default for NeuralRefine3d {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            split_x: Fx::ZERO,
+            bounce_strength: Fx::ONE,
+            detail_strength: Fx::ONE,
+            temporal_weight: Fx::ratio(85, 100),
+            debug_view: 0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DrawList3d {
     cameras: Vec<Camera3d>,
     environment: Option<Environment3d>,
+    neural_refine: Option<NeuralRefine3d>,
     items: Vec<(u32, bool, DrawItem3d)>,
     skin_matrices: Vec<Affine3>,
     morph_weights: Vec<(u16, Fx)>,
@@ -285,6 +334,7 @@ impl DrawList3d {
     pub const EMPTY: DrawList3d = DrawList3d {
         cameras: Vec::new(),
         environment: None,
+        neural_refine: None,
         items: Vec::new(),
         skin_matrices: Vec::new(),
         morph_weights: Vec::new(),
@@ -299,6 +349,7 @@ impl DrawList3d {
         self.items.is_empty()
             && self.cameras.is_empty()
             && self.environment.is_none()
+            && self.neural_refine.is_none()
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
     }
@@ -322,6 +373,12 @@ impl DrawList3d {
     }
     pub fn environment(&self) -> Environment3d {
         self.environment.unwrap_or_default()
+    }
+    pub fn set_neural_refine(&mut self, cfg: NeuralRefine3d) {
+        self.neural_refine = Some(cfg);
+    }
+    pub fn neural_refine(&self) -> Option<NeuralRefine3d> {
+        self.neural_refine
     }
     pub fn push(&mut self, id: u32, item: DrawItem3d) {
         self.items.push((id, false, item));

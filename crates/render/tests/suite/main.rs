@@ -94,6 +94,8 @@ mod d3_model_cache_upload;
 mod d3_model_cache_wgsl;
 #[path = "../d3_morph_cache_isolation.rs"]
 mod d3_morph_cache_isolation;
+#[path = "../d3_nanite_capture.rs"]
+mod d3_nanite_capture;
 #[path = "../d3_pbr_and_toon.rs"]
 mod d3_pbr_and_toon;
 #[path = "../d3_pipeline_init.rs"]

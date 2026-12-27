@@ -370,6 +370,7 @@ impl Renderer3d {
                 view_proj: f3d.camera_view_proj,
                 cam_rot: f3d.camera_rot,
                 params: [mode, near, far, 0.0],
+                prev_view_proj: f3d.prev_camera_view_proj,
             };
             gpu.queue
                 .write_buffer(&self.camera_buf, 0, bytemuck::bytes_of(&cu));

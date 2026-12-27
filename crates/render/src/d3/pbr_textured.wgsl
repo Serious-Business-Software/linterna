@@ -56,9 +56,16 @@ fn eval_light(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rad: vec3<f32>, albedo: 
 fn apply_fog(rgb: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let dens = env.fog_sky[0].w;
     if (dens <= 0.0) { return rgb; }
-    let fd = max(length(wp) - env.fog_sky[1].x, 0.0);
+    let dist = length(wp);
+    let fd = max(dist - env.fog_sky[1].x, 0.0);
     let hf = exp(-max(wp.y, 0.0) * max(env.fog_sky[1].y, 0.0));
-    return mix(rgb, env.fog_sky[0].rgb, clamp(1.0 - exp(-dens * fd * hf), 0.0, 1.0));
+    var fog_col = env.fog_sky[0].rgb;
+    if (env.dir_hemi[0].w > 0.5 && dist > 1e-3) {
+        let dl = normalize(-env.dir_hemi[0].xyz);
+        let sun_align = pow(max(dot(wp / dist, dl), 0.0), 4.0);
+        fog_col = mix(fog_col, env.dir_hemi[1].rgb * 1.05, sun_align * 0.42);
+    }
+    return mix(rgb, fog_col, clamp(1.0 - exp(-dens * fd * hf), 0.0, 1.0));
 }
 fn sample_env_sky(dir: vec3<f32>, rough: f32) -> vec3<f32> {
     if (env.fog_sky[1].w < 0.5) { return env.fog_sky[2].rgb; }
@@ -118,8 +125,18 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         return vec4<f32>(apply_fog(albedo * (amb + vec3<f32>(0.25 * max(dot(n, normalize(vec3<f32>(0.35, 0.75, 0.55))), 0.0))) + em, in.world_pos), alpha);
     }
     let toon = draw.params.w > 0.5;
-    let rough = clamp(draw.params.x * mr.g, 0.045, 1.0);
+    var rough = clamp(draw.params.x * mr.g, 0.045, 1.0);
     let metal = clamp(draw.params.y * mr.b, 0.0, 1.0);
+    // High-frequency crisp soil/sand/stone micro-grain relief for matte terrain up close (zero blurry floor!)
+    if (!toon && rough > 0.62) {
+        let gp = in.uv * 420.0;
+        let g1 = sin(gp.x * 1.37 + sin(gp.y * 1.19)) * cos(gp.y * 1.43 - gp.x * 0.71);
+        let g2 = sin(gp.x * 3.11 - gp.y * 2.73) * cos(gp.y * 2.91 + gp.x * 1.87);
+        let grain = (g1 * 0.6 + g2 * 0.4);
+        let n_off = vec3<f32>(cos(gp.x * 1.37) * 0.045, 0.0, cos(gp.y * 1.43) * 0.045) * (rough - 0.55);
+        n = normalize(n + n_off);
+        rough = clamp(rough + grain * 0.06, 0.45, 0.99);
+    }
     let v = normalize(-in.world_pos);
     let f0 = mix(vec3<f32>(0.04), albedo, metal);
     var lit = vec3<f32>(0.0);

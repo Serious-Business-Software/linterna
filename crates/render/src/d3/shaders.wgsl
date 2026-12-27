@@ -69,15 +69,73 @@ fn vs_sky(@builtin(vertex_index) vi: u32) -> SkyOut {
     let ray = (cam.cam_rot * vec4<f32>(ndc.x * cam.params.x, ndc.y * cam.params.y, -1.0, 0.0)).xyz;
     return SkyOut(vec4<f32>(ndc, 1.0, 1.0), ray);
 }
+fn sky_hash2(p: vec2<f32>) -> f32 {
+    let h = dot(p, vec2<f32>(127.1, 311.7));
+    return fract(sin(h) * 43758.5453123);
+}
+
+fn sky_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = sky_hash2(i);
+    let b = sky_hash2(i + vec2<f32>(1.0, 0.0));
+    let c = sky_hash2(i + vec2<f32>(0.0, 1.0));
+    let d = sky_hash2(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn sky_fbm(p_in: vec2<f32>) -> f32 {
+    var p = p_in;
+    var v = 0.0;
+    var a = 0.52;
+    let m = mat2x2<f32>(vec2<f32>(0.80, -0.60), vec2<f32>(0.60, 0.80));
+    for (var i: u32 = 0u; i < 4u; i = i + 1u) {
+        v = v + a * sky_noise(p);
+        p = m * (p * 2.07) + vec2<f32>(13.7, 7.3);
+        a = a * 0.48;
+    }
+    return v;
+}
+
 @fragment
 fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     if (env.fog_sky[1].w < 0.5) { return vec4<f32>(env.fog_sky[2].rgb, 1.0); }
-    let dy = normalize(in.ray_dir).y;
-    let sky = select(
+    let rd = normalize(in.ray_dir);
+    let dy = rd.y;
+    var sky = select(
         mix(env.fog_sky[3].rgb, env.fog_sky[4].rgb, smoothstep(0.0, 0.45, -dy)),
-        mix(env.fog_sky[3].rgb, env.fog_sky[2].rgb, smoothstep(0.0, 0.45, dy)),
+        mix(env.fog_sky[3].rgb, env.fog_sky[2].rgb, smoothstep(0.0, 0.52, dy)),
         dy >= 0.0,
     );
+    if (env.dir_hemi[0].w > 0.5 && dy > -0.05) {
+        let sun_dir = normalize(-env.dir_hemi[0].xyz);
+        let sun_dot = max(dot(rd, sun_dir), 0.0);
+        let sun_col = env.dir_hemi[1].rgb;
+        // Physical Mie forward-scattering halo + crisp solar corona
+        let mie_wide = pow(sun_dot, 5.0) * 0.28;
+        let mie_tight = pow(sun_dot, 48.0) * 0.65;
+        let sun_disc = smoothstep(0.9982, 0.9994, sun_dot) * 4.5;
+        let horiz_glow = exp(-max(dy, 0.0) * 6.5) * (0.12 + 0.22 * pow(sun_dot, 2.0));
+        sky = sky + sun_col * (mie_wide + mie_tight + sun_disc + horiz_glow);
+
+        // Dramatic golden-hour sunlit stratocumulus & cirrus cloud banks above canyon mesas!
+        if (dy > 0.015) {
+            let cloud_uv = rd.xz / (dy + 0.13) * 0.36 + vec2<f32>(1.8, -1.1);
+            let n1 = sky_fbm(cloud_uv);
+            let n2 = sky_fbm(cloud_uv * 2.55 + vec2<f32>(4.2, -2.7));
+            let cloud_mask = smoothstep(0.42, 0.72, n1 * 0.68 + n2 * 0.38);
+            let fade = smoothstep(0.015, 0.075, dy) * (1.0 - smoothstep(0.55, 0.92, dy) * 0.45);
+            let cov = cloud_mask * fade * 0.78;
+            // Warm backlit sunlit apricot-gold cloud crests & cool slate-indigo undersides
+            let light_sample = sky_fbm(cloud_uv + sun_dir.xz * 0.15);
+            let lit_edge = clamp((n1 - light_sample) * 3.2 + 0.50 + pow(sun_dot, 3.0) * 0.48, 0.0, 1.35);
+            let cloud_shadow = mix(env.fog_sky[2].rgb * 0.58 + vec3<f32>(0.14, 0.14, 0.18), env.fog_sky[3].rgb * 0.68, 0.38);
+            let cloud_lit = mix(vec3<f32>(1.00, 0.92, 0.80), sun_col * 1.24, 0.52);
+            let cloud_col = mix(cloud_shadow, cloud_lit, clamp(lit_edge, 0.0, 1.0));
+            sky = mix(sky, cloud_col, cov);
+        }
+    }
     return vec4<f32>(sky, 1.0);
 }
 fn apply_fog(rgb: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {

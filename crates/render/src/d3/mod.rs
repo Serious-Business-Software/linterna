@@ -3,12 +3,16 @@
 pub mod aov;
 pub mod detail;
 pub mod models;
+pub mod nanite;
+pub mod neural;
 pub mod pipelines;
 pub mod skin;
 pub mod splat;
 pub mod terrain;
 pub use aov::*;
 pub use models::*;
+pub use nanite::*;
+pub use neural::*;
 pub use pipelines::*;
 pub use skin::*;
 pub use splat::*;
@@ -298,6 +302,7 @@ impl Renderer3d {
             }
         }
         let splat_jobs = splat::prepare_splats(self, gpu, f3d, &mut t_bounds);
+        let nanite_batch = nanite::prepare_clusters(self, gpu, f3d, &mut t_bounds);
         let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
         let shadow_on = lights_ubo.shadow_params[0] > 0.5;
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
@@ -357,10 +362,16 @@ impl Renderer3d {
         } else {
             [1.0 / p00, 1.0 / p11]
         };
+        let prev_vp = self
+            .neural_pipes
+            .as_ref()
+            .and_then(|np| np.prev_view_proj)
+            .unwrap_or(f3d.prev_camera_view_proj);
         let cam_ubo = CameraUniform3d {
             view_proj: cvp,
             cam_rot: crot,
             params: [inv[0], inv[1], vp[2] as f32, vp[3] as f32],
+            prev_view_proj: prev_vp,
         };
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         self.sync_skin_buffers(gpu, &skins);
@@ -373,6 +384,37 @@ impl Renderer3d {
         self.ensure_depth(gpu, size);
         self.ensure_hdr(gpu, size);
         self.ensure_shadow(gpu, if shadow_on { s_res } else { 1 });
+        let neural_cfg = f3d.neural_refine.filter(|c| c.enabled);
+        if neural_cfg.is_some() {
+            if self.nanite_pipes.is_none() {
+                self.nanite_pipes = Some(nanite::NanitePipes3d::new(
+                    gpu,
+                    &self.frame_layout,
+                    &self.shadow_layout,
+                    self.hdr_format,
+                ));
+            }
+            if self.neural_pipes.is_none() {
+                let dl = &self
+                    .nanite_pipes
+                    .as_ref()
+                    .expect("just created")
+                    .draw_layout;
+                self.neural_pipes = Some(neural::NeuralPipes3d::new(
+                    gpu,
+                    &self.frame_layout,
+                    dl,
+                    &self.shadow_layout,
+                    self.hdr_format,
+                ));
+            }
+            if let Some(np) = &mut self.neural_pipes {
+                np.ensure_targets(gpu, size, self.hdr_format);
+                if let Some(cfg) = neural_cfg {
+                    np.write_uniform(gpu, cfg, vp, f3d.camera_eye_mod);
+                }
+            }
+        }
         let depth_view = &self.depth.as_ref().expect("just ensured").2;
         let hdr_view = &self.hdr.as_ref().expect("just ensured").2;
         let (_, _, shadow_view, shadow_group) = self.shadow.as_ref().expect("just ensured");
@@ -435,9 +477,203 @@ impl Renderer3d {
                 if let Some(sp) = &self.splat_pipes {
                     sp.draw_shadow(&mut pass, &splat_jobs);
                 }
+                if let Some(np) = &self.nanite_pipes {
+                    np.draw_shadow(&mut pass, &nanite_batch);
+                }
             }
         }
-        {
+        if let (Some(ncfg), Some(neural_p)) = (neural_cfg, &self.neural_pipes) {
+            let tgts = neural_p.targets.as_ref().expect("neural targets ensured");
+            let curr = neural_p.ping;
+
+            // Pass 1: Lightweight Core 3D Scene MRT G-Buffer Pass (base color, normals+rough, motion+depth, albedo+AO)
+            {
+                let clear_op = if clear_hdr {
+                    LoadOp::Clear(wgpu::Color::BLACK)
+                } else {
+                    LoadOp::Load
+                };
+                let ca0 = RenderPassColorAttachment {
+                    view: &tgts.base_color.1,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: ops(clear_op),
+                };
+                let ca1 = RenderPassColorAttachment {
+                    view: &tgts.normal_rough.1,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: ops(LoadOp::Clear(wgpu::Color {
+                        r: 0.0,
+                        g: 1.0,
+                        b: 0.0,
+                        a: 1.0,
+                    })),
+                };
+                let ca2 = RenderPassColorAttachment {
+                    view: &tgts.motion_depth[curr].1,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: ops(LoadOp::Clear(wgpu::Color {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 160.0,
+                        a: 0.0,
+                    })),
+                };
+                let ca3 = RenderPassColorAttachment {
+                    view: &tgts.albedo_mat.1,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: ops(LoadOp::Clear(wgpu::Color::BLACK)),
+                };
+                let da = RenderPassDepthStencilAttachment {
+                    view: depth_view,
+                    depth_ops: Some(ops(LoadOp::Clear(1.0))),
+                    stencil_ops: None,
+                };
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d3_neural_gbuf_pass"),
+                    color_attachments: &[Some(ca0), Some(ca1), Some(ca2), Some(ca3)],
+                    depth_stencil_attachment: Some(da),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                set_vp(&mut pass, vp);
+                pass.set_bind_group(0, &self.frame_group, &[]);
+                pass.set_pipeline(&neural_p.sky_pipe);
+                pass.draw(0..3, 0..1);
+                pass.set_bind_group(2, shadow_group, &[]);
+                if let Some(np) = &self.nanite_pipes {
+                    neural_p.draw_clusters_gbuf(&mut pass, np, &nanite_batch);
+                }
+            }
+
+            // Pass 2: Real-Time Neural Radiance Caching & AI Ray Reconstruction Post-Process Pass
+            {
+                let ca_hdr = RenderPassColorAttachment {
+                    view: hdr_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: ops(if clear_hdr {
+                        LoadOp::Clear(wgpu::Color::BLACK)
+                    } else {
+                        LoadOp::Load
+                    }),
+                };
+                let ca_hist = RenderPassColorAttachment {
+                    view: &tgts.radiance_hist[curr].1,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: ops(LoadOp::Clear(wgpu::Color::BLACK)),
+                };
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d3_neural_refine_pass"),
+                    color_attachments: &[Some(ca_hdr), Some(ca_hist)],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                set_vp(&mut pass, vp);
+                pass.set_pipeline(&neural_p.refine_pipe);
+                pass.set_bind_group(0, &self.frame_group, &[]);
+                pass.set_bind_group(1, &tgts.refine_groups[curr], &[]);
+                pass.draw(0..3, 0..1);
+            }
+
+            // Pass 3: Composite overlays, primitives & volumetric 3DGS VFX against exact Depth24Plus
+            if ncfg.debug_view == 0
+                && (!opaque_jobs.is_empty()
+                    || !blend_draws.is_empty()
+                    || !bb_mask.is_empty()
+                    || !splat_jobs.is_empty())
+            {
+                let ca = RenderPassColorAttachment {
+                    view: hdr_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: ops(LoadOp::Load),
+                };
+                let da = RenderPassDepthStencilAttachment {
+                    view: depth_view,
+                    depth_ops: Some(ops(LoadOp::Load)),
+                    stencil_ops: None,
+                };
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d3_neural_overlay_pass"),
+                    color_attachments: &[Some(ca)],
+                    depth_stencil_attachment: Some(da),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                set_vp(&mut pass, vp);
+                pass.set_bind_group(0, &self.frame_group, &[]);
+                pass.set_bind_group(1, &self.draw_group, &[0]);
+                pass.set_bind_group(2, shadow_group, &[]);
+                for &(i, shape, dbl, _) in &opaque_jobs {
+                    let mesh = &self.primitives[&shape];
+                    pass.set_pipeline([&self.solid_cull, &self.solid_nocull][usize::from(dbl)]);
+                    pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                }
+                pass.set_bind_group(3, shadow_group, &[]);
+                self.draw_bbs(&mut pass, 0, &bb_mask);
+                for &(_, kind) in &blend_draws {
+                    match kind {
+                        BlendDraw::Prim(i, sh, dbl) => {
+                            let mesh = &self.primitives[&sh];
+                            pass.set_pipeline(
+                                [&self.blend_cull, &self.blend_nocull][usize::from(dbl)],
+                            );
+                            pass.set_bind_group(2, shadow_group, &[]);
+                            pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+                            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                            pass.set_index_buffer(
+                                mesh.index_buffer.slice(..),
+                                wgpu::IndexFormat::Uint16,
+                            );
+                            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                        }
+                        BlendDraw::Bb(i, key) => {
+                            pass.set_bind_group(3, shadow_group, &[]);
+                            self.draw_bbs(&mut pass, 1, &[(i, key)]);
+                        }
+                        BlendDraw::Mesh(job) => {
+                            if let Some(mp) = &self.model_pipes {
+                                pass.set_bind_group(2, shadow_group, &[]);
+                                draw_mesh_pass(
+                                    self,
+                                    &mut pass,
+                                    job,
+                                    [&mp.blend_cull, &mp.blend_nocull],
+                                    true,
+                                );
+                            }
+                        }
+                        BlendDraw::Skinned(job) => {
+                            if let Some(sp) = &self.skin_pipes {
+                                pass.set_bind_group(2, shadow_group, &[]);
+                                draw_skinned_pass(
+                                    self,
+                                    &mut pass,
+                                    job,
+                                    [&sp.blend_cull, &sp.blend_nocull],
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                }
+                if let Some(sp) = &self.splat_pipes {
+                    sp.draw_main(&mut pass, shadow_group, &splat_jobs);
+                }
+            }
+        } else {
             let ca = RenderPassColorAttachment {
                 view: hdr_view,
                 depth_slice: None,
@@ -492,6 +728,9 @@ impl Renderer3d {
                     draw_skinned_pass(self, &mut pass, job, ps, true);
                 }
             }
+            if let Some(np) = &self.nanite_pipes {
+                np.draw_main(&mut pass, &nanite_batch);
+            }
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
             for &(_, kind) in &blend_draws {
@@ -543,6 +782,11 @@ impl Renderer3d {
             }
         }
         gpu.queue.submit([enc.finish()]);
+        if neural_cfg.is_some()
+            && let Some(np) = &mut self.neural_pipes
+        {
+            np.advance_frame(cvp, nanite_batch.curr_models);
+        }
     }
 }
 

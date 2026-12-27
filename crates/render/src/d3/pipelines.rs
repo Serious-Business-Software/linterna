@@ -30,6 +30,7 @@ pub struct CameraUniform3d {
     pub view_proj: [[f32; 4]; 4],
     pub cam_rot: [[f32; 4]; 4],
     pub params: [f32; 4],
+    pub prev_view_proj: [[f32; 4]; 4],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -83,6 +84,8 @@ pub struct Renderer3d {
     pub(super) model_pipes: Option<super::models::ModelPipelines>,
     pub(super) skin_pipes: Option<super::skin::SkinnedPipelines>,
     pub(super) splat_pipes: Option<super::splat::SplatPipelines>,
+    pub(super) nanite_pipes: Option<super::nanite::NanitePipes3d>,
+    pub(super) neural_pipes: Option<super::neural::NeuralPipes3d>,
     pub(super) aov: Option<super::aov::AovPipelines>,
     pub last_tonemap_passes: u32,
     pub camera_buf: Buffer,
@@ -304,6 +307,8 @@ impl Renderer3d {
             model_pipes: None,
             skin_pipes: None,
             splat_pipes: None,
+            nanite_pipes: None,
+            neural_pipes: None,
             aov: None,
             last_tonemap_passes: 0,
             camera_buf,

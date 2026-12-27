@@ -50,6 +50,7 @@ struct VsOut {
     @location(4) emissive_sss: vec4<f32>, // (em_r, em_g, em_b, sss)
     @location(5) gauss_coord: vec2<f32>,
     @location(6) corner: vec2<f32>,
+    @location(7) local_pos: vec3<f32>,
 }
 
 fn srgb_byte(v: u32) -> f32 {
@@ -147,6 +148,7 @@ fn vs_main(
     var out: VsOut;
     out.corner = corner;
     out.world_pos = world_pos;
+    out.local_pos = sp.pos_soft.xyz;
 
     // Cull behind near plane (camera looks down -Z)
     if (view_pos.z >= -0.06) {
@@ -304,9 +306,10 @@ fn sample_env_sky(dir: vec3<f32>, rough: f32) -> vec3<f32> {
 fn eval_ibl_spec(n: vec3<f32>, v: vec3<f32>, f0: vec3<f32>, rough: f32, ao: f32) -> vec3<f32> {
     let ndv = max(dot(n, v), 0.001);
     let r = reflect(-v, n);
-    let fres_r = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(clamp(1.0 - ndv, 0.0, 1.0), 5.0);
-    let env_rad = sample_env_sky(r, rough) * min(env.dir_hemi[2].w * 2.0, 1.0);
-    return fres_r * env_rad * (1.0 - rough * 0.45) * mix(ao, 1.0, (1.0 - rough) * 0.35);
+    let smooth_w = 1.0 - rough;
+    let fres_r = f0 + (max(vec3<f32>(smooth_w * smooth_w), f0) - f0) * pow(clamp(1.0 - ndv, 0.0, 1.0), 5.0);
+    let env_rad = sample_env_sky(r, rough) * min(env.dir_hemi[2].w * 1.8, 1.0);
+    return fres_r * env_rad * (0.15 + 0.85 * smooth_w * smooth_w) * mix(ao, 1.0, smooth_w * 0.35);
 }
 
 fn shadow_vis(wp: vec3<f32>, n: vec3<f32>, dl: vec3<f32>) -> f32 {
@@ -337,14 +340,33 @@ fn apply_fog(rgb: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     if (dens <= 0.0) {
         return rgb;
     }
-    let fd = max(length(wp) - env.fog_sky[1].x, 0.0);
+    let dist = length(wp);
+    let fd = max(dist - env.fog_sky[1].x, 0.0);
     let hf = exp(-max(wp.y, 0.0) * max(env.fog_sky[1].y, 0.0));
-    return mix(rgb, env.fog_sky[0].rgb, clamp(1.0 - exp(-dens * fd * hf), 0.0, 1.0));
+    var fog_col = env.fog_sky[0].rgb;
+    if (env.dir_hemi[0].w > 0.5 && dist > 1e-3) {
+        let dl = normalize(-env.dir_hemi[0].xyz);
+        let sun_align = pow(max(dot(wp / dist, dl), 0.0), 4.0);
+        fog_col = mix(fog_col, env.dir_hemi[1].rgb * 1.05, sun_align * 0.42);
+    }
+    return mix(rgb, fog_col, clamp(1.0 - exp(-dens * fd * hf), 0.0, 1.0));
+}
+
+fn tri_detail_grad(p: vec3<f32>) -> vec4<f32> {
+    // Multi-frequency organic cellular micro-relief locked in rest-space (zero animation swimming!)
+    let a = sin(p.x * 1.13 + sin(p.y * 1.37 + p.z * 0.91));
+    let b = sin(p.y * 1.29 + sin(p.z * 1.19 - p.x * 1.03));
+    let c = sin(p.z * 1.21 + sin(p.x * 1.31 + p.y * 0.87));
+    let cell = (a * b + b * c + c * a) * 0.3333;
+    let gx = cos(p.x * 1.13 + sin(p.y * 1.37 + p.z * 0.91)) * (b + c);
+    let gy = cos(p.y * 1.29 + sin(p.z * 1.19 - p.x * 1.03)) * (a + c);
+    let gz = cos(p.z * 1.21 + sin(p.x * 1.31 + p.y * 0.87)) * (a + b);
+    return vec4<f32>(gx, gy, gz, clamp(0.5 + cell * 0.65, 0.0, 1.0));
 }
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let albedo = in.albedo_op.rgb;
+    let albedo_raw = in.albedo_op.rgb;
     let em = in.emissive_sss.rgb;
     let v = normalize(-in.world_pos);
     let raw_n = normalize(in.world_n);
@@ -364,44 +386,47 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (r2 > 9.0) { discard; }
 
     // Backface-cull opaque 2DGS surfels so far-side interior splats NEVER bleed through or invert normals!
-    if (in.albedo_op.a > 0.86 && dot(raw_n, v) < -0.14) {
+    if (in.albedo_op.a > 0.86 && dot(raw_n, v) < -0.12) {
         discard;
     }
 
     // Dual-regime 2DGS surfel kernel:
-    //  - Crisp flat-top anti-aliased disc for solid materials (eff_soft < 0.85: rock, scales, crystal, teeth, claws)
-    //  - Soft volumetric Gaussian falloff for fuzzy materials (eff_soft >= 0.95: clouds, feathers, foliage tips, dust)
+    //  - Razor-sharp flat-top anti-aliased disc for solid materials (eff_soft < 0.85: rock, scales, crystal, teeth, claws)
+    //  - Soft volumetric Gaussian falloff for fuzzy materials (eff_soft >= 0.95: clouds, foliage wisps, dust)
     let eff_soft = clamp(in.pbr_params.w * draw.params.y, 0.25, 3.0);
     let sharp_t = clamp((0.92 - eff_soft) / 0.55, 0.0, 1.0);
     let soft_alpha = exp(-0.5 * pow(r2 * 0.54, clamp(1.36 / eff_soft, 0.55, 2.8))) * smoothstep(9.0, 5.4, r2);
-    let crisp_alpha = smoothstep(3.4, 1.15, r2);
+    let crisp_alpha = smoothstep(3.15, 1.05, r2);
     let alpha = in.albedo_op.a * mix(soft_alpha, crisp_alpha, sharp_t);
     if (alpha < 0.008) { discard; }
 
     // Unlit mode (raw albedo + emissive)
     if (draw.params.z > 0.5) {
-        return vec4<f32>(apply_fog(albedo + em, in.world_pos), alpha);
+        return vec4<f32>(apply_fog(albedo_raw + em, in.world_pos), alpha);
     }
 
     // Relightable PBR-2DGS shading integrated with Linterna's sun, shadow map, point lights, IBL & fog
-    let rough = in.pbr_params.x;
+    var rough = in.pbr_params.x;
     let metal = in.pbr_params.y;
-    let ao = in.pbr_params.z;
+    var ao = in.pbr_params.z;
     let sss = in.emissive_sss.w;
+    var albedo = albedo_raw;
 
     var n = raw_n;
     if (dot(n, v) < 0.0) {
         n = -n;
     }
-    // Subtle sub-pixel PBR micro-normal relief for tactile stone/hide grain without noisy clay shimmer
-    if (rough > 0.42 && in.albedo_op.a > 0.80) {
-        let gp = in.world_pos * 26.0;
-        let micro = vec3<f32>(
-            sin(gp.y * 1.7 + gp.z * 2.3),
-            sin(gp.z * 1.9 - gp.x * 2.1),
-            sin(gp.x * 2.2 + gp.y * 1.6),
-        ) * (0.055 * (rough - 0.35));
-        n = normalize(n + micro);
+    // Locked rest-space cellular micro-normal + cavity micro-AO for tactile reptile hide, fractured basalt & bark!
+    if (rough > 0.36 && in.albedo_op.a > 0.80) {
+        let dg1 = tri_detail_grad(in.local_pos * 34.0);
+        let dg2 = tri_detail_grad(in.local_pos * 78.0 + vec3<f32>(5.1, -3.7, 2.4));
+        let relief = clamp((rough - 0.32) * 0.24, 0.0, 0.16);
+        let micro_n = (dg1.xyz * 0.65 + dg2.xyz * 0.35) * relief;
+        n = normalize(n + micro_n);
+        let cav = mix(0.84, 1.06, dg1.w * 0.65 + dg2.w * 0.35);
+        ao = clamp(ao * cav, 0.14, 1.0);
+        rough = clamp(rough + (0.5 - dg1.w) * 0.10, 0.18, 0.98);
+        albedo = albedo * mix(0.91, 1.05, dg1.w);
     }
 
     let f0 = mix(vec3<f32>(0.04), albedo, metal);
@@ -409,19 +434,26 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     let dl = normalize(-env.dir_hemi[0].xyz);
     if (env.dir_hemi[0].w > 0.5) {
-        // Soft sunlit sky-bounce shadow floor (0.22) prevents pitch-black leg/torso self-shadowing!
-        let sh = mix(0.22, 1.0, shadow_vis(in.world_pos, n, dl));
+        let sh = mix(0.24, 1.0, shadow_vis(in.world_pos, n, dl));
         let sun_rad = env.dir_hemi[1].rgb * env.dir_hemi[1].w;
         lit = lit + eval_light(n, v, dl, sun_rad * sh, albedo, f0, rough, metal, sss);
+        // Physical wet/enamel clearcoat specular highlight (eyes, fangs, saliva gums, amber crystal)
+        if (rough < 0.34) {
+            let coat_w = smoothstep(0.34, 0.08, rough) * 0.55;
+            let h = normalize(v + dl);
+            let ndh = max(dot(n, h), 0.0);
+            let coat_spec = pow(ndh, 96.0) * 1.45 * coat_w;
+            lit = lit + sun_rad * sh * coat_spec;
+        }
         // Warm sunlit sandstone-floor bounce light on shadowed undersides
-        let bounce_dir = normalize(vec3<f32>(-dl.x, -0.70, -dl.z));
+        let bounce_dir = normalize(vec3<f32>(-dl.x, -0.72, -dl.z));
         let bounce_ndl = max(dot(n, bounce_dir) * 0.5 + 0.5, 0.0);
-        lit = lit + albedo * env.dir_hemi[3].rgb * bounce_ndl * (0.32 * ao * (1.0 - metal * 0.65));
-        // Golden-hour grazing rim light tracing muscular & crystalline silhouettes cleanly off the ground
+        lit = lit + albedo * env.dir_hemi[3].rgb * bounce_ndl * (0.28 * ao * (1.0 - metal * 0.65));
+        // Physically restrained grazing rim tinted by surface albedo (never bleaches flat matte foliage white!)
         let ndv = max(dot(n, v), 0.001);
-        let rim_f = pow(1.0 - ndv, 2.8) * smoothstep(-0.35, 0.80, dot(n, dl) + 0.45);
-        let spec_boost = mix(0.18, 0.42, 1.0 - rough);
-        lit = lit + sun_rad * mix(albedo, vec3<f32>(1.0, 0.90, 0.72), 0.62) * (rim_f * spec_boost * (0.40 + 0.60 * sh));
+        let rim_f = pow(1.0 - ndv, 3.6) * smoothstep(-0.20, 0.85, dot(n, dl) + 0.25);
+        let spec_boost = mix(0.06, 0.30, (1.0 - rough) * (1.0 - rough));
+        lit = lit + sun_rad * mix(albedo * 1.35, vec3<f32>(1.0, 0.90, 0.72), 0.24) * (rim_f * spec_boost * (0.30 + 0.70 * sh));
     }
 
     for (var i: u32 = 0u; i < 8u; i = i + 1u) {
@@ -441,7 +473,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         lit = lit + eval_light(n, v, l, lc.rgb * lc.w * att, albedo, f0, rough, metal, sss);
     }
 
-    let hemi = mix(env.dir_hemi[3].rgb * 1.35, env.dir_hemi[2].rgb * 1.15, n.y * 0.5 + 0.5);
+    let hemi = mix(env.dir_hemi[3].rgb * 1.25, env.dir_hemi[2].rgb * 1.12, n.y * 0.5 + 0.5);
     let amb = hemi * env.dir_hemi[2].w * albedo * ao * (1.0 - metal * 0.72);
     let ibl = eval_ibl_spec(n, v, f0, rough, ao);
 
