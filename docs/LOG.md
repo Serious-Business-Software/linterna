@@ -16822,3 +16822,14 @@ First failing test: `crates/render/tests/d3_particles_diagnostic.rs` and `crates
 Results: every `d3_` test of `render` (63) and every `spatial` test of `agent` (10) passed on the Linux server, and clippy is clean for both.
 
 Gate flags: none.
+
+### [PT-12] 3D particles: ready effects
+Plan: Fire, smoke, sparks, magic, dust, rain, snow and a three part explosion, as plain configs on `Emitter3dConfig` to use as they are or change. They were tuned by looking at captures of a scene with all of them.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_presets.rs` (does not compile on the parent: no presets).
+
+Results: the 40 particle tests of `game` passed on the Linux server, and clippy is clean.
+
+Gate flags: none.

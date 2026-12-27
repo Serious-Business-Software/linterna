@@ -4,6 +4,7 @@
 mod cloud;
 mod config;
 mod forces;
+mod presets;
 mod saved;
 mod shape;
 
