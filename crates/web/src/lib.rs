@@ -16,6 +16,7 @@ pub mod motion;
 pub mod online;
 #[cfg(target_arch = "wasm32")]
 mod player;
+pub mod playing;
 pub mod progress;
 mod registry;
 pub mod render_check;

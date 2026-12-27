@@ -772,6 +772,7 @@ dependencies = [
  "anyhow",
  "builders",
  "devtools",
+ "miniz_oxide 0.8.9",
  "serde_json",
 ]
 
@@ -783,6 +784,7 @@ dependencies = [
  "builders",
  "devtools",
  "miniz_oxide 0.8.9",
+ "png",
  "serde_json",
 ]
 
@@ -3978,6 +3980,18 @@ dependencies = [
  "serde_json",
  "services",
  "store",
+]
+
+[[package]]
+name = "store_http"
+version = "0.15.0"
+dependencies = [
+ "game",
+ "serde",
+ "serde_json",
+ "services",
+ "store",
+ "ureq",
 ]
 
 [[package]]

@@ -114,6 +114,8 @@ mod web_pad_snapshots;
 mod web_page_save_delete;
 #[path = "../web_page_saves.rs"]
 mod web_page_saves;
+#[path = "../web_playing.rs"]
+mod web_playing;
 #[path = "../web_rumble.rs"]
 mod web_rumble;
 #[path = "../web_saves.rs"]

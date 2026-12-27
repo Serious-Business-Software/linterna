@@ -16540,6 +16540,148 @@ First failing test: `crates/linterna/tests/captures_wear_the_games_theme.rs` (do
 Results: reproduced for captures. Two reported gaps were not real: the browser player already takes a theme (`GameEntry::ui_theme`), which one guide page denied, and a landscape screen can already draw past 16:9 with `Screen::bleed` and `DrawCtx::window_view`. `game-capture` and the agent's `capture` still use the default theme, since they do not see the game's `Play`. All tests of `linterna` passed. Store screenshots and clips of a game with its own theme look different from now on. No replay hash changes.
 
 Gate flags: none.
+### [PP-B1] A web release as an archive, and compressed beside itself
+Plan: three optional keys for a web release. `web_precompress` writes a `.gz` beside each compressible file that shrinks, for a host that serves them; `web_zip` writes the site as one archive with `index.html` at its root; `web_portal = "itch"` writes that archive under a name for itch.io, which needs nothing in the page. Both formats are written in Rust and come out the same every time. A wrong value is a need before the build. This and the PP steps after it rebuild pull request 18 with the faults its review found put right in the step that made them.
+
+Hypothesis: none.
+
+First failing test: `crates/build_web/tests/web_polish.rs` (does not compile on the parent: no `package`).
+
+Results: all tests of `build_web` passed; clippy is clean on it. Not tested: an upload to itch.io.
+
+Gate flags: none. `miniz_oxide`, new to `build_web`, is in the workspace already.
+
+### [PP-B2] The page hears when play starts and stops
+Plan: a games site wants to know when play starts and stops, and only the player knows. `web::playing` sends plain events on `window`: `linterna:loaded` when the module has a game to start, then `linterna:playing`, `linterna:paused` and `linterna:away`, each once per change and none before play first starts. Paused is everything that stops play for a reason: the page paused it, the round ended, the touch controls are being moved, a moment is only watched, or the game is on a screen of its own. Away is a hidden page or a canvas without the focus, kept apart because a site may count that itself. `Game::in_play` (default `true`) is how a game says it is on a menu; `Shell` answers for its title, pause, settings and end screens. It is asked outside the tick and changes no state, hash or replay.
+
+Hypothesis: none.
+
+First failing test: `crates/web/tests/web_playing.rs` and `crates/game/tests/in_play.rs` (neither compiles on the parent: no `web::playing`, no `Game::in_play`).
+
+Results: all tests of `game` and `web` passed; clippy is clean on both. `web` builds for wasm32, where clippy has one complaint, about a `return` that was there before.
+
+Gate flags: none.
+
+### [PP-B3] Poki and CrazyGames hear the game
+Plan: `web_portal` takes `"poki"` and `"crazygames"`: one small script in the head of the page loads the site's own script, starts it, and passes on the events of PP-B2. Poki hears `gameLoadingFinished`, `gameplayStart` and `gameplayStop`; CrazyGames `loadingStart`, `loadingStop`, `gameplayStart` and `gameplayStop`, by their documentation of today. A hidden page is a stop for Poki; CrazyGames sees that itself and asks not to be told. The site's script loads beside the game and never holds it up, so a blocked, missing or failing one changes nothing. What pull request 18 had for Discord is left out, since it did nothing: an activity needs the handshake of Discord's own SDK, with an application id. So are its calls for happy moments, which nothing made. Advertisements are not connected.
+
+Hypothesis: none.
+
+First failing test: `crates/build_web/tests/web_portals.rs` (does not compile on the parent: no `apply_portal`).
+
+Results: all tests of `build_web` passed, with Node.js running the script against pretend sites; without Node.js those three tests print that they were skipped and check nothing. Clippy is clean. Not tested: the real scripts of Poki and CrazyGames, which need an account and a listed game.
+
+Gate flags: none.
+
+### [PP-S1] A store server is reached over HTTPS, or on this machine
+Plan: the new crate `store_http` begins with what decides where a player's token may go. An address must be `https://`; plain `http://` is taken only for `127.0.0.1`, `localhost` and `[::1]`, as in `cloud_http`, and stricter: nothing may follow a `[::1]` but a port. No address may have a user part, a query or a character an address cannot hold. Pull request 18 took `http://` to any host. The same check will guard the pages a checkout opens.
+
+Hypothesis: none.
+
+First failing test: `crates/store_http/tests/store_address.rs` (the crate does not exist on the parent). It refuses `localhost.example.com`, `127.0.0.1@evil.example`, `[::1].evil.example` and twelve more.
+
+Results: all tests of `store_http` passed; clippy is clean.
+
+Gate flags: `--allow-new-member store_http`.
+
+### [PP-S2] What a store server knows reaches the game
+Plan: `HttpStore` is a `StoreBackend` over `docs/store-protocol.md`, which now extends `docs/cloud-protocol.md` with the paths of the services contract (`/v1/games/:game/...`), the same tokens and the same error style. It asks for the products and for the entitlements (what is owned, and every paid purchase not finished), and finishes purchases. The contract says of finishing only that the server records it, so `POST .../finish` is an addition. One thread does the talking and nobody waits for it, not even when the game ends. A restore ends as `Restored`, so that a player with nothing hears that; pull request 18 said `Purchased`. A purchase still ends as unavailable: PP-S3 is the checkout. It is for native builds; a browser needs its own adapter, which is queued work.
+
+Hypothesis: none.
+
+First failing test: `crates/store_http/tests/store_server.rs` (does not compile on the parent: no `HttpStore`).
+
+Results: all tests of `store_http` passed against a small server on this machine; clippy is clean. Not tested: a real server, since the reference one does not speak this yet.
+
+Gate flags: none.
+
+### [PP-S3] A purchase is paid in the player's browser
+Plan: `POST .../checkout` answers with a name and an address. The client opens the address, then asks for the entitlements every three seconds until the server lists the checkout as paid, or as ended without a payment. Only the server's list makes a `Bought`: nothing in the answer to `checkout` can, which was the fault in pull request 18. It opens only what PP-S1 accepts (`https://`, or `http://` on this machine, no user part). The store trait needed no addition: its question over the game offers to open the page again or to stop waiting, and a payment after that arrives at the next refresh. `POST .../manage` answers with the customer page the same way; the contract names that page but no path. `HttpStore::opening_with` takes the function that opens a page, so no test opens one.
+
+Hypothesis: none.
+
+First failing test: `crates/store_http/tests/checkout.rs` (does not compile on the parent: no `opening_with`).
+
+Results: all tests of `store_http` passed, `store::conformance::check` among them, over HTTP against a small server on this machine; clippy is clean. Not tested: the browser really opening (macOS `open`, `xdg-open`, `rundll32`), a real server and a real payment provider.
+
+Gate flags: none.
+
+### [PP-L1] A Debian package dpkg can unpack
+Plan: `build_linux::deb` writes a `.deb` in Rust alone: the program under `/usr/lib`, a small starter in `/usr/bin`, the menu entry, the icon and the videos. In pull request 18 the archive inside listed only files, and `dpkg` makes no folder it is not told about, so nothing could be installed. Now every folder is listed before what is in it, as `0755` and owned by root. The portable `.tar.gz` is as it was. The `steam_appid.txt` of pull request 18 is gone (see PP-L2).
+
+Hypothesis: none.
+
+First failing test: `crates/build_linux/tests/deb.rs` (does not compile on the parent: no `deb`). `every_folder_is_listed_before_what_is_in_it` is the one for this fault.
+
+Results: all tests of `build_linux` passed; clippy is clean. The Mac's `ar` and `tar` list and unpack a package, folders first. Not tested: `dpkg` itself, which this machine does not have.
+
+Gate flags: none.
+
+### [PP-L2] Linux releases as .deb, AppImage and Flatpak too
+Plan: `linux_formats` picks among `tar.gz` (still the only one unless asked), `deb`, `appimage` and `flatpak` (a manifest and its files, for `flatpak-builder`). An AppImage needs `linux_icon`: `appimagetool` refuses a menu entry whose icon is not there, and in pull request 18 that came out only after the whole build. Now it is a need before anything is built. The option `steam_app_id` is dropped: the `steam_appid.txt` it put into every package is for a developer's own machine, and Valve asks that it not be shipped. Names in the Flatpak build commands are quoted.
+
+Hypothesis: none.
+
+First failing test: `crates/build_linux/tests/linux_formats.rs` (fails on the parent: no `with_appimagetool`).
+
+Results: all tests of `build_linux` passed, with a pretend `appimagetool` that checks for the icon as the real one does; clippy is clean. Not tested: the real `appimagetool` and `flatpak-builder`, which are not on this machine, and a finished package on Linux.
+
+Gate flags: none.
+
+### [PP-W1] A Windows program shows its icon, name and version
+Plan: `build_windows::resources` writes the `.res` file that the linker puts into the program: the version, the names and an icon from `windows_icon` (`.ico` or `.png`), `windows_company` and `windows_description`. This is step PP-W1 of pull request 18, unchanged.
+
+Hypothesis: none.
+
+First failing test: `crates/build_windows/tests/resources.rs` (does not compile on the parent: no `resources`).
+
+Results: all tests of `build_windows` passed; clippy is clean. Not tested: a program built this way on Windows.
+
+Gate flags: none.
+
+### [PP-W2] Where the certificate for Windows is
+Plan: `windows/<Name>/signing.properties` names a `.pfx` file (relative to the settings, with the variable that holds its password) or, for Windows, the thumbprint of a certificate in the certificate store. It never holds a password, and a mistake in it is named without repeating the line, which might be one. Git ignores it; an example is written beside it. PP-W3 signs with it.
+
+Hypothesis: none.
+
+First failing test: `crates/build_windows/tests/signing_properties.rs` (does not compile on the parent: no `signing`).
+
+Results: all tests of `build_windows` passed; clippy is clean.
+
+Gate flags: none.
+
+### [PP-W3] Windows programs are signed, and the password stays private
+Plan: with `windows_sign`, a signed release signs the program with `signtool` on Windows and `osslsigncode` elsewhere. Pull request 18 put the password on the command line of both, where every program on the machine can read it. Now `osslsigncode` gets it in a file only this user can read (`-readpass`), made after the program is built and removed when signing ends, also when it fails. `signtool` can take a password only on its command line, so there a `.pfx` with a password is refused with the way out: import it into the certificate store and give its thumbprint. What a signer prints is told with the password taken out. A missing signer, certificate or variable is a need before anything is built.
+
+Hypothesis: none.
+
+First failing test: `crates/build_windows/tests/signer.rs` (does not compile on the parent: no `with_signer`).
+
+Results: all tests of `build_windows` passed, with pretend signers that note how they are called, the file's mode and that it is gone; clippy is clean. Not tested: the real `osslsigncode` and `signtool`, a certificate and a time server. A build stopped by force (such as Ctrl-C) while it signs can leave the password file in the temporary folder.
+
+Gate flags: none.
+
+### [PP-W4] A Windows installer, signed inside and out
+Plan: `windows_installer` is `zip` (as before), `nsis` or `both`. The installer is an NSIS script made by `makensis`. Pull request 18 left the uninstaller inside it unsigned. Now `!uninstfinalize` runs a small script that signs it, and a signer that fails stops the release. The script names the password file by its path and never holds the password, nor does anything `makensis` prints. The uninstaller deletes only what was installed, and a name Windows does not allow for a folder is made one. No `steam_appid.txt` goes into a release: it is for development, and pull request 18 put it in every package.
+
+Hypothesis: none.
+
+First failing test: `crates/build_windows/tests/installer.rs` (does not compile on the parent: no `with_makensis`).
+
+Results: all tests of `build_windows` passed, with a pretend `makensis` that runs the signing command as the real one does; clippy is clean. Taking the password filter out makes a test fail. Not tested: the real `makensis`, an installer on Windows, and the signing script for Windows (`sign.cmd`).
+
+Gate flags: none.
+
+### [PP-D1] Releasing for the web, Linux and Windows, and a store of your own
+Plan: the two release pages (`docs/release.md` and the site's) describe the new settings for the web, Linux and Windows, how signing keeps the password private, and what has not been tried with real tools. The guide and the page on selling things say how a direct download sells through a server that speaks `docs/store-protocol.md`. The Playdate and phone changes to these pages since pull request 18 are kept.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: all 47 documentation tests of `xtask` and `cargo xtask docs check` passed.
+
+Gate flags: `--no-test-reason "documentation only"`.
 
 ### [L3D2-8] Repack `samples` models to `L3D2 Portable` and Phase 1 verification
 Plan: repack `crates/samples/packed/models/beacon_prop.l3d` and `crates/samples/packed/models/hero_actor.l3d` from `L3D1` to `L3D2 Portable` via `cargo run -p xtask -- assets samples`, verify `L3D2` magic headers and `xtask assets --check samples`, and run the Phase 1 3D verification suites.
