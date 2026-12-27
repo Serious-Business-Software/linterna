@@ -178,9 +178,9 @@ fn vs_main(
     let clip_center = cam.view_proj * vec4<f32>(world_pos, 1.0);
     let vp_size = max(cam.params.zw, vec2<f32>(1.0));
 
-    // Point Cloud inspection mode
+    // Point Cloud inspection mode: crisp subtle translucent points (no z-fighting against internal skeleton!)
     if (draw.params.z > 1.5) {
-        let rad_px = 2.6;
+        let rad_px = 1.85;
         let ndc_off = (corner * rad_px * 2.0) / vp_size;
         out.clip_pos = vec4<f32>(clip_center.xy + ndc_off * clip_center.w, clip_center.z, clip_center.w);
         out.gauss_coord = corner * 3.0;
@@ -310,16 +310,21 @@ fn eval_ibl_spec(n: vec3<f32>, v: vec3<f32>, f0: vec3<f32>, rough: f32, ao: f32)
 }
 
 fn shadow_vis(wp: vec3<f32>, n: vec3<f32>, dl: vec3<f32>) -> f32 {
-    let sc = env.shadow_vp * vec4<f32>(wp + n * (env.shadow_params.z * (1.5 - max(dot(n, dl), 0.0))), 1.0);
+    let sc = env.shadow_vp * vec4<f32>(wp + n * (env.shadow_params.z * (1.6 - max(dot(n, dl), 0.0))), 1.0);
     let suv = vec2<f32>(sc.x * 0.5 + 0.5, 0.5 - sc.y * 0.5);
     let d = sc.z / sc.w;
-    let ts = env.shadow_params.y * 0.5;
-    let pcf = 0.25 * (
+    let ts = env.shadow_params.y * 1.25;
+    let pcf = (
         textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(-ts, -ts), d)
+        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(0.0, -ts), d)
         + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(ts, -ts), d)
+        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(-ts, 0.0), d)
+        + textureSampleCompare(shadow_tex, shadow_samp, suv, d)
+        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(ts, 0.0), d)
         + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(-ts, ts), d)
+        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(0.0, ts), d)
         + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(ts, ts), d)
-    );
+    ) * 0.1111111;
     return select(
         select(1.0, pcf, env.shadow_params.x > 0.5),
         1.0,
@@ -341,22 +346,37 @@ fn apply_fog(rgb: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let albedo = in.albedo_op.rgb;
     let em = in.emissive_sss.rgb;
+    let v = normalize(-in.world_pos);
+    let raw_n = normalize(in.world_n);
 
-    // Point cloud center visualization mode
+    // Point cloud / X-ray ghost inspection mode: deep dark-slate translucent silhouette so glowing gold/ivory bones pop >8:1!
     if (draw.params.z > 1.5) {
         let d = length(in.corner);
         if (d > 1.0) { discard; }
-        let edge = 1.0 - smoothstep(0.65, 1.0, d);
-        return vec4<f32>(apply_fog(albedo + em, in.world_pos), in.albedo_op.a * edge);
+        let edge = 1.0 - smoothstep(0.55, 1.0, d);
+        let ndv = abs(dot(raw_n, v));
+        let rim = pow(1.0 - ndv, 2.2);
+        let ghost_col = mix(vec3<f32>(0.05, 0.08, 0.12), vec3<f32>(0.26, 0.42, 0.56), rim * 0.85);
+        return vec4<f32>(apply_fog(ghost_col, in.world_pos), in.albedo_op.a * edge * (0.34 + 0.36 * rim));
     }
 
     let r2 = dot(in.gauss_coord, in.gauss_coord);
     if (r2 > 9.0) { discard; }
 
+    // Backface-cull opaque 2DGS surfels so far-side interior splats NEVER bleed through or invert normals!
+    if (in.albedo_op.a > 0.86 && dot(raw_n, v) < -0.14) {
+        discard;
+    }
+
+    // Dual-regime 2DGS surfel kernel:
+    //  - Crisp flat-top anti-aliased disc for solid materials (eff_soft < 0.85: rock, scales, crystal, teeth, claws)
+    //  - Soft volumetric Gaussian falloff for fuzzy materials (eff_soft >= 0.95: clouds, feathers, foliage tips, dust)
     let eff_soft = clamp(in.pbr_params.w * draw.params.y, 0.25, 3.0);
-    let sharp = clamp(1.42 / eff_soft, 0.52, 2.9);
-    let alpha = in.albedo_op.a * exp(-0.5 * pow(r2 * 0.62, sharp)) * smoothstep(9.0, 5.8, r2);
-    if (alpha < 0.005) { discard; }
+    let sharp_t = clamp((0.92 - eff_soft) / 0.55, 0.0, 1.0);
+    let soft_alpha = exp(-0.5 * pow(r2 * 0.54, clamp(1.36 / eff_soft, 0.55, 2.8))) * smoothstep(9.0, 5.4, r2);
+    let crisp_alpha = smoothstep(3.4, 1.15, r2);
+    let alpha = in.albedo_op.a * mix(soft_alpha, crisp_alpha, sharp_t);
+    if (alpha < 0.008) { discard; }
 
     // Unlit mode (raw albedo + emissive)
     if (draw.params.z > 0.5) {
@@ -369,10 +389,19 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let ao = in.pbr_params.z;
     let sss = in.emissive_sss.w;
 
-    let v = normalize(-in.world_pos);
-    var n = normalize(in.world_n);
+    var n = raw_n;
     if (dot(n, v) < 0.0) {
         n = -n;
+    }
+    // Subtle sub-pixel PBR micro-normal relief for tactile stone/hide grain without noisy clay shimmer
+    if (rough > 0.42 && in.albedo_op.a > 0.80) {
+        let gp = in.world_pos * 26.0;
+        let micro = vec3<f32>(
+            sin(gp.y * 1.7 + gp.z * 2.3),
+            sin(gp.z * 1.9 - gp.x * 2.1),
+            sin(gp.x * 2.2 + gp.y * 1.6),
+        ) * (0.055 * (rough - 0.35));
+        n = normalize(n + micro);
     }
 
     let f0 = mix(vec3<f32>(0.04), albedo, metal);
@@ -380,8 +409,19 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     let dl = normalize(-env.dir_hemi[0].xyz);
     if (env.dir_hemi[0].w > 0.5) {
-        let sh = shadow_vis(in.world_pos, n, dl);
-        lit = lit + eval_light(n, v, dl, env.dir_hemi[1].rgb * env.dir_hemi[1].w * sh, albedo, f0, rough, metal, sss);
+        // Soft sunlit sky-bounce shadow floor (0.22) prevents pitch-black leg/torso self-shadowing!
+        let sh = mix(0.22, 1.0, shadow_vis(in.world_pos, n, dl));
+        let sun_rad = env.dir_hemi[1].rgb * env.dir_hemi[1].w;
+        lit = lit + eval_light(n, v, dl, sun_rad * sh, albedo, f0, rough, metal, sss);
+        // Warm sunlit sandstone-floor bounce light on shadowed undersides
+        let bounce_dir = normalize(vec3<f32>(-dl.x, -0.70, -dl.z));
+        let bounce_ndl = max(dot(n, bounce_dir) * 0.5 + 0.5, 0.0);
+        lit = lit + albedo * env.dir_hemi[3].rgb * bounce_ndl * (0.32 * ao * (1.0 - metal * 0.65));
+        // Golden-hour grazing rim light tracing muscular & crystalline silhouettes cleanly off the ground
+        let ndv = max(dot(n, v), 0.001);
+        let rim_f = pow(1.0 - ndv, 2.8) * smoothstep(-0.35, 0.80, dot(n, dl) + 0.45);
+        let spec_boost = mix(0.18, 0.42, 1.0 - rough);
+        lit = lit + sun_rad * mix(albedo, vec3<f32>(1.0, 0.90, 0.72), 0.62) * (rim_f * spec_boost * (0.40 + 0.60 * sh));
     }
 
     for (var i: u32 = 0u; i < 8u; i = i + 1u) {
@@ -401,7 +441,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         lit = lit + eval_light(n, v, l, lc.rgb * lc.w * att, albedo, f0, rough, metal, sss);
     }
 
-    let hemi = mix(env.dir_hemi[3].rgb, env.dir_hemi[2].rgb, n.y * 0.5 + 0.5);
+    let hemi = mix(env.dir_hemi[3].rgb * 1.35, env.dir_hemi[2].rgb * 1.15, n.y * 0.5 + 0.5);
     let amb = hemi * env.dir_hemi[2].w * albedo * ao * (1.0 - metal * 0.72);
     let ibl = eval_ibl_spec(n, v, f0, rough, ao);
 
