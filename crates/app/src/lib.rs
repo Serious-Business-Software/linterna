@@ -22,6 +22,7 @@ pub mod online;
 pub mod online_window;
 pub mod overrides;
 pub mod pack_cmd;
+pub mod particles_3d_preview;
 pub mod particles_preview;
 pub mod registry;
 pub mod repl;

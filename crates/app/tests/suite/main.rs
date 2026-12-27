@@ -172,6 +172,8 @@ mod overrides;
 mod overrides_reexport;
 #[path = "../pack_cli.rs"]
 mod pack_cli;
+#[path = "../particles_3d_preview.rs"]
+mod particles_3d_preview;
 #[path = "../physics_fixture_game.rs"]
 mod physics_fixture_game;
 #[path = "../play_audio_lazy_open.rs"]

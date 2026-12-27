@@ -16833,3 +16833,14 @@ First failing test: `crates/game/tests/particles3d_presets.rs` (does not compile
 Results: the 40 particle tests of `game` passed on the Linux server, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-13] 3D particles: a preview of every effect
+Plan: `particles_3d` is listed with the previews. It shows every effect in one scene, or one from close by with `/effect`. The x axis turns the camera and Action sets off the explosion, which also goes off by itself every three seconds.
+
+Hypothesis: none.
+
+First failing test: `crates/app/tests/particles_3d_preview.rs` (fails on the parent: no such game).
+
+Results: the 3 new tests and the catalog and fixture tests of `app` (22 in all) passed on the Linux server, clippy is clean, and the captures were looked at.
+
+Gate flags: none.

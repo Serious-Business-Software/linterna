@@ -110,6 +110,12 @@ const GAMES: &[Registered] = &[
         "Particle fountains preview. Set /count to 1..6 before capture.",
     )
     .preview(),
+    game::<crate::particles_3d_preview::Particles3d>(
+        include_str!("../particles_3d.json"),
+        "3D particle presets preview: fire, smoke, sparks, magic, dust, an explosion, rain and snow. The x axis turns \
+         the camera and Action sets off the explosion. Set /effect to one of them to see it from close by.",
+    )
+    .preview(),
     game::<physics::fixture::PhysicsFixture>(
         include_str!("../../physics/physics-fixture.json"),
         "Physics fixture preview: stack, joints, bullets or character scene. Set /scene, and pin the matching scripted backend fields.",
