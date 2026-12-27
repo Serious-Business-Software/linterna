@@ -11,14 +11,56 @@ const MAX_ALIGN_LOG2: u8 = 16;
 const DEFLATE_LEVEL: u8 = 6;
 const FLAG_DEBUG_EDGES: u16 = 1;
 
-/// Computes the IEEE 802.3 CRC-32 checksum over `bytes`.
+/// `CRC_TABLES[k][b]`: what the byte `b` does to a checksum once `k` more bytes have followed it.
+static CRC_TABLES: [[u32; 256]; 8] = {
+    let mut tables = [[0u32; 256]; 8];
+    let mut b = 0;
+    while b < 256 {
+        let mut crc = b as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+            bit += 1;
+        }
+        tables[0][b] = crc;
+        b += 1;
+    }
+    let mut k = 1;
+    while k < 8 {
+        let mut b = 0;
+        while b < 256 {
+            let before = tables[k - 1][b];
+            tables[k][b] = (before >> 8) ^ tables[0][(before & 0xFF) as usize];
+            b += 1;
+        }
+        k += 1;
+    }
+    tables
+};
+
+/// Computes the IEEE 802.3 CRC-32 checksum over `bytes`, eight at a time: every load checks whole models with it.
 pub fn crc32_ieee(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
-    for &b in bytes {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+    let mut eights = bytes.chunks_exact(8);
+    for chunk in &mut eights {
+        let [a, b, c, d] = crc.to_le_bytes();
+        let mixed = [
+            chunk[0] ^ a,
+            chunk[1] ^ b,
+            chunk[2] ^ c,
+            chunk[3] ^ d,
+            chunk[4],
+            chunk[5],
+            chunk[6],
+            chunk[7],
+        ];
+        crc = 0;
+        for (i, m) in mixed.into_iter().enumerate() {
+            crc ^= CRC_TABLES[7 - i][usize::from(m)];
         }
+    }
+    for &b in eights.remainder() {
+        crc = (crc >> 8) ^ CRC_TABLES[0][usize::from(crc as u8 ^ b)];
     }
     !crc
 }

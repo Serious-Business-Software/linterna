@@ -103,7 +103,7 @@ Followed immediately at offset 128 by `chunk_count` entries of **32 bytes each**
 ```text
 Offset  Size  Field
 0       4     tag: [u8; 4]                // FourCC chunk identifier
-4       1     codec: u8                   // 0 = Raw (uncompressed), 1 = Deflate (miniz_oxide)
+4       1     codec: u8                   // 0 = Raw (uncompressed), 1 = Deflate (miniz_oxide), 2 = DeflateRows (`TEXD` only)
 5       1     align_log2: u8              // Required payload alignment (default 4 => 16 bytes)
 6       2     flags: u16                  // Chunk-specific flags (0 if unused)
 8       4     byte_offset: u32            // Offset from start of file, multiple of (1 << align_log2)
@@ -285,11 +285,12 @@ Every texture descriptor in `META` declares `TexFormat` (`u8`), `MipKind` (`u8`)
    - **Zero-wire-change upgrade path:** The `tex_encode` trait accepts an encode quality level so a future `--quality high` mode (cluster-fit BC1/3 + ETC2 T/H modes for ≥38 dB on ultra-smooth stylized gradients) can be added without altering `L3D2` wire bytes or `render`.
    - Non-multiple-of-4 mip levels (`2×2`, `1×1`) pad via edge-clamping into a 4×4 block per standard BCn/ETC2/WebGPU rules.
 5. **Disk compression:** Wrap `TEXD` in `miniz_oxide` DEFLATE (`codec = 1`, fixed compression level 6).
+6. **`Portable` downloads:** `Portable` stores each texture at full size only, because uncompressed smaller levels add a third to a photograph and double or triple flat art. The renderer makes those levels when it loads the model. The cooker then keeps whichever of `Raw`, `Deflate` and `DeflateRows` (`codec = 2`) is smallest. `DeflateRows` deflates one byte for each stored level (0 plain, 1 left, 2 up, 3 Paeth) and then the texture bytes, with each texel stored as its difference from that neighbour, as in PNG. `raw_len` stays the length of the texture bytes without the added ones.
 
 #### Runtime Upload, `wgpu` Feature Negotiation, & Universal Fallback (`crates/render`)
 1. **Opportunistic feature negotiation in `Gpu` (`crates/render/src/gpu.rs` and windowed runners):**
    - Inspect `adapter.features()` before `request_device`. Request `TEXTURE_COMPRESSION_BC` if present and `TEXTURE_COMPRESSION_ETC2` if present, without ever failing if neither is available.
-2. **Direct mip upload:** `upload_model` uploads pre-mipped levels directly with `queue.write_texture` (using block-aligned `bytes_per_row = ceil(mip_w / 4) * block_bytes` for compressed formats) — **zero CPU mipmap computation at runtime**.
+2. **Direct mip upload:** `upload_model` uploads pre-mipped levels directly with `queue.write_texture` (using block-aligned `bytes_per_row = ceil(mip_w / 4) * block_bytes` for compressed formats) — **zero CPU mipmap computation at runtime** for the block-compressed profiles. `Portable` textures are stored at full size only, and their smaller levels are made here.
 3. **Pure-Rust fallback block decoder (`crates/render/src/d3/tex_decode.rs`):**
    - If a texture's `TexFormat` is `Bc*` or `Etc2*`/`Eac*` and `gpu.device.features()` lacks that compression feature (e.g., CI `llvmpipe`, or running a Desktop-packed `.l3d` on a phone during dev), decode each mip level in pure safe Rust to `Rgba8Srgb`/`Rgba8`/`Rg8`/`R8` before `write_texture`.
 4. **Minimal shader changes (`pbr_textured.wgsl`, `skin.wgsl`):**

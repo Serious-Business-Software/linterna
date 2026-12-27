@@ -17064,3 +17064,21 @@ First failing test: `crates/assets3d/tests/l3d2_texture_rows.rs` (fails on the p
 Results: the tests of `assets3d` pass on an Apple Silicon Mac, and clippy is clean.
 
 Gate flags: none.
+
+### [L3D2-18] Textured `Portable` packs are a smaller download than `L3D1` was
+Plan: a `Portable` pack of a textured model was a larger download than the `L3D1` file after a server compressed both, because it stored every smaller level of each texture uncompressed. It now stores the full size only, with the smallest codec, and the renderer makes the smaller levels on load, as it did for `L3D1`. `DesktopBc` and `MobileEtc2` packs keep their levels and their bytes. The checksum of every chunk now runs eight bytes at a time and gives the same values.
+
+Hypothesis: the checksum costs about 21 ms of a 3.2 MB model's load because it works bit by bit; tables should make it under 3 ms and bring the `Portable` load level with `L3D1`.
+
+First failing test: `crates/devtools/tests/models3d_web_size.rs` and `crates/render/tests/d3_l3d2_builds_small_levels.rs` (both fail on the parent). In the first file, `crc32_ieee_matches_the_bit_by_bit_definition_at_every_length` holds the checksum to its definition and passes on the parent too. In the second, `the_levels_made_for_a_full_size_texture_are_the_ones_a_full_pack_stores` needs no graphics device, so a gate server checks the levels too.
+
+Results, optimized build on an Apple M4 Pro with other work running. The model is a synthetic rock of 20,196 triangles with three 1024 px textures; load is the simulation decode plus the extra time of the first draw, median of two runs.
+
+| | `L3D1` | `Portable` before | `Portable` now | `DesktopBc` before | `DesktopBc` now |
+|---|---:|---:|---:|---:|---:|
+| gzipped bytes | 5,542,632 | 6,313,532 | 3,250,107 | 3,110,109 | 3,110,108 |
+| load, ms | 49 to 52 | 76 to 77 | 49 to 54 | 37 | 17 to 25 |
+
+`beacon_prop.l3d` goes from 1540 to 1466 bytes and `hero_actor.l3d`, which has no textures, does not change. Gzipped they are 883 and 3037 bytes, against 711 and 3626 as `L3D1`: the container has about 350 fixed bytes, which a model as small as the beacon does not win back. Six views of the sample models differ from the `L3D1` renders by at most 0.001 of 255 on average.
+
+Gate flags: none.

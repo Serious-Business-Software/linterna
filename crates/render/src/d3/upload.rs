@@ -2,13 +2,13 @@
 
 use super::models::{
     CachedMaterial3d, CachedModel3d, CachedSubmesh3d, ModelPipelines, MorphBaseVertices, gpu_buf,
-    make_mat_group,
+    half_size, make_mat_group,
 };
 use super::tex_decode::{compressed_info, decode_block_mip};
 use crate::gpu::Gpu;
 use assets3d::l3d2::L3dView;
-use assets3d::l3d2_meta::{L3d2SubmeshMeta, L3d2TexDesc};
-use assets3d::l3d2_types::{IndexWidth, L3D2_MAGIC, TexFormat, VertexFormatId};
+use assets3d::l3d2_meta::{L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc};
+use assets3d::l3d2_types::{IndexWidth, L3D2_MAGIC, MipKind, TexFormat, VertexFormatId};
 use assets3d::model::ModelAsset3d;
 use assets3d::verts::L3D_MAGIC;
 use std::collections::BTreeSet;
@@ -22,6 +22,56 @@ fn tex_format_info(fmt: TexFormat) -> Option<(TextureFormat, u32)> {
         TexFormat::R8 => Some((TextureFormat::R8Unorm, 1)),
         _ => None,
     }
+}
+
+/// An uncompressed texture stored at full size only, with every smaller level made and added.
+///
+/// `None` for a texture that needs none, or whose bytes are not what its size says, which the upload then refuses.
+pub fn with_smaller_levels(desc: &L3d2TexDesc, texd: &[u8]) -> Option<(L3d2TexDesc, Vec<u8>)> {
+    let (_, bpp) = tex_format_info(desc.format)?;
+    let &[base] = desc.mips.as_slice() else {
+        return None;
+    };
+    let (mut w, mut h) = (u32::from(base.width), u32::from(base.height));
+    let start = base.byte_offset as usize;
+    let texels = texd.get(start..start.checked_add(base.byte_len as usize)?)?;
+    let want = (w as usize * h as usize).checked_mul(bpp as usize)?;
+    if texels.len() != want || w.max(h) <= 1 {
+        return None;
+    }
+    let mut desc = desc.clone();
+    desc.mips[0].byte_offset = 0;
+    let mut out = texels.to_vec();
+    let mut rgba: Vec<u8> = match bpp {
+        1 => texels.iter().flat_map(|&v| [v, v, v, 255]).collect(),
+        2 => {
+            let up = |x: u8, y: u8| match desc.mip_kind {
+                MipKind::Normal => {
+                    let [x, y] = [x, y].map(|v| f32::from(v) / 127.5 - 1.0);
+                    let z = (1.0 - x * x - y * y).max(0.0).sqrt();
+                    (z * 127.5 + 128.0).min(255.0) as u8
+                }
+                _ => 0,
+            };
+            let px = texels.chunks_exact(2);
+            px.flat_map(|p| [p[0], p[1], up(p[0], p[1]), 255]).collect()
+        }
+        _ => texels.to_vec(),
+    };
+    while w.max(h) > 1 {
+        (w, h, rgba) = half_size(&rgba, w, h, desc.mip_kind);
+        let byte_offset = u32::try_from(out.len()).ok()?;
+        for p in rgba.chunks_exact(4) {
+            out.extend_from_slice(&p[..bpp as usize]);
+        }
+        desc.mips.push(L3d2MipSlice {
+            byte_offset,
+            byte_len: w * h * bpp,
+            width: w as u16,
+            height: h as u16,
+        });
+    }
+    Some((desc, out))
 }
 
 fn upload_premipped(gpu: &Gpu, desc: &L3d2TexDesc, texd: &[u8]) -> Option<TextureView> {
@@ -225,7 +275,10 @@ pub fn upload_l3d2_model(
     }
     let mut tex_views = Vec::with_capacity(meta.textures.len());
     for desc in &meta.textures {
-        tex_views.push(upload_premipped(gpu, desc, &texd_bytes)?);
+        tex_views.push(match with_smaller_levels(desc, &texd_bytes) {
+            Some((desc, texels)) => upload_premipped(gpu, &desc, &texels)?,
+            None => upload_premipped(gpu, desc, &texd_bytes)?,
+        });
     }
     let tex_for = |idx: Option<u32>| idx.and_then(|i| tex_views.get(i as usize).cloned());
     let materials = meta

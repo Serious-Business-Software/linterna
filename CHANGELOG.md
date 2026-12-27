@@ -4,6 +4,8 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+- Changed: textured 3D models packed for the web are a smaller download. A pack stores each texture at full size only, and the smaller sizes are made when the model loads. Run `cargo xtask assets <game>` to pack a game's models again. Models packed before still load, but 0.17.0 cannot load models packed by this version.
+
 ## 0.17.0 (preview)
 
 - Added: particles in 3D, `Emitter3d` and `Emitter3dConfig`: ready fire, embers, smoke, sparks, magic, dust, rain, snow and explosions or your own, thousands drawn as one item, in the state so that they save and replay. Fewer are drawn at lower levels of 3D detail. The `particles_3d` preview shows them all. An iPhone 17 Pro held 60 frames a second with 60,000 particles, in one short test.

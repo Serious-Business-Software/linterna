@@ -4,7 +4,8 @@ use crate::gpu::Gpu;
 use assets3d::l3d2_meta::LodRange3d;
 use assets3d::l3d2_morph::{SparseMorphDelta, SparseMorphTarget};
 use assets3d::l3d2_types::{
-    L3dSkinnedUv1Vertex, L3dSkinnedVertex, L3dStaticUv1Vertex, L3dStaticVertex, VertexFormatId,
+    L3dSkinnedUv1Vertex, L3dSkinnedVertex, L3dStaticUv1Vertex, L3dStaticVertex, MipKind,
+    VertexFormatId,
 };
 use assets3d::material::MaterialAsset3d;
 use assets3d::model::ModelAsset3d;
@@ -16,6 +17,7 @@ use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d};
 use render_core::palette::srgb_to_linear;
 use std::collections::{BTreeSet, HashMap};
 use std::mem::size_of;
+use std::sync::LazyLock;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
     BindGroup, BindGroupEntry as Bge, BindGroupLayout, Buffer, BufferUsages as Usages,
@@ -338,23 +340,15 @@ fn linear_to_srgb_u8(v: f32) -> u8 {
     (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
 }
 
-/// How a texture's texels are averaged into its smaller versions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum MipKind {
-    /// Colour, averaged in linear light.
-    Color,
-    /// Colour whose alpha is used, so clear texels do not tint the edges.
-    CutOut,
-    /// Plain numbers, such as roughness.
-    Linear,
-    /// Directions, kept at length one.
-    Normal,
-}
+/// Linear light for each sRGB byte, since making the smaller levels of one texture asks millions of times.
+static LINEAR: LazyLock<[f32; 256]> =
+    LazyLock::new(|| std::array::from_fn(|b| srgb_to_linear(b as u8)));
 
 /// The next smaller version of a texture: each texel is the average of a 2 by 2 block.
-fn half_size(src: &[u8], w: u32, h: u32, kind: MipKind) -> (u32, u32, Vec<u8>) {
+pub(super) fn half_size(src: &[u8], w: u32, h: u32, kind: MipKind) -> (u32, u32, Vec<u8>) {
     let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
     let mut dst = Vec::with_capacity((nw * nh * 4) as usize);
+    let linear = &*LINEAR;
     let byte = |v: f32| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
     for y in 0..nh {
         for x in 0..nw {
@@ -391,7 +385,7 @@ fn half_size(src: &[u8], w: u32, h: u32, kind: MipKind) -> (u32, u32, Vec<u8>) {
                             } else {
                                 0.25
                             };
-                            srgb_to_linear(t[c]) * share
+                            linear[usize::from(t[c])] * share
                         };
                         linear_to_srgb_u8(block.iter().map(part).sum())
                     })

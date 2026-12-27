@@ -7,8 +7,9 @@ use crate::models3d_lod::{
 use crate::models3d_opt::optimize_submesh;
 use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins};
 use crate::models3d_tex::cook_textures;
-use assets3d::l3d2_meta::{L3d2Meta, L3d2SubmeshMeta, LodRange3d};
+use assets3d::l3d2_meta::{L3d2Meta, L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc, LodRange3d};
 use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2};
+use assets3d::l3d2_rows::encode_texture_rows;
 use assets3d::l3d2_sim::{L3dSimBundle, encode_sim0};
 use assets3d::l3d2_types::{ChunkCodec, IndexWidth, L3d2Profile};
 use assets3d::model::ModelAsset3d;
@@ -99,6 +100,43 @@ fn pick_codec(raw: &[u8], profile: L3d2Profile, is_tex: bool) -> ChunkCodec {
     } else {
         ChunkCodec::Deflate
     }
+}
+
+/// Keeps the full size of each texture and drops its smaller levels.
+///
+/// Uncompressed, those levels add a third to a photograph and can double the download of flat art. The renderer makes
+/// them when it loads the model.
+fn full_size_only(textures: &mut [L3d2TexDesc], tex_bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for t in textures {
+        t.mips.truncate(1);
+        for m in &mut t.mips {
+            out.resize(out.len().next_multiple_of(4), 0);
+            let start = m.byte_offset as usize;
+            *m = L3d2MipSlice {
+                byte_offset: out.len() as u32,
+                ..*m
+            };
+            out.extend_from_slice(&tex_bytes[start..start + m.byte_len as usize]);
+        }
+    }
+    out
+}
+
+/// The codec that stores uncompressed textures in the fewest bytes.
+fn pick_texture_codec(
+    textures: &[L3d2TexDesc],
+    tex_bytes: &[u8],
+) -> Result<ChunkCodec, Asset3dError> {
+    let deflated = |bytes: &[u8]| deflate::compress_to_vec(bytes, DEFLATE_LEVEL).len();
+    let rows = deflated(&encode_texture_rows(textures, tex_bytes)?);
+    let sizes = [
+        (tex_bytes.len(), ChunkCodec::Raw),
+        (deflated(tex_bytes), ChunkCodec::Deflate),
+        (rows, ChunkCodec::DeflateRows),
+    ];
+    let smallest = sizes.into_iter().min_by_key(|&(len, _)| len);
+    Ok(smallest.map_or(ChunkCodec::Raw, |(_, codec)| codec))
 }
 
 fn render_fingerprint(
@@ -265,9 +303,14 @@ pub fn cook_model_to_l3d2(
         });
     }
 
-    let (materials, textures, tex_bytes) = cook_textures(model, opts.profile, max_tex);
+    let (materials, mut textures, mut tex_bytes) = cook_textures(model, opts.profile, max_tex);
     let geometry_codec = pick_codec(&vertex_bytes, opts.profile, false);
-    let tex_codec = pick_codec(&tex_bytes, opts.profile, true);
+    let tex_codec = if opts.profile == L3d2Profile::Portable {
+        tex_bytes = full_size_only(&mut textures, &tex_bytes);
+        pick_texture_codec(&textures, &tex_bytes)?
+    } else {
+        pick_codec(&tex_bytes, opts.profile, true)
+    };
     encode_l3d2(&L3d2CookedInput {
         profile: opts.profile,
         render_fingerprint: render_fingerprint(model, opts, max_tex)?,

@@ -62,6 +62,8 @@ mod models3d_stage_build;
 mod models3d_stage_profile;
 #[path = "../models3d_static_placement.rs"]
 mod models3d_static_placement;
+#[path = "../models3d_web_size.rs"]
+mod models3d_web_size;
 #[path = "../os9_android_backup_off.rs"]
 mod os9_android_backup_off;
 #[path = "../review_spine.rs"]
