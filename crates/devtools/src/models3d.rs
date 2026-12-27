@@ -276,3 +276,40 @@ pub fn prepare_model_for_pack(model: &mut ModelAsset3d) -> Result<(), Asset3dErr
     model.sim.submesh_groups = model.submeshes.iter().map(|s| s.group).collect();
     Ok(())
 }
+
+// Vertices are already in engine axes. Bake before generating missing normals,
+// tangents and LODs, while primitives still match the importer traversal.
+pub(crate) fn place_static(sm: &mut SubmeshAsset3d, world: fixed::Affine3) {
+    if world == fixed::Affine3::IDENTITY {
+        return;
+    }
+    let unpack =
+        |v: fixed::Vec3Fx| [v.x, v.y, v.z].map(|x| x.raw() as f32 / fixed::Fx::ONE.raw() as f32);
+    let offset = unpack(world.translation);
+    let basis = world.cols.map(unpack);
+    let [a, b, c] = basis;
+    let reflected = world.det_raw() < 0;
+    let sign = if reflected { -1. } else { 1. };
+    // Cofactors times the determinant sign give the inverse transpose
+    // up to positive scale, without division for collapsed axes.
+    let normal_basis = [cross(b, c), cross(c, a), cross(a, b)];
+    let apply = |cols: [[f32; 3]; 3], v: [f32; 3]| {
+        add(
+            add(scale(cols[0], v[0]), scale(cols[1], v[1])),
+            scale(cols[2], v[2]),
+        )
+    };
+    for v in &mut sm.vertices {
+        v.pos = add(offset, apply(basis, f3(v.pos))).map(f32::to_bits);
+        v.normal =
+            norm_or(scale(apply(normal_basis, f3(v.normal)), sign), [0.; 3]).map(f32::to_bits);
+        let [x, y, z, w] = v.tangent;
+        let [x, y, z] = norm_or(apply(basis, f3([x, y, z])), [0.; 3]).map(f32::to_bits);
+        v.tangent = [x, y, z, (sign * f32::from_bits(w)).to_bits()];
+    }
+    if reflected {
+        for triangle in sm.indices.chunks_exact_mut(3) {
+            triangle.swap(1, 2);
+        }
+    }
+}

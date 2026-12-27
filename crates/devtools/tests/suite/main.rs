@@ -60,6 +60,8 @@ mod models3d_partition;
 mod models3d_stage_build;
 #[path = "../models3d_stage_profile.rs"]
 mod models3d_stage_profile;
+#[path = "../models3d_static_placement.rs"]
+mod models3d_static_placement;
 #[path = "../os9_android_backup_off.rs"]
 mod os9_android_backup_off;
 #[path = "../review_spine.rs"]

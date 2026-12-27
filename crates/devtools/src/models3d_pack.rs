@@ -195,7 +195,7 @@ pub fn pack_models_with_profile(
                 },
             ),
         };
-        let (mut model, diag) = ModelAsset3d::from_glb_bytes_with_options(&bytes, strict)
+        let (mut model, diag, placements) = ModelAsset3d::from_glb_for_pack(&bytes, strict)
             .with_context(|| format!("model {name}: {}", spec.path()))?;
         let mut warnings = Vec::new();
         for ext in diag.degraded_extensions {
@@ -242,6 +242,9 @@ pub fn pack_models_with_profile(
                 clip.events
                     .sort_by(|a, b| a.time_us.cmp(&b.time_us).then_with(|| a.name.cmp(&b.name)));
             }
+        }
+        for (mesh, world) in model.submeshes.iter_mut().zip(placements) {
+            crate::models3d::place_static(mesh, world);
         }
         prepare_model_for_pack(&mut model).with_context(|| format!("model {name}"))?;
         let l3d = cook_model_to_l3d2(&model, &pack_opts)

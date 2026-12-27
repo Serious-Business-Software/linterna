@@ -1,7 +1,7 @@
 use crate::accessor::ParsedGlb;
 use crate::animation::{RawClipAsset3d, SkinBindAsset3d};
 use crate::clip::extract_skins_and_clips_with_diagnostics;
-use crate::extract::{ModelSimData, extract_model_sim};
+use crate::extract::{ModelSimData, extract_with_placements};
 use crate::material::{
     DecodedTexture3d, ImportDiagnostics, MaterialAsset3d, extract_materials_and_diagnostics,
 };
@@ -55,8 +55,28 @@ impl ModelAsset3d {
         bytes: &[u8],
         strict_extensions: bool,
     ) -> Result<(Self, ImportDiagnostics), Asset3dError> {
+        let (model, diag, _) = Self::load(bytes, strict_extensions, false)?;
+        Ok((model, diag))
+    }
+
+    /// Returns local geometry and one engine-space transform per drawable submesh
+    /// for static packing. Animated, skinned or morphing assets return an empty list.
+    pub fn from_glb_for_pack(
+        bytes: &[u8],
+        strict_extensions: bool,
+    ) -> Result<(Self, ImportDiagnostics, Vec<fixed::Affine3>), Asset3dError> {
+        Self::load(bytes, strict_extensions, true)
+    }
+
+    fn load(
+        bytes: &[u8],
+        strict_extensions: bool,
+        packing: bool,
+    ) -> Result<(Self, ImportDiagnostics, Vec<fixed::Affine3>), Asset3dError> {
         let glb = parse_and_validate_glb(bytes)?;
-        let sim = extract_model_sim(&glb)?;
+        let mut placements = Vec::new();
+        let collect = packing && glb.root.animations.is_empty() && glb.root.skins.is_empty();
+        let sim = extract_with_placements(&glb, collect.then_some(&mut placements))?;
         let fwd = sim.authored_forward;
         let (materials, textures, mut diag) =
             extract_materials_and_diagnostics(&glb, strict_extensions)?;
@@ -66,6 +86,9 @@ impl ModelAsset3d {
             .map(|m| ((m.node_index, m.prim_index), (m.targets, m.default_weights)))
             .collect();
 
+        if !morph_map.is_empty() {
+            placements.clear();
+        }
         let sc = glb.root.scene.unwrap_or(0) as usize;
         let roots: Vec<u32> = glb
             .root
@@ -137,6 +160,7 @@ impl ModelAsset3d {
                 clips,
             },
             diag,
+            placements,
         ))
     }
 }

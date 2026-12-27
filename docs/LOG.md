@@ -17029,3 +17029,15 @@ First failing test: `crates/store_http/tests/checkout_sheet.rs` (its browser wai
 Results: every test of `store_http` passes, `checkout` and `checkout_sheet` passed 840 runs in a row with 24 at a time on a 14-core Apple Silicon Mac, and clippy is clean.
 
 Gate flags: none.
+
+### [ARC-S1] Preserve static scene placement in cooked models
+
+Plan: Compare the packed vertices of two instances of a mesh against their authored scene placements. Bake static node transforms at the pack boundary if absent, retaining the local vertex contract for GLB readers and animated models.
+
+Hypothesis: none.
+
+First failing test: `crates/devtools/tests/models3d_static_placement.rs` checks nested placement and reflection.
+
+Results: The parent packed both copies at the origin. The packer now uses the same world transforms as the bounds pass for static scenes. The regression checks nested and mirrored instances, winding, normals, tangent handedness, unchanged simulation data and local GLB vertices. The models3d tests and clippy on assets3d and devtools passed.
+
+Gate flags: none.

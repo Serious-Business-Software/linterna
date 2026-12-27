@@ -70,7 +70,8 @@ fn collider_tag(node: &GlbNode) -> Option<ColliderTag3d> {
     }
 }
 
-struct ExtractAcc<'a> {
+struct ExtractAcc<'a, 'p> {
+    placements: Option<&'p mut Vec<Affine3>>,
     glb: &'a ParsedGlb<'a>,
     fwd: AuthoredForward,
     turn_q: QuatFx,
@@ -82,7 +83,7 @@ struct ExtractAcc<'a> {
     colliders: Vec<ExtractedCollider3d>,
 }
 
-impl<'a> ExtractAcc<'a> {
+impl<'a> ExtractAcc<'a, '_> {
     fn visit(&mut self, idx: u32, parent_a: Affine3, parent_r: QuatFx) -> Result<(), Asset3dError> {
         let node = &self.glb.root.nodes[idx as usize];
         let (lt, lr, ls) = node_local_trs(node)?;
@@ -162,6 +163,9 @@ impl<'a> ExtractAcc<'a> {
                         continue;
                     }
                     self.submesh_groups.push(group);
+                    if let Some(out) = self.placements.as_mut() {
+                        out.push(crate::animation::conjugate_affine(self.fwd, world_a));
+                    }
                     if let Some(&pos) = prim.attributes.get("POSITION") {
                         let pts: Vec<_> = self
                             .glb
@@ -184,8 +188,16 @@ impl<'a> ExtractAcc<'a> {
 }
 
 pub fn extract_model_sim(glb: &ParsedGlb<'_>) -> Result<ModelSimData, Asset3dError> {
+    extract_with_placements(glb, None)
+}
+
+pub(crate) fn extract_with_placements(
+    glb: &ParsedGlb<'_>,
+    placements: Option<&mut Vec<Affine3>>,
+) -> Result<ModelSimData, Asset3dError> {
     let fwd = resolve_forward(&glb.root)?;
     let mut acc = ExtractAcc {
+        placements,
         glb,
         fwd,
         turn_q: fwd.turn_quat(),
