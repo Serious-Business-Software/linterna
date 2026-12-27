@@ -16690,3 +16690,14 @@ Hypothesis: none.
 First failing test: none, documentation and version only.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [PT-0] Plan for 3D particles
+Plan: particles in 3D for games: fixed-point emitters that replay and save, one draw item for a whole emitter, instanced drawing that works on WebGL2, fewer drawn on phones without touching the simulation, presets, a preview and docs. The plan is `docs/superpowers/plans/2026-12-26-particles-3d.md`. A fresh agent reviewed it adversarially in two rounds. It found that serials alone match the particles of a replaced emitter, that thinning would make a lone flash vanish on a phone, that the renderer lacked the previous list, and that births inside a tick hid old particles after a snap. All four are designed out.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: the plan's claims were checked against the code by reading. Nothing was built.
+
+Gate flags: `--no-test-reason "documentation only"`.
