@@ -6,6 +6,7 @@ pub mod models;
 pub mod nanite;
 pub mod neural;
 pub mod pipelines;
+pub mod restir;
 pub mod skin;
 pub mod splat;
 pub mod terrain;
@@ -14,6 +15,7 @@ pub use models::*;
 pub use nanite::*;
 pub use neural::*;
 pub use pipelines::*;
+pub use restir::*;
 pub use skin::*;
 pub use splat::*;
 
@@ -303,7 +305,14 @@ impl Renderer3d {
         }
         let splat_jobs = splat::prepare_splats(self, gpu, f3d, &mut t_bounds);
         let nanite_batch = nanite::prepare_clusters(self, gpu, f3d, &mut t_bounds);
-        let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
+        let mut lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
+        let neural_cfg = f3d.neural_refine.filter(|c| c.enabled);
+        let many_light_mode =
+            neural_cfg.map_or(game::d3::ManyLightMode3d::Off, |c| c.lighting_mode);
+        if many_light_mode != game::d3::ManyLightMode3d::Off {
+            // Delegate ALL point lights to the deferred Naive / ReSTIR DI solver so zero lights are double-lit!
+            lights_ubo.dir_hemi[3][3] = 0.0;
+        }
         let shadow_on = lights_ubo.shadow_params[0] > 0.5;
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
         let (mut bb_mask, mut bb_sh) = (Vec::new(), Vec::new());
@@ -384,7 +393,6 @@ impl Renderer3d {
         self.ensure_depth(gpu, size);
         self.ensure_hdr(gpu, size);
         self.ensure_shadow(gpu, if shadow_on { s_res } else { 1 });
-        let neural_cfg = f3d.neural_refine.filter(|c| c.enabled);
         if neural_cfg.is_some() {
             if self.nanite_pipes.is_none() {
                 self.nanite_pipes = Some(nanite::NanitePipes3d::new(
@@ -408,11 +416,26 @@ impl Renderer3d {
                     self.hdr_format,
                 ));
             }
-            if let Some(np) = &mut self.neural_pipes {
+            let frame_idx = {
+                let np = self.neural_pipes.as_mut().expect("just ensured");
                 np.ensure_targets(gpu, size, self.hdr_format);
                 if let Some(cfg) = neural_cfg {
                     np.write_uniform(gpu, cfg, vp, f3d.camera_eye_mod);
                 }
+                np.frame_index
+            };
+            if many_light_mode != game::d3::ManyLightMode3d::Off {
+                if self.restir_pipes.is_none() {
+                    self.restir_pipes = Some(restir::ReStirPipes3d::new(gpu, &self.frame_layout));
+                }
+                let nt = self
+                    .neural_pipes
+                    .as_ref()
+                    .and_then(|np| np.targets.as_ref())
+                    .expect("neural targets ensured");
+                let rp = self.restir_pipes.as_mut().expect("just ensured");
+                rp.ensure_targets(gpu, nt);
+                rp.upload_lights(gpu, curr_3d, f3d, frame_idx);
             }
         }
         let depth_view = &self.depth.as_ref().expect("just ensured").2;
@@ -500,7 +523,7 @@ impl Renderer3d {
                     ops: ops(clear_op),
                 };
                 let ca1 = RenderPassColorAttachment {
-                    view: &tgts.normal_rough.1,
+                    view: &tgts.normal_rough[curr].1,
                     depth_slice: None,
                     resolve_target: None,
                     ops: ops(LoadOp::Clear(wgpu::Color {
@@ -547,6 +570,112 @@ impl Renderer3d {
                 pass.set_bind_group(2, shadow_group, &[]);
                 if let Some(np) = &self.nanite_pipes {
                     neural_p.draw_clusters_gbuf(&mut pass, np, &nanite_batch);
+                }
+            }
+
+            // Pass 1.5: Many-Light Direct Illumination (ReSTIR DI Spatiotemporal Resampling OR Naive All-Lights!)
+            match (many_light_mode, &self.restir_pipes) {
+                (game::d3::ManyLightMode3d::NaiveAllLights, Some(rp)) => {
+                    let rt = rp.targets.as_ref().expect("restir targets ensured");
+                    let ca = RenderPassColorAttachment {
+                        view: &tgts.restir_direct[curr].1,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: ops(LoadOp::Clear(wgpu::Color::BLACK)),
+                    };
+                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("d3_restir_naive_pass"),
+                        color_attachments: &[Some(ca)],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    set_vp(&mut pass, vp);
+                    pass.set_pipeline(&rp.naive_pipe);
+                    pass.set_bind_group(0, &self.frame_group, &[]);
+                    pass.set_bind_group(1, &rt.naive_groups[curr], &[]);
+                    pass.draw(0..3, 0..1);
+                }
+                (game::d3::ManyLightMode3d::ReStirDi, Some(rp)) => {
+                    let rt = rp.targets.as_ref().expect("restir targets ensured");
+                    // ReSTIR Pass A: Initial Candidate RIS (12 lights) + Visibility Ray + Temporal Reuse
+                    {
+                        let ca = RenderPassColorAttachment {
+                            view: &rt.res_temp.1,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: ops(LoadOp::Clear(wgpu::Color {
+                                r: -1.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 0.0,
+                            })),
+                        };
+                        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("d3_restir_temporal_pass"),
+                            color_attachments: &[Some(ca)],
+                            depth_stencil_attachment: None,
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None,
+                        });
+                        set_vp(&mut pass, vp);
+                        pass.set_pipeline(&rp.temporal_pipe);
+                        pass.set_bind_group(0, &self.frame_group, &[]);
+                        pass.set_bind_group(1, &rt.temporal_groups[curr], &[]);
+                        pass.draw(0..3, 0..1);
+                    }
+                    // ReSTIR Pass B: Spatial Neighbor Reuse (6 disk neighbors) + Final Soft Shadow Shading
+                    {
+                        let ca_dir = RenderPassColorAttachment {
+                            view: &tgts.restir_direct[curr].1,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: ops(LoadOp::Clear(wgpu::Color::BLACK)),
+                        };
+                        let ca_res = RenderPassColorAttachment {
+                            view: &rt.res_hist[curr].1,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: ops(LoadOp::Clear(wgpu::Color {
+                                r: -1.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 0.0,
+                            })),
+                        };
+                        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("d3_restir_spatial_pass"),
+                            color_attachments: &[Some(ca_dir), Some(ca_res)],
+                            depth_stencil_attachment: None,
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None,
+                        });
+                        set_vp(&mut pass, vp);
+                        pass.set_pipeline(&rp.spatial_pipe);
+                        pass.set_bind_group(0, &self.frame_group, &[]);
+                        pass.set_bind_group(1, &rt.spatial_groups[curr], &[]);
+                        pass.draw(0..3, 0..1);
+                    }
+                }
+                _ => {
+                    // Clear restir_direct to black when many-light deferred lighting is Off
+                    let ca = RenderPassColorAttachment {
+                        view: &tgts.restir_direct[curr].1,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: ops(LoadOp::Clear(wgpu::Color::BLACK)),
+                    };
+                    let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("d3_restir_clear_pass"),
+                        color_attachments: &[Some(ca)],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
                 }
             }
 
@@ -781,7 +910,12 @@ impl Renderer3d {
                 sp.draw_main(&mut pass, shadow_group, &splat_jobs);
             }
         }
+        let submit_t0 = std::time::Instant::now();
         gpu.queue.submit([enc.finish()]);
+        gpu.queue.on_submitted_work_done(move || {
+            let us = submit_t0.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
+            game::d3::record_gpu_frame_time_us(us);
+        });
         if neural_cfg.is_some()
             && let Some(np) = &mut self.neural_pipes
         {

@@ -46,6 +46,7 @@ struct NeuralUniform {
 @group(1) @binding(5) var t_prev_depth: texture_2d<f32>;
 @group(1) @binding(6) var s_linear: sampler;
 @group(1) @binding(7) var<uniform> neural: NeuralUniform;
+@group(1) @binding(8) var t_many_light: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -164,6 +165,35 @@ fn fs_main(in: VsOut) -> FsOut {
     let nr = textureLoad(t_normal_rough, clamp(ip, vec2<i32>(0), max_ip), 0);
     let md = textureLoad(t_motion_depth, clamp(ip, vec2<i32>(0), max_ip), 0);
     let am = textureLoad(t_albedo_mat, clamp(ip, vec2<i32>(0), max_ip), 0);
+
+    // 5-tap normal/depth-guided bilateral reconstruction filter over ReSTIR/many-light direct buffer
+    // eliminates subtle 1-spp reservoir variance while preserving razor-sharp geometric edges!
+    var many_l = textureLoad(t_many_light, clamp(ip, vec2<i32>(0), max_ip), 0).rgb;
+    if (md.w > 0.5) {
+        let n0 = normalize(select(vec3<f32>(0.0, 1.0, 0.0), nr.xyz, length(nr.xyz) > 1e-4));
+        var m_sum = many_l * 2.0;
+        var m_w = 2.0;
+        let offs = array<vec2<i32>, 4>(
+            vec2<i32>(-2, -1),
+            vec2<i32>(2, -1),
+            vec2<i32>(-1, 2),
+            vec2<i32>(1, 2),
+        );
+        for (var bi: u32 = 0u; bi < 4u; bi = bi + 1u) {
+            let bip = clamp(ip + offs[bi], vec2<i32>(0), max_ip);
+            let b_md = textureLoad(t_motion_depth, bip, 0);
+            if (b_md.w > 0.5 && abs(b_md.z - md.z) < 0.065 * max(md.z, 0.25)) {
+                let b_nr = textureLoad(t_normal_rough, bip, 0);
+                let bn = normalize(select(vec3<f32>(0.0, 1.0, 0.0), b_nr.xyz, length(b_nr.xyz) > 1e-4));
+                let nw = smoothstep(0.82, 0.98, dot(bn, n0));
+                if (nw > 0.01) {
+                    m_sum = m_sum + textureLoad(t_many_light, bip, 0).rgb * nw;
+                    m_w = m_w + nw;
+                }
+            }
+        }
+        many_l = m_sum / m_w;
+    }
 
     let split_x = clamp(neural.params.x, 0.0, 1.0);
     let bounce_mul = clamp(neural.params.y, 0.0, 2.5);
@@ -415,9 +445,10 @@ fn fs_main(in: VsOut) -> FsOut {
     let hf = exp(-max(world_pos.y, 0.0) * max(env.fog_sky[1].y, 0.0));
     let fog_vis = select(1.0, exp(-fog_dens * fd * hf), fog_dens > 0.0);
 
-    // Combine base lighting with contact AO, neural multi-bounce radiance, glossy SSR/IBL & micro-detail!
+    // Combine base lighting + ReSTIR/Naive many-light direct illumination with contact AO, neural bounce & micro-detail!
     let eff_ao = clamp(final_ao * detail_ao_mod, 0.16, 1.0);
-    let refined_base = base_c.rgb * mix(1.0, detail_albedo_mod * (0.58 + 0.42 * eff_ao), fog_vis);
+    let base_plus_lights = base_c.rgb + many_l * fog_vis;
+    let refined_base = base_plus_lights * mix(1.0, detail_albedo_mod * (0.58 + 0.42 * eff_ao), fog_vis);
     let sun_micro_add = albedo * sun_rad * max(micro_sun_delta, -0.18) * (0.35 + 0.65 * eff_ao) * fog_vis;
     let bounce_add = albedo * final_radiance * fog_vis;
     let spec_add = (ibl_spec + clearcoat + rim_col) * fog_vis;
@@ -438,7 +469,7 @@ fn fs_main(in: VsOut) -> FsOut {
     // -------------------------------------------------------------------------
     // STAGE 6: Real-Time Split-Screen Comparison Slider
     // -------------------------------------------------------------------------
-    var out_rgb = select(neural_rgb, base_c.rgb, in.uv.x < split_x);
+    var out_rgb = select(neural_rgb, base_plus_lights, in.uv.x < split_x);
     if (split_x > 0.004 && split_x < 0.996) {
         let px_dist = abs(in.uv.x - split_x) * vp_size.x;
         if (px_dist < 1.5) {

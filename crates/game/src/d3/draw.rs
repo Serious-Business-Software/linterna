@@ -3,7 +3,44 @@ use crate::d3::nanite::{ClusterMeshId, ClusterRenderMode};
 use crate::draw::{Color, Rgba, SpriteId};
 use crate::prelude::*;
 use core::hash::{Hash, Hasher};
+use core::sync::atomic::{AtomicU32, Ordering};
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec2Fx, Vec3Fx, WorldPos3};
+
+static LAST_GPU_FRAME_US: AtomicU32 = AtomicU32::new(0);
+static LAST_GPU_LIGHT_COUNT: AtomicU32 = AtomicU32::new(0);
+
+/// Records the latest measured GPU 3D frame execution time in microseconds (called by the renderer).
+pub fn record_gpu_frame_time_us(us: u32) {
+    let clamped = us.clamp(1, 2_000_000);
+    let prev = LAST_GPU_FRAME_US.load(Ordering::Relaxed);
+    let next = if prev == 0 {
+        clamped
+    } else {
+        // Fast-responding EMA (65% previous, 35% current) so Naive <-> ReSTIR spikes read crisply!
+        ((u64::from(prev) * 65 + u64::from(clamped) * 35) / 100) as u32
+    };
+    LAST_GPU_FRAME_US.store(next, Ordering::Relaxed);
+}
+
+/// Resets the smoothed GPU frame-time accumulator (useful when switching lighting solvers).
+pub fn reset_gpu_frame_time_ema() {
+    LAST_GPU_FRAME_US.store(0, Ordering::Relaxed);
+}
+
+/// Returns the latest measured GPU 3D frame execution time in microseconds (for HUD readouts only).
+pub fn last_gpu_frame_time_us() -> u32 {
+    LAST_GPU_FRAME_US.load(Ordering::Relaxed)
+}
+
+/// Records the number of dynamic point lights evaluated in the latest 3D frame.
+pub fn record_gpu_light_count(count: u32) {
+    LAST_GPU_LIGHT_COUNT.store(count, Ordering::Relaxed);
+}
+
+/// Returns the number of dynamic point lights evaluated in the latest 3D frame.
+pub fn last_gpu_light_count() -> u32 {
+    LAST_GPU_LIGHT_COUNT.load(Ordering::Relaxed)
+}
 #[derive(Debug)]
 pub struct ModelPack {
     pub blobs: &'static [&'static [u8]],
@@ -284,11 +321,23 @@ pub enum DrawItem3d {
         shadows: bool,
     },
 }
-/// Real-time Neural Radiance Caching & AI Ray Reconstruction post-processing configuration.
+/// Dynamic many-light direct illumination solver for the deferred/neural 3D pipeline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ManyLightMode3d {
+    /// Standard forward lighting (up to 8 point lights).
+    #[default]
+    Off,
+    /// Brute-force per-pixel evaluation of ALL dynamic lights with per-light soft screen-space shadows (`O(N)`).
+    NaiveAllLights,
+    /// ReSTIR DI: Reservoir-Based Spatiotemporal Importance Resampling with temporal + spatial reuse (`O(1)`).
+    ReStirDi,
+}
+
+/// Real-time Neural Radiance Caching, AI Ray Reconstruction & ReSTIR DI configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NeuralRefine3d {
     /// Enables the lightweight MRT G-buffer pass (color, depth, normals, motion vectors)
-    /// feeding the real-time neural radiance cache & ray reconstruction pass.
+    /// feeding the real-time neural radiance cache, ray reconstruction & ReSTIR lighting passes.
     pub enabled: bool,
     /// Horizontal split-screen slider in `[0.0, 1.0]`:
     /// pixels with `uv.x < split_x` show the raw lightweight base pass,
@@ -306,6 +355,8 @@ pub struct NeuralRefine3d {
     /// `2` = Motion Vectors G-Buffer,
     /// `3` = Reconstructed Neural Bounce & Radiance Cache Only.
     pub debug_view: u8,
+    /// Dynamic many-light direct illumination solver (`Off`, `NaiveAllLights`, or `ReStirDi`).
+    pub lighting_mode: ManyLightMode3d,
 }
 
 impl Default for NeuralRefine3d {
@@ -317,6 +368,7 @@ impl Default for NeuralRefine3d {
             detail_strength: Fx::ONE,
             temporal_weight: Fx::ratio(85, 100),
             debug_view: 0,
+            lighting_mode: ManyLightMode3d::Off,
         }
     }
 }

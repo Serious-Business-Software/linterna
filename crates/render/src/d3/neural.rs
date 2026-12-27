@@ -28,9 +28,10 @@ pub struct NeuralUniform3d {
 pub struct NeuralTargets {
     pub size: [u32; 2],
     pub base_color: (Texture, TextureView),
-    pub normal_rough: (Texture, TextureView),
+    pub normal_rough: [(Texture, TextureView); 2],
     pub motion_depth: [(Texture, TextureView); 2],
     pub radiance_hist: [(Texture, TextureView); 2],
+    pub restir_direct: [(Texture, TextureView); 2],
     pub albedo_mat: (Texture, TextureView),
     pub refine_groups: [BindGroup; 2],
 }
@@ -237,6 +238,7 @@ impl NeuralPipes3d {
                     },
                     count: None,
                 },
+                tex_entry(8),
             ],
         });
         let refine_pl = dev.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -313,7 +315,10 @@ impl NeuralPipes3d {
             return;
         }
         let base_color = make_tex(gpu, size, hdr_format, "neural_base_color");
-        let normal_rough = make_tex(gpu, size, TextureFormat::Rgba16Float, "neural_normal_rough");
+        let normal_rough = [
+            make_tex(gpu, size, TextureFormat::Rgba16Float, "neural_nr_0"),
+            make_tex(gpu, size, TextureFormat::Rgba16Float, "neural_nr_1"),
+        ];
         let motion_depth = [
             make_tex(gpu, size, TextureFormat::Rgba16Float, "neural_md_0"),
             make_tex(gpu, size, TextureFormat::Rgba16Float, "neural_md_1"),
@@ -321,6 +326,10 @@ impl NeuralPipes3d {
         let radiance_hist = [
             make_tex(gpu, size, TextureFormat::Rgba16Float, "neural_rad_0"),
             make_tex(gpu, size, TextureFormat::Rgba16Float, "neural_rad_1"),
+        ];
+        let restir_direct = [
+            make_tex(gpu, size, TextureFormat::Rgba16Float, "neural_restir_0"),
+            make_tex(gpu, size, TextureFormat::Rgba16Float, "neural_restir_1"),
         ];
         let albedo_mat = make_tex(gpu, size, TextureFormat::Rgba8Unorm, "neural_albedo_mat");
 
@@ -336,7 +345,7 @@ impl NeuralPipes3d {
                     },
                     Bge {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&normal_rough.1),
+                        resource: wgpu::BindingResource::TextureView(&normal_rough[curr].1),
                     },
                     Bge {
                         binding: 2,
@@ -362,6 +371,10 @@ impl NeuralPipes3d {
                         binding: 7,
                         resource: self.uniform_buf.as_entire_binding(),
                     },
+                    Bge {
+                        binding: 8,
+                        resource: wgpu::BindingResource::TextureView(&restir_direct[curr].1),
+                    },
                 ],
             })
         };
@@ -372,6 +385,7 @@ impl NeuralPipes3d {
             normal_rough,
             motion_depth,
             radiance_hist,
+            restir_direct,
             albedo_mat,
             refine_groups,
         });

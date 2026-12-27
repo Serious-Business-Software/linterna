@@ -4,13 +4,14 @@ use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::d3::{
     Camera3d, ClusterCutQuery, ClusterMeshId, ClusterPack, ClusterRenderMode, DrawItem3d,
     DrawList3d, DrawSlice3d, Environment3d, LNAN_FLAG_DOUBLE_SIDED, LNAN_HEADER_BYTES, LNAN_MAGIC,
-    LNAN_VERSION, Light3dKind, Material3d, NeuralRefine3d, Pose3d, Primitive3d, Projection3d,
-    Sky3d, evaluate_cluster_cut, extract_frustum_planes, parse_lnan_hierarchy,
+    LNAN_VERSION, Light3dKind, ManyLightMode3d, Material3d, NeuralRefine3d, Pose3d, Primitive3d,
+    Projection3d, Sky3d, evaluate_cluster_cut, extract_frustum_planes, parse_lnan_hierarchy,
 };
 use game::{Color, DrawList, Rgba};
 use render::capture::Capturer;
 use render::d3::nanite::{NANITE_SHADOW_WGSL, NANITE_WGSL, NaniteVertex3d};
 use render::d3::neural::{NANITE_GBUF_WGSL, NEURAL_REFINE_WGSL, NEURAL_SKY_WGSL};
+use render::d3::restir::{RESTIR_NAIVE_WGSL, RESTIR_SPATIAL_WGSL, RESTIR_TEMPORAL_WGSL};
 use std::sync::OnceLock;
 
 /// Builds a synthetic 2-LOD `.lnan` v1 cluster DAG (4 LOD0 quad clusters + 1 LOD1 parent quad cluster)
@@ -300,13 +301,16 @@ fn lnan_roundtrip_karis_cut_and_wgsl_validation() {
     assert_eq!(culled_stats.active_clusters, 0);
     assert_eq!(culled_stats.frustum_culled_clusters, 5);
 
-    // Validate all Nanite + Neural G-buffer + Ray Reconstruction WGSL shaders with Naga
+    // Validate all Nanite + Neural G-buffer + Ray Reconstruction + ReSTIR DI WGSL shaders with Naga
     for (name, src) in [
         ("nanite.wgsl", NANITE_WGSL),
         ("nanite_shadow.wgsl", NANITE_SHADOW_WGSL),
         ("nanite_gbuf.wgsl", NANITE_GBUF_WGSL),
         ("neural_sky.wgsl", NEURAL_SKY_WGSL),
         ("neural_refine.wgsl", NEURAL_REFINE_WGSL),
+        ("restir_naive.wgsl", RESTIR_NAIVE_WGSL),
+        ("restir_temporal.wgsl", RESTIR_TEMPORAL_WGSL),
+        ("restir_spatial.wgsl", RESTIR_SPATIAL_WGSL),
     ] {
         let module = naga::front::wgsl::parse_str(src)
             .unwrap_or_else(|e| panic!("{name} parse failed: {}", e.emit_to_string(src)));
@@ -408,6 +412,7 @@ fn neural_gbuffer_and_split_screen_ray_reconstruction_render_cleanly() {
             detail_strength: Fx::ratio(115, 100),
             temporal_weight: Fx::ratio(80, 100),
             debug_view,
+            lighting_mode: ManyLightMode3d::Off,
         });
         list.push(
             1,
@@ -485,5 +490,119 @@ fn neural_gbuffer_and_split_screen_ray_reconstruction_render_cleanly() {
     assert!(
         b_luma > 30,
         "expected non-zero reconstructed neural bounce radiance, got {b_px:?}"
+    );
+}
+
+#[test]
+fn restir_di_matches_naive_many_light_illumination() {
+    let Ok(mut cap) = Capturer::new() else {
+        return;
+    };
+    let pack = build_test_cluster_pack();
+    let render_many = |cap: &mut Capturer, mode: ManyLightMode3d, frames: u32| {
+        let mut last = None;
+        for _ in 0..frames {
+            let mut list = DrawList3d::default();
+            let proj = Projection3d::Perspective {
+                fov_y: Angle::from_degrees(48),
+                near: Fx::ratio(1, 10),
+                far: Fx::from_int(80),
+            };
+            list.set_camera(Camera3d::look_at(
+                WorldPos3::from_units(Fx::ZERO, Fx::from_int(2), Fx::from_int(5)),
+                WorldPos3::from_units(Fx::ZERO, Fx::ratio(15, 10), Fx::ZERO),
+                Vec3Fx::Y,
+                proj,
+            ));
+            list.set_environment(Environment3d {
+                sky: Sky3d::Solid(Color::Rgba(Rgba::rgb(8, 12, 24))),
+                ambient_intensity: Fx::ratio(5, 100),
+                ..Environment3d::default()
+            });
+            list.set_neural_refine(NeuralRefine3d {
+                enabled: true,
+                split_x: Fx::ZERO,
+                bounce_strength: Fx::ZERO,
+                detail_strength: Fx::ZERO,
+                temporal_weight: Fx::ZERO,
+                debug_view: 0,
+                lighting_mode: mode,
+            });
+            // 24 dynamic colored point lights illuminating the cluster quad!
+            for i in 0..24i32 {
+                let x = Fx::ratio((i % 6) * 6 - 15, 10);
+                let y = Fx::ratio(8 + (i / 6) * 5, 10);
+                let col = if i % 2 == 0 {
+                    Color::Rgba(Rgba::rgb(255, 150, 48))
+                } else {
+                    Color::Rgba(Rgba::rgb(52, 232, 224))
+                };
+                list.push(
+                    10 + i as u32,
+                    DrawItem3d::Light {
+                        kind: Light3dKind::Point {
+                            pos: WorldPos3::from_units(x, y, Fx::ratio(16, 10)),
+                            range: Fx::from_int(8),
+                        },
+                        color: col,
+                        intensity: Fx::from_int(4),
+                        shadows: false,
+                    },
+                );
+            }
+            list.push(
+                2,
+                DrawItem3d::ClusterMesh {
+                    pose: Pose3d {
+                        pos: WorldPos3::default(),
+                        rot: QuatFx::IDENTITY,
+                    },
+                    scale: Vec3Fx::ONE,
+                    mesh: ClusterMeshId { pack, index: 0 },
+                    skin_pose: DrawSlice3d::default(),
+                    tint: Color::White,
+                    pixel_error_target: Fx::ONE,
+                    mode: ClusterRenderMode::Pbr,
+                    cast_shadows: false,
+                },
+            );
+            last = Some(
+                cap.capture_3d(&list, &DrawList::default(), [192, 192])
+                    .unwrap(),
+            );
+        }
+        last.unwrap()
+    };
+
+    let off = render_many(&mut cap, ManyLightMode3d::Off, 1);
+    let naive = render_many(&mut cap, ManyLightMode3d::NaiveAllLights, 1);
+    let restir = render_many(&mut cap, ManyLightMode3d::ReStirDi, 4);
+
+    let avg_luma = |img: &render::readback::RgbaImage| -> u64 {
+        let mut sum = 0u64;
+        for y in 64..128 {
+            for x in 64..128 {
+                let p = img.pixel(x, y);
+                sum += u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]);
+            }
+        }
+        sum / (64 * 64)
+    };
+    let l_off = avg_luma(&off);
+    let l_naive = avg_luma(&naive);
+    let l_restir = avg_luma(&restir);
+    assert!(
+        l_naive > l_off + 80,
+        "Naive 24-light pass must strongly illuminate dark scene (off={l_off}, naive={l_naive})"
+    );
+    assert!(
+        l_restir > l_off + 80,
+        "ReSTIR DI pass must strongly illuminate dark scene (off={l_off}, restir={l_restir})"
+    );
+    // ReSTIR DI should closely approximate Naive ground-truth energy within ~35% after 4 frames!
+    let ratio = l_restir as f64 / (l_naive.max(1) as f64);
+    assert!(
+        (0.55..=1.55).contains(&ratio),
+        "ReSTIR DI luminance ({l_restir}) should closely match Naive ground truth ({l_naive}), ratio={ratio:.2}"
     );
 }
