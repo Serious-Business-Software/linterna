@@ -7,6 +7,7 @@ pub mod nanite;
 pub mod neural;
 pub mod pipelines;
 pub mod restir;
+pub mod sdf;
 pub mod skin;
 pub mod splat;
 pub mod terrain;
@@ -16,6 +17,7 @@ pub use nanite::*;
 pub use neural::*;
 pub use pipelines::*;
 pub use restir::*;
+pub use sdf::*;
 pub use skin::*;
 pub use splat::*;
 
@@ -306,14 +308,19 @@ impl Renderer3d {
         let splat_jobs = splat::prepare_splats(self, gpu, f3d, &mut t_bounds);
         let nanite_batch = nanite::prepare_clusters(self, gpu, f3d, &mut t_bounds);
         let mut lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
-        let neural_cfg = f3d.neural_refine.filter(|c| c.enabled);
+        let sdf_active = f3d.sdf_scene.is_some();
+        let neural_cfg = if sdf_active {
+            None
+        } else {
+            f3d.neural_refine.filter(|c| c.enabled)
+        };
         let many_light_mode =
             neural_cfg.map_or(game::d3::ManyLightMode3d::Off, |c| c.lighting_mode);
         if many_light_mode != game::d3::ManyLightMode3d::Off {
             // Delegate ALL point lights to the deferred Naive / ReSTIR DI solver so zero lights are double-lit!
             lights_ubo.dir_hemi[3][3] = 0.0;
         }
-        let shadow_on = lights_ubo.shadow_params[0] > 0.5;
+        let shadow_on = !sdf_active && lights_ubo.shadow_params[0] > 0.5;
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
         let (mut bb_mask, mut bb_sh) = (Vec::new(), Vec::new());
         for bb in &f3d.billboards {
@@ -393,6 +400,18 @@ impl Renderer3d {
         self.ensure_depth(gpu, size);
         self.ensure_hdr(gpu, size);
         self.ensure_shadow(gpu, if shadow_on { s_res } else { 1 });
+        if let Some(sdf_frame) = &f3d.sdf_scene {
+            if self.sdf_pipes.is_none() {
+                self.sdf_pipes = Some(sdf::SdfPipes3d::new(
+                    gpu,
+                    &self.frame_layout,
+                    self.hdr_format,
+                ));
+            }
+            if let Some(sp) = &mut self.sdf_pipes {
+                sp.upload(gpu, sdf_frame);
+            }
+        }
         if neural_cfg.is_some() {
             if self.nanite_pipes.is_none() {
                 self.nanite_pipes = Some(nanite::NanitePipes3d::new(
@@ -505,7 +524,40 @@ impl Renderer3d {
                 }
             }
         }
-        if let (Some(ncfg), Some(neural_p)) = (neural_cfg, &self.neural_pipes) {
+        if sdf_active && let Some(sdf_p) = &self.sdf_pipes {
+            let ca = RenderPassColorAttachment {
+                view: hdr_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: ops(if clear_hdr {
+                    LoadOp::Clear(wgpu::Color::BLACK)
+                } else {
+                    LoadOp::Load
+                }),
+            };
+            let da = RenderPassDepthStencilAttachment {
+                view: depth_view,
+                depth_ops: Some(ops(LoadOp::Clear(1.0))),
+                stencil_ops: None,
+            };
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("d3_sdf_raymarch_pass"),
+                color_attachments: &[Some(ca)],
+                depth_stencil_attachment: Some(da),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            set_vp(&mut pass, vp);
+            pass.set_bind_group(0, &self.frame_group, &[]);
+            pass.set_bind_group(1, &sdf_p.bind_group, &[]);
+            pass.set_pipeline(&sdf_p.pipe);
+            pass.draw(0..3, 0..1);
+            // Composite volumetric 3DGS VFX (footprints, dust, wounds, roar) against exact SDF frag_depth!
+            if let Some(sp) = &self.splat_pipes {
+                sp.draw_main(&mut pass, shadow_group, &splat_jobs);
+            }
+        } else if let (Some(ncfg), Some(neural_p)) = (neural_cfg, &self.neural_pipes) {
             let tgts = neural_p.targets.as_ref().expect("neural targets ensured");
             let curr = neural_p.ping;
 

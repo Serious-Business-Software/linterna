@@ -1,5 +1,6 @@
 use crate::d3::camera::Camera3d;
 use crate::d3::nanite::{ClusterMeshId, ClusterRenderMode};
+use crate::d3::sdf::SdfScene3d;
 use crate::draw::{Color, Rgba, SpriteId};
 use crate::prelude::*;
 use core::hash::{Hash, Hasher};
@@ -378,6 +379,7 @@ pub struct DrawList3d {
     cameras: Vec<Camera3d>,
     environment: Option<Environment3d>,
     neural_refine: Option<NeuralRefine3d>,
+    sdf_scene: Option<SdfScene3d>,
     items: Vec<(u32, bool, DrawItem3d)>,
     skin_matrices: Vec<Affine3>,
     morph_weights: Vec<(u16, Fx)>,
@@ -387,6 +389,7 @@ impl DrawList3d {
         cameras: Vec::new(),
         environment: None,
         neural_refine: None,
+        sdf_scene: None,
         items: Vec::new(),
         skin_matrices: Vec::new(),
         morph_weights: Vec::new(),
@@ -402,6 +405,7 @@ impl DrawList3d {
             && self.cameras.is_empty()
             && self.environment.is_none()
             && self.neural_refine.is_none()
+            && self.sdf_scene.is_none()
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
     }
@@ -431,6 +435,12 @@ impl DrawList3d {
     }
     pub fn neural_refine(&self) -> Option<NeuralRefine3d> {
         self.neural_refine
+    }
+    pub fn set_sdf_scene(&mut self, scene: SdfScene3d) {
+        self.sdf_scene = Some(scene);
+    }
+    pub fn sdf_scene(&self) -> Option<&SdfScene3d> {
+        self.sdf_scene.as_ref()
     }
     pub fn push(&mut self, id: u32, item: DrawItem3d) {
         self.items.push((id, false, item));

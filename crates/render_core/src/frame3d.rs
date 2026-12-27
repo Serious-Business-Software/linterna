@@ -80,6 +80,14 @@ pub struct LightsUniform3d(pub Vec<(u32, [f32; 3])>);
 pub struct EnvUniform3d(pub Environment3d);
 
 pub type BoneMat3x4 = [[f32; 4]; 3];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SdfFrame3d {
+    pub eye_world: [f32; 3],
+    pub near_far: [f32; 2],
+    pub scene: SdfScene3d,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame3d {
     pub viewport_px: [u32; 4],
@@ -96,6 +104,7 @@ pub struct Frame3d {
     pub lights: LightsUniform3d,
     pub env: EnvUniform3d,
     pub neural_refine: Option<NeuralRefine3d>,
+    pub sdf_scene: Option<SdfFrame3d>,
     pub skin_palettes: Vec<Vec<BoneMat3x4>>,
     pub morph_batches: Vec<Vec<(u16, f32)>>,
 }
@@ -590,6 +599,26 @@ fn build_one(
             .rem_euclid(256.0);
         v as f32
     });
+    let eye_world = [0, 1, 2].map(|k| {
+        (((1.0 - f64::from(t)) * p_eye_raw[k] as f64 + f64::from(t) * eye_raw[k] as f64) / 65536.0)
+            as f32
+    });
+    let near_far = match cc.projection {
+        Projection3d::Perspective { near, far, .. }
+        | Projection3d::Orthographic { near, far, .. } => {
+            let n = fx_f(near).max(1e-3);
+            [n, fx_f(far).max(n + 1e-2)]
+        }
+    };
+    let sdf_scene = cl
+        .sdf_scene()
+        .filter(|s| s.enabled)
+        .cloned()
+        .map(|scene| SdfFrame3d {
+            eye_world,
+            near_far,
+            scene,
+        });
     Frame3d {
         viewport_px: vp,
         camera_view_proj,
@@ -605,6 +634,7 @@ fn build_one(
         lights: LightsUniform3d(lights),
         env: EnvUniform3d(cl.environment()),
         neural_refine: cl.neural_refine(),
+        sdf_scene,
         skin_palettes,
         morph_batches,
     }

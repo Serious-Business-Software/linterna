@@ -5,13 +5,16 @@ use game::d3::{
     Camera3d, ClusterCutQuery, ClusterMeshId, ClusterPack, ClusterRenderMode, DrawItem3d,
     DrawList3d, DrawSlice3d, Environment3d, LNAN_FLAG_DOUBLE_SIDED, LNAN_HEADER_BYTES, LNAN_MAGIC,
     LNAN_VERSION, Light3dKind, ManyLightMode3d, Material3d, NeuralRefine3d, Pose3d, Primitive3d,
-    Projection3d, Sky3d, evaluate_cluster_cut, extract_frustum_planes, parse_lnan_hierarchy,
+    Projection3d, SdfBoolOp, SdfBrushPreview3d, SdfDebugMode3d, SdfGroup3d, SdfMatClass, SdfPrim3d,
+    SdfPrimKind, SdfScene3d, SdfSculptEdit3d, Sky3d, evaluate_cluster_cut, extract_frustum_planes,
+    parse_lnan_hierarchy,
 };
 use game::{Color, DrawList, Rgba};
 use render::capture::Capturer;
 use render::d3::nanite::{NANITE_SHADOW_WGSL, NANITE_WGSL, NaniteVertex3d};
 use render::d3::neural::{NANITE_GBUF_WGSL, NEURAL_REFINE_WGSL, NEURAL_SKY_WGSL};
 use render::d3::restir::{RESTIR_NAIVE_WGSL, RESTIR_SPATIAL_WGSL, RESTIR_TEMPORAL_WGSL};
+use render::d3::sdf::SDF_MARCH_WGSL;
 use std::sync::OnceLock;
 
 /// Builds a synthetic 2-LOD `.lnan` v1 cluster DAG (4 LOD0 quad clusters + 1 LOD1 parent quad cluster)
@@ -311,6 +314,7 @@ fn lnan_roundtrip_karis_cut_and_wgsl_validation() {
         ("restir_naive.wgsl", RESTIR_NAIVE_WGSL),
         ("restir_temporal.wgsl", RESTIR_TEMPORAL_WGSL),
         ("restir_spatial.wgsl", RESTIR_SPATIAL_WGSL),
+        ("sdf_march.wgsl", SDF_MARCH_WGSL),
     ] {
         let module = naga::front::wgsl::parse_str(src)
             .unwrap_or_else(|e| panic!("{name} parse failed: {}", e.emit_to_string(src)));
@@ -604,5 +608,178 @@ fn restir_di_matches_naive_many_light_illumination() {
     assert!(
         (0.55..=1.55).contains(&ratio),
         "ReSTIR DI luminance ({l_restir}) should closely match Naive ground truth ({l_naive}), ratio={ratio:.2}"
+    );
+}
+
+#[test]
+fn sdf_raymarch_renders_smooth_csg_soft_shadows_sculpt_carve_and_contours() {
+    let Ok(mut cap) = Capturer::new() else {
+        return;
+    };
+
+    let render_sdf = |cap: &mut Capturer,
+                      sculpts: Vec<SdfSculptEdit3d>,
+                      debug_mode: SdfDebugMode3d,
+                      with_brush: bool| {
+        let mut list = DrawList3d::default();
+        let proj = Projection3d::Perspective {
+            fov_y: Angle::from_degrees(48),
+            near: Fx::ratio(1, 10),
+            far: Fx::from_int(120),
+        };
+        list.set_camera(Camera3d::look_at(
+            WorldPos3::from_units(Fx::ZERO, Fx::from_int(2), Fx::from_int(7)),
+            WorldPos3::from_units(Fx::ZERO, Fx::ratio(18, 10), Fx::ZERO),
+            Vec3Fx::Y,
+            proj,
+        ));
+        list.set_environment(Environment3d {
+            sky: Sky3d::Gradient {
+                zenith: Color::Rgba(Rgba::rgb(36, 78, 156)),
+                horizon: Color::Rgba(Rgba::rgb(248, 208, 162)),
+                nadir: Color::Rgba(Rgba::rgb(96, 74, 54)),
+            },
+            ambient_intensity: Fx::ratio(32, 100),
+            ..Environment3d::default()
+        });
+        list.push(
+            1,
+            DrawItem3d::Light {
+                kind: Light3dKind::Directional {
+                    direction: Vec3Fx::new(
+                        Fx::ratio(-58, 100),
+                        Fx::ratio(-52, 100),
+                        Fx::ratio(-62, 100),
+                    ),
+                },
+                color: Color::Rgba(Rgba::rgb(255, 232, 186)),
+                intensity: Fx::ratio(38, 10),
+                shadows: true,
+            },
+        );
+        // Two smooth-blended organic capsules forming a zero-triangle SDF sculpture
+        let prims = vec![
+            SdfPrim3d {
+                a: WorldPos3::from_units(Fx::ratio(-6, 10), Fx::from_int(1), Fx::ZERO),
+                b: WorldPos3::from_units(Fx::ratio(6, 10), Fx::from_int(1), Fx::ZERO),
+                r0: Fx::ratio(55, 100),
+                r1: Fx::ratio(45, 100),
+                smooth_k: Fx::ratio(22, 100),
+                kind: SdfPrimKind::Capsule,
+                op: SdfBoolOp::SmoothUnion,
+                mat_class: SdfMatClass::ReptileHide,
+                color: Color::Rgba(Rgba::rgb(96, 134, 68)),
+                roughness: 155,
+                emissive: Rgba::new(0, 0, 0, 0),
+                emissive_strength: Fx::ZERO,
+            },
+            SdfPrim3d {
+                a: WorldPos3::from_units(Fx::ZERO, Fx::ratio(16, 10), Fx::ZERO),
+                b: WorldPos3::from_units(Fx::ZERO, Fx::ratio(16, 10), Fx::ZERO),
+                r0: Fx::ratio(48, 100),
+                r1: Fx::ZERO,
+                smooth_k: Fx::ratio(28, 100),
+                kind: SdfPrimKind::Sphere,
+                op: SdfBoolOp::SmoothUnion,
+                mat_class: SdfMatClass::ReptileHide,
+                color: Color::Rgba(Rgba::rgb(176, 148, 92)),
+                roughness: 148,
+                emissive: Rgba::new(0, 0, 0, 0),
+                emissive_strength: Fx::ZERO,
+            },
+        ];
+        let groups = vec![SdfGroup3d {
+            bound_center: WorldPos3::from_units(Fx::ZERO, Fx::ratio(12, 10), Fx::ZERO),
+            bound_radius: Fx::from_int(2),
+            first_prim: 0,
+            prim_count: 2,
+            tint: Color::White,
+            role: 0,
+        }];
+        list.set_sdf_scene(SdfScene3d {
+            enabled: true,
+            debug_mode,
+            time_sec: Fx::ONE,
+            groups,
+            prims,
+            sculpt_edits: sculpts,
+            brush_preview: if with_brush {
+                Some(SdfBrushPreview3d {
+                    pos: WorldPos3::from_units(Fx::from_int(2), Fx::ZERO, Fx::from_int(1)),
+                    radius: Fx::ratio(12, 10),
+                    color: Color::Rgba(Rgba::rgb(255, 96, 72)),
+                    mode: 1,
+                })
+            } else {
+                None
+            },
+            focus_pos: WorldPos3::default(),
+            env_flags: 1,
+            shrine_states: [0; 4],
+            extra: Vec3Fx::ZERO,
+        });
+        cap.capture_3d(&list, &DrawList::default(), [192, 192])
+            .unwrap()
+    };
+
+    let base = render_sdf(&mut cap, Vec::new(), SdfDebugMode3d::Pbr, false);
+    let carved = render_sdf(
+        &mut cap,
+        vec![SdfSculptEdit3d {
+            a: WorldPos3::from_units(Fx::ZERO, Fx::ZERO, Fx::from_int(2)),
+            b: WorldPos3::from_units(Fx::ZERO, Fx::ZERO, Fx::from_int(2)),
+            radius: Fx::ratio(16, 10),
+            smooth_k: Fx::ratio(5, 10),
+            kind: SdfPrimKind::Sphere,
+            op: SdfBoolOp::SmoothSubtract,
+            mat_class: SdfMatClass::Stone,
+            color: Color::Rgba(Rgba::rgb(112, 58, 38)),
+            roughness: 215,
+            emissive: Rgba::new(0, 0, 0, 0),
+            emissive_strength: Fx::ZERO,
+        }],
+        SdfDebugMode3d::Pbr,
+        true,
+    );
+    let contours = render_sdf(&mut cap, Vec::new(), SdfDebugMode3d::IsoContours, false);
+
+    // 1. Center SDF sculpture & sky render with non-trivial colors
+    let sky_px = base.pixel(96, 12);
+    let center_px = base.pixel(96, 96);
+    assert!(
+        sky_px[2] > 60 && (center_px[0] > 30 || center_px[1] > 30),
+        "SDF raymarcher must render sunlit sky ({sky_px:?}) and lit SDF geometry ({center_px:?})"
+    );
+
+    // 2. Live CSG carve edit + brush visibly alters the rendered terrain pixels!
+    let mut diff_sum: u64 = 0;
+    for y in 96..180 {
+        for x in 48..144 {
+            let a = base.pixel(x, y);
+            let b = carved.pixel(x, y);
+            diff_sum += u64::from(a[0].abs_diff(b[0]))
+                + u64::from(a[1].abs_diff(b[1]))
+                + u64::from(a[2].abs_diff(b[2]));
+        }
+    }
+    assert!(
+        diff_sum > 25_000,
+        "live CSG carve + brush preview must visibly deform the SDF terrain (diff={diff_sum})"
+    );
+
+    // 3. IsoContours debug mode differs visibly from PBR mode
+    let mut dbg_diff: u64 = 0;
+    for y in 60..140 {
+        for x in 60..140 {
+            let a = base.pixel(x, y);
+            let b = contours.pixel(x, y);
+            dbg_diff += u64::from(a[0].abs_diff(b[0]))
+                + u64::from(a[1].abs_diff(b[1]))
+                + u64::from(a[2].abs_diff(b[2]));
+        }
+    }
+    assert!(
+        dbg_diff > 20_000,
+        "SDF IsoContours debug mode must differ strongly from PBR (diff={dbg_diff})"
     );
 }
