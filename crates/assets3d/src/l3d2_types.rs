@@ -43,12 +43,15 @@ impl L3d2Profile {
 pub enum ChunkCodec {
     Raw = 0,
     Deflate = 1,
+    /// Texture rows as differences from their neighbours, deflated. For `TEXD` only: see [`crate::l3d2_rows`].
+    DeflateRows = 2,
 }
 impl ChunkCodec {
     pub const fn from_u8(v: u8) -> Result<Self, Asset3dError> {
         match v {
             0 => Ok(Self::Raw),
             1 => Ok(Self::Deflate),
+            2 => Ok(Self::DeflateRows),
             _ => Err(Asset3dError::InvalidL3d("codec")),
         }
     }

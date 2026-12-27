@@ -17053,3 +17053,14 @@ First failing test: none, documentation and version only.
 Results: a new game with two `.glb` models was released with `cargo xtask release --unsigned` for iOS, Linux and Windows. Each program contains the models staged for its platform and not the portable ones. The 3D particles were measured on an iPhone 17 Pro and in Chrome; the numbers are in `docs/speed-test.md`.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [L3D2-17] Store texture rows as differences, `ChunkCodec::DeflateRows`
+Plan: `Portable` packs hold uncompressed texels, which plain DEFLATE shrinks poorly. A third codec, for `TEXD` only, stores each texel as its difference from the left, the upper or the Paeth neighbour, one choice for each stored level, and deflates that. `chunk_bytes` undoes it, so no reader changes. An engine without the codec refuses such a file with an error. No pack uses it yet.
+
+Hypothesis: none.
+
+First failing test: `crates/assets3d/tests/l3d2_texture_rows.rs` (fails on the parent: no `ChunkCodec::DeflateRows`).
+
+Results: the tests of `assets3d` pass on an Apple Silicon Mac, and clippy is clean.
+
+Gate flags: none.

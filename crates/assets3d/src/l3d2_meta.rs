@@ -144,8 +144,14 @@ impl<'a> L3dView<'a> {
             chunk_len(*b"INDX")?,
             chunk_len(*b"TEXD")?,
         );
-        let raw = self.chunk_bytes(*b"META")?;
-        let mut d = Dec(&raw);
+        let meta = Self::read_meta(&self.chunk_bytes(*b"META")?)?;
+        validate_meta(&meta, vl, il, tl)?;
+        Ok(meta)
+    }
+
+    /// Reads `META` without checking what it says against the other chunks.
+    pub(crate) fn read_meta(raw: &[u8]) -> Result<L3d2Meta, Asset3dError> {
+        let mut d = Dec(raw);
         let submeshes = d.vec(38, |d| {
             Ok(L3d2SubmeshMeta {
                 name: d.str()?,
@@ -195,12 +201,10 @@ impl<'a> L3dView<'a> {
             })
         })?;
         ensure(d.0.is_empty(), "trailing")?;
-        let meta = L3d2Meta {
+        Ok(L3d2Meta {
             submeshes,
             materials,
             textures,
-        };
-        validate_meta(&meta, vl, il, tl)?;
-        Ok(meta)
+        })
     }
 }

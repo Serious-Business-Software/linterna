@@ -1,5 +1,6 @@
 use crate::l3d::Enc;
 use crate::l3d_dec::Dec;
+use crate::l3d2_rows::{decode_texture_rows, encode_texture_rows, level_count};
 use crate::l3d2_types::*;
 use crate::wire::Asset3dError;
 use miniz_oxide::{deflate, inflate};
@@ -35,6 +36,14 @@ fn to_u32(v: usize) -> Result<u32, Asset3dError> {
     u32::try_from(v).map_err(|_| err("container overflow"))
 }
 
+/// Inflates `stored`, which must come to exactly `want` bytes.
+fn inflate_exact(stored: &[u8], want: usize) -> Result<Vec<u8>, Asset3dError> {
+    let out =
+        inflate::decompress_to_vec_with_limit(stored, want).map_err(|_| err("inflate failed"))?;
+    ensure(out.len() == want, "raw length mismatch")?;
+    Ok(out)
+}
+
 pub fn write_l3d2_container(
     h: &L3d2Header,
     chunks: &[L3d2ChunkSpec<'_>],
@@ -54,6 +63,13 @@ pub fn write_l3d2_container(
         let stored = match s.codec {
             ChunkCodec::Raw => Cow::Borrowed(s.raw),
             ChunkCodec::Deflate => Cow::Owned(deflate::compress_to_vec(s.raw, DEFLATE_LEVEL)),
+            ChunkCodec::DeflateRows => {
+                ensure(s.tag == *b"TEXD", "rows chunk")?;
+                let meta = chunks.iter().find(|c| c.tag == *b"META");
+                let meta = L3dView::read_meta(meta.ok_or_else(|| err("missing chunk"))?.raw)?;
+                let rows = encode_texture_rows(&meta.textures, s.raw)?;
+                Cow::Owned(deflate::compress_to_vec(&rows, DEFLATE_LEVEL))
+            }
         };
         let cursor = add(dir_end, body.len())?;
         let align = 1usize << s.align_log2;
@@ -180,13 +196,13 @@ impl<'a> L3dView<'a> {
         let stored = &self.bytes[start..start + e.stored_len as usize];
         match e.codec {
             ChunkCodec::Raw => Ok(Cow::Borrowed(stored)),
-            ChunkCodec::Deflate => {
-                let want = e.raw_len as usize;
-                ensure(want <= max_raw_chunk_bytes(tag), "raw chunk limit")?;
-                let out = inflate::decompress_to_vec_with_limit(stored, want)
-                    .map_err(|_| err("inflate failed"))?;
-                ensure(out.len() == want, "raw length mismatch")?;
-                Ok(Cow::Owned(out))
+            ChunkCodec::Deflate => Ok(Cow::Owned(inflate_exact(stored, e.raw_len as usize)?)),
+            ChunkCodec::DeflateRows => {
+                ensure(tag == *b"TEXD", "rows chunk")?;
+                let textures = Self::read_meta(&self.chunk_bytes(*b"META")?)?.textures;
+                let want = add(e.raw_len as usize, level_count(&textures))?;
+                let rows = inflate_exact(stored, want)?;
+                Ok(Cow::Owned(decode_texture_rows(&textures, rows)?))
             }
         }
     }
