@@ -1,4 +1,5 @@
 use crate::d3::camera::Camera3d;
+use crate::d3::particles::ParticleCloud3d;
 use crate::draw::{Color, Rgba, SpriteId};
 use crate::prelude::*;
 use core::hash::{Hash, Hasher};
@@ -213,6 +214,8 @@ pub enum DrawItem3d {
         alpha_mode: AlphaMode3d,
         cast_shadows: bool,
     },
+    /// Any number of particles, sorted among the see-through items as one. See [`Emitter3d`](crate::d3::Emitter3d).
+    Particles { cloud: ParticleCloud3d },
     TileExtrusion {
         spec: TileExtrusionSpec,
         cast_shadows: bool,

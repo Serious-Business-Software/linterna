@@ -1,11 +1,13 @@
 //! Particles in 3D, for games that keep their effects in the simulation: an [`Emitter3d`] is part of the game's
 //! state, replays exactly and saves with it.
 
+mod cloud;
 mod config;
 mod forces;
 mod saved;
 mod shape;
 
+pub use cloud::{ParticleBlend3d, ParticleCloud3d, ParticleDraw3d, ParticleLook3d};
 pub use config::Emitter3dConfig;
 pub use forces::{Floor3d, FloorHit3d};
 pub use shape::EmitShape3d;

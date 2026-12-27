@@ -722,7 +722,7 @@ fn random_unit(seed: u32, tick: u32, id: u32, stream: u32) -> Vec2Fx {
 /// CL contract rule 4: `L = max(lifetime - 1, 1)`, `p = min(age, L) * (n - 1)`, `i = min(p / L, n - 2)`,
 /// `t = p - i * L`, each sRGB byte and alpha `(stop[i] * (L - t) + stop[i + 1] * t) / L` rounding down, in `u64`.
 /// Where `t` is 0 the particle draws `stop[i]` itself, so a palette stop stays a palette colour.
-fn smooth_color(stops: &[Color], age: u32, lifetime: u32) -> Color {
+pub(crate) fn smooth_color(stops: &[Color], age: u32, lifetime: u32) -> Color {
     let n = stops.len() as u64;
     let l = u64::from(lifetime.saturating_sub(1).max(1));
     let p = u64::from(age).min(l) * (n - 1);

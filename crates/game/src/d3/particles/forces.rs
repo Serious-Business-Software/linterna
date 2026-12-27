@@ -20,6 +20,8 @@ pub struct Floor3d {
     pub bounce: String,
     /// For `bounce`, the share of the sideways speed it loses, from 0 through 1.
     pub friction: String,
+    /// The distance above the floor over which particles fade out, so that smoke has no hard edge on the ground.
+    pub soft: String,
 }
 
 /// What happens to a particle that goes below the floor.
@@ -30,6 +32,8 @@ pub enum FloorHit3d {
     Bounce,
     /// It is gone at once, such as rain.
     Die,
+    /// It goes on, for a floor that is only `soft`.
+    Pass,
 }
 
 impl Default for Floor3d {
@@ -39,6 +43,7 @@ impl Default for Floor3d {
             hit: FloorHit3d::Bounce,
             bounce: "0.4".to_string(),
             friction: "0.2".to_string(),
+            soft: "0".to_string(),
         }
     }
 }
@@ -68,7 +73,7 @@ impl Floor {
     fn meet(self, height: Fx, particle: &mut Particle3d) -> bool {
         let up = |p: WorldPos3| (i64::from(p.chunk[1]) << 26) + i64::from(p.local[1].0);
         let deep = i64::from(height.0) - up(particle.position);
-        if deep <= 0 {
+        if deep <= 0 || self.hit == FloorHit3d::Pass {
             return true;
         }
         let lift = Fx(deep.min(i64::from(i32::MAX)) as i32);

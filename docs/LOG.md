@@ -16756,3 +16756,14 @@ First failing test: `crates/game/tests/particles3d_save.rs` (does not compile on
 Results: the 3 new tests and the other particle tests passed on the Linux server, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-6] 3D particles: one draw item for a whole emitter
+Plan: `Emitter3d::draw` pushes one `DrawItem3d::Particles` with every particle's place, width, angle, colour and sprite frame. The config gains widths and colours over life, spin, and a look (soft dot, puff, streak or sprite, covering or glowing, lit or not). None of them reaches the simulation or its hash: what varies by particle comes from its serial. Nothing draws the item yet.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_draw.rs` (does not compile on the parent: no `draw` or look fields).
+
+Results: the 7 new tests and the other particle tests passed on the Linux server, clippy is clean for `game`, and the whole workspace type-checks with the new variant.
+
+Gate flags: none.

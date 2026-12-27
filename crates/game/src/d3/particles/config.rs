@@ -1,10 +1,11 @@
 //! What a game writes to describe an emitter, and the checked numbers it becomes.
 
+use super::cloud::{Drawn, ParticleBlend3d, ParticleLook3d, flame};
 use super::forces::{Floor, Floor3d};
 use super::shape::{EmitShape3d, Place};
-use crate::ConfigError;
 use crate::particles::{MAX_PARTICLES, invalid, nonnegative_range, parse_fx, parse_pair};
 use crate::prelude::*;
+use crate::{Color, ConfigError, SpriteId};
 use fixed::{Angle, Fx, Vec3Fx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -45,6 +46,30 @@ pub struct Emitter3dConfig {
     pub floor: Option<Floor3d>,
     /// How much of the emitter's own movement a new particle keeps, from 0 through 1.
     pub inherit_velocity: String,
+    /// Widths over a particle's life, evenly spaced and blended.
+    pub size: Vec<String>,
+    /// How much narrower particles can be, as a share of the width, so that they differ.
+    pub size_jitter: String,
+    /// Colours over a particle's life, evenly spaced and blended, alpha too.
+    pub colors: Vec<Color>,
+    /// The least and most a particle turns, in degrees a tick.
+    pub spin: [String; 2],
+    /// Starts each particle at its own angle.
+    pub random_angle: bool,
+    pub look: ParticleLook3d,
+    /// The length of a `streak`, in ticks of movement.
+    pub stretch: String,
+    pub blend: ParticleBlend3d,
+    /// Lights particles by the sun, the sky and the lights.
+    pub lit: bool,
+    /// Multiplies the brightness. Above `"1"`, bright particles glow.
+    pub glow: String,
+    /// Ticks each frame of a sprite lasts, or 0 to play them all once over the particle's life.
+    pub sprite_ticks: u32,
+    /// An atlas sprite set by the game, drawn in place of `look`.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub sprite: Option<SpriteId>,
     /// The most particles alive at once, up to [`MAX_PARTICLES`]. More are not spawned.
     pub cap: u32,
 }
@@ -67,6 +92,18 @@ impl Default for Emitter3dConfig {
             swirl: text("0"),
             floor: None,
             inherit_velocity: text("0"),
+            size: vec![text("0.25"), text("0")],
+            size_jitter: text("0"),
+            colors: flame(),
+            spin: [text("0"), text("0")],
+            random_angle: false,
+            look: ParticleLook3d::Soft,
+            stretch: text("2"),
+            blend: ParticleBlend3d::Alpha,
+            lit: false,
+            glow: text("1"),
+            sprite_ticks: 4,
+            sprite: None,
             cap: 512,
         }
     }
@@ -117,6 +154,7 @@ impl Emitter3dConfig {
             floor: floor.map(|(_, floor)| floor),
             inherit: share("inherit_velocity", &self.inherit_velocity)?,
             cap: self.cap,
+            drawn: Drawn::new(self)?,
         })
     }
 }
@@ -165,4 +203,5 @@ pub(super) struct Params3d {
     pub floor: Option<Floor>,
     pub inherit: Fx,
     pub cap: u32,
+    pub drawn: Drawn,
 }
