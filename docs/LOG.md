@@ -16789,3 +16789,14 @@ First failing test: `crates/render/tests/d3_particles.rs` (does not compile on t
 Results: the 7 new tests and every other `d3_` test (50 in all) passed on the Linux server with llvmpipe, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-9] 3D particles: puffs, light, fog and soft floors
+Plan: Four ragged puffs join the soft dot. Lit particles take the sun, lamps and the sky, brighter on the side the light comes from, worked out at the corners so that a phone does no more per pixel. Fog covers far particles and dims glowing ones. Particles fade out over a distance above a floor, and one right in front of the camera fades instead of filling the picture. They cast and receive no shadows. Edges against other solid things stay hard: that needs the depth of the scene as a texture, which splits the pass on phones and on WebGL2, so it is queued.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles_light.rs` (six of its tests fail on the parent, which draws no light, fog, puffs or floors; the turning test passes there).
+
+Results: the 7 new tests and every other `d3_` test (57 in all) passed on the Linux server with llvmpipe, and clippy is clean.
+
+Gate flags: none.

@@ -5,9 +5,10 @@ use super::pipelines::{DRAW_STRIDE, DrawUniform3d, Renderer3d};
 use crate::atlas::Page;
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
+use fixed::mix32;
 use game::d3::{DrawItem3d, DrawList3d, ParticleBlend3d};
 use render_core::frame3d::Frame3d;
-use render_core::particles3d::{ParticleInstance3d, SHAPE_SIZE};
+use render_core::particles3d::{PUFFS, ParticleInstance3d, SHAPE_SIZE};
 use wgpu::vertex_attr_array;
 
 pub const PARTICLES_3D_WGSL: &str = include_str!("particles.wgsl");
@@ -41,18 +42,37 @@ fn instance_buffer(gpu: &Gpu, count: usize) -> wgpu::Buffer {
     })
 }
 
-/// The built-in shapes, one to a page: white, with the shape in the alpha.
+/// The built-in shapes, one to a page: white, a little shaded for the puffs, with the shape in the alpha.
 fn shape_pages() -> Vec<Page> {
     let side = usize::from(SHAPE_SIZE);
-    let texel = |i: usize| {
-        let at = |v: usize| (v as f32 + 0.5) / side as f32 * 2.0 - 1.0;
-        let (x, y) = (at(i % side), at(i / side));
-        let edge = (1.0 - x * x - y * y).max(0.0);
-        [255, 255, 255, (edge * edge * 255.0).round() as u8]
+    let page = |n: u32| {
+        let blob = |i: u32| {
+            let pick = |salt: u32| (mix32(n * 977 + i * 31 + salt) >> 16) as f32 / 65_536.0;
+            let (turn, out) = (pick(1) * std::f32::consts::TAU, pick(2).sqrt() * 0.5);
+            [turn.cos() * out, turn.sin() * out, 0.24 + 0.2 * pick(3)]
+        };
+        let blobs: Vec<[f32; 3]> = (0..14).map(blob).collect();
+        let texel = |i: usize| {
+            let at = |v: usize| (v as f32 + 0.5) / side as f32 * 2.0 - 1.0;
+            let (x, y) = (at(i % side), at(i / side));
+            let edge = (1.0 - x * x - y * y).max(0.0);
+            if n == 0 {
+                return [255, 255, 255, (edge * edge * 255.0).round() as u8];
+            }
+            let near = |b: &[f32; 3]| {
+                let away = ((x - b[0]).powi(2) + (y - b[1]).powi(2)) / (b[2] * b[2]);
+                (1.0 - away).max(0.0).powi(2)
+            };
+            let thick = 1.0 - (-1.3 * blobs.iter().map(near).sum::<f32>()).exp();
+            let shade = (205.0 + 50.0 * thick) as u8;
+            let alpha = thick * edge.sqrt().min(1.0) * 255.0;
+            [shade, shade, shade, alpha.round() as u8]
+        };
+        let size = [u32::from(SHAPE_SIZE); 2];
+        let rgba = (0..side * side).flat_map(texel).collect();
+        Page { size, rgba }
     };
-    let size = [u32::from(SHAPE_SIZE); 2];
-    let rgba = (0..side * side).flat_map(texel).collect();
-    vec![Page { size, rgba }]
+    (0..=PUFFS).map(page).collect()
 }
 
 impl ParticlePipes {
@@ -171,14 +191,16 @@ impl Renderer3d {
             };
             let mut uniform = DrawUniform3d::zeroed();
             let flag = |on: bool| f32::from(u8::from(on));
+            let [height, soft] = batch.floor.unwrap_or([0.0, 1.0]);
             // In the order of `CloudUniform` in the shader.
             uniform.model[0] = [size[0] as f32, size[1] as f32, 0.0, 0.0];
             uniform.model[1] = [
                 gain * cloud.glow.0 as f32 / 65_536.0,
                 flag(cloud.blend == ParticleBlend3d::Add),
-                0.0,
+                flag(cloud.lit),
                 0.0,
             ];
+            uniform.model[2] = [height, soft, flag(batch.floor.is_some()), 0.0];
             let job = ParticleJob {
                 draw: draws.len() as u32,
                 first,
