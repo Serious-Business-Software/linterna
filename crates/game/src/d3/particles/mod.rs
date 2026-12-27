@@ -46,6 +46,13 @@ impl Particle3d {
     }
 }
 
+/// `v` at length 1 however short it is, or [`None`] for zero. `normalize_or_zero` measures in whole raw units, which is
+/// too coarse for the direction of something that has almost stopped.
+fn unit(v: Vec3Fx) -> Option<Vec3Fx> {
+    let [x, y, z] = v.normalize_q30()?.map(|part| Fx(part >> 14));
+    Some(Vec3Fx::new(x, y, z))
+}
+
 fn birth(serial: u64) -> Fx {
     Fx((mix32(serial as u32 ^ 0x5EED_B127) >> 16) as i32)
 }
@@ -180,8 +187,8 @@ impl Emitter3d {
 
     /// Turns the emitter, such as an exhaust with its rocket. A zero vector changes nothing.
     pub fn set_direction(&mut self, direction: Vec3Fx) {
-        if direction != Vec3Fx::ZERO {
-            self.direction = direction.normalize_or_zero();
+        if let Some(direction) = unit(direction) {
+            self.direction = direction;
         }
     }
 

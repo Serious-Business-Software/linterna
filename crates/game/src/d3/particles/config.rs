@@ -3,6 +3,7 @@
 use super::cloud::{Drawn, ParticleBlend3d, ParticleLook3d, flame};
 use super::forces::{Floor, Floor3d};
 use super::shape::{EmitShape3d, Place};
+use super::unit;
 use crate::particles::{MAX_PARTICLES, invalid, nonnegative_range, parse_fx, parse_pair};
 use crate::prelude::*;
 use crate::{Color, ConfigError, SpriteId};
@@ -122,10 +123,8 @@ impl Emitter3dConfig {
                 "must be two positive ticks with the minimum no larger than the maximum",
             ));
         }
-        let direction = parse_vec("direction", &self.direction)?;
-        if direction == Vec3Fx::ZERO {
-            return Err(invalid("direction", "must not be zero"));
-        }
+        let direction = unit(parse_vec("direction", &self.direction)?)
+            .ok_or_else(|| invalid("direction", "must not be zero"))?;
         if self.cap == 0 || self.cap > MAX_PARTICLES {
             return Err(invalid(
                 "cap",
@@ -143,7 +142,7 @@ impl Emitter3dConfig {
             place: self.shape.place()?,
             outward: self.outward,
             speed: nonnegative_range("speed", parse_pair("speed", &self.speed)?)?,
-            direction: direction.normalize_or_zero(),
+            direction,
             spread: not_negative("spread", &self.spread)?,
             gravity: parse_vec("gravity", &self.gravity)?,
             drag: share("drag", &self.drag)?,

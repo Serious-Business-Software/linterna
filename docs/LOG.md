@@ -16866,3 +16866,14 @@ First failing test: `crates/render/tests/d3_particles_flame.rs` and `crates/game
 Results: the 5 new tests and every other 3D particle test of `game` (42) and `render` (23) passed on the Linux server, clippy is clean, and new captures were looked at.
 
 Gate flags: none.
+
+### [PT-16] 3D particles: a direction that is always of length 1
+Plan: found in review. `set_direction` and the config's `direction` used `normalize_or_zero`, which measures length in whole raw units, so a vector a few raw units long, such as the velocity of something that has almost stopped, came out up to 1.7 long. Particles then flew too fast, and the save was refused when loaded because it checks for length 1. Both now use the finer `normalize_q30`.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_aim.rs` (fails on the parent: the length is off and the save does not load).
+
+Results: the tests of `game` pass on an Apple Silicon Mac, and clippy is clean.
+
+Gate flags: none.
