@@ -16879,6 +16879,17 @@ Results: the tests of `game` pass on an Apple Silicon Mac, and clippy is clean.
 
 Gate flags: none.
 
+### [F-221] Accept the zbus advisory RUSTSEC-2026-0724 until AccessKit moves to zbus 6
+Plan: RUSTSEC-2026-0724 makes `cargo deny check` fail for every change, `develop` included. A message with an unknown header field makes `zbus` before 6.9.0 stop reading, which cuts the program off from D-Bus. `zbus` 5.19 enters only through the Linux screen reader support (`accesskit_winit` 0.34.3, `accesskit_unix` 0.24.2). There is no upgrade: 0.24.2 is the newest `accesskit_unix` and requires `zbus` 5. `deny.toml` gets an exception for this one advisory, to be removed once `accesskit_unix` moves to `zbus` 6.9 or later. Until then, Linux builds with the screen reader feature keep the flaw: another program that can send the game D-Bus messages could stop its screen reader support until the game restarts. No code or dependency changes.
+
+Hypothesis: none.
+
+First failing test: none, `cargo deny check` is the check. It failed on the parent (`advisories FAILED`).
+
+Results: `cargo deny check` prints `advisories ok, bans ok, licenses ok, sources ok`.
+
+Gate flags: `--allow-protected-edits deny.toml`, `--no-test-reason "advisory exception in deny.toml, no code change"`.
+
 ### [L3D2-8] Repack `samples` models to `L3D2 Portable` and Phase 1 verification
 Plan: repack `crates/samples/packed/models/beacon_prop.l3d` and `crates/samples/packed/models/hero_actor.l3d` from `L3D1` to `L3D2 Portable` via `cargo run -p xtask -- assets samples`, verify `L3D2` magic headers and `xtask assets --check samples`, and run the Phase 1 3D verification suites.
 
@@ -16952,6 +16963,7 @@ Results:
 - First gate of the whole pull request, squashed onto `develop` (g-2518): `GATE: FAIL`. `size` failed at 7142 changed engine source lines, and `protected` because `tex_encode_etc2.rs` embedded a `.glb`; that test now reads the file when it runs. Every other active check passed.
 - Not run: real release builds with zig, xwin, Xcode or Gradle. The builder tests use stand-ins for those programs.
 - Second gate (g-2525), of the pull request merged with `develop` at `4e3c372e` and squashed onto it: `GATE: PASS (step tier)`. Its report is below. `develop` has moved since, so the merge with the newer `develop` is gated again.
+- Third gate (g-2553), after merging `develop` at `fd1772e9`: `GATE: FAIL`, only on `static`, because `cargo deny check` refused `zbus` 5.19.0 for the new advisory RUSTSEC-2026-0724. `develop` failed the same check. `[F-221]` accepts that advisory, and the pull request is gated again on top of it.
 
 Gate flags: `--allow-large-step "L3D2 format, squashed from PR 20"`.
 
