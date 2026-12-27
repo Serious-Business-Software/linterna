@@ -2,6 +2,11 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
+## Unreleased
+
+- Added: particles in 3D, `Emitter3d` and `Emitter3dConfig`: ready fire, smoke, sparks, magic, dust, rain, snow and explosions or your own, thousands drawn as one item, in the state so that they save and replay. Fewer are drawn at lower levels of 3D detail. The `particles_3d` preview shows them all. Not measured on a phone yet.
+- Changed: `DrawItem3d` has a new kind, `Particles`, so a `match` on it that lists every kind needs one more arm.
+
 ## 0.16.0 (preview)
 
 - Added: `cargo xtask release` builds for Linux (`.tar.gz`, `.deb`, AppImage, a Flatpak project) and Windows (`.zip`, an installer, icon, signing), from a Mac or Linux. The Windows program has not been run on Windows, and the packages, the installer and signing have not been tried with the real tools.

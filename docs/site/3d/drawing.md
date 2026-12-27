@@ -171,6 +171,10 @@ The mesh is kept between frames by the item's id and `revision`. Raise `revision
 
 `DrawItem3d::Billboard` stands a sprite from your atlas in the scene, for a 2.5D game. `mode` is `Spherical` (always faces the camera), `CylindricalY` (turns around its upright axis, right for characters and trees) or `Fixed(rotation)`. `size` is in world units. `AlphaMode3d::Mask { cutoff: 128 }` gives sprites correct depth and shadows with sharp edges. `crates/samples/src/tactics_25d.rs` is a whole game made this way.
 
+## Particles
+
+`Emitter3d` keeps an effect such as fire, smoke or rain in your state and draws all of it with one `DrawItem3d::Particles`. See [Particles in 3D](particles.md).
+
 ## Pointers and looking around
 
 `Game::pointer_3d` says what a mouse or finger means in 3D:
@@ -196,12 +200,12 @@ The game ticks at its own rate and the screen may be faster. The renderer blends
 
 A 3D frame is drawn at one of four levels of detail. The engine starts at `Full`, on every platform:
 
-| Level | Pixels along each side | Shadow map | Glow of `Agx` and `Aces` |
-|---|---|---|---|
-| `Full` | 100% | 2048 | yes |
-| `High` | 85% | 1024 | yes |
-| `Medium` | 70% | 1024 | no |
-| `Low` | 50% | 512 | no |
+| Level | Pixels along each side | Shadow map | Glow of `Agx` and `Aces` | Particles drawn |
+|---|---|---|---|---|
+| `Full` | 100% | 2048 | yes | 100% |
+| `High` | 85% | 1024 | yes | 100% |
+| `Medium` | 70% | 1024 | no | 60% |
+| `Low` | 50% | 512 | no | 35% |
 
 The 3D picture is enlarged to the screen, and the HUD and other 2D parts are always drawn at full size.
 

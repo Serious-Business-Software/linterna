@@ -43,7 +43,8 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - `Scene3d::draw` leaves out nodes with a `Billboard` payload.
 - A physics height field runs its rows toward `-z` and a drawn one toward `+z`, so one of them has to be reversed. See [Physics](../3d/physics.md#bodies-shapes-and-joints).
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
-- There is no 3D editor. A level is JSON or code. There is no 3D particle system: draw small shapes or billboards.
+- There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter: make it in `init`.
+- 3D particles have a hard edge where they meet anything but their own flat floor, and neither cast nor take shadows. See [Limits](../3d/particles.md#limits).
 - An agent's `capture` leaves out a game's own post shaders and prints a line that says so. `linterna::screenshot::Screenshots::for_game` draws them.
 - `spatial_check` sees boxes around things, not their exact shapes, and its reachability check uses one fixed character size.
 
@@ -65,7 +66,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 ## The agent interface
 
-- The `linterna` program knows only the games compiled into it: `pong` and `lantern`, and with `--previews` also `particles`, `physics-fixture`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. A new game made with `cargo xtask new` is not listed in `linterna mcp`, `linterna repl` or `linterna game-capture`. There are two ways to open it from an agent: add one `game::<MyGame>(config, description)` entry to the `GAMES` table of `crates/app/src/registry.rs` (and the crate as a dependency of `crates/app`), which means editing the engine, or, for a game in its own repository, build an `app::Catalog` of your games in a small `main` and call `app::tool::main(catalog)`. Tests, `Session` and `linterna::screenshot` need none of that.
+- The `linterna` program knows only the games compiled into it: `pong` and `lantern`, and with `--previews` also `particles`, `particles_3d`, `physics-fixture`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. A new game made with `cargo xtask new` is not listed in `linterna mcp`, `linterna repl` or `linterna game-capture`. There are two ways to open it from an agent: add one `game::<MyGame>(config, description)` entry to the `GAMES` table of `crates/app/src/registry.rs` (and the crate as a dependency of `crates/app`), which means editing the engine, or, for a game in its own repository, build an `app::Catalog` of your games in a small `main` and call `app::tool::main(catalog)`. Tests, `Session` and `linterna::screenshot` need none of that.
 - Of the games in the `linterna` program only the preview `tactics` declares widgets, so for the others the `ui` command returns an empty list and a `ui` action in `step` is dropped with the reason `no_tree`.
 - The agent cannot play in real time or see a window: it steps whole ticks with inputs it gives, and reads state, hashes and PNG captures. `capture` needs a GPU (a software one is enough) and fails with the `capture` error without one. `play` and `run` are for people and open a window.
 - `step` returns every event the game emitted during the step unless you pass `max_events`.

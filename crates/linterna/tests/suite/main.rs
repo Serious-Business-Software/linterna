@@ -28,6 +28,8 @@ mod launch_play_options;
 mod measure_queries;
 #[path = "../nav_ai_reexports.rs"]
 mod nav_ai_reexports;
+#[path = "../particles_3d_facade.rs"]
+mod particles_3d_facade;
 #[path = "../platform_facade.rs"]
 mod platform_facade;
 #[path = "../play_asset_dir.rs"]

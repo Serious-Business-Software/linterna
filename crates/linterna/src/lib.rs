@@ -364,8 +364,8 @@ pub mod prelude {
     pub use game::Screen;
     pub use game::SpriteId;
     pub use game::d3::{
-        Camera3d, DrawItem3d, DrawList3d, LookTracker, Material3d, Mesh3dId, ModelPack,
-        PointerMode3d, Pose3d, Primitive3d, Projection3d,
+        Camera3d, DrawItem3d, DrawList3d, Emitter3d, Emitter3dConfig, LookTracker, Material3d,
+        Mesh3dId, ModelPack, PointerMode3d, Pose3d, Primitive3d, Projection3d,
     };
     pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;

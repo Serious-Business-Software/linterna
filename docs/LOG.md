@@ -16844,3 +16844,14 @@ First failing test: `crates/app/tests/particles_3d_preview.rs` (fails on the par
 Results: the 3 new tests and the catalog and fixture tests of `app` (22 in all) passed on the Linux server, clippy is clean, and the captures were looked at.
 
 Gate flags: none.
+
+### [PT-14] 3D particles: docs, exports and what they cost
+Plan: A page on particles in 3D with compiled examples, and links, the guide, the known gaps and the changelog to match. `Emitter3d` and `Emitter3dConfig` are in the prelude. `render_core` has an example that times 10,000 particles. Queued: soft edges against any solid thing (the scene's depth would have to be read back as a texture, which splits the pass on tile based phones and copies the picture in WebGL2), an emitter node in level files, and a frame time on a real phone.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/particles_3d_facade.rs` (does not compile on the parent: the prelude has no `Emitter3d`).
+
+Results: on the Linux server the whole workspace passed (6,430 tests), as did each touched crate with all its features (`game` 730, `render_core` 27, `render` 538, `agent` 197, `app` 276, `linterna` 97), `cargo fmt --check`, clippy for the workspace and for the renderer with `d3`, `game` without its default features, and `cargo xtask docs check`. 10,000 particles on one core of the server (Intel i5-13500, release build, middle of 600 ticks): 0.15 ms a tick, or 0.31 ms with turbulence and swirl; 0.23 ms to make the draw item; and 0.14 ms to build the frame when added, or 0.27 ms when sorted for alpha.
+
+Gate flags: none.
