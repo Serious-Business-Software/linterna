@@ -5,11 +5,13 @@ pub mod detail;
 pub mod models;
 pub mod pipelines;
 pub mod skin;
+pub mod splat;
 pub mod terrain;
 pub use aov::*;
 pub use models::*;
 pub use pipelines::*;
 pub use skin::*;
+pub use splat::*;
 
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
@@ -295,6 +297,7 @@ impl Renderer3d {
                 }
             }
         }
+        let splat_jobs = splat::prepare_splats(self, gpu, f3d, &mut t_bounds);
         let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
         let shadow_on = lights_ubo.shadow_params[0] > 0.5;
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
@@ -429,6 +432,9 @@ impl Renderer3d {
                     }
                 }
                 self.draw_bbs(&mut pass, 2, &bb_sh);
+                if let Some(sp) = &self.splat_pipes {
+                    sp.draw_shadow(&mut pass, &splat_jobs);
+                }
             }
         }
         {
@@ -531,6 +537,9 @@ impl Renderer3d {
                         }
                     }
                 }
+            }
+            if let Some(sp) = &self.splat_pipes {
+                sp.draw_main(&mut pass, shadow_group, &splat_jobs);
             }
         }
         gpu.queue.submit([enc.finish()]);

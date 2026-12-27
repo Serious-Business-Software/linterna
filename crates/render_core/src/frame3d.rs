@@ -40,6 +40,22 @@ pub struct BillboardInstance3d {
     pub size: [f32; 2],
     pub cam_space_z: f32,
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplatInstance3d {
+    pub draw_id: u32,
+    pub item_index: u32,
+    pub cloud: SplatCloudId,
+    pub cam_rel_pos: [f32; 3],
+    pub rot: [f32; 4],
+    pub scale: [f32; 3],
+    pub palette_index: Option<u32>,
+    pub tint: Color,
+    pub scale_mul: f32,
+    pub softness_mul: f32,
+    pub mode: SplatRenderMode,
+    pub cast_shadows: bool,
+    pub cam_space_z: f32,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LightsUniform3d(pub Vec<(u32, [f32; 3])>);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,6 +70,7 @@ pub struct Frame3d {
     pub opaque_draws: Vec<Instance3d>,
     pub transparent_draws: Vec<Instance3d>,
     pub billboards: Vec<BillboardInstance3d>,
+    pub splats: Vec<SplatInstance3d>,
     pub terrains: Vec<(u32, u32, [f32; 3], bool)>,
     pub lights: LightsUniform3d,
     pub env: EnvUniform3d,
@@ -246,6 +263,40 @@ fn interp_skin(
     }
     (pal, morphs)
 }
+fn interp_splat_skin(
+    pl: &DrawList3d,
+    cl: &DrawList3d,
+    p_it: Option<&DrawItem3d>,
+    cloud: SplatCloudId,
+    cs: DrawSlice3d,
+    t: f32,
+) -> Option<Vec<BoneMat3x4>> {
+    let c_mats = cl.skin_slice(cs);
+    if c_mats.is_empty() {
+        return None;
+    }
+    let prev_slice = p_it.and_then(|it| match *it {
+        DrawItem3d::SplatCloud {
+            cloud: pcloud,
+            skin_pose: ps,
+            ..
+        } if pcloud == cloud && pl.skin_slice(ps).len() == c_mats.len() => Some(ps),
+        _ => None,
+    });
+    let pal = match prev_slice {
+        Some(ps) => pl
+            .skin_slice(ps)
+            .iter()
+            .zip(c_mats)
+            .map(|(&pa, &ca)| {
+                let (pr, cr) = (affine_rows(pa), affine_rows(ca));
+                [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| pr[r][c] + (cr[r][c] - pr[r][c]) * t))
+            })
+            .collect(),
+        None => c_mats.iter().copied().map(affine_rows).collect(),
+    };
+    Some(pal)
+}
 fn lpos(it: &DrawItem3d) -> Option<WorldPos3> {
     match *it {
         DrawItem3d::Light {
@@ -289,11 +340,13 @@ fn build_one(
         mut opaque_draws,
         mut transparent_draws,
         mut billboards,
+        mut splats,
         mut terrains,
         mut lights,
         mut skin_palettes,
         mut morph_batches,
     ) = (
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -343,6 +396,48 @@ fn build_one(
                 cast_shadows,
                 cam_space_z: cz(cam_rel_pos),
             });
+        } else if let DrawItem3d::SplatCloud {
+            pose,
+            scale: sc,
+            cloud,
+            skin_pose,
+            tint,
+            scale_mul,
+            softness_mul,
+            mode,
+            cast_shadows,
+        } = *item
+        {
+            let palette_index = interp_splat_skin(pl, cl, p_it, cloud, skin_pose, t).map(|pal| {
+                let idx = skin_palettes.len() as u32;
+                skin_palettes.push(pal);
+                idx
+            });
+            let (pp, pr, ps) =
+                p_it.map_or((pose.pos, quat_f(pose.rot), vec_f(sc)), |it| match *it {
+                    DrawItem3d::SplatCloud {
+                        pose: p, scale: s, ..
+                    } => (p.pos, quat_f(p.rot), vec_f(s)),
+                    _ => (pose.pos, quat_f(pose.rot), vec_f(sc)),
+                });
+            let cam_rel_pos = rel_lerp(pe, pp, ce, pose.pos, t);
+            let (rot, cs) = (slerp_f(pr, quat_f(pose.rot), t), vec_f(sc));
+            let scale = [0, 1, 2].map(|k| ps[k] + (cs[k] - ps[k]) * t);
+            splats.push(SplatInstance3d {
+                draw_id: *id,
+                item_index,
+                cloud,
+                cam_rel_pos,
+                rot,
+                scale,
+                palette_index,
+                tint,
+                scale_mul: fx_f(scale_mul).max(0.05),
+                softness_mul: fx_f(softness_mul).max(0.1),
+                mode,
+                cast_shadows,
+                cam_space_z: cz(cam_rel_pos),
+            });
         } else if let DrawItem3d::Billboard { pos, size, .. } = *item {
             let cs = [fx_f(size.x), fx_f(size.y)];
             let (pp, ps) = p_it.map_or((pos, cs), |it| match *it {
@@ -369,6 +464,7 @@ fn build_one(
     }
     transparent_draws.sort_by(|a, b| a.cam_space_z.total_cmp(&b.cam_space_z));
     billboards.sort_by(|a, b| a.cam_space_z.total_cmp(&b.cam_space_z));
+    splats.sort_by(|a, b| a.cam_space_z.total_cmp(&b.cam_space_z));
     Frame3d {
         viewport_px: vp,
         camera_view_proj,
@@ -376,6 +472,7 @@ fn build_one(
         opaque_draws,
         transparent_draws,
         billboards,
+        splats,
         terrains,
         lights: LightsUniform3d(lights),
         env: EnvUniform3d(cl.environment()),

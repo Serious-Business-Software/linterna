@@ -7,6 +7,40 @@ use fixed::{Affine3, Angle, Fx, QuatFx, Vec2Fx, Vec3Fx, WorldPos3};
 pub struct ModelPack {
     pub blobs: &'static [&'static [u8]],
 }
+/// Static pack of `.lsplat` (Relightable PBR 2D/3D Gaussian Splatting) binary blobs.
+#[derive(Debug)]
+pub struct SplatPack {
+    pub blobs: &'static [&'static [u8]],
+}
+#[derive(Clone, Copy)]
+pub struct SplatCloudId {
+    pub pack: &'static SplatPack,
+    pub index: u16,
+}
+impl PartialEq for SplatCloudId {
+    fn eq(&self, other: &Self) -> bool {
+        core::ptr::eq(self.pack, other.pack) && self.index == other.index
+    }
+}
+impl Eq for SplatCloudId {}
+impl Hash for SplatCloudId {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        core::ptr::hash(self.pack, state);
+        self.index.hash(state);
+    }
+}
+impl core::fmt::Debug for SplatCloudId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "SplatCloudId({})", self.index)
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SplatRenderMode {
+    #[default]
+    Pbr,
+    Unlit,
+    PointCenters,
+}
 #[derive(Clone, Copy)]
 pub struct Mesh3dId {
     pub pack: &'static ModelPack,
@@ -201,6 +235,17 @@ pub enum DrawItem3d {
         skin_pose: DrawSlice3d,
         morph_weights: DrawSlice3d,
         material_override: Option<Material3d>,
+        cast_shadows: bool,
+    },
+    SplatCloud {
+        pose: Pose3d,
+        scale: Vec3Fx,
+        cloud: SplatCloudId,
+        skin_pose: DrawSlice3d,
+        tint: Color,
+        scale_mul: Fx,
+        softness_mul: Fx,
+        mode: SplatRenderMode,
         cast_shadows: bool,
     },
     Billboard {
