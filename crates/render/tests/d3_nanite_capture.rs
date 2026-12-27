@@ -2,12 +2,12 @@
 
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::d3::{
-    Camera3d, ClusterCutQuery, ClusterMeshId, ClusterPack, ClusterRenderMode, DrawItem3d,
-    DrawList3d, DrawSlice3d, Environment3d, LNAN_FLAG_DOUBLE_SIDED, LNAN_HEADER_BYTES, LNAN_MAGIC,
-    LNAN_VERSION, Light3dKind, ManyLightMode3d, Material3d, NeuralRefine3d, Pose3d, Primitive3d,
-    Projection3d, SdfBoolOp, SdfBrushPreview3d, SdfDebugMode3d, SdfGroup3d, SdfMatClass, SdfPrim3d,
-    SdfPrimKind, SdfScene3d, SdfSculptEdit3d, Sky3d, evaluate_cluster_cut, extract_frustum_planes,
-    parse_lnan_hierarchy,
+    Camera3d, ClusterCutQuery, ClusterMeshId, ClusterPack, ClusterRenderMode, DebugLine3d,
+    DrawItem3d, DrawList3d, DrawSlice3d, Environment3d, LNAN_FLAG_DOUBLE_SIDED, LNAN_HEADER_BYTES,
+    LNAN_MAGIC, LNAN_VERSION, Light3dKind, ManyLightMode3d, Material3d, NeuralRefine3d, Pose3d,
+    Primitive3d, Projection3d, SdfBoolOp, SdfBrushPreview3d, SdfDebugMode3d, SdfGroup3d,
+    SdfMatClass, SdfPrim3d, SdfPrimKind, SdfScene3d, SdfSculptEdit3d, Sky3d, evaluate_cluster_cut,
+    extract_frustum_planes, parse_lnan_hierarchy,
 };
 use game::{Color, DrawList, Rgba};
 use render::capture::Capturer;
@@ -16,7 +16,7 @@ use render::d3::nanite::{NANITE_SHADOW_WGSL, NANITE_WGSL, NaniteVertex3d};
 use render::d3::neural::{NANITE_GBUF_WGSL, NEURAL_REFINE_WGSL, NEURAL_SKY_WGSL};
 use render::d3::restir::{RESTIR_NAIVE_WGSL, RESTIR_SPATIAL_WGSL, RESTIR_TEMPORAL_WGSL};
 use render::d3::sdf::SDF_MARCH_WGSL;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// Builds a synthetic 2-LOD `.lnan` v1 cluster DAG (4 LOD0 quad clusters + 1 LOD1 parent quad cluster)
 /// centered at (0, 1.5, 0) for unit-testing `.lnan` parsing, Karis DAG cuts, streaming, and GPU rendering.
@@ -744,6 +744,7 @@ fn sdf_raymarch_renders_smooth_csg_soft_shadows_sculpt_carve_and_contours() {
         true,
     );
     let contours = render_sdf(&mut cap, Vec::new(), SdfDebugMode3d::IsoContours, false);
+    let heatmap = render_sdf(&mut cap, Vec::new(), SdfDebugMode3d::StepHeatmap, false);
 
     // 1. Center SDF sculpture & sky render with non-trivial colors
     let sky_px = base.pixel(96, 12);
@@ -769,19 +770,293 @@ fn sdf_raymarch_renders_smooth_csg_soft_shadows_sculpt_carve_and_contours() {
         "live CSG carve + brush preview must visibly deform the SDF terrain (diff={diff_sum})"
     );
 
-    // 3. IsoContours debug mode differs visibly from PBR mode
+    // 3. IsoContours & StepHeatmap debug modes differ visibly from PBR mode
     let mut dbg_diff: u64 = 0;
+    let mut heat_diff: u64 = 0;
     for y in 60..140 {
         for x in 60..140 {
             let a = base.pixel(x, y);
             let b = contours.pixel(x, y);
+            let c = heatmap.pixel(x, y);
             dbg_diff += u64::from(a[0].abs_diff(b[0]))
                 + u64::from(a[1].abs_diff(b[1]))
                 + u64::from(a[2].abs_diff(b[2]));
+            heat_diff += u64::from(a[0].abs_diff(c[0]))
+                + u64::from(a[1].abs_diff(c[1]))
+                + u64::from(a[2].abs_diff(c[2]));
         }
     }
     assert!(
         dbg_diff > 20_000,
         "SDF IsoContours debug mode must differ strongly from PBR (diff={dbg_diff})"
+    );
+    assert!(
+        heat_diff > 20_000,
+        "SDF StepHeatmap debug mode must differ strongly from PBR (diff={heat_diff})"
+    );
+}
+
+fn build_colored_dynamic_lnan(rgba: [u8; 4]) -> Arc<[u8]> {
+    let make_vert = |p: [f32; 3]| NaniteVertex3d {
+        pos: p,
+        normal: [0.0, 0.0, 1.0],
+        rgba_u32: u32::from_le_bytes(rgba),
+        pbr_u32: u32::from_le_bytes([140, 12, 240, 16]),
+        em_u32: 0,
+        skin_u32: u32::from_le_bytes([0, 0, 255, 0]),
+        cluster_meta: 0,
+        micro_seed: 1337,
+    };
+    let verts = [
+        make_vert([-1.0, 0.5, 0.0]),
+        make_vert([1.0, 0.5, 0.0]),
+        make_vert([1.0, 2.5, 0.0]),
+        make_vert([-1.0, 2.5, 0.0]),
+    ];
+    let indices: [u32; 6] = [0, 1, 2, 0, 2, 3];
+    let mut buf: Vec<u8> = Vec::new();
+    buf.extend_from_slice(LNAN_MAGIC);
+    buf.extend_from_slice(&LNAN_VERSION.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&2.5f32.to_le_bytes());
+    buf.extend_from_slice(&LNAN_FLAG_DOUBLE_SIDED.to_le_bytes());
+    for f in [
+        0.0f32,
+        1.5,
+        0.0,
+        1.45,
+        0.0,
+        1.5,
+        0.0,
+        1.45,
+        0.0,
+        f32::INFINITY,
+    ] {
+        buf.extend_from_slice(&f.to_le_bytes());
+    }
+    for u in [0u32, 0, 0, 4, 0, 2] {
+        buf.extend_from_slice(&u.to_le_bytes());
+    }
+    let payload_offset = (buf.len() + 16) as u32;
+    for u in [payload_offset, 4u32, 6, 1] {
+        buf.extend_from_slice(&u.to_le_bytes());
+    }
+    buf.extend_from_slice(bytemuck::cast_slice(&verts));
+    buf.extend_from_slice(bytemuck::cast_slice(&indices));
+    Arc::from(buf.into_boxed_slice())
+}
+
+#[test]
+fn dynamic_cluster_mesh_renders_hotswaps_skins_and_evicts_cleanly() {
+    let Ok(mut cap) = Capturer::new() else {
+        return;
+    };
+
+    let render_dyn =
+        |cap: &mut Capturer, key: u64, blob: Arc<[u8]>, mode: ClusterRenderMode, shift_x: i32| {
+            let mut list = DrawList3d::default();
+            list.set_camera(Camera3d::look_at(
+                WorldPos3::from_units(Fx::ZERO, Fx::from_int(2), Fx::from_int(5)),
+                WorldPos3::from_units(Fx::ZERO, Fx::ratio(15, 10), Fx::ZERO),
+                Vec3Fx::Y,
+                Projection3d::Perspective {
+                    fov_y: Angle::from_degrees(48),
+                    near: Fx::ratio(1, 10),
+                    far: Fx::from_int(80),
+                },
+            ));
+            list.set_environment(Environment3d {
+                sky: Sky3d::Solid(Color::Rgba(Rgba::rgb(20, 22, 28))),
+                ambient_intensity: Fx::ratio(4, 10),
+                ..Environment3d::default()
+            });
+            list.push(
+                1,
+                DrawItem3d::Light {
+                    kind: Light3dKind::Directional {
+                        direction: Vec3Fx::new(Fx::ZERO, Fx::ratio(-4, 10), Fx::from_int(-1)),
+                    },
+                    color: Color::White,
+                    intensity: Fx::from_int(3),
+                    shadows: false,
+                },
+            );
+            let dyn_id = list.alloc_dynamic_cluster(key, blob);
+            let skin_pose = if shift_x != 0 {
+                let mut m = Affine3::IDENTITY;
+                m.translation = Vec3Fx::new(Fx::from_int(shift_x), Fx::ZERO, Fx::ZERO);
+                list.alloc_skin_pose(&[m])
+            } else {
+                DrawSlice3d::default()
+            };
+            list.push(
+                2,
+                DrawItem3d::DynamicClusterMesh {
+                    pose: Pose3d {
+                        pos: WorldPos3::default(),
+                        rot: QuatFx::IDENTITY,
+                    },
+                    scale: Vec3Fx::ONE,
+                    mesh: dyn_id,
+                    skin_pose,
+                    tint: Color::White,
+                    pixel_error_target: Fx::ONE,
+                    mode,
+                    cast_shadows: true,
+                },
+            );
+            cap.capture_3d(&list, &DrawList::default(), [160, 160])
+                .unwrap()
+        };
+
+    let red_blob = build_colored_dynamic_lnan([235, 48, 38, 255]);
+    let cyan_blob = build_colored_dynamic_lnan([32, 224, 240, 255]);
+
+    let img_red = render_dyn(
+        &mut cap,
+        1001,
+        Arc::clone(&red_blob),
+        ClusterRenderMode::Pbr,
+        0,
+    );
+    let img_cyan = render_dyn(
+        &mut cap,
+        1002,
+        Arc::clone(&cyan_blob),
+        ClusterRenderMode::Pbr,
+        0,
+    );
+    let img_shifted = render_dyn(
+        &mut cap,
+        1002,
+        Arc::clone(&cyan_blob),
+        ClusterRenderMode::Pbr,
+        3,
+    );
+    let img_lod = render_dyn(
+        &mut cap,
+        1002,
+        Arc::clone(&cyan_blob),
+        ClusterRenderMode::LodHeatmap,
+        0,
+    );
+
+    let px_red = img_red.pixel(80, 80);
+    let px_cyan = img_cyan.pixel(80, 80);
+    let px_shift = img_shifted.pixel(80, 80);
+    let px_lod = img_lod.pixel(80, 80);
+
+    assert!(
+        px_red[0] > px_red[2] + 60,
+        "red DynamicClusterMesh must render crimson at center, got {px_red:?}"
+    );
+    assert!(
+        px_cyan[2] > px_cyan[0] + 60,
+        "hot-swapped cyan DynamicClusterMesh must immediately replace color, got {px_cyan:?}"
+    );
+    assert!(
+        px_shift[2] < px_cyan[2].saturating_sub(40),
+        "GPU skinning shift must move DynamicClusterMesh off center (center={px_cyan:?}, shifted={px_shift:?})"
+    );
+    assert!(
+        px_lod[1] > px_lod[0] + 40,
+        "LOD0 LodHeatmap must render emerald green, got {px_lod:?}"
+    );
+
+    // Exercise dynamic cache eviction (>16 distinct keys) with zero leaks or panics!
+    for k in 2000u64..2019 {
+        let img = render_dyn(
+            &mut cap,
+            k,
+            Arc::clone(&cyan_blob),
+            ClusterRenderMode::Pbr,
+            0,
+        );
+        assert!(img.pixel(80, 80)[2] > 60);
+    }
+}
+
+#[test]
+fn debug_lines_respect_depth_occlusion_and_xray_overlay() {
+    let Ok(mut cap) = Capturer::new() else {
+        return;
+    };
+
+    let render_with_line = |cap: &mut Capturer, line_z: i32, xray: bool| {
+        let mut list = DrawList3d::default();
+        list.set_camera(Camera3d::look_at(
+            WorldPos3::from_units(Fx::ZERO, Fx::from_int(2), Fx::from_int(5)),
+            WorldPos3::from_units(Fx::ZERO, Fx::ratio(15, 10), Fx::ZERO),
+            Vec3Fx::Y,
+            Projection3d::Perspective {
+                fov_y: Angle::from_degrees(48),
+                near: Fx::ratio(1, 10),
+                far: Fx::from_int(80),
+            },
+        ));
+        list.set_environment(Environment3d {
+            sky: Sky3d::Solid(Color::Rgba(Rgba::rgb(16, 18, 22))),
+            ambient_intensity: Fx::ratio(3, 10),
+            ..Environment3d::default()
+        });
+        let wall_blob = build_colored_dynamic_lnan([38, 38, 42, 255]);
+        let dyn_id = list.alloc_dynamic_cluster(9001, wall_blob);
+        list.push(
+            1,
+            DrawItem3d::DynamicClusterMesh {
+                pose: Pose3d {
+                    pos: WorldPos3::default(),
+                    rot: QuatFx::IDENTITY,
+                },
+                scale: Vec3Fx::ONE,
+                mesh: dyn_id,
+                skin_pose: DrawSlice3d::default(),
+                tint: Color::White,
+                pixel_error_target: Fx::ONE,
+                mode: ClusterRenderMode::Pbr,
+                cast_shadows: false,
+            },
+        );
+        list.push_debug_line(DebugLine3d {
+            a: WorldPos3::from_units(Fx::from_int(-1), Fx::ratio(15, 10), Fx::from_int(line_z)),
+            b: WorldPos3::from_units(Fx::from_int(1), Fx::ratio(15, 10), Fx::from_int(line_z)),
+            color: Rgba::rgb(0, 255, 255),
+            xray,
+        });
+        cap.capture_3d(&list, &DrawList::default(), [160, 160])
+            .unwrap()
+    };
+
+    let count_cyan = |img: &render::readback::RgbaImage| -> usize {
+        let mut n = 0;
+        for y in 65..95 {
+            for x in 45..115 {
+                let p = img.pixel(x, y);
+                if p[1] > 160 && p[2] > 160 && p[0] < 90 {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+
+    let front_hits = count_cyan(&render_with_line(&mut cap, 1, false));
+    let behind_hits = count_cyan(&render_with_line(&mut cap, -1, false));
+    let xray_hits = count_cyan(&render_with_line(&mut cap, -1, true));
+
+    assert!(
+        front_hits >= 20,
+        "depth-tested debug line in front of mesh must be visible (hits={front_hits})"
+    );
+    assert_eq!(
+        behind_hits, 0,
+        "depth-tested debug line behind opaque mesh must be occluded (hits={behind_hits})"
+    );
+    assert!(
+        xray_hits >= 20,
+        "X-ray debug line behind opaque mesh must draw through geometry (hits={xray_hits})"
     );
 }

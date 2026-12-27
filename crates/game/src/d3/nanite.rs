@@ -440,3 +440,119 @@ pub fn evaluate_cluster_cut(
 
     stats
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::d3::{
+        DebugLine3d, DrawList3d, SdfScene3d, last_gpu_frame_time_us, last_gpu_light_count,
+        record_gpu_frame_time_us, record_gpu_light_count, reset_gpu_frame_time_ema,
+    };
+    use crate::draw::Rgba;
+    use fixed::WorldPos3;
+
+    #[test]
+    fn parse_lnan_rejects_corrupt_truncated_or_bad_version_blobs() {
+        assert!(parse_lnan_hierarchy(&[]).is_none());
+        assert!(parse_lnan_hierarchy(&[0u8; 16]).is_none());
+
+        // Bad magic
+        let mut bad_magic = vec![0u8; LNAN_HEADER_BYTES];
+        bad_magic[0..4].copy_from_slice(b"NOPE");
+        assert!(parse_lnan_hierarchy(&bad_magic).is_none());
+
+        // Unsupported version
+        let mut bad_ver = vec![0u8; LNAN_HEADER_BYTES];
+        bad_ver[0..4].copy_from_slice(LNAN_MAGIC);
+        bad_ver[4..8].copy_from_slice(&99u32.to_le_bytes());
+        assert!(parse_lnan_hierarchy(&bad_ver).is_none());
+
+        // Truncated cluster table
+        let mut trunc = vec![0u8; LNAN_HEADER_BYTES];
+        trunc[0..4].copy_from_slice(LNAN_MAGIC);
+        trunc[4..8].copy_from_slice(&LNAN_VERSION.to_le_bytes());
+        trunc[8..12].copy_from_slice(&2u32.to_le_bytes()); // claims 2 clusters
+        trunc[12..16].copy_from_slice(&1u32.to_le_bytes()); // 1 page
+        assert!(parse_lnan_hierarchy(&trunc).is_none());
+    }
+
+    #[test]
+    fn draw_list_dynamic_clusters_debug_lines_sdf_and_gpu_telemetry() {
+        let mut dl = DrawList3d::new();
+        assert!(dl.is_empty());
+
+        let bytes: Arc<[u8]> = Arc::from(vec![1u8, 2, 3, 4].into_boxed_slice());
+        let id = dl.alloc_dynamic_cluster(42, Arc::clone(&bytes));
+        assert!(!dl.is_empty());
+        let blob = dl.dynamic_cluster(id).expect("dynamic cluster lookup");
+        assert_eq!(blob.key, 42);
+        assert_eq!(blob.bytes.as_ref(), &[1, 2, 3, 4]);
+        assert!(
+            dl.dynamic_cluster(DynamicClusterId {
+                index: id.index,
+                key: 999
+            })
+            .is_none()
+        );
+
+        dl.push_debug_line(DebugLine3d {
+            a: WorldPos3::default(),
+            b: WorldPos3::default(),
+            color: Rgba::rgb(0, 255, 255),
+            xray: true,
+        });
+        assert_eq!(dl.debug_lines().len(), 1);
+
+        dl.set_sdf_scene(SdfScene3d {
+            enabled: true,
+            ..SdfScene3d::default()
+        });
+        assert!(dl.sdf_scene().is_some_and(|s| s.enabled));
+
+        dl.clear();
+        assert!(dl.is_empty());
+
+        // Verify GPU frame-time EMA and light counter telemetry
+        reset_gpu_frame_time_ema();
+        assert_eq!(last_gpu_frame_time_us(), 0);
+        record_gpu_frame_time_us(10_000);
+        assert_eq!(last_gpu_frame_time_us(), 10_000);
+        record_gpu_frame_time_us(20_000);
+        assert_eq!(last_gpu_frame_time_us(), 13_500);
+        record_gpu_light_count(72);
+        assert_eq!(last_gpu_light_count(), 72);
+    }
+
+    #[test]
+    fn cluster_cut_stats_accumulates_all_counters() {
+        let mut a = ClusterCutStats {
+            total_clusters_tested: 10,
+            active_clusters: 4,
+            frustum_culled_clusters: 3,
+            lod_culled_clusters: 3,
+            active_triangles: 400,
+            source_lod0_triangles: 1200,
+            active_pages: 1,
+            lod_clusters: [2, 1, 1, 0],
+        };
+        let b = ClusterCutStats {
+            total_clusters_tested: 5,
+            active_clusters: 2,
+            frustum_culled_clusters: 1,
+            lod_culled_clusters: 2,
+            active_triangles: 150,
+            source_lod0_triangles: 600,
+            active_pages: 1,
+            lod_clusters: [0, 1, 0, 1],
+        };
+        a.accumulate(&b);
+        assert_eq!(a.total_clusters_tested, 15);
+        assert_eq!(a.active_clusters, 6);
+        assert_eq!(a.frustum_culled_clusters, 4);
+        assert_eq!(a.lod_culled_clusters, 5);
+        assert_eq!(a.active_triangles, 550);
+        assert_eq!(a.source_lod0_triangles, 1800);
+        assert_eq!(a.active_pages, 2);
+        assert_eq!(a.lod_clusters, [2, 2, 1, 1]);
+    }
+}
