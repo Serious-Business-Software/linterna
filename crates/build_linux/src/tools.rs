@@ -3,6 +3,7 @@
 use crate::sysroot;
 use anyhow::{Context, Result, bail, ensure};
 use builders::{GameInfo, Need, tools as btools};
+use devtools::model_stage::{process_env, stage_command};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -63,6 +64,7 @@ impl Tools {
         target: &str,
         glibc: &str,
         zig: bool,
+        model_stage: Option<&Path>,
     ) -> Result<PathBuf> {
         let mut cmd = Command::new(&self.cargo);
         cmd.current_dir(&game.root);
@@ -86,10 +88,13 @@ impl Tools {
             ("build", target.to_string())
         };
         let pkg = &game.package;
-        let out = cmd
-            .args([sub, "--locked", "--release", "-p", pkg, "--bin", pkg])
+        cmd.args([sub, "--locked", "--release", "-p", pkg, "--bin", pkg])
             .args(["--target", &target_arg])
-            .arg("--message-format=json-render-diagnostics")
+            .arg("--message-format=json-render-diagnostics");
+        if let Some(stage) = model_stage {
+            stage_command(&mut cmd, stage, &process_env);
+        }
+        let out = cmd
             .output()
             .with_context(|| format!("running {} for {target}", self.cargo.display()))?;
         let (st, err) = (out.status, String::from_utf8_lossy(&out.stderr));

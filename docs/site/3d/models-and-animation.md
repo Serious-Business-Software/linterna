@@ -66,14 +66,14 @@ Pass `models::BEACON` as the mesh. `material_override` draws the whole model in 
 Turn on the `skel3d` feature. A `SkeletonData3d` is the rig, read from the packed model once. A `Skeleton3d` is what one character is doing, and belongs in your state: it saves, hashes and replays.
 
 ```rust
-use linterna::assets3d::model::ModelAsset3d;
+use linterna::assets3d::L3dSimBundle;
 use linterna::prelude::*;
 use linterna::skel3d::{FiredEvent3d, Skeleton3d, SkeletonData3d};
 
 fn rig(blob: &[u8]) -> Result<SkeletonData3d, ConfigError> {
     let wrong = |problem: String| ConfigError::Invalid { field: "models".into(), problem };
-    let model = ModelAsset3d::decode_l3d(blob).map_err(|e| wrong(e.to_string()))?;
-    SkeletonData3d::from_model(&model).map_err(|e| wrong(e.to_string()))
+    let model = L3dSimBundle::decode(blob).map_err(|e| wrong(e.to_string()))?;
+    SkeletonData3d::from_sim(&model).map_err(|e| wrong(e.to_string()))
 }
 
 fn start(rig: &SkeletonData3d) -> Skeleton3d {
@@ -99,7 +99,7 @@ fn draw(hero: &Skeleton3d, rig: &SkeletonData3d, mesh: Mesh3dId, root: Pose3d, o
 }
 ```
 
-The packed bytes are `models::MODELS.blobs[usize::from(models::HERO.index)]`. Decode in `init`, not in `tick`. Call `crossfade` only when the clip changes, since each call starts the clip from its beginning. Hash the character with `hero.hash_into(h)`.
+The packed bytes are `models::MODELS.blobs[usize::from(models::HERO.index)]`. Decode in `init`, not in `tick`. `L3dSimBundle` holds only what a tick needs: the rig, clips, colliders and sockets. To read triangles or textures yourself, `ModelAsset3d::decode_l3d` returns the whole model at full detail. Its normals, morph targets and compressed textures are close to the source, not exact, so read them for tools and drawing and take gameplay data from the bundle. Call `crossfade` only when the clip changes, since each call starts the clip from its beginning. Hash the character with `hero.hash_into(h)`.
 
 - **Layers.** Each track is a layer. Play an upper-body clip on track 1 and give it a bone mask with `anim.set_track_mask`. `anim.set_layer_blend(track, LayerBlend3d::Additive, weight)` adds a clip on top, for breathing or recoil.
 - **Morphs.** `hero.set_morph(index, weight)` holds a morph target, such as a smile, over what the clip does.

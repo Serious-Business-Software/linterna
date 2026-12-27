@@ -100,6 +100,16 @@ impl Capturer {
         })
     }
 
+    /// Builds a headless capturer over an already opened `gpu` (e.g. for feature-restricted tests).
+    pub fn with_gpu(gpu: Gpu) -> Capturer {
+        let composer = Composer::new(&gpu, OFFSCREEN_FORMAT, &[], Some(Quality::Full));
+        Capturer {
+            gpu,
+            composer,
+            screen: game::ScreenSetup::default(),
+        }
+    }
+
     /// Renders `draw` through the camera for `view` offscreen at `size`, on the default background.
     pub fn capture(
         &mut self,

@@ -14,6 +14,8 @@ use crate::archive::{ZipEntry, write_zip};
 use crate::resources::{ResourceSpec, write_res};
 use anyhow::{Context, Result, bail, ensure};
 use builders::{Artifact, Builder, GameInfo, Need, Release, Signing};
+use devtools::model_stage::{ModelStage, process_env};
+use devtools::models3d_pack::L3d2Profile;
 use signer::Signer;
 use signing::SigningConfig;
 use std::collections::BTreeSet;
@@ -226,6 +228,16 @@ impl Builder for Windows {
             icon_path: cfg.icon.as_deref(),
         };
         let mut artifacts = Vec::with_capacity(cfg.targets.len());
+        let triples: Vec<&str> = cfg.targets.iter().map(|&(triple, _)| triple).collect();
+        let model_stage = ModelStage {
+            root: &game.root,
+            package: &game.package,
+            dir: &game.dir,
+            profile: L3d2Profile::DesktopBc,
+            targets: &triples,
+            env: &process_env,
+        }
+        .write()?;
         for &(target, arch) in &cfg.targets {
             let rel = PathBuf::from(format!(
                 "target/linterna-windows-res/{}-{target}.res",
@@ -238,9 +250,13 @@ impl Builder for Windows {
             } else {
                 &abs
             };
-            let mut exe =
-                self.tools
-                    .build_exe(game, target, (cfg.console, cfg.static_crt), Some(link))?;
+            let mut exe = self.tools.build_exe(
+                game,
+                target,
+                (cfg.console, cfg.static_crt),
+                Some(link),
+                model_stage.as_deref(),
+            )?;
             let stem = format!("{name}-{ver}-{bld}-windows-{arch}");
             // Made after the build, so that a password is not in a file for longer than it takes to sign.
             let signer = sign.as_ref().map(|s| Signer::new(self, s)).transpose()?;

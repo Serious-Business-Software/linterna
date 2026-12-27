@@ -18,6 +18,7 @@ workspace = true
 bytemuck = { version = "1", features = ["derive"] }
 fixed = { path = "../fixed" }
 game = { path = "../game" }
+miniz_oxide = "0.8"
 png = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

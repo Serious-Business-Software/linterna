@@ -1,5 +1,8 @@
 use crate::timeline::{BoneTrs3d, ClipData3d, Event3dId};
-use assets3d::{MAX_MORPH_TARGETS, ModelAsset3d, RawClipAsset3d, Socket3d};
+use assets3d::{
+    L3dSimBundle, MAX_MORPH_TARGETS, ModelAsset3d, ModelSimData, RawClipAsset3d, SkinBindAsset3d,
+    Socket3d,
+};
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
 use game::StateHasher;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -82,45 +85,55 @@ impl SkeletonData3d {
                 limit: MAX_BONES_3D,
             });
         }
-        let (mut children, mut in_deg, mut ready) =
-            (vec![Vec::new(); count], vec![0u8; count], BTreeSet::new());
-        for (i, b) in bones.iter().enumerate() {
-            match b.parent {
-                Some(Bone3dId(p)) => {
-                    let pi = usize::from(p);
-                    if pi >= count || pi == i {
-                        return Err(Skel3dError::InvalidBoneTree);
+        let pre_sorted = bones
+            .iter()
+            .enumerate()
+            .all(|(i, b)| b.parent.is_none_or(|p| usize::from(p.0) < i));
+        let (sorted, remap) = if pre_sorted {
+            let remap = (0..count).map(|i| Bone3dId(i as u16)).collect();
+            (bones, remap)
+        } else {
+            let (mut children, mut in_deg, mut ready) =
+                (vec![Vec::new(); count], vec![0u8; count], BTreeSet::new());
+            for (i, b) in bones.iter().enumerate() {
+                match b.parent {
+                    Some(Bone3dId(p)) => {
+                        let pi = usize::from(p);
+                        if pi >= count || pi == i {
+                            return Err(Skel3dError::InvalidBoneTree);
+                        }
+                        children[pi].push(i);
+                        in_deg[i] = 1;
                     }
-                    children[pi].push(i);
-                    in_deg[i] = 1;
-                }
-                None => {
-                    ready.insert(i);
+                    None => {
+                        ready.insert(i);
+                    }
                 }
             }
-        }
-        let (mut order, mut remap) = (Vec::with_capacity(count), vec![Bone3dId(0); count]);
-        while let Some(u) = ready.pop_first() {
-            remap[u] = Bone3dId(order.len() as u16);
-            order.push(u);
-            for &c in &children[u] {
-                in_deg[c] -= 1;
-                if in_deg[c] == 0 {
-                    ready.insert(c);
+            let (mut order, mut remap) = (Vec::with_capacity(count), vec![Bone3dId(0); count]);
+            while let Some(u) = ready.pop_first() {
+                remap[u] = Bone3dId(order.len() as u16);
+                order.push(u);
+                for &c in &children[u] {
+                    in_deg[c] -= 1;
+                    if in_deg[c] == 0 {
+                        ready.insert(c);
+                    }
                 }
             }
-        }
-        if order.len() != count {
-            return Err(Skel3dError::InvalidBoneTree);
-        }
-        let sorted = order
-            .into_iter()
-            .map(|orig| {
-                let mut b = bones[orig].clone();
-                b.parent = b.parent.map(|Bone3dId(p)| remap[usize::from(p)]);
-                b
-            })
-            .collect();
+            if order.len() != count {
+                return Err(Skel3dError::InvalidBoneTree);
+            }
+            let sorted = order
+                .into_iter()
+                .map(|orig| {
+                    let mut b = bones[orig].clone();
+                    b.parent = b.parent.map(|Bone3dId(p)| remap[usize::from(p)]);
+                    b
+                })
+                .collect();
+            (sorted, remap)
+        };
         Ok(Self {
             name: String::new(),
             bones: sorted,
@@ -151,7 +164,45 @@ impl SkeletonData3d {
     }
 
     pub fn from_model(model: &ModelAsset3d) -> Result<Self, Skel3dError> {
-        let skin = model.skins.first().ok_or(Skel3dError::NoSkin)?;
+        let (mut morph_count, mut defaults) = (0usize, Vec::new());
+        for sm in &model.submeshes {
+            if sm.morph_targets.len() > MAX_MORPH_TARGETS {
+                return Err(Skel3dError::InvalidMorphCount {
+                    count: sm.morph_targets.len(),
+                });
+            }
+            if sm.morph_targets.len() > morph_count {
+                morph_count = sm.morph_targets.len();
+                defaults = sm.default_morph_weights.clone();
+            }
+        }
+        Self::from_parts(
+            &model.sim,
+            &model.skins,
+            &model.clips,
+            morph_count,
+            defaults,
+        )
+    }
+
+    pub fn from_sim(bundle: &L3dSimBundle) -> Result<Self, Skel3dError> {
+        Self::from_parts(
+            &bundle.sim,
+            &bundle.skins,
+            &bundle.clips,
+            usize::from(bundle.morph_count),
+            bundle.default_morph_weights.clone(),
+        )
+    }
+
+    fn from_parts(
+        sim: &ModelSimData,
+        skins: &[SkinBindAsset3d],
+        clips: &[RawClipAsset3d],
+        morph_count: usize,
+        mut default_morph_weights: Vec<Fx>,
+    ) -> Result<Self, Skel3dError> {
+        let skin = skins.first().ok_or(Skel3dError::NoSkin)?;
         let bones = skin
             .joints
             .iter()
@@ -166,23 +217,13 @@ impl SkeletonData3d {
             .collect();
         let mut skel = Self::new(bones)?.with_root_transform(skin.root_transform);
         skel.name = skin.name.clone();
-        let (mut morph_count, mut defaults) = (0usize, Vec::new());
-        for sm in &model.submeshes {
-            if sm.morph_targets.len() > MAX_MORPH_TARGETS {
-                return Err(Skel3dError::InvalidMorphCount {
-                    count: sm.morph_targets.len(),
-                });
-            }
-            if sm.morph_targets.len() > morph_count {
-                morph_count = sm.morph_targets.len();
-                defaults = sm.default_morph_weights.clone();
-            }
+        if morph_count > MAX_MORPH_TARGETS {
+            return Err(Skel3dError::InvalidMorphCount { count: morph_count });
         }
-        defaults.resize(morph_count, Fx::ZERO);
+        default_morph_weights.resize(morph_count, Fx::ZERO);
         skel.morph_count = morph_count as u16;
-        skel.default_morph_weights = defaults;
-        let sockets = model
-            .sim
+        skel.default_morph_weights = default_morph_weights;
+        let sockets = sim
             .sockets
             .iter()
             .cloned()
@@ -191,7 +232,7 @@ impl SkeletonData3d {
                 s
             })
             .collect();
-        skel.with_sockets(sockets).with_clips(model.clips.clone())
+        skel.with_sockets(sockets).with_clips(clips.to_vec())
     }
 
     pub fn with_clips(mut self, raw: Vec<RawClipAsset3d>) -> Result<Self, Skel3dError> {

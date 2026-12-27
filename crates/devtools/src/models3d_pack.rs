@@ -1,22 +1,78 @@
 use crate::assets::{is_generated, valid_name};
 use crate::models3d::prepare_model_for_pack;
+use crate::models3d_cook::{ModelPackOptions, cook_model_to_l3d2};
 use crate::skel_assets::MAX_SOURCE;
 use anyhow::{Context, Result, bail, ensure};
 use assets3d::animation::RawEvent3d;
+pub use assets3d::l3d2_types::L3d2Profile;
 use assets3d::model::ModelAsset3d;
+use clap::ValueEnum;
 use fixed::decimal_scaled;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// Environment variable pointing staged release builds at profile-cooked `.l3d` files, in a folder for each crate.
+pub const MODEL_STAGE_ENV: &str = "LINTERNA_MODEL_STAGE";
+/// `rustc` flags enabling staged `include_bytes!` entries in generated `src/models.rs`.
+pub const MODEL_STAGE_RUSTFLAGS: &str =
+    "--cfg linterna_model_stage --check-cfg=cfg(linterna_model_stage)";
+
+/// CLI-facing selector for the `L3D2` cook profile.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum ModelProfile {
+    #[default]
+    Portable,
+    DesktopBc,
+    MobileEtc2,
+}
+
+impl ModelProfile {
+    pub const fn to_l3d2_profile(self) -> L3d2Profile {
+        match self {
+            Self::Portable => L3d2Profile::Portable,
+            Self::DesktopBc => L3d2Profile::DesktopBc,
+            Self::MobileEtc2 => L3d2Profile::MobileEtc2,
+        }
+    }
+}
+
+/// Appends [`MODEL_STAGE_RUSTFLAGS`] onto any existing `RUSTFLAGS` string.
+pub fn model_stage_rustflags(existing: Option<&str>) -> String {
+    match existing.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(prev) => format!("{prev} {MODEL_STAGE_RUSTFLAGS}"),
+        None => MODEL_STAGE_RUSTFLAGS.to_owned(),
+    }
+}
+
+/// Canonical staging directory under `target/` for a game's profile-cooked `.l3d` files, one folder per crate.
+pub fn model_stage_root(workspace_root: &Path, crate_name: &str, profile: L3d2Profile) -> PathBuf {
+    let slug = match profile {
+        L3d2Profile::Portable => "portable",
+        L3d2Profile::DesktopBc => "desktop-bc",
+        L3d2Profile::MobileEtc2 => "mobile-etc2",
+    };
+    workspace_root
+        .join("target/linterna-model-stage")
+        .join(slug)
+        .join(crate_name)
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum ModelSpec {
     Path(String),
     Detailed(DetailedModelSpec),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum LodSpec {
+    Enabled(bool),
+    Ratios(Vec<f32>),
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DetailedModelSpec {
     pub path: String,
@@ -26,6 +82,12 @@ pub struct DetailedModelSpec {
     pub strict_extensions: bool,
     #[serde(default)]
     pub ignore: Vec<String>,
+    #[serde(default)]
+    pub max_texture_size: Option<u32>,
+    #[serde(default)]
+    pub lods: Option<LodSpec>,
+    #[serde(default)]
+    pub keep_edges: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -66,6 +128,18 @@ pub fn check_models(models: &BTreeMap<String, ModelSpec>) -> Result<()> {
             "model {name}: {p:?} must be a relative path inside the game crate"
         );
         ensure!(p.ends_with(".glb"), "model {name}: {p:?} must end in .glb");
+        if let ModelSpec::Detailed(d) = spec {
+            ensure!(
+                d.max_texture_size != Some(0),
+                "model {name}: max_texture_size must be > 0"
+            );
+            if let Some(LodSpec::Ratios(rs)) = &d.lods {
+                ensure!(
+                    !rs.is_empty() && rs.iter().all(|&r| r.is_finite() && r > 0.0 && r <= 1.0),
+                    "model {name}: lods ratios must be finite values in (0, 1]"
+                );
+            }
+        }
     }
     Ok(())
 }
@@ -75,6 +149,14 @@ pub fn model_path(dir: &Path, name: &str) -> PathBuf {
 }
 
 pub fn pack_models(dir: &Path, models: &BTreeMap<String, ModelSpec>) -> Result<Vec<PackedModel>> {
+    pack_models_with_profile(dir, models, L3d2Profile::Portable)
+}
+
+pub fn pack_models_with_profile(
+    dir: &Path,
+    models: &BTreeMap<String, ModelSpec>,
+    profile: L3d2Profile,
+) -> Result<Vec<PackedModel>> {
     let mut out = Vec::with_capacity(models.len());
     for (name, spec) in models {
         let src = dir.join(spec.path());
@@ -87,9 +169,31 @@ pub fn pack_models(dir: &Path, models: &BTreeMap<String, ModelSpec>) -> Result<V
         );
         let bytes =
             std::fs::read(&src).with_context(|| format!("model {name}: {}", src.display()))?;
-        let (strict, events, ignore) = match spec {
-            ModelSpec::Path(_) => (false, None, &[][..]),
-            ModelSpec::Detailed(d) => (d.strict_extensions, Some(&d.events), d.ignore.as_slice()),
+        let (strict, events, ignore, pack_opts) = match spec {
+            ModelSpec::Path(_) => (
+                false,
+                None,
+                &[][..],
+                ModelPackOptions {
+                    profile,
+                    ..ModelPackOptions::default()
+                },
+            ),
+            ModelSpec::Detailed(d) => (
+                d.strict_extensions,
+                Some(&d.events),
+                d.ignore.as_slice(),
+                ModelPackOptions {
+                    profile,
+                    max_texture_size: d.max_texture_size,
+                    lod_ratios: match &d.lods {
+                        Some(LodSpec::Ratios(rs)) => Some(rs.clone()),
+                        Some(LodSpec::Enabled(false)) => Some(vec![1.0]),
+                        None | Some(LodSpec::Enabled(true)) => None,
+                    },
+                    keep_edges: d.keep_edges,
+                },
+            ),
         };
         let (mut model, diag) = ModelAsset3d::from_glb_bytes_with_options(&bytes, strict)
             .with_context(|| format!("model {name}: {}", spec.path()))?;
@@ -140,9 +244,11 @@ pub fn pack_models(dir: &Path, models: &BTreeMap<String, ModelSpec>) -> Result<V
             }
         }
         prepare_model_for_pack(&mut model).with_context(|| format!("model {name}"))?;
+        let l3d = cook_model_to_l3d2(&model, &pack_opts)
+            .with_context(|| format!("model {name}: cook L3D2"))?;
         out.push(PackedModel {
             name: name.clone(),
-            l3d: model.encode_l3d(),
+            l3d,
             warnings,
         });
     }
@@ -161,13 +267,17 @@ pub fn models_table(models: &[PackedModel], engine: &str) -> Option<String> {
     let mut s = format!(
         "//! Generated by `cargo xtask assets` from `assets.json`. Do not edit: change the models or the manifest and\n\
          //! run the command again.\n\n\
+         #[allow(unexpected_cfgs)]\n\
          #[rustfmt::skip]\n\
          pub static MODELS: {d3}::ModelPack = {d3}::ModelPack {{\n    blobs: &[\n"
     );
     for m in models {
         s += &format!(
-            "        include_bytes!(\"../packed/models/{}.l3d\"),\n",
-            m.name
+            "        #[cfg(not(linterna_model_stage))]\n\
+             \x20       include_bytes!(\"../packed/models/{name}.l3d\"),\n\
+             \x20       #[cfg(linterna_model_stage)]\n\
+             \x20       include_bytes!(concat!(env!(\"{MODEL_STAGE_ENV}\"), \"/\", env!(\"CARGO_PKG_NAME\"), \"/{name}.l3d\")),\n",
+            name = m.name
         );
     }
     s += "    ],\n};\n\n";
@@ -235,4 +345,48 @@ pub fn check_models_stale(dir: &Path, models: &[PackedModel], engine: &str) -> V
         stale.push(generated.display().to_string());
     }
     stale
+}
+
+/// Cooks `game_dir`'s 3D models into `stage_root` using `profile` without touching `packed/models/`.
+/// Returns `Ok(None)` when the crate has no `assets.json` or no `models` entries.
+pub fn stage_models_for_profile(
+    game_dir: &Path,
+    stage_root: &Path,
+    profile: L3d2Profile,
+) -> Result<Option<PathBuf>> {
+    let manifest_path = game_dir.join("assets.json");
+    if !manifest_path.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&manifest_path)
+        .with_context(|| format!("read {}", manifest_path.display()))?;
+    let manifest = crate::assets::read_manifest(&text)?;
+    if manifest.models.is_empty() {
+        return Ok(None);
+    }
+    let packed = pack_models_with_profile(game_dir, &manifest.models, profile)?;
+    std::fs::create_dir_all(stage_root)
+        .with_context(|| format!("create {}", stage_root.display()))?;
+    let mut keep = Vec::with_capacity(packed.len());
+    for m in &packed {
+        let dest = stage_root.join(format!("{}.l3d", m.name));
+        if std::fs::read(&dest).ok().as_ref() != Some(&m.l3d) {
+            std::fs::write(&dest, &m.l3d).with_context(|| format!("write {}", dest.display()))?;
+        }
+        keep.push(dest);
+    }
+    for entry in
+        std::fs::read_dir(stage_root).with_context(|| format!("read {}", stage_root.display()))?
+    {
+        let path = entry?.path();
+        if path.is_file()
+            && path.extension().and_then(|e| e.to_str()) == Some("l3d")
+            && !keep.contains(&path)
+        {
+            std::fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))?;
+        }
+    }
+    let abs = std::path::absolute(stage_root)
+        .with_context(|| format!("resolve {}", stage_root.display()))?;
+    Ok(Some(abs))
 }

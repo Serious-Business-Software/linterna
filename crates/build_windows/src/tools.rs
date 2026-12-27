@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 use builders::{GameInfo, Need, tools};
+use devtools::model_stage::{process_env, stage_command};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -71,6 +72,7 @@ impl Tools {
         target: &str,
         flags: (bool, bool),
         res: Option<&Path>,
+        model_stage: Option<&Path>,
     ) -> Result<PathBuf> {
         let mut cmd = Command::new(&self.cargo);
         cmd.current_dir(&game.root);
@@ -105,6 +107,9 @@ impl Tools {
         }
         if let Some(rf) = rf {
             cmd.env(&key, rf);
+        }
+        if let Some(stage) = model_stage {
+            stage_command(&mut cmd, stage, &process_env);
         }
         let out = cmd
             .output()

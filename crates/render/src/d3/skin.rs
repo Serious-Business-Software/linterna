@@ -1,7 +1,12 @@
-use super::models::{CachedMaterial3d, ModelPipelines, mesh_uniform};
+use super::models::{
+    CachedMaterial3d, LodView, MeshJob, ModelPipelines, MorphBaseVertices,
+    compact_skin_vertex_layout, encode_qtangent_render, lod_draw_range, mesh_uniform,
+};
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
+use assets3d::l3d2_morph::SparseMorphTarget;
+use assets3d::l3d2_types::VertexFormatId;
 use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
 use game::d3::{DrawItem3d, DrawList3d, Mesh3dId};
@@ -119,6 +124,106 @@ fn add_delta(dst: &mut [u32], d: [u32; 3], w: f32) {
     }
 }
 
+/// Blends sparse quantized morph targets into packed compact vertex bytes,
+/// touching only `mt.entries` and re-encoding `qtangent` only for dirty vertices.
+pub fn blend_sparse_morphs(
+    base: &MorphBaseVertices,
+    stride: usize,
+    targets: &[SparseMorphTarget],
+    active: &[(u16, f32)],
+) -> Vec<u8> {
+    let mut out = base.base_bytes.clone();
+    let vcount = base.pos.len();
+    if vcount == 0
+        || stride < 20
+        || out.len() < vcount * stride
+        || base.normal.len() < vcount
+        || base.tangent.len() < vcount
+    {
+        return out;
+    }
+    let mut dirty_bits = Vec::new();
+    let mut frame_slot = Vec::new();
+    let mut dirty_list = Vec::new();
+    let mut dirty_frames: Vec<([f32; 3], [f32; 4])> = Vec::new();
+    for &(ti, weight) in active {
+        if !weight.is_finite() || weight.abs() <= 1e-6 {
+            continue;
+        }
+        let Some(mt) = targets.get(usize::from(ti)) else {
+            continue;
+        };
+        let finite_scale = |w: u32| {
+            let v = f32::from_bits(w);
+            if v.is_finite() { v } else { 0.0 }
+        };
+        let (ps, ns, ts) = (
+            mt.pos_scale.map(finite_scale),
+            mt.nrm_scale.map(finite_scale),
+            mt.tan_scale.map(finite_scale),
+        );
+        let has_frame = ns != [0.0; 3] || ts != [0.0; 3];
+        if has_frame && dirty_bits.is_empty() {
+            dirty_bits.resize(vcount.div_ceil(64), 0u64);
+            frame_slot.resize(vcount, u32::MAX);
+        }
+        for d in &mt.entries {
+            let vi = d.vertex_index as usize;
+            if vi >= vcount {
+                continue;
+            }
+            let off = vi * stride;
+            for (a, &scale) in ps.iter().enumerate() {
+                if scale == 0.0 {
+                    continue;
+                }
+                let p_off = off + a * 4;
+                let cur = f32::from_le_bytes(out[p_off..p_off + 4].try_into().expect("4B pos"));
+                let next = cur + f32::from(d.dpos[a]) * scale * weight;
+                out[p_off..p_off + 4].copy_from_slice(&next.to_le_bytes());
+            }
+            let has_nrm = d.dnrm.is_some() && ns != [0.0; 3];
+            let has_tan = d.dtan.is_some() && ts != [0.0; 3];
+            if has_nrm || has_tan {
+                let (word, mask) = (vi / 64, 1u64 << (vi % 64));
+                let slot = if (dirty_bits[word] & mask) == 0 {
+                    dirty_bits[word] |= mask;
+                    let s = dirty_frames.len();
+                    dirty_list.push(vi);
+                    dirty_frames.push((base.normal[vi], base.tangent[vi]));
+                    frame_slot[vi] = s as u32;
+                    s
+                } else {
+                    frame_slot[vi] as usize
+                };
+                if has_nrm && let Some(dn) = d.dnrm {
+                    for a in 0..3 {
+                        dirty_frames[slot].0[a] += f32::from(dn[a]) * ns[a] * weight;
+                    }
+                }
+                if has_tan && let Some(dt) = d.dtan {
+                    for a in 0..3 {
+                        dirty_frames[slot].1[a] += f32::from(dt[a]) * ts[a] * weight;
+                    }
+                }
+            }
+        }
+    }
+    for (slot, &vi) in dirty_list.iter().enumerate() {
+        let (mut n, t) = dirty_frames[slot];
+        let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if nl > 1e-6 {
+            n = [n[0] / nl, n[1] / nl, n[2] / nl];
+        }
+        let qt = encode_qtangent_render(n, t);
+        let q_off = vi * stride + 12;
+        for (a, c) in qt.into_iter().enumerate() {
+            out[q_off + a * 2..q_off + a * 2 + 2].copy_from_slice(&c.to_le_bytes());
+        }
+    }
+    out
+}
+
 pub type MorphKey = (u32, usize, u16, usize);
 
 pub struct MorphVbufEntry {
@@ -135,16 +240,27 @@ pub struct SkinnedPipelines {
     pub skin_cap: usize,
     pub bound_draw_cap: usize,
     pub skin_draw_group: BindGroup,
-    pub solid_cull: wgpu::RenderPipeline,
-    pub solid_nocull: wgpu::RenderPipeline,
-    pub blend_cull: wgpu::RenderPipeline,
-    pub blend_nocull: wgpu::RenderPipeline,
-    pub shadow_pipe: wgpu::RenderPipeline,
-    pub aov_cull: wgpu::RenderPipeline,
-    pub aov_nocull: wgpu::RenderPipeline,
-    pub aov_wire: wgpu::RenderPipeline,
+    pub solid_cull: [wgpu::RenderPipeline; 2],
+    pub solid_nocull: [wgpu::RenderPipeline; 2],
+    pub blend_cull: [wgpu::RenderPipeline; 2],
+    pub blend_nocull: [wgpu::RenderPipeline; 2],
+    pub shadow_pipe: [wgpu::RenderPipeline; 2],
+    pub aov_cull: [wgpu::RenderPipeline; 2],
+    pub aov_nocull: [wgpu::RenderPipeline; 2],
+    pub aov_wire: [wgpu::RenderPipeline; 2],
     pub morph_vbufs: MorphVbufCache,
     pub morph_epoch: u64,
+}
+
+const SKIN_VERTEX_FORMATS: [VertexFormatId; 2] =
+    [VertexFormatId::Skinned44, VertexFormatId::SkinnedUv1_52];
+
+const fn skin_fmt_idx(fmt: VertexFormatId) -> Option<usize> {
+    match fmt {
+        VertexFormatId::Skinned44 => Some(0),
+        VertexFormatId::SkinnedUv1_52 => Some(1),
+        VertexFormatId::Static32 | VertexFormatId::StaticUv1_40 => None,
+    }
 }
 
 fn make_skin_draw_group(
@@ -220,8 +336,11 @@ impl SkinnedPipelines {
             bind_group_layouts: &[Some(&r.frame_layout), Some(&skin_draw_layout)],
             immediate_size: 0,
         });
-        let vl = skin_vertex_layout_3d();
-        let mk = |c, b| super::make_solid_pipeline_v(dev, &pl, &sh, r.hdr_format, c, b, vl.clone());
+        let vls = SKIN_VERTEX_FORMATS.map(|f| compact_skin_vertex_layout(f).expect("skinned fmt"));
+        let mk = |c, b| {
+            vls.clone()
+                .map(|vl| super::make_solid_pipeline_v(dev, &pl, &sh, r.hdr_format, c, b, vl))
+        };
         let ds = wgpu::DepthStencilState {
             format: TextureFormat::Depth24Plus,
             depth_write_enabled: Some(true),
@@ -233,28 +352,32 @@ impl SkinnedPipelines {
                 clamp: 0.0,
             },
         };
-        let bufs = [Some(vl.clone())];
-        let shadow_pipe = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("d3_skin_shadow"),
-            layout: Some(&sh_pl),
-            vertex: wgpu::VertexState {
-                module: &sh,
-                entry_point: Some("vs_shadow"),
-                compilation_options: Default::default(),
-                buffers: &bufs,
-            },
-            fragment: None,
-            primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
-                front_face: wgpu::FrontFace::Ccw,
-                ..Default::default()
-            },
-            depth_stencil: Some(ds),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let mk_aov = |vs, topo, cull, cmp, dw| {
+        let mk_sh = |vl: wgpu::VertexBufferLayout<'static>| {
+            let bufs = [Some(vl)];
+            dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("d3_skin_shadow"),
+                layout: Some(&sh_pl),
+                vertex: wgpu::VertexState {
+                    module: &sh,
+                    entry_point: Some("vs_shadow"),
+                    compilation_options: Default::default(),
+                    buffers: &bufs,
+                },
+                fragment: None,
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Back),
+                    front_face: wgpu::FrontFace::Ccw,
+                    ..Default::default()
+                },
+                depth_stencil: Some(ds.clone()),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let shadow_pipe = vls.clone().map(mk_sh);
+        let mk_aov_one = |vs, topo, cull, cmp, dw, vl: wgpu::VertexBufferLayout<'static>| {
+            let bufs = [Some(vl)];
             let aov_ds = wgpu::DepthStencilState {
                 format: TextureFormat::Depth24Plus,
                 depth_write_enabled: Some(dw),
@@ -289,6 +412,10 @@ impl SkinnedPipelines {
                 multiview_mask: None,
                 cache: None,
             })
+        };
+        let mk_aov = |vs, topo, cull, cmp, dw| {
+            vls.clone()
+                .map(|vl| mk_aov_one(vs, topo, cull, cmp, dw, vl))
         };
         use {wgpu::CompareFunction as Cf, wgpu::Face, wgpu::PrimitiveTopology as Pt};
         Self {
@@ -366,10 +493,16 @@ impl super::Renderer3d {
         gpu: &Gpu,
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
-        draws: &mut Vec<DrawUniform3d>,
-        blend_draws: &mut Vec<(f32, BlendDraw)>,
+        reduced_quality: bool,
+        out: (
+            &mut Vec<DrawUniform3d>,
+            &mut Vec<(f32, BlendDraw)>,
+            &mut Vec<MeshJob>,
+        ),
     ) -> (Vec<SkinnedJob>, Vec<SkinUniform3d>) {
+        let (draws, blend_draws, mesh_jobs) = out;
         let (mut jobs, mut skins) = (Vec::new(), Vec::new());
+        let lod_view = LodView::new(f3d);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::SkinnedMesh { mesh, .. } = inst.kind {
                 self.ensure_model(gpu, mesh);
@@ -409,23 +542,45 @@ impl super::Renderer3d {
                 if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
                     continue;
                 }
-                let skin_idx = skins.len() as u32;
-                skins.push(build_skin_uniform(pal, &sm.bone_palette));
-                let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
                 let mi = sm.material.map(usize::from);
                 let cmat: Option<&CachedMaterial3d> = mi.and_then(|i| cm.materials.get(i));
                 let (du, dbl, is_blend) = mesh_uniform(mm, nc, cmat, ov);
+                let draw_idx = draws.len() as u32;
+                let cast = inst.cast_shadows && !is_blend;
+                let bones = lod_bones(sm, pal);
+                let lod_idx = lod_view.pick(sm, &mm, bones, reduced_quality);
+                draws.push(du);
+                if skin_fmt_idx(sm.vertex_format).is_none() {
+                    let mj = MeshJob {
+                        draw_idx,
+                        mesh,
+                        submesh: si,
+                        lod_idx,
+                        mat_idx: mi,
+                        dbl,
+                        cast,
+                    };
+                    if is_blend {
+                        blend_draws.push((inst.cam_space_z, BlendDraw::Mesh(mj)));
+                    } else {
+                        mesh_jobs.push(mj);
+                    }
+                    continue;
+                }
+                let skin_idx = skins.len() as u32;
+                skins.push(build_skin_uniform(pal, &sm.bone_palette));
+                let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
                 let job = SkinnedJob {
-                    draw_idx: draws.len() as u32,
+                    draw_idx,
                     skin_idx,
                     morph_key,
                     mesh,
                     submesh: si,
+                    lod_idx,
                     mat_idx: mi,
                     dbl,
-                    cast: inst.cast_shadows && !is_blend,
+                    cast,
                 };
-                draws.push(du);
                 if is_blend {
                     blend_draws.push((inst.cam_space_z, BlendDraw::Skinned(job)));
                 } else {
@@ -452,8 +607,10 @@ impl super::Renderer3d {
         f3d: &Frame3d,
         inst: &render_core::frame3d::Instance3d,
         du_base: DrawUniform3d,
+        force_lod0: bool,
         draws: &mut Vec<DrawUniform3d>,
         skins: &mut Vec<SkinUniform3d>,
+        m_jobs: &mut Vec<(u32, Mesh3dId, usize, bool, usize)>,
         s_jobs: &mut Vec<SkinnedJob>,
     ) {
         let DrawKind3d::SkinnedMesh {
@@ -474,6 +631,8 @@ impl super::Renderer3d {
             } => material_override,
             _ => None,
         };
+        let lod_view = LodView::new(f3d);
+        let (mm, _) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
         let pal = f3d
             .skin_palettes
             .get(palette_index as usize)
@@ -486,9 +645,6 @@ impl super::Renderer3d {
             if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
                 continue;
             }
-            let skin_idx = skins.len() as u32;
-            skins.push(build_skin_uniform(pal, &sm.bone_palette));
-            let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
             let dbl = ov.map_or_else(
                 || {
                     sm.material
@@ -497,19 +653,38 @@ impl super::Renderer3d {
                 },
                 |m| m.double_sided,
             );
+            let lod_idx = if force_lod0 {
+                0
+            } else {
+                lod_view.pick(sm, &mm, lod_bones(sm, pal), false)
+            };
+            let draw_idx = draws.len() as u32;
+            draws.push(du_base);
+            if skin_fmt_idx(sm.vertex_format).is_none() {
+                m_jobs.push((draw_idx, mesh, si, dbl, lod_idx));
+                continue;
+            }
+            let skin_idx = skins.len() as u32;
+            skins.push(build_skin_uniform(pal, &sm.bone_palette));
+            let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
             s_jobs.push(SkinnedJob {
-                draw_idx: draws.len() as u32,
+                draw_idx,
                 skin_idx,
                 morph_key,
                 mesh,
                 submesh: si,
+                lod_idx,
                 mat_idx: sm.material.map(usize::from),
                 dbl,
                 cast: false,
             });
-            draws.push(du_base);
         }
     }
+}
+
+/// The pose that moves `sm`: none for a rigid part of a skinned model, which its shader draws unposed.
+fn lod_bones<'a>(sm: &super::models::CachedSubmesh3d, pal: &'a [BoneMat3x4]) -> &'a [BoneMat3x4] {
+    skin_fmt_idx(sm.vertex_format).map_or(&[], |_| pal)
 }
 
 pub(super) fn ensure_morph_vb(
@@ -534,8 +709,12 @@ pub(super) fn ensure_morph_vb(
         mesh.index,
         si,
     );
+    let base = sm.morph_base.as_ref()?;
     let wbits: Vec<(u16, u32)> = active_m.iter().map(|&(i, w)| (i, w.to_bits())).collect();
-    let need = (sm.base_vertices.len() * size_of::<L3dVertexWords>()) as u64;
+    let need = base.base_bytes.len() as u64;
+    if need == 0 {
+        return None;
+    }
     let epoch = sp.morph_epoch;
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
         && e.weights == wbits
@@ -544,18 +723,22 @@ pub(super) fn ensure_morph_vb(
         e.last_used = epoch;
         return Some(key);
     }
-    let blended = blend_morph_vertices(&sm.base_vertices, &sm.morph_targets, active_m);
-    let bytes: &[u8] = bytemuck::cast_slice(&blended);
+    let bytes = blend_sparse_morphs(
+        base,
+        sm.vertex_format.byte_stride(),
+        &sm.morph_targets,
+        active_m,
+    );
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
         && e.buf.size() >= bytes.len() as u64
     {
         e.weights = wbits;
         e.last_used = epoch;
-        gpu.queue.write_buffer(&e.buf, 0, bytes);
+        gpu.queue.write_buffer(&e.buf, 0, &bytes);
     } else {
         let buf = gpu.device.create_buffer_init(&BufferInitDescriptor {
             label: Some("d3_morph_vb"),
-            contents: bytes,
+            contents: &bytes,
             usage: Usages::VERTEX | Usages::COPY_DST,
         });
         sp.morph_vbufs.insert(
@@ -577,6 +760,7 @@ pub(super) struct SkinnedJob {
     pub morph_key: Option<MorphKey>,
     pub mesh: Mesh3dId,
     pub submesh: usize,
+    pub lod_idx: usize,
     pub mat_idx: Option<usize>,
     pub dbl: bool,
     pub cast: bool,
@@ -586,7 +770,7 @@ pub(super) fn draw_skinned_pass(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: SkinnedJob,
-    pipes: [&wgpu::RenderPipeline; 2],
+    pipes: [&[wgpu::RenderPipeline; 2]; 2],
     with_mat: bool,
 ) {
     draw_skinned_geom(r, pass, job, pipes, with_mat, false);
@@ -596,7 +780,7 @@ pub(super) fn draw_skinned_wire(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: SkinnedJob,
-    pipe: &wgpu::RenderPipeline,
+    pipe: &[wgpu::RenderPipeline; 2],
 ) {
     draw_skinned_geom(r, pass, job, [pipe, pipe], false, true);
 }
@@ -605,7 +789,7 @@ fn draw_skinned_geom(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: SkinnedJob,
-    pipes: [&wgpu::RenderPipeline; 2],
+    pipes: [&[wgpu::RenderPipeline; 2]; 2],
     with_mat: bool,
     wire: bool,
 ) {
@@ -617,6 +801,9 @@ fn draw_skinned_geom(
         return;
     };
     let sm = &cm.submeshes[job.submesh];
+    let Some(fi) = skin_fmt_idx(sm.vertex_format) else {
+        return;
+    };
     let bg = job
         .mat_idx
         .and_then(|i| cm.materials.get(i))
@@ -625,7 +812,7 @@ fn draw_skinned_geom(
         .morph_key
         .and_then(|k| sp.morph_vbufs.get(&k))
         .map_or(&sm.vertex_buffer, |e| &e.buf);
-    pass.set_pipeline(pipes[usize::from(job.dbl)]);
+    pass.set_pipeline(&pipes[usize::from(job.dbl)][fi]);
     pass.set_bind_group(
         1,
         &sp.skin_draw_group,
@@ -637,12 +824,21 @@ fn draw_skinned_geom(
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
-    pass.set_vertex_buffer(0, vb.slice(..));
-    let (ib, cnt) = if wire {
-        (&sm.edge_buffer, sm.edge_count)
+    let (ib, range, ifmt) = if wire {
+        let Some(eb) = sm.edge_buffer.as_ref() else {
+            return;
+        };
+        if sm.edge_count == 0 {
+            return;
+        }
+        (eb, 0..sm.edge_count, wgpu::IndexFormat::Uint32)
     } else {
-        (&sm.index_buffer, sm.index_count)
+        let Some(range) = lod_draw_range(sm, job.lod_idx) else {
+            return;
+        };
+        (&sm.index_buffer, range, sm.index_format)
     };
-    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..cnt, 0, 0..1);
+    pass.set_vertex_buffer(0, vb.slice(..));
+    pass.set_index_buffer(ib.slice(..), ifmt);
+    pass.draw_indexed(range, 0, 0..1);
 }

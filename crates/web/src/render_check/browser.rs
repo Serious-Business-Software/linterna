@@ -44,6 +44,7 @@ async fn gpu() -> Result<Gpu, String> {
         .map_err(|e| e.to_string())?;
     let required_limits = web_limits(&adapter.limits());
     let desc = wgpu::DeviceDescriptor {
+        required_features: render::gpu::compressed_features_for(&adapter),
         required_limits,
         ..Default::default()
     };

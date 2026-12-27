@@ -109,8 +109,9 @@ env -i \\
     IPHONEOS_DEPLOYMENT_TARGET=\"$IPHONEOS_DEPLOYMENT_TARGET\" \\
     TERM=dumb \\
     SSH_AUTH_SOCK=\"${SSH_AUTH_SOCK:-}\" \\
-    sh -c 'cd \"$1\" && cargo build --locked -p {PACKAGE} --bin {PACKAGE} --target \"$2\" $3' \\
-    sh \"$root\" \"$triple\" \"$release_flag\"
+    ${LINTERNA_MODEL_STAGE:+\"LINTERNA_MODEL_STAGE=$LINTERNA_MODEL_STAGE\"} \\
+    sh -c 'cd \"$1\" && cargo build --locked -p {PACKAGE} --bin {PACKAGE} --target \"$2\" $3 ${4:+--config \"$4/cargo.toml\"}' \\
+    sh \"$root\" \"$triple\" \"$release_flag\" \"${LINTERNA_MODEL_STAGE:-}\"
 
 mkdir -p \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"
 cp \"$root/target/$triple/$profile/{PACKAGE}\" \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"

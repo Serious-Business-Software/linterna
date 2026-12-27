@@ -84,8 +84,9 @@ for triple in $triples; do
         CARGO_PROFILE_RELEASE_STRIP=none \\
         TERM=dumb \\
         SSH_AUTH_SOCK=\"${SSH_AUTH_SOCK:-}\" \\
-        sh -c 'cd \"$1\" && cargo build --locked -p {PACKAGE} --bin {PACKAGE} --target \"$2\" $3' \\
-        sh \"$root\" \"$triple\" \"$release_flag\"
+        ${LINTERNA_MODEL_STAGE:+\"LINTERNA_MODEL_STAGE=$LINTERNA_MODEL_STAGE\"} \\
+        sh -c 'cd \"$1\" && cargo build --locked -p {PACKAGE} --bin {PACKAGE} --target \"$2\" $3 ${4:+--config \"$4/cargo.toml\"}' \\
+        sh \"$root\" \"$triple\" \"$release_flag\" \"${LINTERNA_MODEL_STAGE:-}\"
     set -- \"$@\" \"$root/target/$triple/$profile/{PACKAGE}\"
 done
 

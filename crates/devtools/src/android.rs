@@ -335,6 +335,17 @@ pub struct BuildOptions<'a> {
 /// Builds `package` as an Android APK or Google Play App Bundle (`.aab`), copies the output to
 /// `dist/android/<Name>/`, and optionally installs/launches an APK on a connected Android device or emulator.
 pub fn build(root: &Path, package: &str, opts: &BuildOptions<'_>) -> Result<PathBuf> {
+    build_with_model_stage(root, package, opts, None)
+}
+
+/// Builds `package` as an Android APK or `.aab`, optionally passing a staged `L3D2` model folder
+/// and `cfg(linterna_model_stage)` flags through Gradle to `build-rust.sh`.
+pub fn build_with_model_stage(
+    root: &Path,
+    package: &str,
+    opts: &BuildOptions<'_>,
+    model_stage: Option<&Path>,
+) -> Result<PathBuf> {
     if opts.aab && opts.run.is_some() {
         bail!("--run installs APKs only; omit --aab when launching on a device");
     }
@@ -380,6 +391,14 @@ pub fn build(root: &Path, package: &str, opts: &BuildOptions<'_>) -> Result<Path
         .stdin(Stdio::null());
     if let Some(java) = &java_home {
         cmd.env("JAVA_HOME", java);
+    }
+    if let Some(stage_dir) = model_stage {
+        let existing = std::env::var("LINTERNA_RUSTFLAGS").ok();
+        cmd.env(crate::models3d_pack::MODEL_STAGE_ENV, stage_dir)
+            .env(
+                "LINTERNA_RUSTFLAGS",
+                crate::models3d_pack::model_stage_rustflags(existing.as_deref()),
+            );
     }
     let status = cmd
         .status()

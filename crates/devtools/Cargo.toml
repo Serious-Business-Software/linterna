@@ -23,6 +23,8 @@ clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 png = "0.17"
+# Parallel block encoding (`tex_encode`) with disjoint output slices for determinism.
+rayon = "1"
 # Inflates the zlib-compressed cels of Aseprite files; the version png already uses.
 miniz_oxide = "0.8"
 # WAV in and Ogg Vorbis out for `cargo xtask audio`: hound reads, vorbis-enc (pure Rust, no unsafe outside its

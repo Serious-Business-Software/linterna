@@ -84,6 +84,14 @@ mod d3_gpu_skinning_draw;
 mod d3_hud_and_aovs;
 #[path = "../d3_hud_overlay.rs"]
 mod d3_hud_overlay;
+#[path = "../d3_l3d2_compressed_textures.rs"]
+mod d3_l3d2_compressed_textures;
+#[path = "../d3_l3d2_lod_selection.rs"]
+mod d3_l3d2_lod_selection;
+#[path = "../d3_l3d2_upload_and_draw.rs"]
+mod d3_l3d2_upload_and_draw;
+#[path = "../d3_lod_follows_size_on_screen.rs"]
+mod d3_lod_follows_size_on_screen;
 #[path = "../d3_mesh_aov_capture.rs"]
 mod d3_mesh_aov_capture;
 #[path = "../d3_mesh_aov_gate2_fix.rs"]
@@ -110,6 +118,8 @@ mod d3_pbr_and_toon;
 mod d3_pipeline_init;
 #[path = "../d3_primitives_capture.rs"]
 mod d3_primitives_capture;
+#[path = "../d3_qtangent_shaders.rs"]
+mod d3_qtangent_shaders;
 #[path = "../d3_shadows.rs"]
 mod d3_shadows;
 #[path = "../d3_skin_pipeline_init.rs"]

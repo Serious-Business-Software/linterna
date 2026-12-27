@@ -9,6 +9,8 @@
 use anyhow::{Context, Result, ensure};
 use builders::{Artifact, Builder, GameInfo, Need, Release, Signing, tools};
 use devtools::android::{self, AndroidAbi, BuildOptions};
+use devtools::model_stage::{ModelStage, process_env};
+use devtools::models3d_pack::L3d2Profile;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -128,7 +130,21 @@ impl Builder for Android {
             run: None,
             out: None,
         };
-        let bundle = android::build(&game.root, &game.package, &options)?;
+        let model_stage = ModelStage {
+            root: &game.root,
+            package: &game.package,
+            dir: &game.dir,
+            profile: L3d2Profile::MobileEtc2,
+            targets: &["aarch64-linux-android"],
+            env: &process_env,
+        }
+        .write()?;
+        let bundle = android::build_with_model_stage(
+            &game.root,
+            &game.package,
+            &options,
+            model_stage.as_deref(),
+        )?;
         let name = format!("{}-{}-{}.aab", game.name(), release.version, release.build);
         fs::copy(&bundle, out.join(&name))
             .with_context(|| format!("copying {}", bundle.display()))?;

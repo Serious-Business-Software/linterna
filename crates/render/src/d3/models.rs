@@ -1,11 +1,18 @@
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
+use assets3d::l3d2_meta::LodRange3d;
+use assets3d::l3d2_morph::{SparseMorphDelta, SparseMorphTarget};
+use assets3d::l3d2_types::{
+    L3dSkinnedUv1Vertex, L3dSkinnedVertex, L3dStaticUv1Vertex, L3dStaticVertex, VertexFormatId,
+};
 use assets3d::material::MaterialAsset3d;
 use assets3d::model::ModelAsset3d;
+use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
+use fixed::Fx;
 use game::d3::{AlphaMode3d, DrawItem3d, DrawList3d, Material3d, Mesh3dId, Shading3d};
-use render_core::frame3d::{DrawKind3d, Frame3d};
+use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d};
 use render_core::palette::srgb_to_linear;
 use std::collections::{BTreeSet, HashMap};
 use std::mem::size_of;
@@ -16,11 +23,64 @@ use wgpu::{
 };
 
 pub const PBR_TEXTURED_WGSL: &str = include_str!("pbr_textured.wgsl");
+pub const ALL_VERTEX_FORMATS: [VertexFormatId; 4] = [
+    VertexFormatId::Static32,
+    VertexFormatId::StaticUv1_40,
+    VertexFormatId::Skinned44,
+    VertexFormatId::SkinnedUv1_52,
+];
+const MIN_QW: f32 = 1.0 / 32767.0;
+
+const fn vattr(
+    shader_location: u32,
+    offset: wgpu::BufferAddress,
+    format: wgpu::VertexFormat,
+) -> wgpu::VertexAttribute {
+    wgpu::VertexAttribute {
+        format,
+        offset,
+        shader_location,
+    }
+}
 
 const MODEL_VERT_ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
     0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4, 4 => Unorm8x4, 5 => Float32x2,
 ];
+// Alias @location(4) (uv1) to uv0's offset on 1-UV formats so one WGSL shader handles both strides.
+const STATIC32_ATTRS: [wgpu::VertexAttribute; 5] = [
+    vattr(0, 0, wgpu::VertexFormat::Float32x3),
+    vattr(1, 12, wgpu::VertexFormat::Snorm16x4),
+    vattr(2, 20, wgpu::VertexFormat::Unorm8x4),
+    vattr(3, 24, wgpu::VertexFormat::Float32x2),
+    vattr(4, 24, wgpu::VertexFormat::Float32x2),
+];
+const STATIC_UV1_ATTRS: [wgpu::VertexAttribute; 5] = [
+    vattr(0, 0, wgpu::VertexFormat::Float32x3),
+    vattr(1, 12, wgpu::VertexFormat::Snorm16x4),
+    vattr(2, 20, wgpu::VertexFormat::Unorm8x4),
+    vattr(3, 24, wgpu::VertexFormat::Float32x2),
+    vattr(4, 32, wgpu::VertexFormat::Float32x2),
+];
+const SKIN44_ATTRS: [wgpu::VertexAttribute; 7] = [
+    vattr(0, 0, wgpu::VertexFormat::Float32x3),
+    vattr(1, 12, wgpu::VertexFormat::Snorm16x4),
+    vattr(2, 20, wgpu::VertexFormat::Unorm8x4),
+    vattr(3, 24, wgpu::VertexFormat::Float32x2),
+    vattr(4, 24, wgpu::VertexFormat::Float32x2),
+    vattr(5, 32, wgpu::VertexFormat::Uint8x4),
+    vattr(6, 36, wgpu::VertexFormat::Unorm16x4),
+];
+const SKIN_UV1_ATTRS: [wgpu::VertexAttribute; 7] = [
+    vattr(0, 0, wgpu::VertexFormat::Float32x3),
+    vattr(1, 12, wgpu::VertexFormat::Snorm16x4),
+    vattr(2, 20, wgpu::VertexFormat::Unorm8x4),
+    vattr(3, 24, wgpu::VertexFormat::Float32x2),
+    vattr(4, 32, wgpu::VertexFormat::Float32x2),
+    vattr(5, 40, wgpu::VertexFormat::Uint8x4),
+    vattr(6, 44, wgpu::VertexFormat::Unorm16x4),
+];
 
+/// Legacy 72-byte `L3dVertexWords` layout kept for compatibility checks.
 pub fn model_vertex_layout_3d() -> wgpu::VertexBufferLayout<'static> {
     wgpu::VertexBufferLayout {
         array_stride: size_of::<L3dVertexWords>() as wgpu::BufferAddress,
@@ -29,22 +89,220 @@ pub fn model_vertex_layout_3d() -> wgpu::VertexBufferLayout<'static> {
     }
 }
 
+/// Compact Q-tangent layout for static, shadow, and AOV model pipelines.
+pub const fn compact_model_vertex_layout(fmt: VertexFormatId) -> wgpu::VertexBufferLayout<'static> {
+    let attributes: &'static [wgpu::VertexAttribute] = match fmt {
+        VertexFormatId::Static32 | VertexFormatId::Skinned44 => &STATIC32_ATTRS,
+        VertexFormatId::StaticUv1_40 | VertexFormatId::SkinnedUv1_52 => &STATIC_UV1_ATTRS,
+    };
+    wgpu::VertexBufferLayout {
+        array_stride: fmt.byte_stride() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes,
+    }
+}
+
+/// Compact Q-tangent layout for skinned model pipelines (`None` for static formats).
+pub const fn compact_skin_vertex_layout(
+    fmt: VertexFormatId,
+) -> Option<wgpu::VertexBufferLayout<'static>> {
+    let attributes: &'static [wgpu::VertexAttribute] = match fmt {
+        VertexFormatId::Skinned44 => &SKIN44_ATTRS,
+        VertexFormatId::SkinnedUv1_52 => &SKIN_UV1_ATTRS,
+        VertexFormatId::Static32 | VertexFormatId::StaticUv1_40 => return None,
+    };
+    Some(wgpu::VertexBufferLayout {
+        array_stride: fmt.byte_stride() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes,
+    })
+}
+
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn norm_or(v: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
+    let f = v.map(|x| if x.is_finite() { x } else { 0.0 });
+    let len_sq = dot3(f, f);
+    if len_sq.is_finite() && len_sq > 1e-16 {
+        let inv = 1.0 / len_sq.sqrt();
+        f.map(|c| c * inv)
+    } else {
+        fallback
+    }
+}
+
+/// Encodes `(T, B_rh, N)` and handedness (`tangent[3]`) as a `Snorm16x4` Q-tangent matching
+/// `devtools::models3d_qtangent::encode_qtangent` and the spec §5.3 WGSL decode.
+pub fn encode_qtangent_render(normal: [f32; 3], tangent: [f32; 4]) -> [i16; 4] {
+    let n = norm_or(normal, [0.0, 0.0, 1.0]);
+    let raw_t = [tangent[0], tangent[1], tangent[2]].map(|x| if x.is_finite() { x } else { 0.0 });
+    let proj = dot3(n, raw_t);
+    let t_ortho = [
+        raw_t[0] - n[0] * proj,
+        raw_t[1] - n[1] * proj,
+        raw_t[2] - n[2] * proj,
+    ];
+    let perp = if n[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let t = norm_or(t_ortho, norm_or(cross3(perp, n), [1.0, 0.0, 0.0]));
+    let b = cross3(n, t);
+    let trace = t[0] + b[1] + n[2];
+    let q_raw = if trace > 0.0 {
+        [b[2] - n[1], n[0] - t[2], t[1] - b[0], trace + 1.0]
+    } else if t[0] >= b[1] && t[0] >= n[2] {
+        [
+            1.0 + t[0] - b[1] - n[2],
+            b[0] + t[1],
+            n[0] + t[2],
+            b[2] - n[1],
+        ]
+    } else if b[1] >= n[2] {
+        [
+            b[0] + t[1],
+            1.0 + b[1] - t[0] - n[2],
+            n[1] + b[2],
+            n[0] - t[2],
+        ]
+    } else {
+        [
+            n[0] + t[2],
+            n[1] + b[2],
+            1.0 + n[2] - t[0] - b[1],
+            t[1] - b[0],
+        ]
+    };
+    let len_sq = q_raw.iter().map(|c| c * c).sum::<f32>();
+    let mut q = if len_sq > 0.0 {
+        q_raw.map(|c| c / len_sq.sqrt())
+    } else {
+        [0.0, 0.0, 0.0, 1.0]
+    };
+    let mirrored = tangent[3].is_finite() && tangent[3] < 0.0;
+    if (q[3] < 0.0) != mirrored {
+        q = q.map(|c| -c);
+    }
+    if q[3].abs() < MIN_QW {
+        let xyz_len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt();
+        let xyz_scale = if xyz_len > 1e-12 {
+            (1.0 - MIN_QW * MIN_QW).max(0.0).sqrt() / xyz_len
+        } else {
+            0.0
+        };
+        q = [
+            q[0] * xyz_scale,
+            q[1] * xyz_scale,
+            q[2] * xyz_scale,
+            if mirrored { -MIN_QW } else { MIN_QW },
+        ];
+    }
+    let mut out = q.map(|c| (c.clamp(-1.0, 1.0) * 32767.0).round() as i16);
+    out[3] = if mirrored {
+        out[3].min(-1)
+    } else {
+        out[3].max(1)
+    };
+    out
+}
+
+/// Packs legacy `L3dVertexWords` into compact Q-tangent vertex bytes for `fmt`.
+pub fn pack_l3d1_vertices(verts: &[L3dVertexWords], fmt: VertexFormatId) -> Vec<u8> {
+    let mut out = Vec::with_capacity(verts.len() * fmt.byte_stride());
+    for v in verts {
+        let qt =
+            encode_qtangent_render(v.normal.map(f32::from_bits), v.tangent.map(f32::from_bits));
+        let (color, joints) = (v.color_rgba8.to_le_bytes(), v.joints_u8x4.to_le_bytes());
+        let weights = [
+            (v.weights_unorm16x4[0] & 0xFFFF) as u16,
+            (v.weights_unorm16x4[0] >> 16) as u16,
+            (v.weights_unorm16x4[1] & 0xFFFF) as u16,
+            (v.weights_unorm16x4[1] >> 16) as u16,
+        ];
+        match fmt {
+            VertexFormatId::Static32 => {
+                out.extend_from_slice(bytemuck::bytes_of(&L3dStaticVertex {
+                    pos: v.pos,
+                    qtangent: qt,
+                    color,
+                    uv0: v.uv0,
+                }))
+            }
+            VertexFormatId::StaticUv1_40 => {
+                out.extend_from_slice(bytemuck::bytes_of(&L3dStaticUv1Vertex {
+                    pos: v.pos,
+                    qtangent: qt,
+                    color,
+                    uv0: v.uv0,
+                    uv1: v.uv1,
+                }))
+            }
+            VertexFormatId::Skinned44 => {
+                out.extend_from_slice(bytemuck::bytes_of(&L3dSkinnedVertex {
+                    pos: v.pos,
+                    qtangent: qt,
+                    color,
+                    uv0: v.uv0,
+                    joints,
+                    weights,
+                }))
+            }
+            VertexFormatId::SkinnedUv1_52 => {
+                out.extend_from_slice(bytemuck::bytes_of(&L3dSkinnedUv1Vertex {
+                    pos: v.pos,
+                    qtangent: qt,
+                    color,
+                    uv0: v.uv0,
+                    uv1: v.uv1,
+                    joints,
+                    weights,
+                }))
+            }
+        }
+    }
+    out
+}
+
+pub struct MorphBaseVertices {
+    pub pos: Vec<[f32; 3]>,
+    pub normal: Vec<[f32; 3]>,
+    pub tangent: Vec<[f32; 4]>,
+    pub base_bytes: Vec<u8>,
+}
+
 pub struct CachedSubmesh3d {
     pub vertex_buffer: Buffer,
     pub index_buffer: Buffer,
-    pub edge_buffer: Buffer,
+    pub index_format: wgpu::IndexFormat,
+    pub edge_buffer: Option<Buffer>,
+    pub vertex_count: u32,
     pub index_count: u32,
+    pub lods: Vec<LodRange3d>,
+    /// The middle of the part's vertices in the model's own space, where its level of detail is measured.
+    pub center: [f32; 3],
     pub edge_count: u32,
+    pub vertex_format: VertexFormatId,
     pub material: Option<u16>,
     pub group: u8,
     pub bone_palette: Vec<u16>,
-    pub base_vertices: Vec<L3dVertexWords>,
-    pub morph_targets: Vec<assets3d::morph::MorphTargetAsset3d>,
+    pub morph_base: Option<MorphBaseVertices>,
+    pub morph_targets: Vec<SparseMorphTarget>,
 }
 
 pub struct CachedMaterial3d {
     pub mat: MaterialAsset3d,
     pub bind_group: BindGroup,
+    pub two_ch_normal: bool,
+    pub two_ch_mr: bool,
 }
 
 pub struct CachedModel3d {
@@ -54,11 +312,11 @@ pub struct CachedModel3d {
 
 pub struct ModelPipelines {
     pub mat_layout: BindGroupLayout,
-    pub solid_cull: wgpu::RenderPipeline,
-    pub solid_nocull: wgpu::RenderPipeline,
-    pub blend_cull: wgpu::RenderPipeline,
-    pub blend_nocull: wgpu::RenderPipeline,
-    pub shadow_pipe: wgpu::RenderPipeline,
+    pub solid_cull: [wgpu::RenderPipeline; 4],
+    pub solid_nocull: [wgpu::RenderPipeline; 4],
+    pub blend_cull: [wgpu::RenderPipeline; 4],
+    pub blend_nocull: [wgpu::RenderPipeline; 4],
+    pub shadow_pipe: [wgpu::RenderPipeline; 4],
     pub default_white: TextureView,
     pub default_normal: TextureView,
     pub sampler: wgpu::Sampler,
@@ -281,8 +539,11 @@ impl ModelPipelines {
             label: Some("d3_model_shadow_wgsl"),
             source: wgpu::ShaderSource::Wgsl(super::SHADOW_3D_WGSL.into()),
         });
-        let vl = model_vertex_layout_3d();
-        let mk = |c, b| super::make_solid_pipeline_v(dev, &pl, &sh, r.hdr_format, c, b, vl.clone());
+        let vls = ALL_VERTEX_FORMATS.map(compact_model_vertex_layout);
+        let mk = |c, b| {
+            vls.clone()
+                .map(|vl| super::make_solid_pipeline_v(dev, &pl, &sh, r.hdr_format, c, b, vl))
+        };
         let default_white = upload_tex_2d(gpu, 1, 1, &[255; 4], TextureFormat::Rgba8Unorm);
         let default_normal =
             upload_tex_2d(gpu, 1, 1, &[128, 128, 255, 255], TextureFormat::Rgba8Unorm);
@@ -303,7 +564,8 @@ impl ModelPipelines {
             solid_nocull: mk(None, false),
             blend_cull: mk(Some(wgpu::Face::Back), true),
             blend_nocull: mk(None, true),
-            shadow_pipe: super::make_shadow_pipe_v(dev, &r.pipeline_layout, &sh_sh, vl),
+            shadow_pipe: vls
+                .map(|vl| super::make_shadow_pipe_v(dev, &r.pipeline_layout, &sh_sh, vl)),
             default_white,
             default_normal,
             sampler,
@@ -326,6 +588,11 @@ impl ModelCache3d {
         self.entries.get(&key).and_then(Option::as_ref)
     }
 
+    pub fn get_mut(&mut self, id: Mesh3dId) -> Option<&mut CachedModel3d> {
+        let key = (id.pack.blobs.as_ptr() as usize, id.index);
+        self.entries.get_mut(&key).and_then(Option::as_mut)
+    }
+
     pub fn ensure(
         &mut self,
         gpu: &Gpu,
@@ -336,22 +603,93 @@ impl ModelCache3d {
         self.entries
             .entry(key)
             .or_insert_with(|| {
-                id.pack
-                    .blobs
-                    .get(usize::from(id.index))
-                    .and_then(|b| ModelAsset3d::decode_l3d(b).ok())
-                    .map(|m| upload_model(gpu, pipes, &m))
+                let b = id.pack.blobs.get(usize::from(id.index))?;
+                if b.starts_with(&assets3d::L3D2_MAGIC) {
+                    let view = assets3d::L3dView::parse(b).ok()?;
+                    super::upload::upload_l3d2_model(gpu, pipes, &view)
+                } else {
+                    ModelAsset3d::decode_l3d(b)
+                        .ok()
+                        .map(|m| upload_model(gpu, pipes, &m))
+                }
             })
             .as_ref()
     }
 }
 
-fn gpu_buf(dev: &wgpu::Device, contents: &[u8], usage: Usages) -> Buffer {
+pub(super) fn gpu_buf(dev: &wgpu::Device, contents: &[u8], usage: Usages) -> Buffer {
     dev.create_buffer_init(&BufferInitDescriptor {
         label: Some("d3_model"),
         contents,
         usage,
     })
+}
+
+fn dense_to_sparse_morphs(targets: &[MorphTargetAsset3d], vcount: usize) -> Vec<SparseMorphTarget> {
+    const EPS: f32 = 1e-5;
+    let fin = |w: u32| {
+        let v = f32::from_bits(w);
+        if v.is_finite() { v } else { 0.0 }
+    };
+    let read = |arr: &[[u32; 3]], vi: usize| arr.get(vi).map_or([0.0; 3], |w| w.map(fin));
+    let scale_of = |arr: &[[u32; 3]]| {
+        let mut mx = [0.0f32; 3];
+        for words in arr.iter().take(vcount) {
+            for a in 0..3 {
+                mx[a] = mx[a].max(fin(words[a]).abs());
+            }
+        }
+        mx.map(|m| if m > EPS { m / 32767.0 } else { 0.0 })
+    };
+    let q3 = |v: [f32; 3], s: [f32; 3]| {
+        [0, 1, 2].map(|a| {
+            if s[a] == 0.0 {
+                0
+            } else {
+                (v[a] / s[a]).round().clamp(-32767.0, 32767.0) as i16
+            }
+        })
+    };
+    targets
+        .iter()
+        .map(|mt| {
+            let (ps, ns, ts) = (
+                scale_of(&mt.pos_deltas),
+                scale_of(&mt.normal_deltas),
+                scale_of(&mt.tangent_deltas),
+            );
+            let mut entries = Vec::new();
+            for vi in 0..vcount {
+                let (dp, dn, dt) = (
+                    read(&mt.pos_deltas, vi),
+                    read(&mt.normal_deltas, vi),
+                    read(&mt.tangent_deltas, vi),
+                );
+                if dp.into_iter().chain(dn).chain(dt).any(|c| c.abs() > EPS) {
+                    entries.push(SparseMorphDelta {
+                        vertex_index: vi as u32,
+                        dpos: q3(dp, ps),
+                        dnrm: (ns != [0.0; 3]).then(|| q3(dn, ns)),
+                        dtan: (ts != [0.0; 3]).then(|| q3(dt, ts)),
+                    });
+                }
+            }
+            let sw = |s: [f32; 3]| {
+                if entries.is_empty() {
+                    [0; 3]
+                } else {
+                    s.map(f32::to_bits)
+                }
+            };
+            SparseMorphTarget {
+                name: mt.name.clone(),
+                pos_scale: sw(ps),
+                nrm_scale: sw(ns),
+                tan_scale: sw(ts),
+                entries,
+            }
+        })
+        .collect()
 }
 
 fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedModel3d {
@@ -400,6 +738,8 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
             CachedMaterial3d {
                 mat: mat.clone(),
                 bind_group,
+                two_ch_normal: false,
+                two_ch_mr: false,
             }
         })
         .collect();
@@ -414,17 +754,57 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                 }
             }
             let edge_idx: Vec<u32> = edges.into_iter().flat_map(|e| e.into_iter()).collect();
+            let is_skinned = sm.skin.is_some()
+                || !sm.bone_palette.is_empty()
+                || !sm.morph_targets.is_empty()
+                || sm.vertices.iter().any(|v| v.weights_unorm16x4 != [0, 0]);
+            let vertex_format = if is_skinned {
+                VertexFormatId::SkinnedUv1_52
+            } else {
+                VertexFormatId::StaticUv1_40
+            };
+            let packed = pack_l3d1_vertices(&sm.vertices, vertex_format);
+            let morph_targets = dense_to_sparse_morphs(&sm.morph_targets, sm.vertices.len());
+            let morph_base = (!morph_targets.is_empty()).then(|| MorphBaseVertices {
+                pos: sm
+                    .vertices
+                    .iter()
+                    .map(|v| v.pos.map(f32::from_bits))
+                    .collect(),
+                normal: sm
+                    .vertices
+                    .iter()
+                    .map(|v| v.normal.map(f32::from_bits))
+                    .collect(),
+                tangent: sm
+                    .vertices
+                    .iter()
+                    .map(|v| v.tangent.map(f32::from_bits))
+                    .collect(),
+                base_bytes: packed.clone(),
+            });
             CachedSubmesh3d {
-                vertex_buffer: gpu_buf(dev, bytemuck::cast_slice(&sm.vertices), Usages::VERTEX),
+                vertex_buffer: gpu_buf(dev, &packed, Usages::VERTEX),
                 index_buffer: gpu_buf(dev, bytemuck::cast_slice(&sm.indices), Usages::INDEX),
-                edge_buffer: gpu_buf(dev, bytemuck::cast_slice(&edge_idx), Usages::INDEX),
+                index_format: wgpu::IndexFormat::Uint32,
+                // Keep L3D1 edge buffers eager for legacy d3_model_cache_upload parity.
+                edge_buffer: Some(gpu_buf(dev, bytemuck::cast_slice(&edge_idx), Usages::INDEX)),
+                vertex_count: sm.vertices.len() as u32,
                 index_count: sm.indices.len() as u32,
+                lods: vec![LodRange3d {
+                    index_offset: 0,
+                    index_count: sm.indices.len() as u32,
+                    max_screen_error_px: 0,
+                    min_distance_fx: Fx::ZERO,
+                }],
+                center: [0.0; 3],
                 edge_count: edge_idx.len() as u32,
+                vertex_format,
                 material: sm.material,
                 group: sm.group,
                 bone_palette: sm.bone_palette.clone(),
-                base_vertices: sm.vertices.clone(),
-                morph_targets: sm.morph_targets.clone(),
+                morph_base,
+                morph_targets,
             }
         })
         .collect();
@@ -434,11 +814,124 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
     }
 }
 
+/// Selects the coarsest non-empty LOD whose distance threshold is met at the current projection.
+///
+/// `proj_scale_px` is the camera focal length in pixels (`0.5 * viewport_h / tan(fov_y / 2)`),
+/// normalized against a 720 px reference height; when `reduced_quality` is `true`, distance
+/// thresholds scale by `0.6` so coarser LODs engage earlier.
+pub fn select_lod_index(
+    lods: &[LodRange3d],
+    cam_dist: f32,
+    proj_scale_px: f32,
+    reduced_quality: bool,
+) -> usize {
+    if lods.len() <= 1 {
+        return 0;
+    }
+    let scale = if proj_scale_px.is_finite() && proj_scale_px > 0.0 {
+        720.0 / proj_scale_px.max(1.0)
+    } else {
+        1.0
+    };
+    let eff_dist = if cam_dist.is_finite() {
+        cam_dist.abs().max(1e-3) * scale
+    } else {
+        0.0
+    };
+    let thresh_scale = if reduced_quality { 0.6 } else { 1.0 };
+    let mut best = 0usize;
+    for (i, lod) in lods.iter().enumerate() {
+        if lod.index_count == 0 {
+            continue;
+        }
+        let threshold = (lod.min_distance_fx.0 as f32 / 65536.0).max(0.0) * thresh_scale;
+        if eff_dist >= threshold {
+            best = i;
+        }
+    }
+    best
+}
+
+/// What a frame's camera needs to choose levels of detail by size on screen.
+#[derive(Clone, Copy)]
+pub(super) struct LodView {
+    proj_scale_px: f32,
+    /// Under an orthographic camera, the distance at which a 720 px perspective camera shows things at the same size.
+    /// The real distance changes nothing there.
+    fixed_dist: Option<f32>,
+}
+
+impl LodView {
+    pub fn new(f3d: &Frame3d) -> Self {
+        let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
+        let p11: f32 = (0..4).map(|k| cvp[k][1] * crot[1][k]).sum();
+        // Pixels per unit: at distance 1 in perspective, at any distance when orthographic.
+        let px = 0.5 * f3d.viewport_px[3] as f32 * p11.abs();
+        let orthographic = cvp[3][3] > 0.5;
+        Self {
+            proj_scale_px: if orthographic || px <= 0.0 { 720.0 } else { px },
+            fixed_dist: orthographic.then_some(720.0 / px),
+        }
+    }
+
+    /// The level of `sm` to draw with the camera-relative `model` matrix, its bones posed by `palette`.
+    pub fn pick(
+        &self,
+        sm: &CachedSubmesh3d,
+        model: &[[f32; 4]; 4],
+        palette: &[BoneMat3x4],
+        reduced_quality: bool,
+    ) -> usize {
+        if sm.lods.len() <= 1 {
+            return 0;
+        }
+        let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let longest = |f: &dyn Fn(usize) -> [f32; 3]| (0..3).map(|c| len(f(c))).fold(0.0, f32::max);
+        let (mut at, mut scale) = (sm.center, longest(&|c| [0, 1, 2].map(|r| model[c][r])));
+        let used: Vec<&BoneMat3x4> = if sm.bone_palette.is_empty() {
+            palette.iter().collect()
+        } else {
+            let bone = |&b: &u16| palette.get(usize::from(b));
+            sm.bone_palette.iter().filter_map(bone).collect()
+        };
+        if !used.is_empty() {
+            // The pose moves and may resize the part: use the average of its bones.
+            let mut m = [[0.0f32; 4]; 3];
+            for bone in &used {
+                for (sum, v) in m.iter_mut().flatten().zip(bone.iter().flatten()) {
+                    *sum += v / used.len() as f32;
+                }
+            }
+            let sizes = used
+                .iter()
+                .map(|b| longest(&|c| [0, 1, 2].map(|r| b[r][c])));
+            scale *= sizes.fold(0.0, f32::max);
+            at = m.map(|r| r[0] * at[0] + r[1] * at[1] + r[2] * at[2] + r[3]);
+        }
+        let p = [0, 1, 2]
+            .map(|r| model[0][r] * at[0] + model[1][r] * at[1] + model[2][r] * at[2] + model[3][r]);
+        let dist = self.fixed_dist.unwrap_or_else(|| len(p)) / scale;
+        select_lod_index(&sm.lods, dist, self.proj_scale_px, reduced_quality)
+    }
+}
+
+pub(super) fn lod_draw_range(sm: &CachedSubmesh3d, lod_idx: usize) -> Option<std::ops::Range<u32>> {
+    let (start, count) = match sm.lods.get(lod_idx) {
+        Some(l) if l.index_count > 0 => (l.index_offset, l.index_count),
+        _ => (0, sm.index_count),
+    };
+    if count == 0 {
+        return None;
+    }
+    Some(start..start.checked_add(count)?)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct MeshJob {
     pub draw_idx: u32,
     pub mesh: Mesh3dId,
     pub submesh: usize,
+    pub lod_idx: usize,
     pub mat_idx: Option<usize>,
     pub dbl: bool,
     pub cast: bool,
@@ -515,8 +1008,8 @@ pub(super) fn mesh_uniform(
         tex_flags: [
             f32::from(cmat.is_some_and(|c| c.mat.normal_tex.is_some())),
             f32::from(unlit),
-            0.0,
-            0.0,
+            f32::from(cmat.is_some_and(|c| c.mat.normal_tex.is_some() && c.two_ch_normal)),
+            f32::from(cmat.is_some_and(|c| c.mat.metallic_roughness_tex.is_some() && c.two_ch_mr)),
         ],
         _pad: [[0.0; 4]; 3],
     };
@@ -529,10 +1022,12 @@ impl super::Renderer3d {
         gpu: &Gpu,
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
+        reduced_quality: bool,
         draws: &mut Vec<DrawUniform3d>,
         blend_draws: &mut Vec<(f32, BlendDraw)>,
     ) -> Vec<MeshJob> {
         let mut jobs = Vec::new();
+        let lod_view = LodView::new(f3d);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::Mesh { mesh, .. } = inst.kind {
                 self.ensure_model(gpu, mesh);
@@ -557,13 +1052,16 @@ impl super::Renderer3d {
                 i..(i + usize::from(i < cm.submeshes.len()))
             });
             for si in rng {
-                let mi = cm.submeshes[si].material.map(usize::from);
+                let sm = &cm.submeshes[si];
+                let mi = sm.material.map(usize::from);
                 let (du, dbl, is_blend) =
                     mesh_uniform(mm, nc, mi.and_then(|i| cm.materials.get(i)), ov);
+                let lod_idx = lod_view.pick(sm, &mm, &[], reduced_quality);
                 let job = MeshJob {
                     draw_idx: draws.len() as u32,
                     mesh,
                     submesh: si,
+                    lod_idx,
                     mat_idx: mi,
                     dbl,
                     cast: inst.cast_shadows && !is_blend,
@@ -584,7 +1082,7 @@ pub(super) fn draw_mesh_pass(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: MeshJob,
-    pipes: [&wgpu::RenderPipeline; 2],
+    pipes: [&[wgpu::RenderPipeline; 4]; 2],
     with_mat: bool,
 ) {
     let (Some(cm), Some(mp)) = (r.model_cache.get(job.mesh), r.model_pipes.as_ref()) else {
@@ -595,12 +1093,15 @@ pub(super) fn draw_mesh_pass(
         .mat_idx
         .and_then(|i| cm.materials.get(i))
         .map_or(&mp.default_mat_group, |c| &c.bind_group);
-    pass.set_pipeline(pipes[usize::from(job.dbl)]);
+    pass.set_pipeline(&pipes[usize::from(job.dbl)][sm.vertex_format as usize]);
     pass.set_bind_group(1, &r.draw_group, &[job.draw_idx * DRAW_STRIDE as u32]);
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
+    let Some(range) = lod_draw_range(sm, job.lod_idx) else {
+        return;
+    };
     pass.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
-    pass.set_index_buffer(sm.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..sm.index_count, 0, 0..1);
+    pass.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
+    pass.draw_indexed(range, 0, 0..1);
 }

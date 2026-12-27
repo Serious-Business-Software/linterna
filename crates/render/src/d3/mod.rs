@@ -7,10 +7,14 @@ pub mod particles;
 pub mod pipelines;
 pub mod skin;
 pub mod terrain;
+pub mod tex_decode;
+pub mod upload;
 pub use aov::*;
 pub use models::*;
 pub use pipelines::*;
 pub use skin::*;
+pub use tex_decode::decode_block_mip;
+pub use upload::*;
 
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
@@ -128,6 +132,10 @@ impl Renderer3d {
         self.model_cache.len()
     }
 
+    pub fn cached_model(&self, id: game::d3::Mesh3dId) -> Option<&CachedModel3d> {
+        self.model_cache.get(id)
+    }
+
     pub fn ensure_model(&mut self, gpu: &Gpu, id: game::d3::Mesh3dId) -> Option<&CachedModel3d> {
         if self.model_pipes.is_none() {
             self.model_pipes = Some(ModelPipelines::new(self, gpu));
@@ -188,8 +196,9 @@ impl Renderer3d {
             return;
         }
         for (i, f3d) in frames.iter().enumerate() {
+            let quality = (s_res, reduced);
             let lists = [frame.prev_3d, frame.curr_3d];
-            self.render_one(gpu, small, lists, f3d, s_res, i == 0);
+            self.render_one(gpu, small, lists, f3d, quality, i == 0);
         }
         self.ensure_tonemap_views(gpu, &frames);
         if small != size {
@@ -225,7 +234,7 @@ impl Renderer3d {
         size: [u32; 2],
         lists: [&DrawList3d; 2],
         f3d: &Frame3d,
-        s_res: u32,
+        (s_res, reduced_quality): (u32, bool),
         clear_hdr: bool,
     ) {
         let curr_3d = lists[1];
@@ -272,8 +281,21 @@ impl Renderer3d {
                 blend_draws.push((inst.cam_space_z, BlendDraw::Prim(idx, shape, dbl)));
             }
         }
-        let mesh_jobs = self.pack_meshes(gpu, curr_3d, f3d, &mut draws, &mut blend_draws);
-        let (skin_jobs, skins) = self.pack_skinned(gpu, curr_3d, f3d, &mut draws, &mut blend_draws);
+        let mut mesh_jobs = self.pack_meshes(
+            gpu,
+            curr_3d,
+            f3d,
+            reduced_quality,
+            &mut draws,
+            &mut blend_draws,
+        );
+        let (skin_jobs, skins) = self.pack_skinned(
+            gpu,
+            curr_3d,
+            f3d,
+            reduced_quality,
+            (&mut draws, &mut blend_draws, &mut mesh_jobs),
+        );
         self.pack_particles(gpu, lists, f3d, &mut draws, &mut blend_draws);
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {

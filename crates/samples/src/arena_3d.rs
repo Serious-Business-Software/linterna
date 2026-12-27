@@ -309,14 +309,14 @@ fn build_physics(
 #[cfg(feature = "d3")]
 fn build_actor_rig() -> Result<linterna::skel3d::SkeletonData3d, ConfigError> {
     let idx = usize::from(crate::models::HERO_ACTOR.index);
-    let hero =
-        linterna::assets3d::model::ModelAsset3d::decode_l3d(crate::models::MODELS.blobs[idx])
-            .map_err(|e| ConfigError::Invalid {
-                field: "models".into(),
-                problem: e.to_string(),
-            })?;
+    let hero = linterna::assets3d::L3dSimBundle::decode(crate::models::MODELS.blobs[idx]).map_err(
+        |e| ConfigError::Invalid {
+            field: "models".into(),
+            problem: e.to_string(),
+        },
+    )?;
     let rig =
-        linterna::skel3d::SkeletonData3d::from_model(&hero).map_err(|e| ConfigError::Invalid {
+        linterna::skel3d::SkeletonData3d::from_sim(&hero).map_err(|e| ConfigError::Invalid {
             field: "models".into(),
             problem: e.to_string(),
         })?;
@@ -489,13 +489,12 @@ impl Game for Arena3d {
                 field: "scene".into(),
                 problem: e.to_string(),
             })?;
-            let beacon =
-                linterna::assets3d::model::ModelAsset3d::decode_l3d(crate::models::MODELS.blobs[0])
-                    .map_err(|e| ConfigError::Invalid {
-                        field: "models".into(),
-                        problem: e.to_string(),
-                    })?;
-            scene.bind_named_models(&[("beacon_prop", &beacon)]);
+            let beacon = linterna::assets3d::L3dSimBundle::decode(crate::models::MODELS.blobs[0])
+                .map_err(|e| ConfigError::Invalid {
+                field: "models".into(),
+                problem: e.to_string(),
+            })?;
+            scene.bind_named_sim(&[("beacon_prop", &beacon)]);
             if let Some(beacon_id) = scene.node_by_name("beacon_prop")
                 && let Some(sock_id) = scene.socket_node(beacon_id, "prop_top")
                 && let Some(orb_id) = scene.node_by_name("beacon_orb")

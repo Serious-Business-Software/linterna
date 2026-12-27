@@ -147,10 +147,11 @@ impl Gfx {
         }))
         .context("no GPU adapter can draw to the window")?;
         let descriptor = wgpu::DeviceDescriptor {
-            required_features: match timed {
-                true => render::gpu_time::features(adapter.features()),
-                false => wgpu::Features::empty(),
-            },
+            required_features: render::gpu::compressed_features_for(&adapter)
+                | match timed {
+                    true => render::gpu_time::features(adapter.features()),
+                    false => wgpu::Features::empty(),
+                },
             required_limits: device_limits(&adapter.limits()),
             ..Default::default()
         };

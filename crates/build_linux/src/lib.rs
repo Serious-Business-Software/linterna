@@ -12,6 +12,8 @@ pub use tools::Tools;
 
 use anyhow::{Context, Result, ensure};
 use builders::{Artifact, Builder, GameInfo, Need, Release};
+use devtools::model_stage::{ModelStage, process_env};
+use devtools::models3d_pack::L3d2Profile;
 use packages::PackageConfig;
 use std::collections::BTreeSet;
 use std::fs;
@@ -152,9 +154,21 @@ impl Builder for Linux {
         }
         let mut artifacts = Vec::with_capacity(targets.len());
         let (name, version, build_num) = (game.name(), &release.version, release.build);
+        let triples: Vec<&str> = targets.iter().map(|t| t.as_ref()).collect();
+        let model_stage = ModelStage {
+            root: &game.root,
+            package: &game.package,
+            dir: &game.dir,
+            profile: L3d2Profile::DesktopBc,
+            targets: &triples,
+            env: &process_env,
+        }
+        .write()?;
         for target in &targets {
             let zig = self.tools.use_zig_mode(target, explicit);
-            let exe = self.tools.build_binary(game, target, &glibc, zig)?;
+            let exe = self
+                .tools
+                .build_binary(game, target, &glibc, zig, model_stage.as_deref())?;
             let bin = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
             let arch = tools::target_arch(target)?;
             let stem = format!("{name}-{version}-{build_num}-linux-{arch}");

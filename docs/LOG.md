@@ -15243,6 +15243,7 @@ First failing test: `crates/game/tests/keep_awake.rs`. On the parent it does not
 Results: the new test passes, and clippy is clean for the workspace and for `runtime` on iOS, Android and wasm. The Android call has been compiled and never run.
 
 Gate flags: none.
+
 ### [RD-0] The resize and fold contract
 Plan: write `docs/superpowers/specs/2026-12-25-resize-and-fold-contract.md`, lane J of the phone roadmap: what happens to the picture, the touch controls, held fingers and the motion axes when a window changes size or an iPhone Duo folds, on every host through one path, and how a game uses the extra room. Window size, insets and fold are presentation and never reach a tick.
 
@@ -16888,3 +16889,133 @@ First failing test: none, `cargo deny check` is the check. It failed on the pare
 Results: `cargo deny check` prints `advisories ok, bans ok, licenses ok, sources ok`.
 
 Gate flags: `--allow-protected-edits deny.toml`, `--no-test-reason "advisory exception in deny.toml, no code change"`.
+
+### [L3D2-8] Repack `samples` models to `L3D2 Portable` and Phase 1 verification
+Plan: repack `crates/samples/packed/models/beacon_prop.l3d` and `crates/samples/packed/models/hero_actor.l3d` from `L3D1` to `L3D2 Portable` via `cargo run -p xtask -- assets samples`, verify `L3D2` magic headers and `xtask assets --check samples`, and run the Phase 1 3D verification suites.
+
+Hypothesis: none (asset repack and Phase 1 verification).
+
+Results:
+- Repacked `.l3d` sizes (`L3D1` -> `L3D2` magic `4c334432`):
+  - `crates/samples/packed/models/beacon_prop.l3d`: 5503 -> 1540 bytes (-3963 bytes, -72.02%).
+  - `crates/samples/packed/models/hero_actor.l3d`: 32222 -> 5088 bytes (-27134 bytes, -84.21%).
+  - Combined `.l3d` payload: 37725 -> 6628 bytes (-31097 bytes, -82.43%).
+- `CARGO_INCREMENTAL=0 cargo run -p xtask -- assets --check samples`: passed (exit 0).
+- `CARGO_INCREMENTAL=0 cargo test -p assets3d -p skel3d -p scene3d -p devtools --locked`: passed 198 tests (assets3d: 43, devtools: 126, scene3d: 15, skel3d: 14), 0 failed.
+- `CARGO_INCREMENTAL=0 cargo test -p render --features d3 --locked`: passed 508 tests, 0 failed.
+- `CARGO_INCREMENTAL=0 cargo test -p samples --features d3 --locked`: passed 88 tests, 0 failed.
+- `CARGO_INCREMENTAL=0 cargo check -p samples --no-default-features --locked`: passed (exit 0).
+- Measured `L3D2` probe timings (`dev` profile, headless Metal `Gpu::new_headless()`; full release `L3D1` vs `L3D2` `Portable`/`DesktopBc`/`MobileEtc2` benchmark sweep deferred to Task 14):
+  - `beacon_prop.l3d`: `L3dSimBundle::decode` 268.0 us cold (14.6 us median50); first-draw `ModelCache3d::ensure` 1572.8 us.
+  - `hero_actor.l3d`: `L3dSimBundle::decode` 81.0 us cold (61.7 us median50); first-draw `ModelCache3d::ensure` 765.5 us.
+
+### [L3D2-14] Runtime screen-error LOD selection and final L3D2 benchmark verification
+Plan: add `select_lod_index` in `crates/render/src/d3/models.rs` (re-exported from `crates/render/src/d3`), store `lods: Vec<LodRange3d>` on `CachedSubmesh3d`, upload full submesh LOD index chains in `crates/render/src/d3/upload.rs` (while keeping `LOD0` for lazy wireframe edges), and wire selected LOD ranges through `pack_meshes`, `pack_skinned`, `pack_skinned_aov`, `draw_mesh_pass`, `draw_skinned_geom`, shadow passes, and AOV passes using `frame.plan.quality_override() == Some(Quality::Reduced)` (`0.6x` distance threshold scaling).
+
+Hypothesis: none (runtime LOD wiring and final verification).
+
+First failing test: `crates/render/tests/d3_l3d2_lod_selection.rs` (added to `crates/render/tests/suite/main.rs`). On the parent it does not compile: `unresolved import render::d3::select_lod_index`.
+
+Results:
+- Measured `L3D1` vs. `L3D2` (`Portable`, `DesktopBc`, `MobileEtc2`) sizes, buffer bytes, LOD triangle chains, `SIM0` `sim_sha256` invariance, and decode timings (`dev` profile, pure-Rust `cook_model_to_l3d2` benchmark):
+
+| Asset | Format / Profile | File bytes (vs L3D1) | `VERT` raw (stored) | `INDX` raw (stored) | `TEXD` raw (stored) | LOD tris | `sim_sha256` prefix | Decode us (`dev`) |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- | ---: |
+| `beacon_prop.glb` | `L3D1` | 5,503 | 3,456 | 288 | 1,024 | `[12,12]` | n/a | 108.6 (`decode_l3d`) |
+| `beacon_prop.glb` | `L3D2 Portable` | 1,540 (3.57x) | 1,536 (247) | 144 (54) | 1,364 (68) | `[12,12]` | `f13caa3194a7416f` | 25.4 (`L3dSimBundle`) |
+| `beacon_prop.glb` | `L3D2 DesktopBc` | 1,529 (3.60x) | 1,536 (247) | 144 (54) | 184 (57) | `[12,12]` | `f13caa3194a7416f` | 18.7 (`L3dSimBundle`) |
+| `beacon_prop.glb` | `L3D2 MobileEtc2` | 1,545 (3.56x) | 1,536 (247) | 144 (54) | 184 (73) | `[12,12]` | `f13caa3194a7416f` | 17.3 (`L3dSimBundle`) |
+| `hero_actor.glb` | `L3D1` | 32,222 | 25,920 | 2,160 | 0 | `[156,24]` | n/a | 482.5 (`decode_l3d`) |
+| `hero_actor.glb` | `L3D2 Portable` | 5,088 (6.33x) | 15,840 (1,800) | 1,080 (619) | 0 (0) | `[156,24]` | `5fe656d95e8e48c0` | 67.8 (`L3dSimBundle`) |
+| `hero_actor.glb` | `L3D2 DesktopBc` | 5,088 (6.33x) | 15,840 (1,800) | 1,080 (619) | 0 (0) | `[156,24]` | `5fe656d95e8e48c0` | 71.0 (`L3dSimBundle`) |
+| `hero_actor.glb` | `L3D2 MobileEtc2` | 5,088 (6.33x) | 15,840 (1,800) | 1,080 (619) | 0 (0) | `[156,24]` | `5fe656d95e8e48c0` | 67.0 (`L3dSimBundle`) |
+| `synth_ico1280_1k_pbr` | `L3D1` | 12,644,761 | 46,224 | 15,360 | 12,582,912 | `[1280]` | n/a | 149,151.7 (`decode_l3d`) |
+| `synth_ico1280_1k_pbr` | `L3D2 Portable` | 744,686 (16.98x) | 20,544 (10,288) | 13,440 (7,616) | 9,786,709 (725,774) | `[1280/640/320]` | `6a518c39595dda2f` | 11.6 (`L3dSimBundle`) |
+| `synth_ico1280_1k_pbr` | `L3D2 DesktopBc` | 338,475 (37.36x) | 20,544 (10,288) | 13,440 (7,616) | 2,796,256 (319,563) | `[1280/640/320]` | `6a518c39595dda2f` | 10.5 (`L3dSimBundle`) |
+| `synth_ico1280_1k_pbr` | `L3D2 MobileEtc2` | 358,248 (35.30x) | 20,544 (10,288) | 13,440 (7,616) | 2,796,256 (339,336) | `[1280/640/320]` | `6a518c39595dda2f` | 11.5 (`L3dSimBundle`) |
+
+- Note: `synth_ico1280_1k_pbr` is a synthetic 1,280-tri icosphere with 3x 1024x1024 PBR maps (albedo, normal, AO) and `lods: [1.0, 0.5, 0.25]` (1280/640/320 tris sharing one 20,544 B vertex buffer). On `beacon_prop.glb`, `L3D2 Portable` `TEXD` raw includes the full mip chain (1,364 B vs. 1,024 B unmipped `L3D1`) while `DesktopBc`/`MobileEtc2` drop to 184 B raw. All three profiles produce identical `sim_sha256` per asset. `ModelCache3d::ensure` first-draw upload timings (`dev`) were recorded in `[L3D2-8]`; full release-profile GPU upload benchmarks and `cargo xtask gate --local` are run at branch integration.
+- `CARGO_INCREMENTAL=0 cargo test -p assets3d -p skel3d -p scene3d -p devtools --locked`: passed 215 tests (`assets3d`: 42, `devtools`: 144, `scene3d`: 15, `skel3d`: 14), 0 failed.
+- `CARGO_INCREMENTAL=0 cargo test -p render --features d3 --locked`: passed 512 tests (including 2 new `d3_l3d2_lod_selection` tests), 0 failed.
+- `CARGO_INCREMENTAL=0 cargo test -p samples --features d3 --locked`: passed 88 tests, 0 failed.
+- `CARGO_INCREMENTAL=0 cargo clippy -p assets3d -p skel3d -p scene3d -p devtools -p render -p samples --all-targets --all-features -- -D warnings`: passed (0 warnings, 0 errors).
+
+Gate flags: none.
+
+### [L3D2-16] Fix the findings of the pull request review
+Plan: fix the 12 findings of the review of the whole `L3D2` branch, tests first.
+- Drawing: choose a LOD from the size on screen. Measure the distance to the submesh's own centre, divide it by the instance's scale, and use `half_height` under an orthographic camera (`crates/render/src/d3/{models,skin,aov,upload}.rs`).
+- Cooking: refuse collapses that move colours or UVs (`models3d_lod_attrs.rs`), encode cut-outs with full alpha, store an image used as colour and as data twice, use no `powf`, and allow 1 GiB of raw `TEXD`.
+- Decoding: `ModelAsset3d::decode_l3d` returns the geometry, morph targets and textures of an `L3D2` pack, in integer arithmetic (`crates/assets3d/src/l3d2_decode.rs`). The block decoders move there from `render`.
+- Releases: a new `devtools::model_stage` stages the models of every crate a game uses, one folder per crate, and passes the compiler flag in a cargo config file, so a game keeps the flags it has. All five native builders use it.
+
+Hypothesis: none (review fixes).
+
+First failing tests: `crates/render/tests/d3_lod_follows_size_on_screen.rs` (4 of 4 failed), `crates/devtools/tests/models3d_cook_fidelity.rs` (5 failed), `crates/assets3d/tests/l3d2_full_decode.rs` (4 of 4 failed). The `model_stage.rs` tests of the builders were changed and failed before the builders were. `crates/devtools/tests/models3d_stage_build.rs`, which builds a real workspace with cargo, was written together with `model_stage.rs` and was not seen failing.
+
+Results:
+- `cargo test --workspace --locked`: passed 6,388 tests (24 of them doc tests), 0 failed.
+- `cargo test -p render -p samples --features render/d3,samples/d3 --locked`: passed 625 tests, 0 failed.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`, and the same with `--all-features`: passed.
+- `cargo check -p web --target wasm32-unknown-unknown --locked`, `cargo deny check`, `cargo fmt --all --check`: passed.
+- `cargo run -p xtask -- assets --check samples`: passed. The sample packs did not change; `crates/samples/src/models.rs` did.
+- `cargo run -p xtask -- docs check`: 0 problems.
+- First gate of the whole pull request, squashed onto `develop` (g-2518): `GATE: FAIL`. `size` failed at 7142 changed engine source lines, and `protected` because `tex_encode_etc2.rs` embedded a `.glb`; that test now reads the file when it runs. Every other active check passed.
+- Not run: real release builds with zig, xwin, Xcode or Gradle. The builder tests use stand-ins for those programs.
+- Second gate (g-2525), of the pull request merged with `develop` at `4e3c372e` and squashed onto it: `GATE: PASS (step tier)`. Its report is below. `develop` has moved since, so the merge with the newer `develop` is gated again.
+- Third gate (g-2553), after merging `develop` at `fd1772e9`: `GATE: FAIL`, only on `static`, because `cargo deny check` refused `zbus` 5.19.0 for the new advisory RUSTSEC-2026-0724. `develop` failed the same check. `[F-221]` accepts that advisory, and the pull request is gated again on top of it.
+
+Gate flags: `--allow-large-step "L3D2 format, squashed from PR 20"`.
+
+Gate report of g-2525:
+
+```text
+# Gate report
+
+| check | status | detail |
+|---|---|---|
+| env | PASS | no override files above the worktrees; CARGO_HOME config sha256 901273960c8b079c5d5d1fdffae6d357b6986213b5514c344a3e5afcb440bbd6; mode: remote (gogate); remote: no override files above the worktrees; CARGO_HOME config sha256 unreadable; mode: local (forced by --local); gogate g-2525 (g-2525 8cb23d5fb48a passed 1387s GATE: PASS (step tier)); judge 4e3c372e890c1323d861cd0a670320eb3a0568d7, https://github.com/Serious-Business-Software/linterna.git refs/heads/develop at 4e3c372e890c1323d861cd0a670320eb3a0568d7 (epoch 7c12bb81865ed387a74dd39e0dbe4d03d5ba4036) |
+| parent | PASS | parent 4e3c372e890c1323d861cd0a670320eb3a0568d7: first parent; remote: parent 4e3c372e890c1323d861cd0a670320eb3a0568d7: first parent |
+| clean | PASS | candidate is a commit and the tree is clean; remote: candidate is a commit and the tree is clean |
+| size | PASS | 7145 changed engine source lines (limit 300), 7165 with game lines (limit 600); over the limit, allowed by --allow-large-step: L3D2 format, squashed from PR 20 |
+| protected | PASS | no protected file or assertion changed |
+| harness | PASS | 34 harness crate(s) match the merged layout |
+| targets | PASS | every parent target is unchanged |
+| static | PASS | fmt, clippy, minimal features, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny |
+| red_green | PASS | red on parent, green on candidate: crates/assets3d/tests/l3d2_full_codec.rs (MissingSymbols), crates/assets3d/tests/l3d2_full_decode.rs (MissingSymbols), crates/assets3d/tests/l3d2_sim_bundle.rs (MissingSymbols), crates/assets3d/tests/l3d2_wire.rs (MissingSymbols), crates/build_android/tests/model_stage.rs (MissingSymbols), crates/build_apple/tests/model_stage.rs (Assertion), crates/build_linux/tests/model_stage.rs (MissingSymbols), crates/build_windows/tests/model_stage.rs (MissingSymbols), crates/devtools/tests/models3d_cook_fidelity.rs (MissingSymbols), crates/devtools/tests/models3d_l3d2_cook.rs (MissingSymbols), crates/devtools/tests/models3d_lod.rs (MissingSymbols), crates/devtools/tests/models3d_opt.rs (MissingSymbols), crates/devtools/tests/models3d_stage_build.rs (MissingSymbols), crates/devtools/tests/models3d_stage_profile.rs (MissingSymbols), crates/devtools/tests/tex_encode_bcn.rs (MissingSymbols), crates/devtools/tests/tex_encode_etc2.rs (MissingSymbols), crates/render/tests/d3_l3d2_compressed_textures.rs (MissingSymbols; features d3), crates/render/tests/d3_l3d2_lod_selection.rs (MissingSymbols; features d3), crates/render/tests/d3_l3d2_upload_and_draw.rs (MissingSymbols; features d3), crates/render/tests/d3_lod_follows_size_on_screen.rs (MissingSymbols; features d3), crates/render/tests/d3_qtangent_shaders.rs (MissingSymbols; features d3), crates/scene3d/tests/bind_sim_bundle.rs (MissingSymbols; features skel3d), crates/skel3d/tests/from_sim_bundle.rs (MissingSymbols) |
+| tests | PASS | 6450 passed (debug), 6450 passed (release), 753 passed (runtime, all features), 206 passed (web, all features); all features already on in the workspace run: fixed, game, content, render, render_core, lantern, pong, world, app, render_mono, social, store, samples, linterna, apple_services, scene, scene3d, dropline, handheld, phone_speed, starter, teatime |
+| answer_key | PASS | 6389 passed against the parent's tests, 753 passed (runtime, all features), 206 passed (web, all features); all features already on in the workspace run: fixed, game, content, render, render_core, lantern, pong, world, app, render_mono, social, store, samples, linterna, apple_services, scene, scene3d, dropline, handheld, phone_speed, starter, teatime |
+| twins | SKIP | SKIP (inactive) |
+| determinism | PASS | step tier, 3 at a time, 6 threads each: clump-1m 39s, swarm-100k 19s, swarm-1m 45s |
+| golden | SKIP | SKIP (inactive) |
+| fuzz | SKIP | SKIP (inactive) |
+| scorecard | SKIP | SKIP (inactive) |
+
+## Timing
+
+| check | seconds |
+|---|---|
+| lock wait (not in total) | 0.0 |
+| env | 0.1 |
+| parent | 0.0 |
+| clean | 0.1 |
+| env | 0.3 |
+| parent | 0.0 |
+| clean | 0.0 |
+| size | 0.1 |
+| protected | 5.0 |
+| harness | 0.1 |
+| targets | 0.3 |
+| static | 241.6 |
+| red_green | 291.2 |
+| tests | 881.4 |
+| answer_key | 412.0 |
+| twins | 0.0 |
+| determinism | 68.4 |
+| golden | 0.0 |
+| fuzz | 0.0 |
+| scorecard | 0.0 |
+| total | 1401.1 |
+
+GATE: PASS (step tier)
+```
