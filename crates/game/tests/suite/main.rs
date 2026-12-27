@@ -120,6 +120,8 @@ mod particles;
 mod particles3d_forces;
 #[path = "../particles3d_motion.rs"]
 mod particles3d_motion;
+#[path = "../particles3d_save.rs"]
+mod particles3d_save;
 #[path = "../particles3d_shapes.rs"]
 mod particles3d_shapes;
 #[path = "../particles3d_simulation.rs"]

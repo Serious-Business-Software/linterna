@@ -16745,3 +16745,14 @@ First failing test: `crates/game/tests/particles3d_forces.rs` (does not compile 
 Results: the 8 new tests and the other particle tests passed on the Linux server, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-5] 3D particles: save and restore
+Plan: `Emitter3d` serializes with the game's state and plays on exactly. Loading checks the config first, then the number of particles, their ages, the order of their serials, the spawn credit and the direction, before any of it is used.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_save.rs` (does not compile on the parent: `Emitter3d` is not `Serialize`).
+
+Results: the 3 new tests and the other particle tests passed on the Linux server, and clippy is clean.
+
+Gate flags: none.

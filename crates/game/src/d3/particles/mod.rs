@@ -3,6 +3,7 @@
 
 mod config;
 mod forces;
+mod saved;
 mod shape;
 
 pub use config::Emitter3dConfig;
@@ -16,13 +17,17 @@ use config::Params3d;
 use core::borrow::Borrow;
 use fixed::{Angle, Fx, Vec3Fx, WorldPos3, mix32, rand, rand_below};
 use forces::Forces;
+use serde::{Deserialize, Serialize};
 
 /// One live particle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Particle3d {
     /// How many particles its emitter had made before this one. It is never used again, so it names the particle.
     pub serial: u64,
+    #[serde(with = "crate::serde_pos3")]
     pub position: WorldPos3,
+    #[serde(with = "crate::serde_vec3")]
     pub velocity: Vec3Fx,
     /// Ticks lived so far, zero on the tick it spawned.
     pub age: u32,
