@@ -16877,3 +16877,14 @@ First failing test: `crates/game/tests/particles3d_aim.rs` (fails on the parent:
 Results: the tests of `game` pass on an Apple Silicon Mac, and clippy is clean.
 
 Gate flags: none.
+
+### [F-221] Accept the zbus advisory RUSTSEC-2026-0724 until AccessKit moves to zbus 6
+Plan: RUSTSEC-2026-0724 makes `cargo deny check` fail for every change, `develop` included. A message with an unknown header field makes `zbus` before 6.9.0 stop reading, which cuts the program off from D-Bus. `zbus` 5.19 enters only through the Linux screen reader support (`accesskit_winit` 0.34.3, `accesskit_unix` 0.24.2). There is no upgrade: 0.24.2 is the newest `accesskit_unix` and requires `zbus` 5. `deny.toml` gets an exception for this one advisory, to be removed once `accesskit_unix` moves to `zbus` 6.9 or later. Until then, Linux builds with the screen reader feature keep the flaw: another program that can send the game D-Bus messages could stop its screen reader support until the game restarts. No code or dependency changes.
+
+Hypothesis: none.
+
+First failing test: none, `cargo deny check` is the check. It failed on the parent (`advisories FAILED`).
+
+Results: `cargo deny check` prints `advisories ok, bans ok, licenses ok, sources ok`.
+
+Gate flags: `--allow-protected-edits deny.toml`, `--no-test-reason "advisory exception in deny.toml, no code change"`.
