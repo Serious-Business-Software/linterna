@@ -129,6 +129,18 @@ A lower [level of detail](drawing.md#detail-and-frame-rate-on-a-phone) draws few
 
 What costs the most on a phone is large particles over each other, not their number. A few dozen big puffs across the whole screen cost more than thousands of sparks. Keep smoke small on the screen, short-lived, or thin in number.
 
+An iPhone 17 Pro held 60 frames a second at full detail in one short test, with no dropped frames. A whole frame, scenery included, took this long, as a median. There are 16.7 milliseconds for each:
+
+| Scene | Processor | GPU |
+|---|---|---|
+| A fire with embers | 3.0 ms | 7.8 ms |
+| Rain | 3.4 ms | 7.7 ms |
+| Snow, about 6,000 particles | 4.9 ms | 10.4 ms |
+| About 60 big puffs near the camera | 3.1 ms | 8.0 ms |
+| 60,000 particles in six emitters | 6.5 ms | 7.2 ms |
+
+The GPU slows its own clock when it can, so small differences in its column mean nothing. Older phones, Android, 120 frames a second, the lower levels of detail and long play have not been measured. Measure your own game with [`Play::speed_test`](drawing.md#detail-and-frame-rate-on-a-phone).
+
 ## Limits
 
 - Particles fade where they meet the emitter's own floor, and near the camera. Against walls and other things they have a hard edge.

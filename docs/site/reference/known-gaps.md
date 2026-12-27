@@ -23,6 +23,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Games for a black and white handheld have not run on a real device, so their speed there is unknown. They can be packaged for the Playdate, with a project that is not public yet. The web player draws them in colour. See [Black and white handhelds](../platforms/one-bit-handhelds.md).
 - Platform ports cover drawing only: no port can run a game in a window yet. See [Platform ports](../platforms/porting.md).
 - Linux and Windows releases are new. The Windows program has not been run on Windows, and the packages, the installer and signing have not been tried with the real tools. Pages packaged for Poki and CrazyGames have not been uploaded to either. See [Release on every platform](../platforms/releasing.md).
+- Linux builds with screen reader support use `zbus` 5, which has a known flaw (RUSTSEC-2026-0724): another program on the same computer can cut the game off from the screen reader until it restarts. There is no fixed version the engine can use yet.
 - `cargo xtask release` builds the files and uploads nothing. A Mac zip for direct distribution is signed but not notarized.
 - The shell and its menus work only on the landscape screen. `linterna::play` has no shell option. The shell's menu text and layout are fixed.
 - Only the default font ships, and a frame draws one font.
@@ -36,7 +37,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 ## 3D
 
-- 3D is new and off by default. It has been drawn on macOS, on the Linux test machines and in a desktop browser. It has not been measured on a phone, on Android or on an older graphics card.
+- 3D is new and off by default. It has been drawn on macOS, on the Linux test machines, in a desktop browser and on one iPhone 17 Pro, which held 60 frames a second in short tests. It has not been measured on an older phone, on Android, in a phone's browser or on an older graphics card.
 - One directional light works, with one shadow map for the whole scene. Point and spot lights cast no shadows, and only the first eight are used.
 - Edges are smoothed on the finished picture, so things thinner than a pixel can still flicker as they move. Shiny materials reflect the sky and nothing else. There is no culling: every item in the draw list is drawn.
 - Glow, smoothing and reflections cannot be turned off one by one. `Tonemap3d::None` turns off glow and smoothing. See [Limits](../3d/drawing.md#limits).
@@ -44,7 +45,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - A physics height field runs its rows toward `-z` and a drawn one toward `+z`, so one of them has to be reversed. See [Physics](../3d/physics.md#bodies-shapes-and-joints).
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
 - There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter: make it in `init`.
-- 3D particles have a hard edge where they meet anything but their own flat floor, and neither cast nor take shadows. See [Limits](../3d/particles.md#limits).
+- 3D particles have a hard edge where they meet anything but their own flat floor, and neither cast nor take shadows. Their look on a phone has not been checked, and Safari has not been tried. See [Limits](../3d/particles.md#limits).
 - An agent's `capture` leaves out a game's own post shaders and prints a line that says so. `linterna::screenshot::Screenshots::for_game` draws them.
 - `spatial_check` sees boxes around things, not their exact shapes, and its reachability check uses one fixed character size.
 

@@ -31,6 +31,15 @@ This writes `packed/models/*.l3d` and `src/models.rs`, which has a constant for 
 
 `events` puts a named moment on a clip, in seconds, written as text. `"strict_extensions": true` makes the step fail on a glTF extension it only partly supports, in place of a warning.
 
+A packed model is much smaller than its `.glb`: textures and triangles are compressed, and textures carry their smaller sizes with them, so nothing is worked out on the first draw. A part of 500 triangles or more also gets up to two simpler versions, with half and a quarter of the triangles, that are drawn when it is small on the screen. Two settings change that, beside `path`:
+
+- `"lods": false` keeps only the full version, and `"lods": [1.0, 0.4]` chooses the shares of triangles yourself.
+- `"max_texture_size": 1024` shrinks larger textures.
+
+Neither changes the rig, the clips or the colliders, so a replay plays the same. Files packed by an engine before %%ENGINE_VERSION%% still load: run the step again to make them smaller.
+
+`cargo xtask release` packs the textures again for the platform it builds, in the form its graphics hardware reads directly: one for iPhone and Android, one for the Mac, Linux and Windows. The browser gets the files in `packed/models`. You have nothing to set.
+
 What the step reads from a `.glb`:
 
 - Meshes with several materials, PNG textures up to 4096 pixels, vertex normals and tangents (made for you when missing).

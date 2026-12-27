@@ -17019,6 +17019,7 @@ Gate report of g-2525:
 
 GATE: PASS (step tier)
 ```
+
 ### [PP-S6] The sheet of a browser purchase shows before the page opens
 Plan: `the_player_can_open_the_page_again_or_stop_waiting_and_a_late_payment_still_counts` failed once on a busy gate server, on a commit that only changed documentation. The store's thread opened the page, then recorded the checkout, then turned the sheet on, and the test asks for the sheet as soon as the page opens. Between the two a player had an open page and no sheet. The sheet now turns on before the page opens, and off again if it does not open.
 
@@ -17041,3 +17042,14 @@ First failing test: `crates/devtools/tests/models3d_static_placement.rs` checks 
 Results: The parent packed both copies at the origin. The packer now uses the same world transforms as the bounds pass for static scenes. The regression checks nested and mirrored instances, winding, normals, tangent handedness, unchanged simulation data and local GLB vertices. The models3d tests and clippy on assets3d and devtools passed.
 
 Gate flags: none.
+
+### [REL-17] Version 0.17.0
+Plan: set the workspace version to 0.17.0 (minor: `Emitter3d` and the `L3D2` model format, and `DrawItem3d` gains `Particles`), update `Cargo.lock`, and write the changelog and release notes for everything since 0.16.0. The `L3D2` change came without a changelog entry or a guide for its settings, so it gets both. The known gaps name the `zbus` flaw that `deny.toml` accepts.
+
+Hypothesis: none.
+
+First failing test: none, documentation and version only.
+
+Results: a new game with two `.glb` models was released with `cargo xtask release --unsigned` for iOS, Linux and Windows. Each program contains the models staged for its platform and not the portable ones. The 3D particles were measured on an iPhone 17 Pro and in Chrome; the numbers are in `docs/speed-test.md`.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

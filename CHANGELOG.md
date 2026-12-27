@@ -4,8 +4,14 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
-- Added: particles in 3D, `Emitter3d` and `Emitter3dConfig`: ready fire, embers, smoke, sparks, magic, dust, rain, snow and explosions or your own, thousands drawn as one item, in the state so that they save and replay. Fewer are drawn at lower levels of 3D detail. The `particles_3d` preview shows them all. Not measured on a phone yet.
+## 0.17.0 (preview)
+
+- Added: particles in 3D, `Emitter3d` and `Emitter3dConfig`: ready fire, embers, smoke, sparks, magic, dust, rain, snow and explosions or your own, thousands drawn as one item, in the state so that they save and replay. Fewer are drawn at lower levels of 3D detail. The `particles_3d` preview shows them all. An iPhone 17 Pro held 60 frames a second with 60,000 particles, in one short test.
+- Added: 3D models are packed much smaller, in a new format, `L3D2`. A part of 500 triangles or more gets up to two simpler versions, drawn when it is small on the screen, and `lods` and `max_texture_size` in `assets.json` control the packing. Files packed by an earlier version still load. Run `cargo xtask assets <game>` to repack.
+- Added: a release for iPhone, Android, the Mac, Linux and Windows packs 3D textures in the form that platform's graphics hardware reads directly.
+- Added: `L3dSimBundle` and `SkeletonData3d::from_sim` read a model's rig, clips and colliders without its triangles and textures.
 - Changed: `DrawItem3d` has a new kind, `Particles`, so a `match` on it that lists every kind needs one more arm.
+- Fixed: `cargo xtask assets` keeps each part of a still `.glb` scene where the scene puts it. Before, two copies of one mesh were packed on top of each other at the origin. Repack those models.
 - Fixed: `HttpStore` shows its "Pay in your browser" sheet before the page opens rather than just after, so a player whose browser is slow to open can see it and cancel.
 
 ## 0.16.0 (preview)

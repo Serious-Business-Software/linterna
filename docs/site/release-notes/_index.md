@@ -7,7 +7,8 @@ engine_version: "%%ENGINE_VERSION%%"
 
 What this version contains.
 
-- [Release notes for %%TAG%%](v0-16-0.md): What changed in %%TAG%% since v0.15.0 for a game maker: Linux and Windows releases, windows that change size and folding phones, cooler phones and 120 frames a second, leaderboards and friends, Google Play, playing with the eyes, and black and white handhelds with a crank.
+- [Release notes for %%TAG%%](v0-17-0.md): What changed in %%TAG%% since v0.16.0 for a game maker: 3D particles for fire, smoke, sparks, magic, weather and explosions, and 3D models that pack much smaller and draw simpler versions from far away.
+- [Release notes for v0.16.0](v0-16-0.md): The prior release: what changed in v0.16.0 since v0.15.0 for a game maker: Linux and Windows releases, windows that change size and folding phones, cooler phones and 120 frames a second, leaderboards and friends, Google Play, playing with the eyes, and black and white handhelds with a crank.
 - [Release notes for v0.15.0](v0-15-0.md): The prior release: what changed in v0.15.0 since v0.14.0 for a game maker: tilt, shake and haptics, five fingers at once, and touch controls that players can adjust, in apps and in the browser.
 - [Release notes for v0.14.0](v0-14-0.md): The prior release: what changed in v0.14.0 since v0.13.0 for a game maker: a pinch that zooms, for games played with a finger.
 - [Release notes for v0.13.0](v0-13-0.md): The prior release: what changed in v0.13.0 since v0.12.0 for a game maker: a better 3D picture, with smooth edges, sky reflections, a glow around bright colours and cleaner far textures.

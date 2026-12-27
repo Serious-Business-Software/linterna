@@ -95,6 +95,24 @@ xcrun devicectl device copy from --device <name or id> --domain-type appDataCont
 
 iOS gives 120 when asked, and `Full` holds it. The GPU's times are lower than at 60 because it runs at a faster clock when it has more to do. In the courtyard it is busy for about 83% of the time, against 47% at 60, and that at the faster clock, so 60 stays the default for the battery's sake. The battery itself was not measured, and 2 minutes 20 seconds is too short to say whether a long game gets the phone hot.
 
+**3D particles on the same iPhone** (2026-12-27, engine `56ba29cf5`, iOS 27.2.1, optimized build, 60 frames a second, `Full`, 2622 by 1206 pixels), one run of a speed test that is not in the repository, 10 seconds a scene. Low Power Mode was off and the phone stayed cool; whether it was charging was not checked. Milliseconds on a whole frame, scenery included. Every scene ran at 60.0 with none dropped:
+
+| Section | GPU, median | GPU, 99th percentile | Processor, median | Processor, 99th percentile |
+|---|---|---|---|---|
+| fire | 7.8 | 9.8 | 3.0 | 3.4 |
+| rocket | 6.6 | 9.9 | 2.7 | 3.3 |
+| portal | 7.5 | 9.6 | 3.6 | 4.0 |
+| sparks | 7.4 | 10.5 | 2.7 | 3.1 |
+| rain | 7.7 | 11.2 | 3.4 | 3.9 |
+| rain, no particles | 8.9 | 9.7 | 2.4 | 2.8 |
+| snow | 10.4 | 10.8 | 4.9 | 6.1 |
+| explosions | 8.5 | 11.0 | 2.8 | 3.4 |
+| about 60 big puffs | 8.0 | 13.8 | 3.1 | 3.5 |
+| 60,000 particles | 7.2 | 9.7 | 6.5 | 11.8 |
+| 60,000 again | 7.2 | 9.7 | 6.5 | 7.0 |
+
+Rain with no particles took more of the GPU's time than rain with them, because the GPU picks its own clock, so its column does not say what particles cost. The same scenes in Chrome 159 without a window, on an M4 Pro Mac at 1916 by 1078, ran at 60 frames a second, and at about 54 with 60,000 particles.
+
 **Not measured:** what each level saves on a phone, how fast a phone heats and cools, older iPhones, iPads, and everything on Android. The levels are in `crates/render/src/d3/detail.rs` and the times and limits are constants at the top of `crates/runtime/src/drawing.rs`, so a measurement can change them in one place each.
 
 **On a Mac**, only to compare the levels with each other: Apple M4 Pro, optimized build, no window, 2622 by 1206 pixels, 2026-12-25, with one other compiler running. The GPU's median milliseconds on a frame, the middle of three runs:
