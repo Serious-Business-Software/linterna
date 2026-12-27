@@ -16712,3 +16712,14 @@ First failing test: `crates/game/tests/particles3d_simulation.rs` (does not comp
 Results: the 6 new tests and the other tests of `game` passed on the Linux server, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-2] 3D particles: spread, gravity, drag and moving emitters
+Plan: `Emitter3dConfig` gets `spread`, `gravity`, `drag` and `inherit_velocity`. An emitter moved with `set_position` spawns along its way, `teleport` leaves nothing behind, and `set_direction` turns it. `Emitter3d::hash` folds in all that moves particles and every particle. Each emitter takes a random stamp at its first tick, which later tells a new emitter from the one it replaced under the same draw id.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_motion.rs` (does not compile on the parent: no `Emitter3d::hash`).
+
+Results: the 7 new tests and the other tests of `game` passed on the Linux server, and clippy is clean.
+
+Gate flags: none.

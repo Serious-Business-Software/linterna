@@ -72,19 +72,20 @@ At most 300 changed lines of engine source each, each with tests and a LOG entry
 | Step | What |
 | --- | --- |
 | PT-0 | This plan |
-| PT-1 | `Emitter3d` and its config: spawn, move, expire, hash |
-| PT-2 | Shapes, `outward`, moving emitters |
-| PT-3 | Turbulence, swirl and the floor |
-| PT-4 | Save and restore |
-| PT-5 | `DrawItem3d::Particles`: size, colour, spin, looks and `Emitter3d::draw` |
-| PT-6 | Instances: blending between ticks, order, thinning |
-| PT-7 | The renderer: textures, shader, pipeline and the sorted pass, unlit |
-| PT-8 | Light, fog, the floor and the camera in the shader |
-| PT-9 | Detail levels draw fewer |
-| PT-10 | Diagnostic passes and agent tools |
-| PT-11 | Presets: fire, smoke, sparks, magic, dust, rain, snow, explosion |
-| PT-12 | The `particles_3d` preview |
-| PT-13 | Docs, guide, changelog, facade exports |
+| PT-1 | `Emitter3d` and its config: spawn, move, expire |
+| PT-2 | Spread, gravity, drag, moving emitters and the hash |
+| PT-3 | Shapes and `outward` |
+| PT-4 | Turbulence, swirl and the floor |
+| PT-5 | Save and restore |
+| PT-6 | `DrawItem3d::Particles`: size, colour, spin, looks and `Emitter3d::draw` |
+| PT-7 | Instances: blending between ticks, order, thinning |
+| PT-8 | The renderer: textures, shader, pipeline and the sorted pass, unlit |
+| PT-9 | Light, fog, the floor and the camera in the shader |
+| PT-10 | Detail levels draw fewer |
+| PT-11 | Diagnostic passes and agent tools |
+| PT-12 | Presets: fire, smoke, sparks, magic, dust, rain, snow, explosion |
+| PT-13 | The `particles_3d` preview |
+| PT-14 | Docs, guide, changelog, facade exports |
 
 ## Tests
 

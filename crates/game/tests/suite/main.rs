@@ -116,6 +116,8 @@ mod parallax_cover;
 mod particle_colors;
 #[path = "../particles.rs"]
 mod particles;
+#[path = "../particles3d_motion.rs"]
+mod particles3d_motion;
 #[path = "../particles3d_simulation.rs"]
 mod particles3d_simulation;
 #[path = "../particles_config.rs"]

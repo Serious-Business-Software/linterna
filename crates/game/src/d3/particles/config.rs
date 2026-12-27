@@ -20,8 +20,17 @@ pub struct Emitter3dConfig {
     pub lifetime: [u32; 2],
     /// The lowest and highest starting speed, in units a tick.
     pub speed: [String; 2],
-    /// Where particles head. Any length but zero.
+    /// Where particles head before `spread` is applied. Any length but zero.
     pub direction: [String; 3],
+    /// How far directions vary: a random point in a ball of this radius is added to the unit `direction`. `"0"`
+    /// sends every particle the same way, `"0.2"` makes a narrow jet and `"4"` sends them nearly everywhere.
+    pub spread: String,
+    /// Added to the velocity every tick.
+    pub gravity: [String; 3],
+    /// The velocity is multiplied by this every tick, from 0 through 1.
+    pub drag: String,
+    /// How much of the emitter's own movement a new particle keeps, from 0 through 1.
+    pub inherit_velocity: String,
     /// The most particles alive at once, up to [`MAX_PARTICLES`]. More are not spawned.
     pub cap: u32,
 }
@@ -34,6 +43,10 @@ impl Default for Emitter3dConfig {
             lifetime: [30, 60],
             speed: [text("0.03"), text("0.06")],
             direction: [text("0"), text("1"), text("0")],
+            spread: text("0"),
+            gravity: [text("0"), text("0"), text("0")],
+            drag: text("1"),
+            inherit_velocity: text("0"),
             cap: 512,
         }
     }
@@ -67,6 +80,10 @@ impl Emitter3dConfig {
             lifetime: self.lifetime,
             speed: nonnegative_range("speed", parse_pair("speed", &self.speed)?)?,
             direction: direction.normalize_or_zero(),
+            spread: not_negative("spread", &self.spread)?,
+            gravity: parse_vec("gravity", &self.gravity)?,
+            drag: share("drag", &self.drag)?,
+            inherit: share("inherit_velocity", &self.inherit_velocity)?,
             cap: self.cap,
         })
     }
@@ -88,6 +105,14 @@ fn not_negative(field: &str, text: &str) -> Result<Fx, ConfigError> {
     Ok(value)
 }
 
+fn share(field: &str, text: &str) -> Result<Fx, ConfigError> {
+    let value = parse_fx(field, text)?;
+    if !(Fx::ZERO..=Fx::ONE).contains(&value) {
+        return Err(invalid(field, "must be from 0 through 1"));
+    }
+    Ok(value)
+}
+
 /// A checked [`Emitter3dConfig`].
 #[derive(Clone, Debug)]
 pub(super) struct Params3d {
@@ -95,5 +120,9 @@ pub(super) struct Params3d {
     pub lifetime: [u32; 2],
     pub speed: [Fx; 2],
     pub direction: Vec3Fx,
+    pub spread: Fx,
+    pub gravity: Vec3Fx,
+    pub drag: Fx,
+    pub inherit: Fx,
     pub cap: u32,
 }

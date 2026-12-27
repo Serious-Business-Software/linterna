@@ -5,12 +5,12 @@ mod config;
 
 pub use config::Emitter3dConfig;
 
-use crate::ConfigError;
 use crate::particles::{pick_fx, pick_u32};
 use crate::prelude::*;
+use crate::{ConfigError, StateHasher};
 use config::Params3d;
 use core::borrow::Borrow;
-use fixed::{Fx, Vec3Fx, WorldPos3, mix32, rand};
+use fixed::{Angle, Fx, Vec3Fx, WorldPos3, mix32, rand, rand_below};
 
 /// One live particle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,11 +49,26 @@ struct Dice {
 impl Dice {
     const LIFETIME: u32 = 0;
     const SPEED: u32 = 1;
+    /// Three numbers.
+    const SPREAD: u32 = 2;
     const STREAMS: u32 = 32;
 
     fn roll(self, stream: u32) -> u32 {
         let stream = self.nth.wrapping_mul(Dice::STREAMS).wrapping_add(stream);
         rand(self.seed, self.tick, self.id, stream)
+    }
+
+    /// From 0 up to but not including 1.
+    fn fraction(self, stream: u32) -> Fx {
+        Fx(rand_below(self.roll(stream), 1 << 16) as i32)
+    }
+
+    /// Any direction, each as likely as the next. Uses `stream` and the one after.
+    fn direction(self, stream: u32) -> Vec3Fx {
+        let y = Fx(rand_below(self.roll(stream), 2 << 16) as i32).sub(Fx::ONE);
+        let around = Fx::ONE.sub(y.mul(y)).sqrt();
+        let (sin, cos) = Angle(self.roll(stream + 1)).sin_cos();
+        Vec3Fx::new(around.mul(cos), y, around.mul(sin))
     }
 }
 
@@ -67,8 +82,13 @@ pub struct Emitter3d {
     config: Emitter3dConfig,
     params: Params3d,
     position: WorldPos3,
+    /// Where it was at the last tick.
+    previous: WorldPos3,
+    direction: Vec3Fx,
     particles: Vec<Particle3d>,
     next_serial: u64,
+    /// Random, from the first tick; [`None`] before it. Tells this emitter from another drawn with the same id.
+    stamp: Option<u32>,
     /// The part of a particle owed by `spawn_rate`, below [`Fx::ONE`].
     spawn_credit: u32,
     burst_pending: u32,
@@ -83,13 +103,17 @@ impl Emitter3d {
     ) -> Result<Emitter3d, ConfigError> {
         let config = config.borrow().clone();
         let params = config.params()?;
+        let position = position.rebase();
         Ok(Emitter3d {
             continuous: params.spawn_rate > Fx::ZERO,
+            direction: params.direction,
             config,
             params,
-            position: position.rebase(),
+            position,
+            previous: position,
             particles: Vec::new(),
             next_serial: 0,
+            stamp: None,
             spawn_credit: 0,
             burst_pending: 0,
         })
@@ -104,9 +128,28 @@ impl Emitter3d {
         self.position
     }
 
-    /// Moves the emitter. Live particles keep their own paths.
+    /// Moves the emitter. Live particles keep their own paths. At the next tick the particles of `spawn_rate` are
+    /// born all along the way it moved, and new particles get the config's share of its velocity.
     pub fn set_position(&mut self, position: WorldPos3) {
         self.position = position.rebase();
+    }
+
+    /// Puts the emitter somewhere else, leaving nothing along the way.
+    pub fn teleport(&mut self, position: WorldPos3) {
+        self.set_position(position);
+        self.previous = self.position;
+    }
+
+    /// Where new particles head, a unit vector.
+    pub fn direction(&self) -> Vec3Fx {
+        self.direction
+    }
+
+    /// Turns the emitter, such as an exhaust with its rocket. A zero vector changes nothing.
+    pub fn set_direction(&mut self, direction: Vec3Fx) {
+        if direction != Vec3Fx::ZERO {
+            self.direction = direction.normalize_or_zero();
+        }
     }
 
     /// Queues `count` particles for the next [`Emitter3d::tick`].
@@ -117,6 +160,10 @@ impl Emitter3d {
     /// Turns `spawn_rate` on or off. The part of a particle it owes is kept.
     pub fn set_continuous(&mut self, on: bool) {
         self.continuous = on;
+    }
+
+    pub fn continuous(&self) -> bool {
+        self.continuous
     }
 
     pub fn is_emitting(&self) -> bool {
@@ -144,43 +191,100 @@ impl Emitter3d {
     /// Moves and removes particles, then spawns new ones. Give each emitter of a game its own `id`, or two alike
     /// make the same particles.
     pub fn tick(&mut self, seed: u32, tick: u32, id: u32) {
+        self.stamp
+            .get_or_insert_with(|| rand(seed, tick, id, u32::MAX));
+        let p = &self.params;
         self.particles.retain_mut(|particle| {
+            particle.velocity = particle.velocity.add_sat(p.gravity).scale_sat(p.drag);
             particle.position = particle.position.offset(particle.velocity);
             particle.age = particle.age.saturating_add(1);
             particle.age < particle.lifetime
         });
-        let mut count = core::mem::take(&mut self.burst_pending);
+        let burst = core::mem::take(&mut self.burst_pending);
+        let mut count = burst;
         if self.continuous {
             let credit = self.spawn_credit + self.params.spawn_rate.0 as u32;
             self.spawn_credit = credit & 0xFFFF;
             count = count.saturating_add(credit >> 16);
         }
         let room = (self.params.cap as usize).saturating_sub(self.particles.len());
+        let motion = self.previous.delta_to(self.position);
+        let from = core::mem::replace(&mut self.previous, self.position);
         for nth in 0..count.min(room as u32) {
-            self.spawn(Dice {
+            // A burst happens where the emitter is; `spawn_rate` spawns along its way.
+            let from = if nth < burst { None } else { Some(from) };
+            let dice = Dice {
                 seed,
                 tick,
                 id,
                 nth,
-            });
+            };
+            self.spawn(dice, from, motion);
         }
     }
 
-    fn spawn(&mut self, dice: Dice) {
+    fn spawn(&mut self, dice: Dice, from: Option<WorldPos3>, motion: Vec3Fx) {
         let p = &self.params;
-        let velocity = p
+        // The largest of three makes every part of the ball as likely as the next, not just its surface.
+        let reach = [2, 3, 4].map(|n| dice.fraction(Dice::SPREAD + n));
+        let reach = reach[0].max(reach[1]).max(reach[2]).mul_sat(p.spread);
+        let heading = self
             .direction
-            .scale_sat(pick_fx(p.speed, dice.roll(Dice::SPEED)));
+            .add_sat(dice.direction(Dice::SPREAD).scale_sat(reach));
+        let heading = match heading {
+            Vec3Fx::ZERO => self.direction,
+            heading => heading.normalize_or_zero(),
+        };
+        let velocity = heading
+            .scale_sat(pick_fx(p.speed, dice.roll(Dice::SPEED)))
+            .add_sat(motion.scale_sat(p.inherit));
         let serial = self.next_serial;
+        let born = birth(serial);
+        let place = from.map_or(self.position, |from| from.offset(motion.scale_sat(born)));
         self.particles.push(Particle3d {
             serial,
-            position: self
-                .position
-                .offset(velocity.scale_sat(Fx::ONE.sub(birth(serial)))),
+            position: place.offset(velocity.scale_sat(Fx::ONE.sub(born))),
             velocity,
             age: 0,
             lifetime: pick_u32(p.lifetime, dice.roll(Dice::LIFETIME)),
         });
         self.next_serial += 1;
     }
+
+    /// Folds the parameters that move particles and every particle into the game's state hash. What only changes how
+    /// they are drawn is left out.
+    #[allow(clippy::should_implement_trait)]
+    pub fn hash(&self, h: &mut StateHasher) {
+        let p = &self.params;
+        h.write(&p.lifetime);
+        h.write(&[p.spawn_rate, p.speed[0], p.speed[1]]);
+        h.write_u32(p.cap);
+        h.write(&[p.spread, p.drag, p.inherit]);
+        write_vec(h, p.gravity);
+        write_vec(h, self.direction);
+        write_pos(h, self.position);
+        write_pos(h, self.previous);
+        h.write(&self.next_serial);
+        h.write(&self.stamp);
+        h.write_u32(self.spawn_credit);
+        h.write_u32(self.burst_pending);
+        h.write(&self.continuous);
+        h.write(&self.particles.len());
+        for particle in &self.particles {
+            h.write(&particle.serial);
+            write_pos(h, particle.position);
+            write_vec(h, particle.velocity);
+            h.write_u32(particle.age);
+            h.write_u32(particle.lifetime);
+        }
+    }
+}
+
+fn write_vec(h: &mut StateHasher, v: Vec3Fx) {
+    h.write(&[v.x, v.y, v.z]);
+}
+
+fn write_pos(h: &mut StateHasher, p: WorldPos3) {
+    h.write(&p.chunk);
+    h.write(&p.local);
 }
