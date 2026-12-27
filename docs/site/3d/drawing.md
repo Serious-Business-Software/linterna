@@ -175,6 +175,10 @@ The mesh is kept between frames by the item's id and `revision`. Raise `revision
 
 `Emitter3d` keeps an effect such as fire, smoke or rain in your state and draws all of it with one `DrawItem3d::Particles`. See [Particles in 3D](particles.md).
 
+## Debug lines
+
+`out.push_debug_line(id, DebugLine3d { from, to, color, xray })` draws a line one pixel wide, to see a collider, a path or a ray while you work. See [Lines over the picture](checking.md#lines-over-the-picture).
+
 ## Pointers and looking around
 
 `Game::pointer_3d` says what a mouse or finger means in 3D:

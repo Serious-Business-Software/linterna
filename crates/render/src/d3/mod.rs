@@ -2,6 +2,7 @@
 
 pub mod aov;
 pub mod detail;
+pub mod lines;
 pub mod models;
 pub mod particles;
 pub mod pipelines;
@@ -388,6 +389,7 @@ impl Renderer3d {
         };
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         self.sync_skin_buffers(gpu, &skins);
+        self.upload_lines(gpu, &f3d.debug_lines);
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));
@@ -560,6 +562,7 @@ impl Renderer3d {
                     }
                 }
             }
+            self.draw_lines(&mut pass, &f3d.debug_lines);
         }
         gpu.queue.submit([enc.finish()]);
     }

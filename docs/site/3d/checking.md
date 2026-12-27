@@ -66,6 +66,41 @@ fn spatial_3d(player: Vec3Fx, out: &mut SpatialWorld3d) {
 | `colliders` | What is solid, from `spatial_3d`. Compare it with the colour picture |
 | `navmesh` | Where a character can walk |
 
+## Lines over the picture
+
+`push_debug_line` draws a line in the game's own picture, for a thing that has no shape there: a collider, a path, the way an enemy looks. This draws the edges of a box around a body:
+
+```rust
+use linterna::d3::DebugLine3d;
+use linterna::prelude::*;
+
+fn outline(id: u32, center: WorldPos3, half: Vec3Fx, out: &mut DrawList3d) {
+    let corner = |i: u32| {
+        let side = |bit: u32, v: Fx| if i & bit == 0 { -v } else { v };
+        center.offset(Vec3Fx::new(side(1, half.x), side(2, half.y), side(4, half.z)))
+    };
+    for i in 0..8 {
+        for bit in [1, 2, 4].into_iter().filter(|bit| i & bit == 0) {
+            let line = DebugLine3d {
+                from: corner(i),
+                to: corner(i | bit),
+                color: Color::Rgba(Rgba::rgb(0, 255, 255)),
+                xray: false,
+            };
+            out.push_debug_line(id, line);
+        }
+    }
+}
+```
+
+- **Use the draw id of the thing the lines are about.** They then move smoothly with it between ticks, and jump when it is pushed with `push_snapped`. Lines that share an id are matched with those of the last tick in the order you push them. When their number changes, all of that id's lines jump to their new places for that tick.
+- `xray: false` hides a line behind solid things. `xray: true` shows it through them.
+- A line is one pixel wide at any distance, and wider and softer when the 3D picture is drawn at a lower [level of detail](drawing.md#detail-and-frame-rate-on-a-phone). Every camera draws it, over see-through things too. It has no light, shadow or fog, but the tone map changes its colour as it does any other.
+- Lines need a camera, like everything in 3D, and nothing else. They show in the `color` pass only: `depth`, `normal`, `id`, `wireframe` and `inspect_3d` never see them.
+- A list keeps up to `DrawList3d::MAX_DEBUG_LINES` lines, which is 262,144, and leaves out the rest. A game that draws none pays nothing for them.
+
+Players see these lines too, so draw them only while a setting of your own is on.
+
 ## Exact questions
 
 `inspect_3d` answers from the drawn frame. `pixels` says what is at each pixel: its draw id, place in the world, depth and normal. `targets` says how much of each draw id can be seen, and what is in front of it:

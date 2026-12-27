@@ -1,0 +1,26 @@
+struct CameraUniform { view_proj: mat4x4<f32>, cam_rot: mat4x4<f32>, params: vec4<f32> }
+@group(0) @binding(0) var<uniform> cam: CameraUniform;
+
+struct VsOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) color: vec4<f32>,
+}
+
+fn linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+// A line on a surface is drawn a little nearer, so that the surface does not cover parts of it: by 1/256 of its distance
+// in perspective, which leaves its place on the screen alone, and by 1/8192 of the depth of the view without.
+@vertex
+fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VsOut {
+    let flat_view = cam.view_proj[3][3] > 0.5;
+    var clip = cam.view_proj * vec4<f32>(pos * select(255.0 / 256.0, 1.0, flat_view), 1.0);
+    clip.z -= select(0.0, 1.0 / 8192.0, flat_view);
+    return VsOut(clip, vec4<f32>(linear(color.rgb), color.a));
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    return in.color;
+}

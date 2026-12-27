@@ -231,6 +231,16 @@ pub enum DrawItem3d {
         shadows: bool,
     },
 }
+/// A line one pixel wide, for seeing what a picture does not show, such as a collider, a path or a ray. It has no light,
+/// shadow or fog, and is not in the depth, normal, id and wireframe passes. See [`DrawList3d::push_debug_line`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DebugLine3d {
+    pub from: WorldPos3,
+    pub to: WorldPos3,
+    pub color: Color,
+    /// Shows through solid things instead of behind them.
+    pub xray: bool,
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DrawList3d {
     linear_model_factors: bool,
@@ -240,8 +250,11 @@ pub struct DrawList3d {
     items: Vec<(u32, bool, DrawItem3d)>,
     skin_matrices: Vec<Affine3>,
     morph_weights: Vec<(u16, Fx)>,
+    debug_lines: Vec<(u32, DebugLine3d)>,
 }
 impl DrawList3d {
+    /// The most debug lines a list keeps.
+    pub const MAX_DEBUG_LINES: usize = 1 << 18;
     pub const EMPTY: DrawList3d = DrawList3d {
         linear_model_factors: false,
         shadow_radius_texels: 0,
@@ -250,6 +263,7 @@ impl DrawList3d {
         items: Vec::new(),
         skin_matrices: Vec::new(),
         morph_weights: Vec::new(),
+        debug_lines: Vec::new(),
     };
     pub const fn new() -> DrawList3d {
         Self::EMPTY
@@ -265,6 +279,7 @@ impl DrawList3d {
             && self.environment.is_none()
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
+            && self.debug_lines.is_empty()
     }
     pub fn set_camera(&mut self, cam: Camera3d) {
         if self.cameras.is_empty() {
@@ -295,6 +310,17 @@ impl DrawList3d {
     }
     pub fn items(&self) -> &[(u32, bool, DrawItem3d)] {
         &self.items
+    }
+    /// Adds a line over the picture. Give it the draw id of the item it is about, and it moves and snaps with that item
+    /// between ticks. Several lines can share an id: they are matched in order with those of the last tick, and jump to
+    /// their places when their number changes. Lines past [`Self::MAX_DEBUG_LINES`] are left out.
+    pub fn push_debug_line(&mut self, id: u32, line: DebugLine3d) {
+        if self.debug_lines.len() < Self::MAX_DEBUG_LINES {
+            self.debug_lines.push((id, line));
+        }
+    }
+    pub fn debug_lines(&self) -> &[(u32, DebugLine3d)] {
+        &self.debug_lines
     }
     pub fn alloc_skin_pose(&mut self, mats: &[Affine3]) -> DrawSlice3d {
         let offset = self.skin_matrices.len() as u32;

@@ -17166,3 +17166,14 @@ First failing test: `crates/goals/tests/bot_crank.rs` (does not compile on the p
 Results: the tests of `goals` and of every crate that uses it pass on an Apple Silicon Mac, and clippy is clean.
 
 Gate flags: `--allow-protected-edits crates/goals/tests/evaluate.rs --allow-protected-edits crates/goals/tests/runs.rs --allow-protected-edits crates/goals/tests/skill.rs --allow-protected-edits crates/goals/tests/skill_accuracy.rs` (each gains only the new field in an `Intent` it lists in full).
+
+### [DL-1] 3D debug lines
+Plan: `DrawList3d::push_debug_line(id, DebugLine3d { from, to, color, xray })` draws lines one pixel wide in the 3D picture, hidden by solid things or seen through them. This is the first piece taken out of pull request 22, rewritten where that one was wrong. Its lines were placed from the current camera and the current tick only, so they shook against everything that is blended between ticks: a line now has a draw id, moves from its place in the last tick like an item, and jumps with an item that is snapped. Its depth offset was a fixed step in depth, which at 10 units (near 0.1, far 100) let a line 0.15 behind a wall show through it: the offset is now 1/256 of the distance. A list keeps at most 262,144 lines, so the buffer (at most 8 MiB a camera) stays within WebGL2's limits. The pipelines are made when the first line is drawn, and the depth, normal, id and wireframe passes never draw lines.
+
+Hypothesis: none (a game without lines makes no pipeline or buffer, and its picture is the same to the byte).
+
+First failing test: `crates/render/tests/d3_debug_lines.rs`, `crates/render_core/tests/debug_lines_3d.rs` and `crates/game/tests/debug_lines_3d.rs` (do not compile on the parent: there is no `DebugLine3d`). Put back one at a time, the pull request's depth offset, no offset, its line places and a buffer that does not grow each fail a test.
+
+Results: on the Linux server the whole workspace passed (6,553 tests), as did `render` with `d3` (567), `game` (737) and `render_core` with `d3` (34), `cargo fmt --check`, clippy for the workspace, for the renderer with `d3`, for `render_core` without it and for `game` without its default features, and `cargo xtask docs check`. The shader passes the portable profile, but the test that draws lines with OpenGL ES was skipped there for lack of a GL library, and nothing was tried in a browser or on a phone.
+
+Gate flags: none.

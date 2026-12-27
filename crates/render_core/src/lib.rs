@@ -4,6 +4,8 @@
 #![forbid(unsafe_code)]
 
 pub mod atlas_page;
+#[cfg(feature = "d3")]
+pub mod debug_lines3d;
 pub mod draw_list;
 pub mod frame;
 #[cfg(feature = "d3")]

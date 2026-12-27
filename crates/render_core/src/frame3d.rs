@@ -1,5 +1,6 @@
 //! Camera-relative 3D frame interpolation.
 
+use crate::debug_lines3d::DebugLines3d;
 use crate::particles3d::ParticleBatch3d;
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::Color;
@@ -56,6 +57,7 @@ pub struct Frame3d {
     pub transparent_draws: Vec<Instance3d>,
     pub billboards: Vec<BillboardInstance3d>,
     pub particles: Vec<ParticleBatch3d>,
+    pub debug_lines: DebugLines3d,
     pub terrains: Vec<(u32, u32, [f32; 3], bool)>,
     pub lights: LightsUniform3d,
     pub env: EnvUniform3d,
@@ -388,6 +390,7 @@ fn build_one(
         transparent_draws,
         billboards,
         particles,
+        debug_lines: DebugLines3d::new([pl, cl], [pe, ce], t),
         terrains,
         lights: LightsUniform3d(lights),
         env: EnvUniform3d(cl.environment()),

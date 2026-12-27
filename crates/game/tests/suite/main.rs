@@ -32,6 +32,8 @@ mod content_sessions;
 mod core;
 #[path = "../crank_input.rs"]
 mod crank_input;
+#[path = "../debug_lines_3d.rs"]
+mod debug_lines_3d;
 #[path = "../default_font_has_the_ui_sizes.rs"]
 mod default_font_has_the_ui_sizes;
 #[path = "../draw_3d_api.rs"]
