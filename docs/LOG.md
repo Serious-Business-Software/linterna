@@ -16385,7 +16385,7 @@ First failing test: `crates/build_playdate/tests/a_game_that_fits.rs` (fails on 
 
 Results: it passes.
 
-Gate flags: none.
+Gate flags: `--allow-protected-edits crates/build_playdate/tests/a_game_that_fits.rs` (corrected in REL-16: a sample game inside a string holds `#![cfg_attr(..)]`, which the gate read as an attribute).
 
 ### [PX-4] A platform for some games only is released by name
 Plan: `Builders::with_by_name` adds a builder that a release uses only when `--platform` names it. Without `--platform` a release builds every platform it has, and one that lacks something stops all of them, so a builder for one-bit games would have stopped the release of every game in colour.
@@ -16681,3 +16681,12 @@ First failing test: none, documentation only.
 Results: all 47 documentation tests of `xtask` and `cargo xtask docs check` passed.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+### [REL-16] Version 0.16.0
+Plan: set the workspace version to 0.16.0 (minor: new inputs, services, platforms and packages), update `Cargo.lock`, and write the changelog and release notes for everything since 0.15.0. Playing with the eyes had no page, so it gets one, and the pages that list recorded inputs name `face` and `crank`. The pages that still said there are no web payments, or named only four platforms, are corrected, with the gate flags of PX-3.
+
+Hypothesis: none.
+
+First failing test: none, documentation and version only.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

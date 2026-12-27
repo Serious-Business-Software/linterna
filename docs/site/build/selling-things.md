@@ -5,7 +5,7 @@ description: "Sell unlocks, consumables and subscriptions from a game, with rest
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page covers purchases and host services, new in v0.10.0. The App Store (iPhone, iPad and Mac) arrived in v0.11.0 and is **tested only against Xcode's test store in the iOS simulator:** not on a device, in the Apple sandbox or in a launched Mac app. Google Play is newer still: its rules are tested on the engine's side, and a debug and a shrunk release app build with it, but **it has not run on a device or an emulator and no purchase has been made**. Web payments are not written.
+This page covers purchases and host services, new in v0.10.0. The App Store (iPhone, iPad and Mac) arrived in v0.11.0 and is **tested only against Xcode's test store in the iOS simulator:** not on a device, in the Apple sandbox or in a launched Mac app. Google Play is newer still: its rules are tested on the engine's side, and a debug and a shrunk release app build with it, but **it has not run on a device or an emulator and no purchase has been made**. A game sold as a direct download can sell through a server of your own, which has not been tried with a real payment provider. A game in the browser cannot sell yet.
 
 A game lists what it sells, keeps a `Purchases` in its state, and hands `Play` a store. The engine does the rest: it asks the store, delivers each purchase once even when the game stops halfway, remembers what is owned while offline, and takes back what was refunded. `crates/samples/src/garden.rs` is a whole game with a shop (`cargo run -p samples --bin garden`).
 

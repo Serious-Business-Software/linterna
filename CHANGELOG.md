@@ -2,6 +2,26 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
+## 0.16.0 (preview)
+
+- Added: `cargo xtask release` builds for Linux (`.tar.gz`, `.deb`, AppImage, a Flatpak project) and Windows (`.zip`, an installer, icon, signing), from a Mac or Linux. The Windows program has not been run on Windows, and the packages, the installer and signing have not been tried with the real tools.
+- Added: web releases as a `.zip` for itch.io, Poki or CrazyGames, with compressed files, and `Game::in_play`. Neither Poki nor CrazyGames has been tried with a real upload.
+- Added: games follow a window that changes size and an iPhone that folds. `DrawCtx::window_view` has the window, its safe part and the fold. Tried on the iPhone Duo simulator only.
+- Added: four levels of 3D detail, lowered with the frame rate when a phone is hot or saving power, `Game::drawing`, `FrameRate::Fastest` for up to 120 frames a second, and `Play::speed_test`. 60 and 120 held on an iPhone 17 Pro.
+- Added: leaderboards, achievements and friends through Game Center and Google Play Games, with `Game::SOCIAL` and `cargo xtask social <game>`. Nobody has signed in with either yet.
+- Added: selling through Google Play, and `store_http` for a server of your own. No purchase has been made with either.
+- Added: `Game::FACE` and `Inputs::face`, the player's gaze, blinks and head, with `GazeAim` and `Blinks`, on iPhone and iPad. Tried on one iPhone 17 Pro.
+- Added: games for a black and white handheld with a crank (`Game::ONE_BIT`, `Game::CRANK`, `Inputs::crank`, the `handheld` and `render_mono` crates, the `dropline` sample), made and played on a computer. A release for the Playdate needs a project that is not public yet, and nothing has run on a device.
+- Added: text fields take typing in the browser, left and right step a focused tab bar, `push_material_flashed`, `Screenshots::set_ui`, `Game::KEEP_AWAKE` and `ScreenFit::Whole`.
+- Changed: widgets at `Place::safe` keep clear of an iPhone's home indicator and camera, so the bottom of a landscape HUD sits about 38 of 720 pixels higher.
+- Changed: a newly generated iPad project can be resized, and turns with the iPad whatever `Game::ORIENTATION` says. Generate Xcode and Android projects again for the new phone features.
+- Changed: an Android debug build no longer opens the pretend store.
+- Changed: a game's clips, store screenshots and bug reports use its own theme and strings.
+- Changed: an older engine refuses a recording that has a face or a crank.
+- Fixed: the press that closes a menu no longer reaches the game, a tap on a menu button in a phone app with touch controls presses that button, and the touch controls are not drawn over a menu or dialog.
+- Fixed: the browser gives Escape to a game that sets `Game::ESCAPE` to `EscapeKey::Back`.
+- Fixed: watching a run again no longer enters its score a second time.
+
 ## 0.15.0 (preview)
 
 - Added: `Game::MOTION` and `Inputs::motion`, a phone's tilt, turning and push, with `Tilt` and `Shake`, on iPhone, iPad, Android and in the browser.

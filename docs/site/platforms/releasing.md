@@ -5,7 +5,7 @@ description: "One command, cargo xtask release, builds a game for the web, iPhon
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page covers releasing a game, new in %%ENGINE_VERSION%%. Nothing is uploaded to a store.
+This page covers releasing a game. Linux, Windows and the Playdate are new in %%ENGINE_VERSION%%. Nothing is uploaded to a store.
 
 One command builds a game for the web, iPhone and iPad, the Mac, Android, Linux and Windows, at one version and one build number:
 
