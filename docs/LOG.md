@@ -17019,3 +17019,13 @@ Gate report of g-2525:
 
 GATE: PASS (step tier)
 ```
+### [PP-S6] The sheet of a browser purchase shows before the page opens
+Plan: `the_player_can_open_the_page_again_or_stop_waiting_and_a_late_payment_still_counts` failed once on a busy gate server, on a commit that only changed documentation. The store's thread opened the page, then recorded the checkout, then turned the sheet on, and the test asks for the sheet as soon as the page opens. Between the two a player had an open page and no sheet. The sheet now turns on before the page opens, and off again if it does not open.
+
+Hypothesis: none.
+
+First failing test: `crates/store_http/tests/checkout_sheet.rs` (its browser waits while it opens, so the gap is there every time on the parent).
+
+Results: every test of `store_http` passes, `checkout` and `checkout_sheet` passed 840 runs in a row with 24 at a time on a 14-core Apple Silicon Mac, and clippy is clean.
+
+Gate flags: none.

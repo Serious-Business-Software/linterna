@@ -107,7 +107,9 @@ impl Worker {
                 let Some(page) = self.client.checkout(&product)? else {
                     return Ok(vec![ended(Some(product), Outcome::Failed)]);
                 };
-                self.show(&page.url)?;
+                // Before the page opens, so that the player is never at an open page with nothing said about it.
+                self.waiting.store(true, Ordering::Release);
+                self.show_checkout(&page.url)?;
                 let now = Instant::now();
                 self.checkout = Some(Checkout {
                     product,
@@ -115,7 +117,6 @@ impl Worker {
                     look_at: now + self.check_every,
                     until: now + self.wait,
                 });
-                self.waiting.store(true, Ordering::Release);
                 Vec::new()
             }
             Ask::Store(StoreRequest::Manage) => {
@@ -126,10 +127,7 @@ impl Worker {
             }
             Ask::OpenAgain => {
                 if let Some(checkout) = self.checkout.take() {
-                    // If it does not open, the purchase is over.
-                    self.show(&checkout.page.url).inspect_err(|_| {
-                        self.waiting.store(false, Ordering::Release);
-                    })?;
+                    self.show_checkout(&checkout.page.url)?;
                     self.checkout = Some(checkout);
                 }
                 Vec::new()
@@ -174,6 +172,12 @@ impl Worker {
     fn close(&mut self) -> Option<Checkout> {
         self.waiting.store(false, Ordering::Release);
         self.checkout.take()
+    }
+
+    /// Opens the page of a checkout. If it does not open, the purchase is over.
+    fn show_checkout(&mut self, url: &str) -> Result<(), String> {
+        self.show(url)
+            .inspect_err(|_| self.waiting.store(false, Ordering::Release))
     }
 
     fn show(&mut self, url: &str) -> Result<(), String> {

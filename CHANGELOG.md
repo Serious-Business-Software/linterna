@@ -6,6 +6,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 - Added: particles in 3D, `Emitter3d` and `Emitter3dConfig`: ready fire, embers, smoke, sparks, magic, dust, rain, snow and explosions or your own, thousands drawn as one item, in the state so that they save and replay. Fewer are drawn at lower levels of 3D detail. The `particles_3d` preview shows them all. Not measured on a phone yet.
 - Changed: `DrawItem3d` has a new kind, `Particles`, so a `match` on it that lists every kind needs one more arm.
+- Fixed: `HttpStore` shows its "Pay in your browser" sheet before the page opens rather than just after, so a player whose browser is slow to open can see it and cancel.
 
 ## 0.16.0 (preview)
 
