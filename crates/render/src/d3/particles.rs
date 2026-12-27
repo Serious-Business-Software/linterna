@@ -1,0 +1,217 @@
+//! Clouds of particles: one instanced draw each, among the see-through items.
+
+use super::BlendDraw;
+use super::pipelines::{DRAW_STRIDE, DrawUniform3d, Renderer3d};
+use crate::atlas::Page;
+use crate::gpu::Gpu;
+use bytemuck::Zeroable;
+use game::d3::{DrawItem3d, DrawList3d, ParticleBlend3d};
+use render_core::frame3d::Frame3d;
+use render_core::particles3d::{ParticleInstance3d, SHAPE_SIZE};
+use wgpu::vertex_attr_array;
+
+pub const PARTICLES_3D_WGSL: &str = include_str!("particles.wgsl");
+const ATTRIBUTES: [wgpu::VertexAttribute; 5] =
+    vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint16x4, 4 => Uint32];
+const INSTANCE: u64 = size_of::<ParticleInstance3d>() as u64;
+
+/// One cloud to draw: its uniform, its instances, and its atlas unless it has a built-in shape.
+#[derive(Clone, Copy)]
+pub(super) struct ParticleJob {
+    draw: u32,
+    first: u32,
+    count: u32,
+    atlas: Option<usize>,
+}
+
+pub(super) struct ParticlePipes {
+    pipeline: wgpu::RenderPipeline,
+    shapes: wgpu::BindGroup,
+    buffer: wgpu::Buffer,
+    /// Kept from frame to frame, so that a steady effect allocates nothing.
+    instances: Vec<ParticleInstance3d>,
+}
+
+fn instance_buffer(gpu: &Gpu, count: usize) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("d3_particles"),
+        size: count as u64 * INSTANCE,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// The built-in shapes, one to a page: white, with the shape in the alpha.
+fn shape_pages() -> Vec<Page> {
+    let side = usize::from(SHAPE_SIZE);
+    let texel = |i: usize| {
+        let at = |v: usize| (v as f32 + 0.5) / side as f32 * 2.0 - 1.0;
+        let (x, y) = (at(i % side), at(i / side));
+        let edge = (1.0 - x * x - y * y).max(0.0);
+        [255, 255, 255, (edge * edge * 255.0).round() as u8]
+    };
+    let size = [u32::from(SHAPE_SIZE); 2];
+    let rgba = (0..side * side).flat_map(texel).collect();
+    vec![Page { size, rgba }]
+}
+
+impl ParticlePipes {
+    fn new(r: &Renderer3d, gpu: &Gpu) -> ParticlePipes {
+        let device = &gpu.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("d3_particles"),
+            source: wgpu::ShaderSource::Wgsl(PARTICLES_3D_WGSL.into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d3_particles"),
+            bind_group_layouts: &[
+                Some(&r.frame_layout),
+                Some(&r.draw_layout),
+                Some(&r.atlas_layout),
+            ],
+            immediate_size: 0,
+        });
+        let targets = [Some(wgpu::ColorTargetState {
+            format: r.hdr_format,
+            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let buffers = [Some(wgpu::VertexBufferLayout {
+            array_stride: INSTANCE,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &ATTRIBUTES,
+        })];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("d3_particles"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &buffers,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let view = crate::atlas::upload_pages(gpu, Some(shape_pages()), None);
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("d3_particles"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let shapes = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d3_particles"),
+            layout: &r.atlas_layout,
+            entries: &[
+                entry(0, wgpu::BindingResource::TextureView(&view)),
+                entry(1, wgpu::BindingResource::Sampler(&sampler)),
+            ],
+        });
+        ParticlePipes {
+            pipeline,
+            shapes,
+            buffer: instance_buffer(gpu, 1024),
+            instances: Vec::new(),
+        }
+    }
+}
+
+impl Renderer3d {
+    /// Uploads the particles of `f3d`, and adds a uniform and a see-through draw for each cloud.
+    pub(super) fn pack_particles(
+        &mut self,
+        gpu: &Gpu,
+        lists: [&DrawList3d; 2],
+        f3d: &Frame3d,
+        draws: &mut Vec<DrawUniform3d>,
+        blend_draws: &mut Vec<(f32, BlendDraw)>,
+    ) {
+        if f3d.particles.is_empty() {
+            return;
+        }
+        let pipes = self.particle_pipes.take();
+        let mut pipes = pipes.unwrap_or_else(|| ParticlePipes::new(self, gpu));
+        pipes.instances.clear();
+        let [x, y, z, _] = f3d.camera_rot[2];
+        for batch in &f3d.particles {
+            let DrawItem3d::Particles { cloud } = &lists[1].items()[batch.item_index as usize].2
+            else {
+                continue;
+            };
+            let first = pipes.instances.len() as u32;
+            let gain = batch.instances(lists, [x, y, z], 1.0, &mut pipes.instances);
+            let count = pipes.instances.len() as u32 - first;
+            if count == 0 {
+                continue;
+            }
+            let (atlas, size) = match cloud.sprite {
+                Some(sprite) => {
+                    let atlas = sprite.atlas();
+                    let size = self.ensure_atlas(gpu, atlas);
+                    (Some(std::ptr::from_ref(atlas) as usize), size)
+                }
+                None => (None, [u32::from(SHAPE_SIZE); 2]),
+            };
+            let mut uniform = DrawUniform3d::zeroed();
+            let flag = |on: bool| f32::from(u8::from(on));
+            // In the order of `CloudUniform` in the shader.
+            uniform.model[0] = [size[0] as f32, size[1] as f32, 0.0, 0.0];
+            uniform.model[1] = [
+                gain * cloud.glow.0 as f32 / 65_536.0,
+                flag(cloud.blend == ParticleBlend3d::Add),
+                0.0,
+                0.0,
+            ];
+            let job = ParticleJob {
+                draw: draws.len() as u32,
+                first,
+                count,
+                atlas,
+            };
+            draws.push(uniform);
+            blend_draws.push((batch.cam_space_z, BlendDraw::Particles(job)));
+        }
+        if pipes.instances.len() as u64 * INSTANCE > pipes.buffer.size() {
+            pipes.buffer = instance_buffer(gpu, pipes.instances.len().next_power_of_two());
+        }
+        let bytes = bytemuck::cast_slice(&pipes.instances);
+        gpu.queue.write_buffer(&pipes.buffer, 0, bytes);
+        self.particle_pipes = Some(pipes);
+    }
+
+    pub(super) fn draw_particles(&self, pass: &mut wgpu::RenderPass<'_>, job: ParticleJob) {
+        let Some(pipes) = &self.particle_pipes else {
+            return;
+        };
+        let shapes = job.atlas.map_or(&pipes.shapes, |key| &self.atlases[&key].0);
+        let first = u64::from(job.first) * INSTANCE;
+        pass.set_pipeline(&pipes.pipeline);
+        pass.set_bind_group(1, &self.draw_group, &[job.draw * DRAW_STRIDE as u32]);
+        pass.set_bind_group(2, shapes, &[]);
+        // Sliced rather than drawn from a first instance, which WebGL2 does not have.
+        pass.set_vertex_buffer(
+            0,
+            pipes
+                .buffer
+                .slice(first..first + u64::from(job.count) * INSTANCE),
+        );
+        pass.draw(0..6, 0..job.count);
+    }
+}

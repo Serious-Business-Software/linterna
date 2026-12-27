@@ -16778,3 +16778,14 @@ First failing test: `crates/render_core/tests/particles3d_instances.rs` (does no
 Results: the 7 new tests and `frame3d_interp` passed on the Linux server with `--features d3`, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-8] 3D particles: soft dots, streaks and sprites on the screen
+Plan: The renderer draws each cloud with one instanced draw, sorted among the see-through items, with depth tested but not written. One premultiplied blend does both covering and glowing. Soft dots come from a small texture baked when first needed, streaks lie along their movement as the camera sees it, and sprites use the atlas pages billboards use. Instances are found by slicing the buffer, since WebGL2 has no first instance. Light, fog, puffs and soft floors come in the next step.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles.rs` (does not compile on the parent: no `particles` module).
+
+Results: the 7 new tests and every other `d3_` test (50 in all) passed on the Linux server with llvmpipe, and clippy is clean.
+
+Gate flags: none.
