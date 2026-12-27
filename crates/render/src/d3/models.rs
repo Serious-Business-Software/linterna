@@ -24,7 +24,11 @@ use wgpu::{
     PipelineLayoutDescriptor, ShaderStages as Stages, TextureFormat, TextureView,
 };
 
-pub const PBR_TEXTURED_WGSL: &str = include_str!("pbr_textured.wgsl");
+pub const PBR_TEXTURED_WGSL: &str = concat!(
+    include_str!("pbr_textured.wgsl"),
+    "\n",
+    include_str!("visibility.wgsl")
+);
 pub const ALL_VERTEX_FORMATS: [VertexFormatId; 4] = [
     VertexFormatId::Static32,
     VertexFormatId::StaticUv1_40,

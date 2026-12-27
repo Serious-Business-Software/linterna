@@ -17082,3 +17082,15 @@ Results, optimized build on an Apple M4 Pro with other work running. The model i
 `beacon_prop.l3d` goes from 1540 to 1466 bytes and `hero_actor.l3d`, which has no textures, does not change. Gzipped they are 883 and 3037 bytes, against 711 and 3626 as `L3D1`: the container has about 350 fixed bytes, which a model as small as the beacon does not win back. Six views of the sample models differ from the `L3D1` renders by at most 0.001 of 255 on average.
 
 Gate flags: none.
+
+### [ARC-S2] Optional soft directional shadows for 3D scenes
+
+Plan: Expose a per-draw-list directional shadow filter radius. Preserve the current default sampling. Share the wider filter between static, skinned, primitive and billboard receivers. Check the opt-in state, reset and rendered penumbra.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_shadow_filter.rs` calls the new DrawList3d shadow radius controls.
+
+Results: The feature-enabled test failed with E0599 on the parent. The filter state and original directional shadow tests pass, as do formatting and clippy for game and render with d3. A matched Arcilla capture of a skinned actor and a primitive receiver showed softer shadow boundaries with the wider filter. Both settings matched independent Linterna draws of the packed file. This is an optional quality setting with additional texture reads. No frame-time claim.
+
+Gate flags: none.

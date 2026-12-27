@@ -233,6 +233,7 @@ pub enum DrawItem3d {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DrawList3d {
+    shadow_radius_texels: u8,
     cameras: Vec<Camera3d>,
     environment: Option<Environment3d>,
     items: Vec<(u32, bool, DrawItem3d)>,
@@ -241,6 +242,7 @@ pub struct DrawList3d {
 }
 impl DrawList3d {
     pub const EMPTY: DrawList3d = DrawList3d {
+        shadow_radius_texels: 0,
         cameras: Vec::new(),
         environment: None,
         items: Vec::new(),
@@ -256,6 +258,7 @@ impl DrawList3d {
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
             && self.cameras.is_empty()
+            && self.shadow_radius_texels == 0
             && self.environment.is_none()
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
@@ -327,5 +330,18 @@ impl DrawList3d {
             .saturating_add(usize::from(s.len))
             .min(self.morph_weights.len());
         &self.morph_weights[start.min(end)..end]
+    }
+}
+
+impl DrawList3d {
+    /// Use a weighted disc for directional shadows. Zero retains the four
+    /// original comparisons. Positive radii cost 32 comparisons per receiver.
+    /// The radius is in shadow-map texels, clamped to 16.
+    pub fn set_shadow_radius_texels(&mut self, radius: u8) {
+        self.shadow_radius_texels = radius.min(16);
+    }
+
+    pub fn shadow_radius_texels(&self) -> u8 {
+        self.shadow_radius_texels
     }
 }

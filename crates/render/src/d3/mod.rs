@@ -761,5 +761,13 @@ fn dir_shadow_vp(
     ];
     let texel = 1.0 / s_res as f32;
     let n_bias = (2.0 / sx.min(sy)) * texel * 2.0;
-    (vp, [1.0, texel, n_bias, 0.0])
+    (
+        vp,
+        [
+            1.0,
+            texel,
+            n_bias,
+            f32::from(curr_3d.shadow_radius_texels()),
+        ],
+    )
 }

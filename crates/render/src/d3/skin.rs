@@ -20,7 +20,11 @@ use wgpu::{
     PipelineLayoutDescriptor, ShaderStages as Stages, TextureFormat,
 };
 
-pub const SKIN_WGSL: &str = include_str!("skin.wgsl");
+pub const SKIN_WGSL: &str = concat!(
+    include_str!("skin.wgsl"),
+    "\n",
+    include_str!("visibility.wgsl")
+);
 pub const MAX_SKIN_BONES: usize = 64;
 pub const SKIN_STRIDE: u64 = (MAX_SKIN_BONES * 3 * 16) as u64;
 

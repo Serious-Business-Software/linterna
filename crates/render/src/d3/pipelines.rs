@@ -17,10 +17,18 @@ use wgpu::{
 
 const INITIAL_DRAWS: usize = 64;
 pub(super) const DRAW_STRIDE: u64 = 256;
-pub const SHADERS_3D_WGSL: &str = include_str!("shaders.wgsl");
+pub const SHADERS_3D_WGSL: &str = concat!(
+    include_str!("shaders.wgsl"),
+    "\n",
+    include_str!("visibility.wgsl")
+);
 pub const SHADOW_3D_WGSL: &str = include_str!("shadow.wgsl");
 pub const TONEMAP_3D_WGSL: &str = include_str!("tonemap.wgsl");
-pub const BILLBOARD_3D_WGSL: &str = include_str!("billboard.wgsl");
+pub const BILLBOARD_3D_WGSL: &str = concat!(
+    include_str!("billboard.wgsl"),
+    "\n",
+    include_str!("visibility.wgsl")
+);
 const VERT_ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4];
 

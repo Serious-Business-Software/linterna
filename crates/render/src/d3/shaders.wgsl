@@ -106,21 +106,6 @@ fn eval_ibl_spec(n: vec3<f32>, v: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<
     let env_rad = sample_env_sky(r, rough) * min(env.dir_hemi[2].w * 2.0, 1.0);
     return fres_r * env_rad * (1.0 - rough * 0.45);
 }
-fn shadow_vis(wp: vec3<f32>, n: vec3<f32>, dl: vec3<f32>) -> f32 {
-    let nb = n * (env.shadow_params.z * (1.25 - max(dot(n, dl), 0.0)));
-    let sc = env.shadow_vp * vec4<f32>(wp + nb, 1.0);
-    let suv = vec2<f32>(sc.x * 0.5 + 0.5, 0.5 - sc.y * 0.5);
-    let d = sc.z / sc.w;
-    let ts = env.shadow_params.y * 0.5;
-    let pcf = 0.25 * (
-        textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(-ts, -ts), d)
-        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(ts, -ts), d)
-        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(-ts, ts), d)
-        + textureSampleCompare(shadow_tex, shadow_samp, suv + vec2<f32>(ts, ts), d)
-    );
-    let oob = suv.x <= 0.0 || suv.x >= 1.0 || suv.y <= 0.0 || suv.y >= 1.0 || d <= 0.0 || d >= 1.0;
-    return select(select(1.0, pcf, env.shadow_params.x > 0.5), 1.0, oob);
-}
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let albedo = draw.base_color.rgb;

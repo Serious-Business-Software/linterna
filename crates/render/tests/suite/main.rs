@@ -122,6 +122,8 @@ mod d3_pipeline_init;
 mod d3_primitives_capture;
 #[path = "../d3_qtangent_shaders.rs"]
 mod d3_qtangent_shaders;
+#[path = "../d3_shadow_filter.rs"]
+mod d3_shadow_filter;
 #[path = "../d3_shadows.rs"]
 mod d3_shadows;
 #[path = "../d3_skin_pipeline_init.rs"]
