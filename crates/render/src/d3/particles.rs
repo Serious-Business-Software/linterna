@@ -170,13 +170,14 @@ impl Renderer3d {
         let mut pipes = pipes.unwrap_or_else(|| ParticlePipes::new(self, gpu));
         pipes.instances.clear();
         let [x, y, z, _] = f3d.camera_rot[2];
+        let keep = super::detail::detail_cost(self.detail).particles as f32 / 100.0;
         for batch in &f3d.particles {
             let DrawItem3d::Particles { cloud } = &lists[1].items()[batch.item_index as usize].2
             else {
                 continue;
             };
             let first = pipes.instances.len() as u32;
-            let gain = batch.instances(lists, [x, y, z], 1.0, &mut pipes.instances);
+            let gain = batch.instances(lists, [x, y, z], keep, &mut pipes.instances);
             let count = pipes.instances.len() as u32 - first;
             if count == 0 {
                 continue;

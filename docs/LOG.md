@@ -16800,3 +16800,14 @@ First failing test: `crates/render/tests/d3_particles_light.rs` (six of its test
 Results: the 7 new tests and every other `d3_` test (57 in all) passed on the Linux server with llvmpipe, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-10] 3D particles: fewer on a lower level of detail
+Plan: Medium draws 60 percent of a big cloud's particles and Low 35, stronger, so that the effect is as bright and dense together. A cloud of about 32 or fewer keeps them all. The emitter, its hash and its saves do not know the level.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles_detail.rs` (does not compile on the parent: no `particles` in `DetailCost`).
+
+Results: the 3 new tests and every other `d3_` test (60 in all) passed on the Linux server with llvmpipe, and clippy is clean.
+
+Gate flags: none.
