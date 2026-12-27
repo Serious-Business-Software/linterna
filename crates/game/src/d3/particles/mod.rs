@@ -2,8 +2,10 @@
 //! state, replays exactly and saves with it.
 
 mod config;
+mod shape;
 
 pub use config::Emitter3dConfig;
+pub use shape::EmitShape3d;
 
 use crate::particles::{pick_fx, pick_u32};
 use crate::prelude::*;
@@ -51,6 +53,8 @@ impl Dice {
     const SPEED: u32 = 1;
     /// Three numbers.
     const SPREAD: u32 = 2;
+    /// Five numbers.
+    const SHAPE: u32 = 8;
     const STREAMS: u32 = 32;
 
     fn roll(self, stream: u32) -> u32 {
@@ -69,6 +73,22 @@ impl Dice {
         let around = Fx::ONE.sub(y.mul(y)).sqrt();
         let (sin, cos) = Angle(self.roll(stream + 1)).sin_cos();
         Vec3Fx::new(around.mul(cos), y, around.mul(sin))
+    }
+
+    /// How far out from the middle of a ball of radius 1, with every part of the ball as likely as the next. Uses
+    /// `stream` and the two after.
+    fn ball(self, stream: u32) -> Fx {
+        let [a, b, c] = [0, 1, 2].map(|n| self.fraction(stream + n));
+        a.max(b).max(c)
+    }
+
+    /// Any direction square to `axis`, a unit vector.
+    fn across(self, stream: u32, axis: Vec3Fx) -> Vec3Fx {
+        let steep = axis.y.abs() > Fx::ratio(9, 10);
+        let side = axis.cross(if steep { Vec3Fx::X } else { Vec3Fx::Y });
+        let side = side.normalize_or_zero();
+        let (sin, cos) = Angle(self.roll(stream)).sin_cos();
+        side.scale(cos).add(side.cross(axis).scale(sin))
     }
 }
 
@@ -225,14 +245,11 @@ impl Emitter3d {
 
     fn spawn(&mut self, dice: Dice, from: Option<WorldPos3>, motion: Vec3Fx) {
         let p = &self.params;
-        // The largest of three makes every part of the ball as likely as the next, not just its surface.
-        let reach = [2, 3, 4].map(|n| dice.fraction(Dice::SPREAD + n));
-        let reach = reach[0].max(reach[1]).max(reach[2]).mul_sat(p.spread);
-        let heading = self
-            .direction
-            .add_sat(dice.direction(Dice::SPREAD).scale_sat(reach));
+        let reach = dice.ball(Dice::SPREAD + 2).mul_sat(p.spread);
+        let (offset, straight) = p.place.start(dice, self.direction, p.outward);
+        let heading = straight.add_sat(dice.direction(Dice::SPREAD).scale_sat(reach));
         let heading = match heading {
-            Vec3Fx::ZERO => self.direction,
+            Vec3Fx::ZERO => straight,
             heading => heading.normalize_or_zero(),
         };
         let velocity = heading
@@ -243,7 +260,9 @@ impl Emitter3d {
         let place = from.map_or(self.position, |from| from.offset(motion.scale_sat(born)));
         self.particles.push(Particle3d {
             serial,
-            position: place.offset(velocity.scale_sat(Fx::ONE.sub(born))),
+            position: place
+                .offset(offset)
+                .offset(velocity.scale_sat(Fx::ONE.sub(born))),
             velocity,
             age: 0,
             lifetime: pick_u32(p.lifetime, dice.roll(Dice::LIFETIME)),
@@ -259,6 +278,8 @@ impl Emitter3d {
         h.write(&p.lifetime);
         h.write(&[p.spawn_rate, p.speed[0], p.speed[1]]);
         h.write_u32(p.cap);
+        p.place.hash(h);
+        h.write(&p.outward);
         h.write(&[p.spread, p.drag, p.inherit]);
         write_vec(h, p.gravity);
         write_vec(h, self.direction);

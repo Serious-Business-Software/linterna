@@ -16723,3 +16723,14 @@ First failing test: `crates/game/tests/particles3d_motion.rs` (does not compile 
 Results: the 7 new tests and the other tests of `game` passed on the Linux server, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-3] 3D particles: shapes to spawn from
+Plan: particles start at a point, in a ball or on its surface, in a box, in a cone, or in a disc or ring across the emitter's direction, with every part of the shape as likely as the next. `outward` sends them away from the middle.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_shapes.rs` (does not compile on the parent: no `EmitShape3d`).
+
+Results: the 6 new tests and the other particle tests passed on the Linux server, and clippy is clean.
+
+Gate flags: none.

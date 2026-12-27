@@ -1,5 +1,6 @@
 //! What a game writes to describe an emitter, and the checked numbers it becomes.
 
+use super::shape::{EmitShape3d, Place};
 use crate::ConfigError;
 use crate::particles::{MAX_PARTICLES, invalid, nonnegative_range, parse_fx, parse_pair};
 use crate::prelude::*;
@@ -18,6 +19,10 @@ pub struct Emitter3dConfig {
     pub spawn_rate: String,
     /// The shortest and longest life in ticks.
     pub lifetime: [u32; 2],
+    /// The space they start in.
+    pub shape: EmitShape3d,
+    /// Sends particles away from the middle of `shape` and not along `direction`. A cone always leans outward.
+    pub outward: bool,
     /// The lowest and highest starting speed, in units a tick.
     pub speed: [String; 2],
     /// Where particles head before `spread` is applied. Any length but zero.
@@ -41,6 +46,8 @@ impl Default for Emitter3dConfig {
         Emitter3dConfig {
             spawn_rate: text("0.5"),
             lifetime: [30, 60],
+            shape: EmitShape3d::Point,
+            outward: false,
             speed: [text("0.03"), text("0.06")],
             direction: [text("0"), text("1"), text("0")],
             spread: text("0"),
@@ -78,6 +85,8 @@ impl Emitter3dConfig {
         Ok(Params3d {
             spawn_rate: not_negative("spawn_rate", &self.spawn_rate)?,
             lifetime: self.lifetime,
+            place: self.shape.place()?,
+            outward: self.outward,
             speed: nonnegative_range("speed", parse_pair("speed", &self.speed)?)?,
             direction: direction.normalize_or_zero(),
             spread: not_negative("spread", &self.spread)?,
@@ -89,7 +98,7 @@ impl Emitter3dConfig {
     }
 }
 
-fn parse_vec(field: &str, [x, y, z]: &[String; 3]) -> Result<Vec3Fx, ConfigError> {
+pub(super) fn parse_vec(field: &str, [x, y, z]: &[String; 3]) -> Result<Vec3Fx, ConfigError> {
     Ok(Vec3Fx::new(
         parse_fx(field, x)?,
         parse_fx(field, y)?,
@@ -97,7 +106,7 @@ fn parse_vec(field: &str, [x, y, z]: &[String; 3]) -> Result<Vec3Fx, ConfigError
     ))
 }
 
-fn not_negative(field: &str, text: &str) -> Result<Fx, ConfigError> {
+pub(super) fn not_negative(field: &str, text: &str) -> Result<Fx, ConfigError> {
     let value = parse_fx(field, text)?;
     if value < Fx::ZERO {
         return Err(invalid(field, "must not be negative"));
@@ -118,6 +127,8 @@ fn share(field: &str, text: &str) -> Result<Fx, ConfigError> {
 pub(super) struct Params3d {
     pub spawn_rate: Fx,
     pub lifetime: [u32; 2],
+    pub place: Place,
+    pub outward: bool,
     pub speed: [Fx; 2],
     pub direction: Vec3Fx,
     pub spread: Fx,
