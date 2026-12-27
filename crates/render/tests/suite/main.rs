@@ -102,6 +102,16 @@ mod d3_model_cache_upload;
 mod d3_model_cache_wgsl;
 #[path = "../d3_morph_cache_isolation.rs"]
 mod d3_morph_cache_isolation;
+#[path = "../d3_particles.rs"]
+mod d3_particles;
+#[path = "../d3_particles_detail.rs"]
+mod d3_particles_detail;
+#[path = "../d3_particles_diagnostic.rs"]
+mod d3_particles_diagnostic;
+#[path = "../d3_particles_flame.rs"]
+mod d3_particles_flame;
+#[path = "../d3_particles_light.rs"]
+mod d3_particles_light;
 #[path = "../d3_pbr_and_toon.rs"]
 mod d3_pbr_and_toon;
 #[path = "../d3_pipeline_init.rs"]

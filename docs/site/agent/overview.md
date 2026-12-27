@@ -45,7 +45,7 @@ For another MCP client, give it the same command in that client's configuration.
 
 `--root` is the one directory the server may read and write: replays and captures go there, and every path in a command is resolved against it (see [Files and the root](operations.md#files-and-the-root)). It must exist, and it defaults to the directory the client starts the server in, so pass it explicitly. `--previews` also lists the in-development games.
 
-The games the program knows are the ones compiled into it. The `linterna` binary built as above has `pong` and `lantern`, and with `--previews` also `particles`, `physics-fixture`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. The `games` answer also lists each game's goal bots (`pong-tracker` for Pong, `lantern-pathfinder` for Lantern). A game of your own is not in that list; see [Known gaps](../reference/known-gaps.md).
+The games the program knows are the ones compiled into it. The `linterna` binary built as above has `pong` and `lantern`, and with `--previews` also `particles`, `particles_3d`, `physics-fixture`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. The `games` answer also lists each game's goal bots (`pong-tracker` for Pong, `lantern-pathfinder` for Lantern). A game of your own is not in that list; see [Known gaps](../reference/known-gaps.md).
 
 ## The REPL protocol
 
@@ -91,6 +91,8 @@ An inputs object can also carry these optional fields, all left out of a replay 
 - `aim`: an array of four slots, one per player, each `null` or `[x, y]` in -32767..=32767 with positive right and up, as a stick would give it. `[0, 0]` is recorded as `null`.
 - `motion`: how a phone is held and moved, for a game that reads it: `down` (three numbers, 64 to one g, `[0, -64, 0]` when upright), `turned` (hundredths of a degree about each axis since the last tick) and `push` (0 to 255, 16 to one g). Any of the three may be left out. See [Tilt, shake and haptics](../build/motion-and-haptics.md).
 - `fingers`: an array of exactly five places, each `null` or `{"pos": [x, y]}` in screen space, for a game that takes several fingers. A finger keeps its place until it lifts.
+- `face`: the player's eyes and head, for a game that reads them: `gaze` (two numbers, tenths of a millimetre from the camera), `closed` (left and right, 0 to 100) and `head` (three numbers, tenths of a degree). Any of the three may be left out. See [Eyes and face](../build/face-and-eyes.md).
+- `crank`: a handheld's crank, for a game that reads one: `angle` and `change` (hundredths of a degree) and `docked`. See [Black and white handhelds](../platforms/one-bit-handhelds.md#the-crank).
 - `ui`: one action for a game that declares widgets (see `ui` on [The commands](commands.md#ui)).
 
 An unknown field name is a `bad_inputs` error naming it. Replays always store all four players, each with both `axis` and `buttons`.

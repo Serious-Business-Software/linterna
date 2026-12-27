@@ -4,7 +4,7 @@ use super::Renderer3d;
 use super::models::{LodView, lod_draw_range};
 use super::pipelines::{CameraUniform3d, DRAW_STRIDE, DrawUniform3d, vertex_layout_3d};
 use super::skin::{draw_skinned_pass, draw_skinned_wire};
-use super::{model_and_normal, ops, set_vp};
+use super::{BlendDraw, model_and_normal, ops, set_vp};
 use crate::gpu::Gpu;
 use crate::readback::RgbaImage;
 use bytemuck::Zeroable;
@@ -391,6 +391,9 @@ impl Renderer3d {
                     }
                 }
             }
+            let mut clouds = Vec::new();
+            self.pack_particles(gpu, [list_3d; 2], &f3d, &mut draws, &mut clouds);
+            self.ensure_particle_diagnostic(gpu);
             self.ensure_draw_capacity(gpu, draws.len().max(1));
             self.sync_skin_buffers(gpu, &skins);
             let cu = CameraUniform3d {
@@ -474,6 +477,11 @@ impl Renderer3d {
                 if let Some(sp) = &self.skin_pipes {
                     for &job in &s_jobs {
                         draw_skinned_pass(self, &mut p, job, [&sp.aov_cull, &sp.aov_nocull], false);
+                    }
+                }
+                for &(_, cloud) in &clouds {
+                    if let BlendDraw::Particles(job) = cloud {
+                        self.draw_particles(&mut p, job, true);
                     }
                 }
                 if pass_kind == P::Wireframe {

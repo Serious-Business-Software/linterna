@@ -5,7 +5,7 @@ description: "Read how a phone is held and moved with const MOTION and Inputs::m
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page covers the motion sensors of a phone and its named haptics. For reading several fingers, see [Touch modes](touch-modes.md#fingers).
+This page covers the motion sensors of a phone and its named haptics. For reading several fingers, see [Touch modes](touch-modes.md#fingers). For the eyes and head, see [Eyes and face](face-and-eyes.md).
 
 The motion sensors, the nine haptics and five fingers have been tried on one iPhone 17 Pro, with the sample below. They have not been tried on an iPad, on an Android device or in a phone's browser. The arithmetic is covered by tests, and the browser code has run in a desktop Chrome with made-up events. The Kotlin that listens to Android's sensors and plays its haptics has been compiled and never run. Try your game on a device before you rely on it: [the sample below](#check-a-real-phone) is made for that.
 

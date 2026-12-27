@@ -116,6 +116,24 @@ mod parallax_cover;
 mod particle_colors;
 #[path = "../particles.rs"]
 mod particles;
+#[path = "../particles3d_aim.rs"]
+mod particles3d_aim;
+#[path = "../particles3d_draw.rs"]
+mod particles3d_draw;
+#[path = "../particles3d_fire.rs"]
+mod particles3d_fire;
+#[path = "../particles3d_forces.rs"]
+mod particles3d_forces;
+#[path = "../particles3d_motion.rs"]
+mod particles3d_motion;
+#[path = "../particles3d_presets.rs"]
+mod particles3d_presets;
+#[path = "../particles3d_save.rs"]
+mod particles3d_save;
+#[path = "../particles3d_shapes.rs"]
+mod particles3d_shapes;
+#[path = "../particles3d_simulation.rs"]
+mod particles3d_simulation;
 #[path = "../particles_config.rs"]
 mod particles_config;
 #[path = "../particles_draw.rs"]

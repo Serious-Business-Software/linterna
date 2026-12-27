@@ -16386,7 +16386,7 @@ First failing test: `crates/build_playdate/tests/a_game_that_fits.rs` (fails on 
 
 Results: it passes.
 
-Gate flags: none.
+Gate flags: `--allow-protected-edits crates/build_playdate/tests/a_game_that_fits.rs` (corrected in REL-16: a sample game inside a string holds `#![cfg_attr(..)]`, which the gate read as an attribute).
 
 ### [PX-4] A platform for some games only is released by name
 Plan: `Builders::with_by_name` adds a builder that a release uses only when `--platform` names it. Without `--platform` a release builds every platform it has, and one that lacks something stops all of them, so a builder for one-bit games would have stopped the release of every game in colour.
@@ -16683,6 +16683,202 @@ Results: all 47 documentation tests of `xtask` and `cargo xtask docs check` pass
 
 Gate flags: `--no-test-reason "documentation only"`.
 
+### [REL-16] Version 0.16.0
+Plan: set the workspace version to 0.16.0 (minor: new inputs, services, platforms and packages), update `Cargo.lock`, and write the changelog and release notes for everything since 0.15.0. Playing with the eyes had no page, so it gets one, and the pages that list recorded inputs name `face` and `crank`. The pages that still said there are no web payments, or named only four platforms, are corrected, with the gate flags of PX-3.
+
+Hypothesis: none.
+
+First failing test: none, documentation and version only.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [PT-0] Plan for 3D particles
+Plan: particles in 3D for games: fixed-point emitters that replay and save, one draw item for a whole emitter, instanced drawing that works on WebGL2, fewer drawn on phones without touching the simulation, presets, a preview and docs. The plan is `docs/superpowers/plans/2026-12-26-particles-3d.md`. A fresh agent reviewed it adversarially in two rounds. It found that serials alone match the particles of a replaced emitter, that thinning would make a lone flash vanish on a phone, that the renderer lacked the previous list, and that births inside a tick hid old particles after a snap. All four are designed out.
+
+Hypothesis: none.
+
+First failing test: none, documentation only.
+
+Results: the plan's claims were checked against the code by reading. Nothing was built.
+
+Gate flags: `--no-test-reason "documentation only"`.
+
+### [PT-1] 3D particles: an emitter that spawns, moves and removes
+Plan: `game::d3::Emitter3d` with `Emitter3dConfig`, following the 2D emitter: a rate, bursts, lifetimes, speeds, a direction and a cap, from the seed, the tick and the emitter's id. Particles are kept oldest first with no gaps and each has a serial that is never used again, so a tick costs as much as there are live particles and a burst of 65,536 does not search for free slots. Births are spread over the tick. The parsing helpers of `game::particles` become visible inside the crate, nothing else in it changes.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_simulation.rs` (does not compile on the parent: no `Emitter3d`).
+
+Results: the 6 new tests and the other tests of `game` passed on the Linux server, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-2] 3D particles: spread, gravity, drag and moving emitters
+Plan: `Emitter3dConfig` gets `spread`, `gravity`, `drag` and `inherit_velocity`. An emitter moved with `set_position` spawns along its way, `teleport` leaves nothing behind, and `set_direction` turns it. `Emitter3d::hash` folds in all that moves particles and every particle. Each emitter takes a random stamp at its first tick, which later tells a new emitter from the one it replaced under the same draw id.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_motion.rs` (does not compile on the parent: no `Emitter3d::hash`).
+
+Results: the 7 new tests and the other tests of `game` passed on the Linux server, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-3] 3D particles: shapes to spawn from
+Plan: particles start at a point, in a ball or on its surface, in a box, in a cone, or in a disc or ring across the emitter's direction, with every part of the shape as likely as the next. `outward` sends them away from the middle.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_shapes.rs` (does not compile on the parent: no `EmitShape3d`).
+
+Results: the 6 new tests and the other particle tests passed on the Linux server, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-4] 3D particles: turbulence, swirl and a floor
+Plan: `turbulence` stirs particles with a flow that varies smoothly over space and time, made of integer waves, with no seams between chunks. `swirl` turns them around the upright line through the emitter. `floor` bounces them, brings them to rest or removes them at a height that `set_floor_height` can move.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_forces.rs` (does not compile on the parent: no `Floor3d`).
+
+Results: the 8 new tests and the other particle tests passed on the Linux server, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-5] 3D particles: save and restore
+Plan: `Emitter3d` serializes with the game's state and plays on exactly. Loading checks the config first, then the number of particles, their ages, the order of their serials, the spawn credit and the direction, before any of it is used.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_save.rs` (does not compile on the parent: `Emitter3d` is not `Serialize`).
+
+Results: the 3 new tests and the other particle tests passed on the Linux server, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-6] 3D particles: one draw item for a whole emitter
+Plan: `Emitter3d::draw` pushes one `DrawItem3d::Particles` with every particle's place, width, angle, colour and sprite frame. The config gains widths and colours over life, spin, and a look (soft dot, puff, streak or sprite, covering or glowing, lit or not). None of them reaches the simulation or its hash: what varies by particle comes from its serial. Nothing draws the item yet.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_draw.rs` (does not compile on the parent: no `draw` or look fields).
+
+Results: the 7 new tests and the other particle tests passed on the Linux server, clippy is clean for `game`, and the whole workspace type-checks with the new variant.
+
+Gate flags: none.
+
+### [PT-7] 3D particles: instances, blended, ordered and thinned
+Plan: Each frame lists its clouds of particles, and a cloud makes the instances a graphics card draws. A particle blends from its own place in the last tick, matched by serial, so a new one never slides from an old one; it appears at the moment in the tick it was born. Covering particles are sorted from the farthest. A share of the particles can be left out, always the same ones, with those near the limit faint and the rest made stronger, and a cloud never goes below about 32 this way.
+
+Hypothesis: none.
+
+First failing test: `crates/render_core/tests/particles3d_instances.rs` (does not compile on the parent: no `particles3d` module).
+
+Results: the 7 new tests and `frame3d_interp` passed on the Linux server with `--features d3`, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-8] 3D particles: soft dots, streaks and sprites on the screen
+Plan: The renderer draws each cloud with one instanced draw, sorted among the see-through items, with depth tested but not written. One premultiplied blend does both covering and glowing. Soft dots come from a small texture baked when first needed, streaks lie along their movement as the camera sees it, and sprites use the atlas pages billboards use. Instances are found by slicing the buffer, since WebGL2 has no first instance. Light, fog, puffs and soft floors come in the next step.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles.rs` (does not compile on the parent: no `particles` module).
+
+Results: the 7 new tests and every other `d3_` test (50 in all) passed on the Linux server with llvmpipe, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-9] 3D particles: puffs, light, fog and soft floors
+Plan: Four ragged puffs join the soft dot. Lit particles take the sun, lamps and the sky, brighter on the side the light comes from, worked out at the corners so that a phone does no more per pixel. Fog covers far particles and dims glowing ones. Particles fade out over a distance above a floor, and one right in front of the camera fades instead of filling the picture. They cast and receive no shadows. Edges against other solid things stay hard: that needs the depth of the scene as a texture, which splits the pass on phones and on WebGL2, so it is queued.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles_light.rs` (six of its tests fail on the parent, which draws no light, fog, puffs or floors; the turning test passes there).
+
+Results: the 7 new tests and every other `d3_` test (57 in all) passed on the Linux server with llvmpipe, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-10] 3D particles: fewer on a lower level of detail
+Plan: Medium draws 60 percent of a big cloud's particles and Low 35, stronger, so that the effect is as bright and dense together. A cloud of about 32 or fewer keeps them all. The emitter, its hash and its saves do not know the level.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles_detail.rs` (does not compile on the parent: no `particles` in `DetailCost`).
+
+Results: the 3 new tests and every other `d3_` test (60 in all) passed on the Linux server with llvmpipe, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-11] 3D particles: diagnostic passes and agent tools
+Plan: The depth, normal, id and wireframe passes include particles, as solid shapes where they can be seen (a tenth or more covered); a wireframe shows each particle's square. So `inspect_3d` can pick a cloud and say how much of it shows, and the framing check finds one out of sight. A cloud counts towards what a capture frames only when it is asked for by id or is all there is, since smoke and rain reach far past the scene. `scene3d` makes no particles and needed no change; a scene file node for emitters is queued.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles_diagnostic.rs` and `crates/agent/tests/spatial3d_particles.rs` (all but `particles_too_faint_to_see_do_not_hide_what_is_behind` fail on the parent, where the passes and tools leave particles out).
+
+Results: every `d3_` test of `render` (63) and every `spatial` test of `agent` (10) passed on the Linux server, and clippy is clean for both.
+
+Gate flags: none.
+
+### [PT-12] 3D particles: ready effects
+Plan: Fire, smoke, sparks, magic, dust, rain, snow and a three part explosion, as plain configs on `Emitter3dConfig` to use as they are or change. They were tuned by looking at captures of a scene with all of them.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_presets.rs` (does not compile on the parent: no presets).
+
+Results: the 40 particle tests of `game` passed on the Linux server, and clippy is clean.
+
+Gate flags: none.
+
+### [PT-13] 3D particles: a preview of every effect
+Plan: `particles_3d` is listed with the previews. It shows every effect in one scene, or one from close by with `/effect`. The x axis turns the camera and Action sets off the explosion, which also goes off by itself every three seconds.
+
+Hypothesis: none.
+
+First failing test: `crates/app/tests/particles_3d_preview.rs` (fails on the parent: no such game).
+
+Results: the 3 new tests and the catalog and fixture tests of `app` (22 in all) passed on the Linux server, clippy is clean, and the captures were looked at.
+
+Gate flags: none.
+
+### [PT-14] 3D particles: docs, exports and what they cost
+Plan: A page on particles in 3D with compiled examples, and links, the guide, the known gaps and the changelog to match. `Emitter3d` and `Emitter3dConfig` are in the prelude. `render_core` has an example that times 10,000 particles. Queued: soft edges against any solid thing (the scene's depth would have to be read back as a texture, which splits the pass on tile based phones and copies the picture in WebGL2), an emitter node in level files, and a frame time on a real phone.
+
+Hypothesis: none.
+
+First failing test: `crates/linterna/tests/particles_3d_facade.rs` (does not compile on the parent: the prelude has no `Emitter3d`).
+
+Results: on the Linux server the whole workspace passed (6,430 tests), as did each touched crate with all its features (`game` 730, `render_core` 27, `render` 538, `agent` 197, `app` 276, `linterna` 97), `cargo fmt --check`, clippy for the workspace and for the renderer with `d3`, `game` without its default features, and `cargo xtask docs check`. 10,000 particles on one core of the server (Intel i5-13500, release build, middle of 600 ticks): 0.15 ms a tick, or 0.31 ms with turbulence and swirl; 0.23 ms to make the draw item; and 0.14 ms to build the frame when added, or 0.27 ms when sorted for alpha.
+
+Gate flags: none.
+
+### [PT-15] 3D particles: flames that look like flames
+Plan: The fire was a pile of round puffs, and those at its top looked like loose balls. `ParticleLook3d::Flame` is a tongue that stands on its particle and points the way it moves, with a wide foot, a thin fading tip and a redder edge. The ready fire uses it, about 45 tongues at a time, and `Emitter3dConfig::embers` adds a few specks as a second emitter. The fireball of the explosion keeps its puffs. A test also holds the soft floor of the explosion's smoke, whose lack cut the smoke in a straight line in an early capture; PT-12 already has the floor.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles_flame.rs` and `crates/game/tests/particles3d_fire.rs` (do not compile on the parent: no `Flame` and no `embers`).
+
+Results: the 5 new tests and every other 3D particle test of `game` (42) and `render` (23) passed on the Linux server, clippy is clean, and new captures were looked at.
+
+Gate flags: none.
+
+### [PT-16] 3D particles: a direction that is always of length 1
+Plan: found in review. `set_direction` and the config's `direction` used `normalize_or_zero`, which measures length in whole raw units, so a vector a few raw units long, such as the velocity of something that has almost stopped, came out up to 1.7 long. Particles then flew too fast, and the save was refused when loaded because it checks for length 1. Both now use the finer `normalize_q30`.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_aim.rs` (fails on the parent: the length is off and the save does not load).
+
+Results: the tests of `game` pass on an Apple Silicon Mac, and clippy is clean.
+
+Gate flags: none.
+
 ### [L3D2-8] Repack `samples` models to `L3D2 Portable` and Phase 1 verification
 Plan: repack `crates/samples/packed/models/beacon_prop.l3d` and `crates/samples/packed/models/hero_actor.l3d` from `L3D1` to `L3D2 Portable` via `cargo run -p xtask -- assets samples`, verify `L3D2` magic headers and `xtask assets --check samples`, and run the Phase 1 3D verification suites.
 
@@ -16755,5 +16951,59 @@ Results:
 - `cargo run -p xtask -- docs check`: 0 problems.
 - First gate of the whole pull request, squashed onto `develop` (g-2518): `GATE: FAIL`. `size` failed at 7142 changed engine source lines, and `protected` because `tex_encode_etc2.rs` embedded a `.glb`; that test now reads the file when it runs. Every other active check passed.
 - Not run: real release builds with zig, xwin, Xcode or Gradle. The builder tests use stand-ins for those programs.
+- Second gate (g-2525), of the pull request merged with `develop` at `4e3c372e` and squashed onto it: `GATE: PASS (step tier)`. Its report is below. `develop` has moved since, so the merge with the newer `develop` is gated again.
 
 Gate flags: `--allow-large-step "L3D2 format, squashed from PR 20"`.
+
+Gate report of g-2525:
+
+```text
+# Gate report
+
+| check | status | detail |
+|---|---|---|
+| env | PASS | no override files above the worktrees; CARGO_HOME config sha256 901273960c8b079c5d5d1fdffae6d357b6986213b5514c344a3e5afcb440bbd6; mode: remote (gogate); remote: no override files above the worktrees; CARGO_HOME config sha256 unreadable; mode: local (forced by --local); gogate g-2525 (g-2525 8cb23d5fb48a passed 1387s GATE: PASS (step tier)); judge 4e3c372e890c1323d861cd0a670320eb3a0568d7, https://github.com/Serious-Business-Software/linterna.git refs/heads/develop at 4e3c372e890c1323d861cd0a670320eb3a0568d7 (epoch 7c12bb81865ed387a74dd39e0dbe4d03d5ba4036) |
+| parent | PASS | parent 4e3c372e890c1323d861cd0a670320eb3a0568d7: first parent; remote: parent 4e3c372e890c1323d861cd0a670320eb3a0568d7: first parent |
+| clean | PASS | candidate is a commit and the tree is clean; remote: candidate is a commit and the tree is clean |
+| size | PASS | 7145 changed engine source lines (limit 300), 7165 with game lines (limit 600); over the limit, allowed by --allow-large-step: L3D2 format, squashed from PR 20 |
+| protected | PASS | no protected file or assertion changed |
+| harness | PASS | 34 harness crate(s) match the merged layout |
+| targets | PASS | every parent target is unchanged |
+| static | PASS | fmt, clippy, minimal features, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny |
+| red_green | PASS | red on parent, green on candidate: crates/assets3d/tests/l3d2_full_codec.rs (MissingSymbols), crates/assets3d/tests/l3d2_full_decode.rs (MissingSymbols), crates/assets3d/tests/l3d2_sim_bundle.rs (MissingSymbols), crates/assets3d/tests/l3d2_wire.rs (MissingSymbols), crates/build_android/tests/model_stage.rs (MissingSymbols), crates/build_apple/tests/model_stage.rs (Assertion), crates/build_linux/tests/model_stage.rs (MissingSymbols), crates/build_windows/tests/model_stage.rs (MissingSymbols), crates/devtools/tests/models3d_cook_fidelity.rs (MissingSymbols), crates/devtools/tests/models3d_l3d2_cook.rs (MissingSymbols), crates/devtools/tests/models3d_lod.rs (MissingSymbols), crates/devtools/tests/models3d_opt.rs (MissingSymbols), crates/devtools/tests/models3d_stage_build.rs (MissingSymbols), crates/devtools/tests/models3d_stage_profile.rs (MissingSymbols), crates/devtools/tests/tex_encode_bcn.rs (MissingSymbols), crates/devtools/tests/tex_encode_etc2.rs (MissingSymbols), crates/render/tests/d3_l3d2_compressed_textures.rs (MissingSymbols; features d3), crates/render/tests/d3_l3d2_lod_selection.rs (MissingSymbols; features d3), crates/render/tests/d3_l3d2_upload_and_draw.rs (MissingSymbols; features d3), crates/render/tests/d3_lod_follows_size_on_screen.rs (MissingSymbols; features d3), crates/render/tests/d3_qtangent_shaders.rs (MissingSymbols; features d3), crates/scene3d/tests/bind_sim_bundle.rs (MissingSymbols; features skel3d), crates/skel3d/tests/from_sim_bundle.rs (MissingSymbols) |
+| tests | PASS | 6450 passed (debug), 6450 passed (release), 753 passed (runtime, all features), 206 passed (web, all features); all features already on in the workspace run: fixed, game, content, render, render_core, lantern, pong, world, app, render_mono, social, store, samples, linterna, apple_services, scene, scene3d, dropline, handheld, phone_speed, starter, teatime |
+| answer_key | PASS | 6389 passed against the parent's tests, 753 passed (runtime, all features), 206 passed (web, all features); all features already on in the workspace run: fixed, game, content, render, render_core, lantern, pong, world, app, render_mono, social, store, samples, linterna, apple_services, scene, scene3d, dropline, handheld, phone_speed, starter, teatime |
+| twins | SKIP | SKIP (inactive) |
+| determinism | PASS | step tier, 3 at a time, 6 threads each: clump-1m 39s, swarm-100k 19s, swarm-1m 45s |
+| golden | SKIP | SKIP (inactive) |
+| fuzz | SKIP | SKIP (inactive) |
+| scorecard | SKIP | SKIP (inactive) |
+
+## Timing
+
+| check | seconds |
+|---|---|
+| lock wait (not in total) | 0.0 |
+| env | 0.1 |
+| parent | 0.0 |
+| clean | 0.1 |
+| env | 0.3 |
+| parent | 0.0 |
+| clean | 0.0 |
+| size | 0.1 |
+| protected | 5.0 |
+| harness | 0.1 |
+| targets | 0.3 |
+| static | 241.6 |
+| red_green | 291.2 |
+| tests | 881.4 |
+| answer_key | 412.0 |
+| twins | 0.0 |
+| determinism | 68.4 |
+| golden | 0.0 |
+| fuzz | 0.0 |
+| scorecard | 0.0 |
+| total | 1401.1 |
+
+GATE: PASS (step tier)
+```

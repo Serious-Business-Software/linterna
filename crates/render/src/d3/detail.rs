@@ -15,19 +15,23 @@ pub struct DetailCost {
     /// The pixels along a side of the shadow map.
     pub shadow_map: u32,
     pub glow: bool,
+    /// The share of a big cloud's particles, in percent. The rest are drawn stronger, and the game's own particles
+    /// stay as they are.
+    pub particles: u32,
 }
 
 pub fn detail_cost(detail: Detail) -> DetailCost {
-    let (pixels, shadow_map, glow) = match detail {
-        Detail::Full => (100, 2048, true),
-        Detail::High => (85, 1024, true),
-        Detail::Medium => (70, 1024, false),
-        Detail::Low => (50, 512, false),
+    let (pixels, shadow_map, glow, particles) = match detail {
+        Detail::Full => (100, 2048, true, 100),
+        Detail::High => (85, 1024, true, 100),
+        Detail::Medium => (70, 1024, false, 60),
+        Detail::Low => (50, 512, false, 35),
     };
     DetailCost {
         pixels,
         shadow_map,
         glow,
+        particles,
     }
 }
 

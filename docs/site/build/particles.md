@@ -5,7 +5,7 @@ description: "linterna::game::particles::Emitter keeps deterministic particles i
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
-This page covers particle effects that live inside the game's state. `linterna::game::particles::Emitter` keeps deterministic particles in your state: create it from an `EmitterConfig`, call `tick` every game tick, call `burst` from your events, and call `draw` to push the particles onto the draw list. Because the particles are part of the simulation, they replay exactly.
+This page covers particle effects that live inside the game's state. `linterna::game::particles::Emitter` keeps deterministic particles in your state: create it from an `EmitterConfig`, call `tick` every game tick, call `burst` from your events, and call `draw` to push the particles onto the draw list. Because the particles are part of the simulation, they replay exactly. For a 3D game, see [Particles in 3D](../3d/particles.md).
 
 ```rust
 use linterna::game::particles::{Emitter, EmitterConfig, ParticleShape};

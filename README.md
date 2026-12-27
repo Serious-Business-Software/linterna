@@ -67,7 +67,7 @@ cargo run -p samples --features d3 --bin tactics_25d    # sprites on a stepped 3
 
 ## What else is in the box
 
-Sprites and Aseprite import, lights and cast shadows, particles, tile maps (square, isometric and hex), fixed-point physics, navigation meshes, AI helpers (state machines, behaviour trees, utility scoring), a UI toolkit for menus and dialogs, localization, sound with buses and effects, saves and cloud saves, achievements, split screen, shaders that reload while the game runs, a profiler and a developer console. Two to four players can play online with rollback netcode through a relay you run yourself (`linterna netplay-server`). [docs/GUIDE.md](docs/GUIDE.md) covers these features.
+Sprites and Aseprite import, lights and cast shadows, particles, tile maps (square, isometric and hex), fixed-point physics, navigation meshes, AI helpers (state machines, behaviour trees, utility scoring), a UI toolkit for menus and dialogs, localization, sound with buses and effects, saves and cloud saves, achievements, leaderboards and friends, selling things, split screen, shaders that reload while the game runs, a profiler and a developer console. Two to four players can play online with rollback netcode through a relay you run yourself (`linterna netplay-server`). [docs/GUIDE.md](docs/GUIDE.md) covers these features.
 
 ## Quick start
 
@@ -100,7 +100,8 @@ A game outside the repository depends on your checkout's `crates/linterna` by pa
 | Web | Supported: WebGPU, or WebGL2 as the fallback. `cargo xtask web pong` builds a demo game's page; your own game gets a small web crate (see [docs/GUIDE.md](docs/GUIDE.md#a-game-in-its-own-repository)) |
 | iPhone and iPad | Preview: runs on the simulator and from Xcode on a phone, with game controllers, haptics and the safe area; it needs more device testing. See [docs/ios.md](docs/ios.md) |
 | Android | Preview: builds debug APKs and Google Play bundles, and is the least tested platform. See [docs/android.md](docs/android.md) |
-| Windows | Not tested or supported yet: the engine's code is portable, but nothing is built or checked there |
+| Windows | Preview: `cargo xtask release` builds a `.zip` or an installer, from a Mac or Linux too, but nothing has been run or tested on Windows |
+| Black and white handhelds | Preview: a game with a one-bit screen and a crank can be made and played on a computer. None has run on a device. See [the guide](docs/site/platforms/one-bit-handhelds.md) |
 
 ## Build requirements
 

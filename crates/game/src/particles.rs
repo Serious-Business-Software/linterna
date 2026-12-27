@@ -235,22 +235,22 @@ impl EmitterConfig {
     }
 }
 
-fn invalid(field: &str, problem: impl ToString) -> ConfigError {
+pub(crate) fn invalid(field: &str, problem: impl ToString) -> ConfigError {
     ConfigError::Invalid {
         field: field.into(),
         problem: problem.to_string(),
     }
 }
 
-fn parse_fx(field: &str, text: &str) -> Result<Fx, ConfigError> {
+pub(crate) fn parse_fx(field: &str, text: &str) -> Result<Fx, ConfigError> {
     Fx::parse(text).map_err(|error| invalid(field, error))
 }
 
-fn parse_pair(field: &str, values: &[String; 2]) -> Result<[Fx; 2], ConfigError> {
+pub(crate) fn parse_pair(field: &str, values: &[String; 2]) -> Result<[Fx; 2], ConfigError> {
     Ok([parse_fx(field, &values[0])?, parse_fx(field, &values[1])?])
 }
 
-fn nonnegative_range(field: &str, range: [Fx; 2]) -> Result<[Fx; 2], ConfigError> {
+pub(crate) fn nonnegative_range(field: &str, range: [Fx; 2]) -> Result<[Fx; 2], ConfigError> {
     if range[0].0 < 0 || range[1].0 < range[0].0 {
         return Err(invalid(
             field,
@@ -684,13 +684,13 @@ fn spawn(
     }
 }
 
-fn pick_u32(range: [u32; 2], random: u32) -> u32 {
+pub(crate) fn pick_u32(range: [u32; 2], random: u32) -> u32 {
     let span = u64::from(range[1] - range[0]);
     let choices = span.saturating_add(1).min(u64::from(u32::MAX)) as u32;
     range[0].saturating_add(rand_below(random, choices))
 }
 
-fn pick_fx(range: [Fx; 2], random: u32) -> Fx {
+pub(crate) fn pick_fx(range: [Fx; 2], random: u32) -> Fx {
     let span = i64::from(range[1].0) - i64::from(range[0].0);
     if span <= 0 {
         return range[0];
@@ -722,7 +722,7 @@ fn random_unit(seed: u32, tick: u32, id: u32, stream: u32) -> Vec2Fx {
 /// CL contract rule 4: `L = max(lifetime - 1, 1)`, `p = min(age, L) * (n - 1)`, `i = min(p / L, n - 2)`,
 /// `t = p - i * L`, each sRGB byte and alpha `(stop[i] * (L - t) + stop[i + 1] * t) / L` rounding down, in `u64`.
 /// Where `t` is 0 the particle draws `stop[i]` itself, so a palette stop stays a palette colour.
-fn smooth_color(stops: &[Color], age: u32, lifetime: u32) -> Color {
+pub(crate) fn smooth_color(stops: &[Color], age: u32, lifetime: u32) -> Color {
     let n = stops.len() as u64;
     let l = u64::from(lifetime.saturating_sub(1).max(1));
     let p = u64::from(age).min(l) * (n - 1);

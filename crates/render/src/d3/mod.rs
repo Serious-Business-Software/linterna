@@ -3,6 +3,7 @@
 pub mod aov;
 pub mod detail;
 pub mod models;
+pub mod particles;
 pub mod pipelines;
 pub mod skin;
 pub mod terrain;
@@ -31,6 +32,7 @@ pub(in crate::d3) enum BlendDraw {
     Bb(u32, usize),
     Mesh(MeshJob),
     Skinned(SkinnedJob),
+    Particles(particles::ParticleJob),
 }
 
 pub(super) fn set_vp(pass: &mut wgpu::RenderPass<'_>, vp: [u32; 4]) {
@@ -195,7 +197,8 @@ impl Renderer3d {
         }
         for (i, f3d) in frames.iter().enumerate() {
             let quality = (s_res, reduced);
-            self.render_one(gpu, small, frame.curr_3d, f3d, quality, i == 0);
+            let lists = [frame.prev_3d, frame.curr_3d];
+            self.render_one(gpu, small, lists, f3d, quality, i == 0);
         }
         self.ensure_tonemap_views(gpu, &frames);
         if small != size {
@@ -229,11 +232,12 @@ impl Renderer3d {
         &mut self,
         gpu: &Gpu,
         size: [u32; 2],
-        curr_3d: &DrawList3d,
+        lists: [&DrawList3d; 2],
         f3d: &Frame3d,
         (s_res, reduced_quality): (u32, bool),
         clear_hdr: bool,
     ) {
+        let curr_3d = lists[1];
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
         let (mut draws, mut opaque_jobs) = (Vec::new(), Vec::new());
         let mut pack_prim = |inst: &render_core::frame3d::Instance3d| {
@@ -292,6 +296,7 @@ impl Renderer3d {
             reduced_quality,
             (&mut draws, &mut blend_draws, &mut mesh_jobs),
         );
+        self.pack_particles(gpu, lists, f3d, &mut draws, &mut blend_draws);
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
             if let Some(key) = self
@@ -540,6 +545,7 @@ impl Renderer3d {
                             );
                         }
                     }
+                    BlendDraw::Particles(job) => self.draw_particles(&mut pass, job, false),
                     BlendDraw::Skinned(job) => {
                         if let Some(sp) = &self.skin_pipes {
                             pass.set_bind_group(2, shadow_group, &[]);
