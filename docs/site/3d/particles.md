@@ -54,6 +54,7 @@ The effects are made for 60 ticks a second and a world unit of about a metre:
 | Effect | What it is | Where to put it |
 |---|---|---|
 | `fire()` | A camp fire about a unit and a half high | On the ground or a torch |
+| `embers()` | A few glowing specks that drift up | With a fire, as a second emitter |
 | `smoke()` | A column of smoke, lit by the scene | At a chimney, or above a fire |
 | `sparks()` | A shower of sparks that bounce | Its floor is at height 0 |
 | `magic()` | Glowing motes that rise in a turning ring | Around a character or a pickup |
@@ -86,8 +87,8 @@ let config = Emitter3dConfig {
         Color::Rgba(Rgba::new(60, 110, 255, 160)),
         Color::Rgba(Rgba::new(40, 40, 160, 0)),
     ],
-    look: ParticleLook3d::Puff,
-    random_angle: true,
+    look: ParticleLook3d::Flame,
+    stretch: "4".into(),
     blend: ParticleBlend3d::Add,
     glow: "3".into(),
     floor: Some(Floor3d { hit: FloorHit3d::Die, ..Floor3d::default() }),
@@ -110,7 +111,7 @@ flame.tick(1, 0, 0);
 
 **The floor.** `floor` is a flat floor to bounce on, to die at, or with `FloorHit3d::Pass` only to fade at. `soft` is the height over which particles fade out above it, so that smoke has no hard edge on the ground.
 
-**How they look.** `size` and `colors` are spread evenly over a particle's life and blended, alpha included, so start and end on a clear colour to fade in and out. `look` is a `Soft` dot, a round `Puff` of cloud, or a `Streak` along the way it moves, as long as `stretch` ticks of movement. `spin` and `random_angle` turn them. For a sprite from your atlas, call `set_sprite`: its frames play through each particle's life, or every `sprite_ticks` ticks.
+**How they look.** `size` and `colors` are spread evenly over a particle's life and blended, alpha included, so start and end on a clear colour to fade in and out. `look` is a `Soft` dot, a round `Puff` of cloud, a `Streak` along the way it moves, or a `Flame`: a tongue that stands on the particle and points the way it moves. `stretch` is how many ticks of movement a streak or a flame is long. `spin` and `random_angle` turn them. For a sprite from your atlas, call `set_sprite`: its frames play through each particle's life, or every `sprite_ticks` ticks.
 
 **How they mix.** `ParticleBlend3d::Alpha` covers what is behind, for smoke and dust. `Add` brightens it, for fire and magic. `glow` above `"1"` makes them bright enough to spread light with `Tonemap3d::Aces` or `Agx`. Set `lit` for smoke that takes its colour from the sun, the sky and the lights. Fog covers all of them.
 

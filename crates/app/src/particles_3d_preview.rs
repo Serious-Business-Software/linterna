@@ -70,7 +70,7 @@ fn tenths(x: i32, y: i32, z: i32) -> WorldPos3 {
 fn configs(effect: &str) -> Vec<Emitter3dConfig> {
     match effect {
         "explosion" => Emitter3dConfig::explosion().to_vec(),
-        "fire" => vec![Emitter3dConfig::fire()],
+        "fire" => vec![Emitter3dConfig::fire(), Emitter3dConfig::embers()],
         "smoke" => vec![Emitter3dConfig::smoke()],
         "sparks" => vec![Emitter3dConfig::sparks()],
         "magic" => vec![Emitter3dConfig::magic()],

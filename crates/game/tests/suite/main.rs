@@ -118,6 +118,8 @@ mod particle_colors;
 mod particles;
 #[path = "../particles3d_draw.rs"]
 mod particles3d_draw;
+#[path = "../particles3d_fire.rs"]
+mod particles3d_fire;
 #[path = "../particles3d_forces.rs"]
 mod particles3d_forces;
 #[path = "../particles3d_motion.rs"]

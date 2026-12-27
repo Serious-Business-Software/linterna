@@ -16855,3 +16855,14 @@ First failing test: `crates/linterna/tests/particles_3d_facade.rs` (does not com
 Results: on the Linux server the whole workspace passed (6,430 tests), as did each touched crate with all its features (`game` 730, `render_core` 27, `render` 538, `agent` 197, `app` 276, `linterna` 97), `cargo fmt --check`, clippy for the workspace and for the renderer with `d3`, `game` without its default features, and `cargo xtask docs check`. 10,000 particles on one core of the server (Intel i5-13500, release build, middle of 600 ticks): 0.15 ms a tick, or 0.31 ms with turbulence and swirl; 0.23 ms to make the draw item; and 0.14 ms to build the frame when added, or 0.27 ms when sorted for alpha.
 
 Gate flags: none.
+
+### [PT-15] 3D particles: flames that look like flames
+Plan: The fire was a pile of round puffs, and those at its top looked like loose balls. `ParticleLook3d::Flame` is a tongue that stands on its particle and points the way it moves, with a wide foot, a thin fading tip and a redder edge. The ready fire uses it, about 45 tongues at a time, and `Emitter3dConfig::embers` adds a few specks as a second emitter. The fireball of the explosion keeps its puffs. A test also holds the soft floor of the explosion's smoke, whose lack cut the smoke in a straight line in an early capture; PT-12 already has the floor.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_particles_flame.rs` and `crates/game/tests/particles3d_fire.rs` (do not compile on the parent: no `Flame` and no `embers`).
+
+Results: the 5 new tests and every other 3D particle test of `game` (42) and `render` (23) passed on the Linux server, clippy is clean, and new captures were looked at.
+
+Gate flags: none.

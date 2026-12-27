@@ -20,6 +20,16 @@ pub enum ParticleLook3d {
     Puff,
     /// A soft line along the way it moves, `stretch` ticks of movement long, for sparks and rain.
     Streak,
+    /// A tongue of flame that stands on the particle and points the way it moves, `stretch` ticks of movement longer than it is wide. There are
+    /// four, picked by the particle.
+    Flame,
+}
+
+impl ParticleLook3d {
+    /// Whether it is stretched along the way the particle moves.
+    pub fn follows_movement(self) -> bool {
+        matches!(self, ParticleLook3d::Streak | ParticleLook3d::Flame)
+    }
 }
 
 /// How a particle's colour joins the picture behind it.
@@ -44,7 +54,7 @@ pub struct ParticleCloud3d {
     pub look: ParticleLook3d,
     /// Replaces `look`.
     pub sprite: Option<SpriteId>,
-    /// For [`ParticleLook3d::Streak`], its length in ticks of movement.
+    /// For a streak or a flame, its length in ticks of movement.
     pub stretch: Fx,
     pub blend: ParticleBlend3d,
     /// Lit by the sun, the sky and the lights. Otherwise drawn in its own colours.
@@ -78,8 +88,13 @@ impl ParticleCloud3d {
         let axis = |v: fn(Vec3Fx) -> Fx| {
             let sides = self.particles.iter().map(|p| {
                 let mut reach = i64::from(p.width.0) / 2;
-                if self.look == ParticleLook3d::Streak && self.sprite.is_none() {
-                    reach += i64::from(v(p.velocity).mul_sat(self.stretch).0).abs() / 2;
+                if self.look.follows_movement() && self.sprite.is_none() {
+                    let long = i64::from(v(p.velocity).mul_sat(self.stretch).0).abs();
+                    reach += if self.look == ParticleLook3d::Flame {
+                        long
+                    } else {
+                        long / 2
+                    };
                 }
                 let at = i64::from(v(p.offset).0);
                 (at - reach, at + reach)

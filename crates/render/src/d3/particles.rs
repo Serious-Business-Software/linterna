@@ -8,7 +8,7 @@ use bytemuck::Zeroable;
 use fixed::mix32;
 use game::d3::{DrawItem3d, DrawList3d, ParticleBlend3d};
 use render_core::frame3d::Frame3d;
-use render_core::particles3d::{PUFFS, ParticleInstance3d, SHAPE_SIZE};
+use render_core::particles3d::{FLAMES, PUFFS, ParticleInstance3d, SHAPE_SIZE};
 use wgpu::vertex_attr_array;
 
 pub const PARTICLES_3D_WGSL: &str = include_str!("particles.wgsl");
@@ -46,7 +46,22 @@ fn instance_buffer(gpu: &Gpu, count: usize) -> wgpu::Buffer {
     })
 }
 
-/// The built-in shapes, one to a page: white, a little shaded for the puffs, with the shape in the alpha.
+/// A tongue of flame, `h` of the way from its foot to its tip and `x` from -1 to 1 across: round below, bent and thin
+/// above, and redder towards its edge.
+fn flame(n: u32, h: f32, x: f32) -> [u8; 4] {
+    let phase = n as f32 * 1.7;
+    let bend = 0.3 * h * (h * 4.5 + phase).sin();
+    let foot = ((0.25 - h) / 0.25).max(0.0);
+    let tip = ((h - 0.25) / 0.75).max(0.0);
+    let ragged = 1.0 + 0.16 * (h * 17.0 + phase * 2.0 + x.signum()).sin();
+    let half = 0.66 * (1.0 - foot * foot).max(0.0).sqrt() * (1.0 - tip).powf(0.9) * ragged;
+    let inside = (1.0 - (x - bend).abs() / half.max(1e-3)).clamp(0.0, 1.0);
+    let soft = inside * inside * (3.0 - 2.0 * inside);
+    let alpha = soft * (1.0 - tip * tip);
+    [1.0, 0.45 + 0.55 * soft, 0.25 + 0.75 * soft * soft, alpha].map(|v| (v * 255.0).round() as u8)
+}
+
+/// The built-in shapes, one to a page: white or shaded a little, with the shape in the alpha.
 fn shape_pages() -> Vec<Page> {
     let side = usize::from(SHAPE_SIZE);
     let page = |n: u32| {
@@ -59,6 +74,9 @@ fn shape_pages() -> Vec<Page> {
         let texel = |i: usize| {
             let at = |v: usize| (v as f32 + 0.5) / side as f32 * 2.0 - 1.0;
             let (x, y) = (at(i % side), at(i / side));
+            if n > PUFFS {
+                return flame(n - PUFFS, 0.5 - y * 0.5, x);
+            }
             let edge = (1.0 - x * x - y * y).max(0.0);
             if n == 0 {
                 return [255, 255, 255, (edge * edge * 255.0).round() as u8];
@@ -76,7 +94,7 @@ fn shape_pages() -> Vec<Page> {
         let rgba = (0..side * side).flat_map(texel).collect();
         Page { size, rgba }
     };
-    (0..=PUFFS).map(page).collect()
+    (0..=PUFFS + FLAMES).map(page).collect()
 }
 
 /// Draws particles into a picture of format `hdr`, or as solid shapes for the diagnostic passes when there is none.

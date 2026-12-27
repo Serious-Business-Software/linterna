@@ -57,7 +57,7 @@ pub struct Emitter3dConfig {
     /// Starts each particle at its own angle.
     pub random_angle: bool,
     pub look: ParticleLook3d,
-    /// The length of a `streak`, in ticks of movement.
+    /// The length of a `streak` or a `flame`, in ticks of movement.
     pub stretch: String,
     pub blend: ParticleBlend3d,
     /// Lights particles by the sun, the sky and the lights.

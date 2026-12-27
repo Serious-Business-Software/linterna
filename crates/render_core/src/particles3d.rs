@@ -5,10 +5,11 @@ use crate::frame3d::{fx_f, rel_lerp, vec_f};
 use fixed::{Fx, Vec3Fx, WorldPos3, mix32};
 use game::d3::*;
 
-/// The pixels along a side of each built-in shape, all in one texture array: page 0 is the soft dot, and pages 1 to
-/// [`PUFFS`] are the puffs.
+/// The pixels along a side of each built-in shape, all in one texture array: page 0 is the soft dot, then come
+/// [`PUFFS`] puffs and [`FLAMES`] flames.
 pub const SHAPE_SIZE: u16 = 64;
 pub const PUFFS: u32 = 4;
+pub const FLAMES: u32 = 4;
 /// However few particles a level of detail draws, a cloud keeps about this many.
 const KEPT: f32 = 32.0;
 
@@ -117,7 +118,7 @@ impl ParticleBatch3d {
         let faint = 0.5 * keep * (1.0 - keep);
         let gain = 1.0 / (keep - faint * 0.5);
         let add = now.blend == ParticleBlend3d::Add;
-        let streak = now.look == ParticleLook3d::Streak && now.sprite.is_none();
+        let streak = now.look.follows_movement() && now.sprite.is_none();
         let stretch = if streak { fx_f(now.stretch) * 0.5 } else { 0.0 };
         let t = self.blend;
         let mix = |a: f32, b: f32| a + (b - a) * t;
@@ -155,6 +156,8 @@ impl ParticleBatch3d {
             let turn = b.angle.shortest_delta(p.angle) as f32 * t;
             let angle = (b.angle.0 as f32 + turn) * (std::f32::consts::TAU / 4_294_967_296.0);
             let [x, y, z] = velocity.map(|v| v * stretch);
+            // A flame stands on its particle, where a streak has its particle in the middle.
+            let stand = f32::from(u8::from(now.look == ParticleLook3d::Flame && streak));
             let (rect, page) = picture(now, p);
             if !add {
                 let depth = (0..3).map(|i| backward[i] * place[i]).sum::<f32>();
@@ -162,9 +165,9 @@ impl ParticleBatch3d {
             }
             out.push(ParticleInstance3d {
                 place: [
-                    place[0],
-                    place[1],
-                    place[2],
+                    place[0] + x * stand,
+                    place[1] + y * stand,
+                    place[2] + z * stand,
                     mix(fx_f(b.width), fx_f(p.width)) * 0.5,
                 ],
                 axis: [x, y, z, angle],
@@ -197,6 +200,7 @@ fn picture(cloud: &ParticleCloud3d, p: &ParticleDraw3d) -> ([u16; 4], u32) {
     }
     let page = match cloud.look {
         ParticleLook3d::Puff => 1 + (mix32(p.serial as u32) % PUFFS),
+        ParticleLook3d::Flame => 1 + PUFFS + (mix32(p.serial as u32) % FLAMES),
         ParticleLook3d::Soft | ParticleLook3d::Streak => 0,
     };
     ([0, 0, SHAPE_SIZE, SHAPE_SIZE], page)

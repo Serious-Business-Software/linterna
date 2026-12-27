@@ -100,6 +100,8 @@ mod d3_particles;
 mod d3_particles_detail;
 #[path = "../d3_particles_diagnostic.rs"]
 mod d3_particles_diagnostic;
+#[path = "../d3_particles_flame.rs"]
+mod d3_particles_flame;
 #[path = "../d3_particles_light.rs"]
 mod d3_particles_light;
 #[path = "../d3_pbr_and_toon.rs"]

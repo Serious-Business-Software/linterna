@@ -58,31 +58,49 @@ fn soft_floor(soft: &str) -> Floor3d {
 
 /// The effects, for a game of 60 ticks a second where a unit is about a metre.
 impl Emitter3dConfig {
-    /// A camp fire about a unit and a half high.
+    /// A camp fire about a unit and a half high. [`Emitter3dConfig::embers`] go well with it.
     pub fn fire() -> Emitter3dConfig {
         Emitter3dConfig {
             spawn_rate: text("1.6"),
-            lifetime: [26, 52],
-            shape: disc("0.3"),
-            speed: pair("0.012", "0.034"),
-            spread: text("0.15"),
+            lifetime: [14, 42],
+            shape: disc("0.24"),
+            speed: pair("0.014", "0.028"),
+            spread: text("0.12"),
             gravity: upward("0.0005"),
-            turbulence: text("0.0012"),
-            turbulence_size: text("1.5"),
-            size: texts(&["0.4", "0.65", "0.4", "0.08"]),
+            turbulence: text("0.001"),
+            turbulence_size: text("1.6"),
+            size: texts(&["0.34", "0.52", "0.38", "0.18"]),
             size_jitter: text("0.4"),
             colors: colors(&[
-                [255, 190, 90, 0],
-                [255, 140, 40, 150],
-                [225, 60, 15, 80],
-                [90, 15, 5, 0],
+                [255, 205, 110, 0],
+                [255, 165, 60, 150],
+                [255, 100, 25, 110],
+                [200, 40, 10, 0],
             ]),
-            spin: pair("-2", "2"),
-            random_angle: true,
-            look: ParticleLook3d::Puff,
+            look: ParticleLook3d::Flame,
+            stretch: text("16"),
             blend: ParticleBlend3d::Add,
-            glow: text("1.4"),
+            glow: text("1.6"),
             cap: 128,
+            ..Emitter3dConfig::default()
+        }
+    }
+
+    /// A few glowing specks that drift up from a fire.
+    pub fn embers() -> Emitter3dConfig {
+        Emitter3dConfig {
+            spawn_rate: text("0.16"),
+            lifetime: [50, 110],
+            shape: disc("0.25"),
+            speed: pair("0.016", "0.032"),
+            spread: text("0.4"),
+            turbulence: text("0.0012"),
+            size: texts(&["0.035", "0.03", "0.01"]),
+            size_jitter: text("0.5"),
+            colors: colors(&[[255, 190, 90, 255], [255, 110, 30, 255], [255, 50, 10, 0]]),
+            blend: ParticleBlend3d::Add,
+            glow: text("4"),
+            cap: 32,
             ..Emitter3dConfig::default()
         }
     }
@@ -259,6 +277,10 @@ impl Emitter3dConfig {
                 [200, 55, 15, 110],
                 [50, 10, 5, 0],
             ]),
+            spin: pair("-2", "2"),
+            random_angle: true,
+            look: ParticleLook3d::Puff,
+            glow: text("1.4"),
             cap: 48,
             ..Emitter3dConfig::fire()
         };
