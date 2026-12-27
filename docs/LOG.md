@@ -16734,3 +16734,14 @@ First failing test: `crates/game/tests/particles3d_shapes.rs` (does not compile 
 Results: the 6 new tests and the other particle tests passed on the Linux server, and clippy is clean.
 
 Gate flags: none.
+
+### [PT-4] 3D particles: turbulence, swirl and a floor
+Plan: `turbulence` stirs particles with a flow that varies smoothly over space and time, made of integer waves, with no seams between chunks. `swirl` turns them around the upright line through the emitter. `floor` bounces them, brings them to rest or removes them at a height that `set_floor_height` can move.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_forces.rs` (does not compile on the parent: no `Floor3d`).
+
+Results: the 8 new tests and the other particle tests passed on the Linux server, and clippy is clean.
+
+Gate flags: none.

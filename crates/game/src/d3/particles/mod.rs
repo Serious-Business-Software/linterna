@@ -2,9 +2,11 @@
 //! state, replays exactly and saves with it.
 
 mod config;
+mod forces;
 mod shape;
 
 pub use config::Emitter3dConfig;
+pub use forces::{Floor3d, FloorHit3d};
 pub use shape::EmitShape3d;
 
 use crate::particles::{pick_fx, pick_u32};
@@ -13,6 +15,7 @@ use crate::{ConfigError, StateHasher};
 use config::Params3d;
 use core::borrow::Borrow;
 use fixed::{Angle, Fx, Vec3Fx, WorldPos3, mix32, rand, rand_below};
+use forces::Forces;
 
 /// One live particle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +108,7 @@ pub struct Emitter3d {
     /// Where it was at the last tick.
     previous: WorldPos3,
     direction: Vec3Fx,
+    floor_height: Fx,
     particles: Vec<Particle3d>,
     next_serial: u64,
     /// Random, from the first tick; [`None`] before it. Tells this emitter from another drawn with the same id.
@@ -127,6 +131,7 @@ impl Emitter3d {
         Ok(Emitter3d {
             continuous: params.spawn_rate > Fx::ZERO,
             direction: params.direction,
+            floor_height: params.floor_height,
             config,
             params,
             position,
@@ -172,6 +177,11 @@ impl Emitter3d {
         }
     }
 
+    /// Moves the config's floor, such as to the ground under a walking character.
+    pub fn set_floor_height(&mut self, height: Fx) {
+        self.floor_height = height;
+    }
+
     /// Queues `count` particles for the next [`Emitter3d::tick`].
     pub fn burst(&mut self, count: u32) {
         self.burst_pending = self.burst_pending.saturating_add(count);
@@ -213,13 +223,13 @@ impl Emitter3d {
     pub fn tick(&mut self, seed: u32, tick: u32, id: u32) {
         self.stamp
             .get_or_insert_with(|| rand(seed, tick, id, u32::MAX));
-        let p = &self.params;
-        self.particles.retain_mut(|particle| {
-            particle.velocity = particle.velocity.add_sat(p.gravity).scale_sat(p.drag);
-            particle.position = particle.position.offset(particle.velocity);
-            particle.age = particle.age.saturating_add(1);
-            particle.age < particle.lifetime
-        });
+        let forces = Forces::new(
+            &self.params,
+            [seed, tick, id],
+            self.position,
+            self.floor_height,
+        );
+        self.particles.retain_mut(|p| forces.step(p));
         let burst = core::mem::take(&mut self.burst_pending);
         let mut count = burst;
         if self.continuous {
@@ -282,6 +292,9 @@ impl Emitter3d {
         h.write(&p.outward);
         h.write(&[p.spread, p.drag, p.inherit]);
         write_vec(h, p.gravity);
+        h.write(&(p.turbulence, p.turbulence_waves, p.swirl));
+        let floor = p.floor.map(|f| (f.hit as u32, f.bounce, f.slide));
+        h.write(&floor.map(|floor| (self.floor_height, floor)));
         write_vec(h, self.direction);
         write_pos(h, self.position);
         write_pos(h, self.previous);

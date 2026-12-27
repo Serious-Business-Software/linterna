@@ -1,10 +1,11 @@
 //! What a game writes to describe an emitter, and the checked numbers it becomes.
 
+use super::forces::{Floor, Floor3d};
 use super::shape::{EmitShape3d, Place};
 use crate::ConfigError;
 use crate::particles::{MAX_PARTICLES, invalid, nonnegative_range, parse_fx, parse_pair};
 use crate::prelude::*;
-use fixed::{Fx, Vec3Fx};
+use fixed::{Angle, Fx, Vec3Fx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,14 @@ pub struct Emitter3dConfig {
     pub gravity: [String; 3],
     /// The velocity is multiplied by this every tick, from 0 through 1.
     pub drag: String,
+    /// The strongest push of the turbulence, in units a tick each tick. It varies smoothly over space and time.
+    pub turbulence: String,
+    /// The distance over which the turbulence repeats, above zero: small for flames, large for wind.
+    pub turbulence_size: String,
+    /// Degrees each tick that particles turn around the upright line through the emitter.
+    pub swirl: String,
+    /// A floor to bounce on or to die at.
+    pub floor: Option<Floor3d>,
     /// How much of the emitter's own movement a new particle keeps, from 0 through 1.
     pub inherit_velocity: String,
     /// The most particles alive at once, up to [`MAX_PARTICLES`]. More are not spawned.
@@ -53,6 +62,10 @@ impl Default for Emitter3dConfig {
             spread: text("0"),
             gravity: [text("0"), text("0"), text("0")],
             drag: text("1"),
+            turbulence: text("0"),
+            turbulence_size: text("2"),
+            swirl: text("0"),
+            floor: None,
             inherit_velocity: text("0"),
             cap: 512,
         }
@@ -82,6 +95,11 @@ impl Emitter3dConfig {
                 format!("must be from 1 through {MAX_PARTICLES}"),
             ));
         }
+        let turbulence_size = not_negative("turbulence_size", &self.turbulence_size)?;
+        if turbulence_size == Fx::ZERO {
+            return Err(invalid("turbulence_size", "must be above 0"));
+        }
+        let floor = self.floor.as_ref().map(Floor3d::floor).transpose()?;
         Ok(Params3d {
             spawn_rate: not_negative("spawn_rate", &self.spawn_rate)?,
             lifetime: self.lifetime,
@@ -92,6 +110,11 @@ impl Emitter3dConfig {
             spread: not_negative("spread", &self.spread)?,
             gravity: parse_vec("gravity", &self.gravity)?,
             drag: share("drag", &self.drag)?,
+            turbulence: not_negative("turbulence", &self.turbulence)?,
+            turbulence_waves: u32::MAX / turbulence_size.0 as u32,
+            swirl: Angle::from_degrees_fx(parse_fx("swirl", &self.swirl)?),
+            floor_height: floor.map_or(Fx::ZERO, |(height, _)| height),
+            floor: floor.map(|(_, floor)| floor),
             inherit: share("inherit_velocity", &self.inherit_velocity)?,
             cap: self.cap,
         })
@@ -114,7 +137,7 @@ pub(super) fn not_negative(field: &str, text: &str) -> Result<Fx, ConfigError> {
     Ok(value)
 }
 
-fn share(field: &str, text: &str) -> Result<Fx, ConfigError> {
+pub(super) fn share(field: &str, text: &str) -> Result<Fx, ConfigError> {
     let value = parse_fx(field, text)?;
     if !(Fx::ZERO..=Fx::ONE).contains(&value) {
         return Err(invalid(field, "must be from 0 through 1"));
@@ -134,6 +157,12 @@ pub(super) struct Params3d {
     pub spread: Fx,
     pub gravity: Vec3Fx,
     pub drag: Fx,
+    pub turbulence: Fx,
+    /// How many waves fit in the 2^32 raw units over which places repeat.
+    pub turbulence_waves: u32,
+    pub swirl: Angle,
+    pub floor_height: Fx,
+    pub floor: Option<Floor>,
     pub inherit: Fx,
     pub cap: u32,
 }
