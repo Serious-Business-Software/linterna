@@ -1,8 +1,9 @@
 use crate::d3::camera::Camera3d;
-use crate::d3::nanite::{ClusterMeshId, ClusterRenderMode};
+use crate::d3::nanite::{ClusterMeshId, ClusterRenderMode, DynamicClusterBlob, DynamicClusterId};
 use crate::d3::sdf::SdfScene3d;
 use crate::draw::{Color, Rgba, SpriteId};
 use crate::prelude::*;
+use alloc::sync::Arc;
 use core::hash::{Hash, Hasher};
 use core::sync::atomic::{AtomicU32, Ordering};
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec2Fx, Vec3Fx, WorldPos3};
@@ -297,6 +298,17 @@ pub enum DrawItem3d {
         mode: ClusterRenderMode,
         cast_shadows: bool,
     },
+    /// Runtime hot-swappable `.lnan` cluster mesh backed by `DrawList3d::alloc_dynamic_cluster`.
+    DynamicClusterMesh {
+        pose: Pose3d,
+        scale: Vec3Fx,
+        mesh: DynamicClusterId,
+        skin_pose: DrawSlice3d,
+        tint: Color,
+        pixel_error_target: Fx,
+        mode: ClusterRenderMode,
+        cast_shadows: bool,
+    },
     Billboard {
         pos: WorldPos3,
         size: Vec2Fx,
@@ -374,6 +386,16 @@ impl Default for NeuralRefine3d {
     }
 }
 
+/// One 3D wireframe / edge-loop / collision-capsule / skeleton debug line segment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DebugLine3d {
+    pub a: WorldPos3,
+    pub b: WorldPos3,
+    pub color: Rgba,
+    /// When true, renders over occluded geometry (X-ray) for skeletal bind points & colliders.
+    pub xray: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DrawList3d {
     cameras: Vec<Camera3d>,
@@ -383,6 +405,8 @@ pub struct DrawList3d {
     items: Vec<(u32, bool, DrawItem3d)>,
     skin_matrices: Vec<Affine3>,
     morph_weights: Vec<(u16, Fx)>,
+    dynamic_clusters: Vec<DynamicClusterBlob>,
+    debug_lines: Vec<DebugLine3d>,
 }
 impl DrawList3d {
     pub const EMPTY: DrawList3d = DrawList3d {
@@ -393,6 +417,8 @@ impl DrawList3d {
         items: Vec::new(),
         skin_matrices: Vec::new(),
         morph_weights: Vec::new(),
+        dynamic_clusters: Vec::new(),
+        debug_lines: Vec::new(),
     };
     pub const fn new() -> DrawList3d {
         Self::EMPTY
@@ -408,6 +434,8 @@ impl DrawList3d {
             && self.sdf_scene.is_none()
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
+            && self.dynamic_clusters.is_empty()
+            && self.debug_lines.is_empty()
     }
     pub fn set_camera(&mut self, cam: Camera3d) {
         if self.cameras.is_empty() {
@@ -488,5 +516,22 @@ impl DrawList3d {
             .saturating_add(usize::from(s.len))
             .min(self.morph_weights.len());
         &self.morph_weights[start.min(end)..end]
+    }
+    pub fn alloc_dynamic_cluster(&mut self, key: u64, bytes: Arc<[u8]>) -> DynamicClusterId {
+        let index = self.dynamic_clusters.len().min(usize::from(u16::MAX)) as u16;
+        self.dynamic_clusters
+            .push(DynamicClusterBlob { key, bytes });
+        DynamicClusterId { index, key }
+    }
+    pub fn dynamic_cluster(&self, id: DynamicClusterId) -> Option<&DynamicClusterBlob> {
+        self.dynamic_clusters
+            .get(usize::from(id.index))
+            .filter(|b| b.key == id.key)
+    }
+    pub fn push_debug_line(&mut self, line: DebugLine3d) {
+        self.debug_lines.push(line);
+    }
+    pub fn debug_lines(&self) -> &[DebugLine3d] {
+        &self.debug_lines
     }
 }

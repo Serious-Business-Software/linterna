@@ -2,6 +2,7 @@
 
 pub mod aov;
 pub mod detail;
+pub mod lines;
 pub mod models;
 pub mod nanite;
 pub mod neural;
@@ -12,6 +13,7 @@ pub mod skin;
 pub mod splat;
 pub mod terrain;
 pub use aov::*;
+pub use lines::*;
 pub use models::*;
 pub use nanite::*;
 pub use neural::*;
@@ -457,6 +459,20 @@ impl Renderer3d {
                 rp.upload_lights(gpu, curr_3d, f3d, frame_idx);
             }
         }
+        let (line_depth_cnt, line_xray_cnt) = if !f3d.depth_lines.is_empty()
+            || !f3d.xray_lines.is_empty()
+        {
+            if self.line_pipes.is_none() {
+                self.line_pipes = Some(LinePipes3d::new(gpu, &self.frame_layout, self.hdr_format));
+            }
+            self.line_pipes.as_mut().expect("just initialized").upload(
+                gpu,
+                &f3d.depth_lines,
+                &f3d.xray_lines,
+            )
+        } else {
+            (0, 0)
+        };
         let depth_view = &self.depth.as_ref().expect("just ensured").2;
         let hdr_view = &self.hdr.as_ref().expect("just ensured").2;
         let (_, _, shadow_view, shadow_group) = self.shadow.as_ref().expect("just ensured");
@@ -556,6 +572,9 @@ impl Renderer3d {
             // Composite volumetric 3DGS VFX (footprints, dust, wounds, roar) against exact SDF frag_depth!
             if let Some(sp) = &self.splat_pipes {
                 sp.draw_main(&mut pass, shadow_group, &splat_jobs);
+            }
+            if let Some(lp) = &self.line_pipes {
+                lp.draw(&mut pass, &self.frame_group, line_depth_cnt, line_xray_cnt);
             }
         } else if let (Some(ncfg), Some(neural_p)) = (neural_cfg, &self.neural_pipes) {
             let tgts = neural_p.targets.as_ref().expect("neural targets ensured");
@@ -764,12 +783,14 @@ impl Renderer3d {
                 pass.draw(0..3, 0..1);
             }
 
-            // Pass 3: Composite overlays, primitives & volumetric 3DGS VFX against exact Depth24Plus
+            // Pass 3: Composite overlays, primitives, debug wireframes & volumetric 3DGS VFX against exact Depth24Plus
             if ncfg.debug_view == 0
                 && (!opaque_jobs.is_empty()
                     || !blend_draws.is_empty()
                     || !bb_mask.is_empty()
-                    || !splat_jobs.is_empty())
+                    || !splat_jobs.is_empty()
+                    || line_depth_cnt > 0
+                    || line_xray_cnt > 0)
             {
                 let ca = RenderPassColorAttachment {
                     view: hdr_view,
@@ -852,6 +873,9 @@ impl Renderer3d {
                 }
                 if let Some(sp) = &self.splat_pipes {
                     sp.draw_main(&mut pass, shadow_group, &splat_jobs);
+                }
+                if let Some(lp) = &self.line_pipes {
+                    lp.draw(&mut pass, &self.frame_group, line_depth_cnt, line_xray_cnt);
                 }
             }
         } else {
@@ -960,6 +984,9 @@ impl Renderer3d {
             }
             if let Some(sp) = &self.splat_pipes {
                 sp.draw_main(&mut pass, shadow_group, &splat_jobs);
+            }
+            if let Some(lp) = &self.line_pipes {
+                lp.draw(&mut pass, &self.frame_group, line_depth_cnt, line_xray_cnt);
             }
         }
         let submit_t0 = std::time::Instant::now();

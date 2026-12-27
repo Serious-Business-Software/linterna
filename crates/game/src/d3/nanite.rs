@@ -5,9 +5,43 @@
 //! Shared by both `render` (GPU streaming cache & Metal/Vulkan/WebGPU rasterization)
 //! and games (100% identical deterministic live triangle & culled-cluster HUD telemetry).
 
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::hash::{Hash, Hasher};
+
+/// Copyable handle referencing a runtime-loaded `.lnan` cluster mesh stored in `DrawList3d`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DynamicClusterId {
+    pub index: u16,
+    pub key: u64,
+}
+
+/// Reference-counted runtime `.lnan` binary blob for hot-swappable imported character & prop meshes.
+#[derive(Clone)]
+pub struct DynamicClusterBlob {
+    pub key: u64,
+    pub bytes: Arc<[u8]>,
+}
+
+impl PartialEq for DynamicClusterBlob {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && Arc::ptr_eq(&self.bytes, &other.bytes)
+    }
+}
+
+impl Eq for DynamicClusterBlob {}
+
+impl core::fmt::Debug for DynamicClusterBlob {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "DynamicClusterBlob(key={}, len={})",
+            self.key,
+            self.bytes.len()
+        )
+    }
+}
 
 #[inline]
 fn sqrt_f32(x: f32) -> f32 {

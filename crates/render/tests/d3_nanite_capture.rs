@@ -11,6 +11,7 @@ use game::d3::{
 };
 use game::{Color, DrawList, Rgba};
 use render::capture::Capturer;
+use render::d3::lines::LINES_WGSL;
 use render::d3::nanite::{NANITE_SHADOW_WGSL, NANITE_WGSL, NaniteVertex3d};
 use render::d3::neural::{NANITE_GBUF_WGSL, NEURAL_REFINE_WGSL, NEURAL_SKY_WGSL};
 use render::d3::restir::{RESTIR_NAIVE_WGSL, RESTIR_SPATIAL_WGSL, RESTIR_TEMPORAL_WGSL};
@@ -315,6 +316,7 @@ fn lnan_roundtrip_karis_cut_and_wgsl_validation() {
         ("restir_temporal.wgsl", RESTIR_TEMPORAL_WGSL),
         ("restir_spatial.wgsl", RESTIR_SPATIAL_WGSL),
         ("sdf_march.wgsl", SDF_MARCH_WGSL),
+        ("lines.wgsl", LINES_WGSL),
     ] {
         let module = naga::front::wgsl::parse_str(src)
             .unwrap_or_else(|e| panic!("{name} parse failed: {}", e.emit_to_string(src)));

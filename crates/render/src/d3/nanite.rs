@@ -7,15 +7,15 @@ use super::pipelines::Renderer3d;
 use super::skin::{SKIN_STRIDE, SkinUniform3d, build_skin_uniform};
 use crate::gpu::Gpu;
 use game::d3::{
-    ClusterCutQuery, ClusterCutStats, ClusterHierarchy, ClusterMeshId, ClusterRenderMode,
-    LNAN_FLAG_DOUBLE_SIDED, LNAN_VERTEX_BYTES, evaluate_cluster_cut, extract_frustum_planes,
-    parse_lnan_hierarchy,
+    ClusterCutQuery, ClusterCutStats, ClusterHierarchy, ClusterRenderMode, LNAN_FLAG_DOUBLE_SIDED,
+    LNAN_VERTEX_BYTES, evaluate_cluster_cut, extract_frustum_planes, parse_lnan_hierarchy,
 };
-use render_core::frame3d::{BoneMat3x4, Frame3d};
+use render_core::frame3d::{BoneMat3x4, ClusterMeshSource, Frame3d};
 use render_core::palette::srgb_to_linear;
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{
     BindGroup, BindGroupEntry as Bge, BindGroupLayout, Buffer, BufferUsages as Usages,
@@ -60,13 +60,27 @@ pub struct ResidentPage {
     pinned: bool,
 }
 
+pub enum ClusterBlob {
+    Static(&'static [u8]),
+    Dynamic(Arc<[u8]>),
+}
+
+impl ClusterBlob {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Static(s) => s,
+            Self::Dynamic(a) => a,
+        }
+    }
+}
+
 pub struct CachedClusterAsset {
     pub hier: ClusterHierarchy,
-    pub blob: &'static [u8],
+    pub blob: ClusterBlob,
 }
 
 pub struct NanitePageDraw {
-    pub asset_key: (usize, u16),
+    pub asset_key: (usize, u64),
     pub page_index: u32,
     pub draw_index: u32,
     pub skin_index: u32,
@@ -95,9 +109,9 @@ pub struct NanitePipes3d {
     draw_group: BindGroup,
     dyn_index_buf: Buffer,
     dyn_index_cap: usize,
-    assets: HashMap<(usize, u16), CachedClusterAsset>,
-    /// Bounded LRU streaming cache keyed by `(pack_ptr, mesh_idx, page_idx)`.
-    resident_pages: HashMap<(usize, u16, u32), ResidentPage>,
+    assets: HashMap<(usize, u64), CachedClusterAsset>,
+    /// Bounded LRU streaming cache keyed by `(pack_ptr_or_0, mesh_id_or_dyn_key, page_idx)`.
+    resident_pages: HashMap<(usize, u64, u32), ResidentPage>,
     frame_counter: u64,
     scratch_active: Vec<u32>,
     scratch_indices: Vec<u32>,
@@ -325,22 +339,62 @@ impl NanitePipes3d {
         }
     }
 
-    fn ensure_asset(&mut self, id: ClusterMeshId) -> Option<(usize, u16)> {
-        let key = (id.pack as *const _ as usize, id.index);
-        if self.assets.contains_key(&key) {
-            return Some(key);
+    fn ensure_asset(&mut self, src: &ClusterMeshSource) -> Option<(usize, u64)> {
+        match src {
+            ClusterMeshSource::Static(id) => {
+                let key = (id.pack as *const _ as usize, u64::from(id.index));
+                if self.assets.contains_key(&key) {
+                    return Some(key);
+                }
+                let blob = *id.pack.blobs.get(usize::from(id.index))?;
+                let hier = parse_lnan_hierarchy(blob)?;
+                self.assets.insert(
+                    key,
+                    CachedClusterAsset {
+                        hier,
+                        blob: ClusterBlob::Static(blob),
+                    },
+                );
+                Some(key)
+            }
+            ClusterMeshSource::Dynamic(dyn_blob) => {
+                let key = (0usize, dyn_blob.key);
+                if self.assets.contains_key(&key) {
+                    return Some(key);
+                }
+                // Evict stale dynamic assets if user hot-swaps many meshes in one session (zero leaks!)
+                let dyn_count = self.assets.keys().filter(|(p, _)| *p == 0).count();
+                if dyn_count >= 16 {
+                    let stale: Vec<(usize, u64)> = self
+                        .assets
+                        .keys()
+                        .copied()
+                        .filter(|(p, _)| *p == 0)
+                        .collect();
+                    for sk in stale {
+                        self.assets.remove(&sk);
+                        self.resident_pages
+                            .retain(|(p, k, _), _| !(*p == sk.0 && *k == sk.1));
+                    }
+                }
+                let hier = parse_lnan_hierarchy(&dyn_blob.bytes)?;
+                self.assets.insert(
+                    key,
+                    CachedClusterAsset {
+                        hier,
+                        blob: ClusterBlob::Dynamic(Arc::clone(&dyn_blob.bytes)),
+                    },
+                );
+                Some(key)
+            }
         }
-        let blob = *id.pack.blobs.get(usize::from(id.index))?;
-        let hier = parse_lnan_hierarchy(blob)?;
-        self.assets.insert(key, CachedClusterAsset { hier, blob });
-        Some(key)
     }
 
     /// Streams a cluster page on demand into the bounded LRU GPU residency pool.
     fn ensure_page_resident(
         &mut self,
         gpu: &Gpu,
-        asset_key: (usize, u16),
+        asset_key: (usize, u64),
         page_index: u32,
         pinned: bool,
     ) -> bool {
@@ -372,22 +426,23 @@ impl NanitePipes3d {
             return false;
         };
 
+        let blob_bytes = asset.blob.as_slice();
         let v_start = pd.byte_offset as usize;
         let v_bytes = (pd.vert_count as usize) * LNAN_VERTEX_BYTES;
         let i_start = v_start + v_bytes;
         let i_count = pd.index_count as usize;
         let i_bytes = i_count * 4;
-        if i_start + i_bytes > asset.blob.len() {
+        if i_start + i_bytes > blob_bytes.len() {
             return false;
         }
 
         let vertex_buf = gpu.device.create_buffer_init(&BufferInitDescriptor {
             label: Some("nanite_page_vb"),
-            contents: &asset.blob[v_start..v_start + v_bytes],
+            contents: &blob_bytes[v_start..v_start + v_bytes],
             usage: Usages::VERTEX,
         });
 
-        let ib_slice = &asset.blob[i_start..i_start + i_bytes];
+        let ib_slice = &blob_bytes[i_start..i_start + i_bytes];
         let mut cpu_indices = Vec::with_capacity(i_count);
         for chunk in ib_slice.chunks_exact(4) {
             cpu_indices.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
@@ -601,7 +656,7 @@ pub fn prepare_clusters(
     let mut total_stats = ClusterCutStats::default();
 
     for inst in &f3d.clusters {
-        let Some(asset_key) = pipes.ensure_asset(inst.mesh) else {
+        let Some(asset_key) = pipes.ensure_asset(&inst.mesh) else {
             continue;
         };
         let (double_sided, bound_radius, lod_count) = {

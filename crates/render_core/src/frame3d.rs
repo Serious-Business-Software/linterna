@@ -56,11 +56,17 @@ pub struct SplatInstance3d {
     pub cast_shadows: bool,
     pub cam_space_z: f32,
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClusterMeshSource {
+    Static(ClusterMeshId),
+    Dynamic(DynamicClusterBlob),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct ClusterInstance3d {
     pub draw_id: u32,
     pub item_index: u32,
-    pub mesh: ClusterMeshId,
+    pub mesh: ClusterMeshSource,
     pub cam_rel_pos: [f32; 3],
     pub rot: [f32; 4],
     pub scale: [f32; 3],
@@ -73,6 +79,12 @@ pub struct ClusterInstance3d {
     pub mode: ClusterRenderMode,
     pub cast_shadows: bool,
     pub cam_space_z: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DebugLineVert3d {
+    pub pos: [f32; 3],
+    pub rgba: [f32; 4],
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LightsUniform3d(pub Vec<(u32, [f32; 3])>);
@@ -105,6 +117,8 @@ pub struct Frame3d {
     pub env: EnvUniform3d,
     pub neural_refine: Option<NeuralRefine3d>,
     pub sdf_scene: Option<SdfFrame3d>,
+    pub depth_lines: Vec<DebugLineVert3d>,
+    pub xray_lines: Vec<DebugLineVert3d>,
     pub skin_palettes: Vec<Vec<BoneMat3x4>>,
     pub morph_batches: Vec<Vec<(u16, f32)>>,
 }
@@ -362,6 +376,40 @@ fn interp_cluster_skin(
     };
     Some(pal)
 }
+fn interp_dynamic_cluster_skin(
+    pl: &DrawList3d,
+    cl: &DrawList3d,
+    p_it: Option<&DrawItem3d>,
+    mesh_key: u64,
+    cs: DrawSlice3d,
+    t: f32,
+) -> Option<Vec<BoneMat3x4>> {
+    let c_mats = cl.skin_slice(cs);
+    if c_mats.is_empty() {
+        return None;
+    }
+    let prev_slice = p_it.and_then(|it| match *it {
+        DrawItem3d::DynamicClusterMesh {
+            mesh: pmesh,
+            skin_pose: ps,
+            ..
+        } if pmesh.key == mesh_key && pl.skin_slice(ps).len() == c_mats.len() => Some(ps),
+        _ => None,
+    });
+    let pal = match prev_slice {
+        Some(ps) => pl
+            .skin_slice(ps)
+            .iter()
+            .zip(c_mats)
+            .map(|(&pa, &ca)| {
+                let (pr, cr) = (affine_rows(pa), affine_rows(ca));
+                [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| pr[r][c] + (cr[r][c] - pr[r][c]) * t))
+            })
+            .collect(),
+        None => c_mats.iter().copied().map(affine_rows).collect(),
+    };
+    Some(pal)
+}
 fn lpos(it: &DrawItem3d) -> Option<WorldPos3> {
     match *it {
         DrawItem3d::Light {
@@ -550,7 +598,7 @@ fn build_one(
             clusters.push(ClusterInstance3d {
                 draw_id: *id,
                 item_index,
-                mesh,
+                mesh: ClusterMeshSource::Static(mesh),
                 cam_rel_pos,
                 rot,
                 scale,
@@ -564,6 +612,58 @@ fn build_one(
                 cast_shadows,
                 cam_space_z: cz(cam_rel_pos),
             });
+        } else if let DrawItem3d::DynamicClusterMesh {
+            pose,
+            scale: sc,
+            mesh,
+            skin_pose,
+            tint,
+            pixel_error_target,
+            mode,
+            cast_shadows,
+        } = *item
+        {
+            if let Some(blob) = cl.dynamic_cluster(mesh).cloned() {
+                let palette_index =
+                    interp_dynamic_cluster_skin(pl, cl, p_it, mesh.key, skin_pose, t).map(|pal| {
+                        let idx = skin_palettes.len() as u32;
+                        skin_palettes.push(pal);
+                        idx
+                    });
+                let (pp, pr, ps) =
+                    p_it.map_or((pose.pos, quat_f(pose.rot), vec_f(sc)), |it| match *it {
+                        DrawItem3d::DynamicClusterMesh {
+                            pose: p, scale: s, ..
+                        } => (p.pos, quat_f(p.rot), vec_f(s)),
+                        _ => (pose.pos, quat_f(pose.rot), vec_f(sc)),
+                    });
+                let cam_rel_pos = rel_lerp(pe, pp, ce, pose.pos, t);
+                let prev_raw = pe.delta_raw(pp);
+                let prev_cam_rel_pos = [
+                    prev_raw[0] as f32 / 65536.0,
+                    prev_raw[1] as f32 / 65536.0,
+                    prev_raw[2] as f32 / 65536.0,
+                ];
+                let (rot, cs) = (slerp_f(pr, quat_f(pose.rot), t), vec_f(sc));
+                let scale = [0, 1, 2].map(|k| ps[k] + (cs[k] - ps[k]) * t);
+                clusters.push(ClusterInstance3d {
+                    draw_id: *id,
+                    item_index,
+                    mesh: ClusterMeshSource::Dynamic(blob),
+                    cam_rel_pos,
+                    rot,
+                    scale,
+                    prev_cam_rel_pos,
+                    prev_rot: pr,
+                    prev_scale: ps,
+                    palette_index,
+                    tint,
+                    pixel_error_target: fx_f(pixel_error_target).max(0.25),
+                    mode,
+                    cast_shadows,
+                    cam_space_z: cz(cam_rel_pos),
+                });
+            }
         } else if let DrawItem3d::Billboard { pos, size, .. } = *item {
             let cs = [fx_f(size.x), fx_f(size.y)];
             let (pp, ps) = p_it.map_or((pos, cs), |it| match *it {
@@ -619,6 +719,35 @@ fn build_one(
             near_far,
             scene,
         });
+    let mut depth_lines = Vec::new();
+    let mut xray_lines = Vec::new();
+    for dl in cl.debug_lines() {
+        let ra = ce.delta_raw(dl.a);
+        let rb = ce.delta_raw(dl.b);
+        let pa = [
+            ra[0] as f32 / 65536.0,
+            ra[1] as f32 / 65536.0,
+            ra[2] as f32 / 65536.0,
+        ];
+        let pb = [
+            rb[0] as f32 / 65536.0,
+            rb[1] as f32 / 65536.0,
+            rb[2] as f32 / 65536.0,
+        ];
+        let c = [
+            crate::palette::srgb_to_linear(dl.color.r),
+            crate::palette::srgb_to_linear(dl.color.g),
+            crate::palette::srgb_to_linear(dl.color.b),
+            f32::from(dl.color.a) / 255.0,
+        ];
+        let dst = if dl.xray {
+            &mut xray_lines
+        } else {
+            &mut depth_lines
+        };
+        dst.push(DebugLineVert3d { pos: pa, rgba: c });
+        dst.push(DebugLineVert3d { pos: pb, rgba: c });
+    }
     Frame3d {
         viewport_px: vp,
         camera_view_proj,
@@ -635,6 +764,8 @@ fn build_one(
         env: EnvUniform3d(cl.environment()),
         neural_refine: cl.neural_refine(),
         sdf_scene,
+        depth_lines,
+        xray_lines,
         skin_palettes,
         morph_batches,
     }
