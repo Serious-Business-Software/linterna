@@ -17,6 +17,8 @@ pub mod mesh3d_gen;
 pub mod mesh_textured;
 mod normal_table;
 pub mod palette;
+#[cfg(feature = "d3")]
+pub mod particles3d;
 pub mod plan;
 pub mod present;
 pub mod scissor;

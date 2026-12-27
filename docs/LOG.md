@@ -16767,3 +16767,14 @@ First failing test: `crates/game/tests/particles3d_draw.rs` (does not compile on
 Results: the 7 new tests and the other particle tests passed on the Linux server, clippy is clean for `game`, and the whole workspace type-checks with the new variant.
 
 Gate flags: none.
+
+### [PT-7] 3D particles: instances, blended, ordered and thinned
+Plan: Each frame lists its clouds of particles, and a cloud makes the instances a graphics card draws. A particle blends from its own place in the last tick, matched by serial, so a new one never slides from an old one; it appears at the moment in the tick it was born. Covering particles are sorted from the farthest. A share of the particles can be left out, always the same ones, with those near the limit faint and the rest made stronger, and a cloud never goes below about 32 this way.
+
+Hypothesis: none.
+
+First failing test: `crates/render_core/tests/particles3d_instances.rs` (does not compile on the parent: no `particles3d` module).
+
+Results: the 7 new tests and `frame3d_interp` passed on the Linux server with `--features d3`, and clippy is clean.
+
+Gate flags: none.

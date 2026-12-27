@@ -1,5 +1,6 @@
 //! Camera-relative 3D frame interpolation.
 
+use crate::particles3d::ParticleBatch3d;
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::Color;
 use game::d3::*;
@@ -54,6 +55,7 @@ pub struct Frame3d {
     pub opaque_draws: Vec<Instance3d>,
     pub transparent_draws: Vec<Instance3d>,
     pub billboards: Vec<BillboardInstance3d>,
+    pub particles: Vec<ParticleBatch3d>,
     pub terrains: Vec<(u32, u32, [f32; 3], bool)>,
     pub lights: LightsUniform3d,
     pub env: EnvUniform3d,
@@ -61,16 +63,22 @@ pub struct Frame3d {
     pub morph_batches: Vec<Vec<(u16, f32)>>,
 }
 
-fn fx_f(v: Fx) -> f32 {
+pub(crate) fn fx_f(v: Fx) -> f32 {
     v.0 as f32 / 65536.0
 }
-fn vec_f(v: Vec3Fx) -> [f32; 3] {
+pub(crate) fn vec_f(v: Vec3Fx) -> [f32; 3] {
     [fx_f(v.x), fx_f(v.y), fx_f(v.z)]
 }
 fn quat_f(q: QuatFx) -> [f32; 4] {
     q.components_q30().map(|c| c as f32 / 1_073_741_824.0)
 }
-fn rel_lerp(pe: WorldPos3, pp: WorldPos3, ce: WorldPos3, cp: WorldPos3, t: f32) -> [f32; 3] {
+pub(crate) fn rel_lerp(
+    pe: WorldPos3,
+    pp: WorldPos3,
+    ce: WorldPos3,
+    cp: WorldPos3,
+    t: f32,
+) -> [f32; 3] {
     let (pr, cr, td) = (pe.delta_raw(pp), ce.delta_raw(cp), f64::from(t));
     [0, 1, 2].map(|i| (((1.0 - td) * pr[i] as f64 + td * cr[i] as f64) / 65536.0) as f32)
 }
@@ -302,6 +310,7 @@ fn build_one(
         Vec::new(),
         Vec::new(),
     );
+    let mut particles = Vec::new();
     for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
         let item_index = idx as u32;
         let p_it = (!snap)
@@ -365,6 +374,8 @@ fn build_one(
         } else if let Some(cp) = lpos(item) {
             let pp = p_it.and_then(lpos).unwrap_or(cp);
             lights.push((item_index, rel_lerp(pe, pp, ce, cp, t)));
+        } else {
+            particles.extend(ParticleBatch3d::new([pl, cl], [pe, ce], idx, t, cz));
         }
     }
     transparent_draws.sort_by(|a, b| a.cam_space_z.total_cmp(&b.cam_space_z));
@@ -376,6 +387,7 @@ fn build_one(
         opaque_draws,
         transparent_draws,
         billboards,
+        particles,
         terrains,
         lights: LightsUniform3d(lights),
         env: EnvUniform3d(cl.environment()),
