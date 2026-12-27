@@ -16701,3 +16701,14 @@ First failing test: none, documentation only.
 Results: the plan's claims were checked against the code by reading. Nothing was built.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+### [PT-1] 3D particles: an emitter that spawns, moves and removes
+Plan: `game::d3::Emitter3d` with `Emitter3dConfig`, following the 2D emitter: a rate, bursts, lifetimes, speeds, a direction and a cap, from the seed, the tick and the emitter's id. Particles are kept oldest first with no gaps and each has a serial that is never used again, so a tick costs as much as there are live particles and a burst of 65,536 does not search for free slots. Births are spread over the tick. The parsing helpers of `game::particles` become visible inside the crate, nothing else in it changes.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/particles3d_simulation.rs` (does not compile on the parent: no `Emitter3d`).
+
+Results: the 6 new tests and the other tests of `game` passed on the Linux server, and clippy is clean.
+
+Gate flags: none.
