@@ -1,7 +1,7 @@
 //! Meshes that games make while they run. Each is uploaded as a model with one part, and the pipelines of the packed
 //! models draw it, so light, shadows, fog and order are the same for both.
 
-use super::generated_corners::corners;
+use super::generated_corners::{corners, float};
 use super::models::{CachedModel3d, CachedSubmesh3d, MeshJob, ModelKey, gpu_buf, mesh_uniform};
 use super::pipelines::{DrawUniform3d, Renderer3d};
 use super::{BlendDraw, model_and_normal};
@@ -9,9 +9,9 @@ use crate::gpu::Gpu;
 use assets3d::l3d2_meta::LodRange3d;
 use assets3d::l3d2_types::VertexFormatId;
 use fixed::{Fx, StateHash};
-use game::d3::{DrawItem3d, DrawList3d, GeneratedMesh3d, MeshData3d};
+use game::d3::{DrawItem3d, DrawList3d, GeneratedMesh3d, Mesh3dId, MeshData3d, PackedTextures3d};
 use render_core::frame3d::Frame3d;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wgpu::{BufferUsages, IndexFormat};
 
 /// What a mesh was made from, and which of the meshes with the same number it is.
@@ -42,6 +42,8 @@ pub struct GeneratedStats3d {
 pub(super) struct GeneratedCache3d {
     entries: HashMap<GeneratedKey, Entry>,
     uploads: u64,
+    /// Textures that a mesh asked for and no pack has, each named once.
+    missing: HashSet<(usize, u16, u16)>,
 }
 
 impl GeneratedCache3d {
@@ -126,6 +128,17 @@ fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
     (model, bytes)
 }
 
+/// A ball around a mesh as it is drawn, with the room that the shadow map leaves around every item.
+fn ball(mesh: &GeneratedMesh3d, model: &[[f32; 4]; 4], scale: [f32; 3]) -> Option<([f32; 3], f32)> {
+    let [low, high] = mesh.bounds()?.map(|v| [v.x, v.y, v.z].map(float));
+    let [x, y, z] = [0, 1, 2].map(|k| (low[k] + high[k]) * 0.5);
+    let middle =
+        [0, 1, 2].map(|r| model[0][r] * x + model[1][r] * y + model[2][r] * z + model[3][r]);
+    let half = [0, 1, 2].map(|k| (high[k] - low[k]) * 0.5 * scale[k]);
+    let radius = half[0].hypot(half[1]).hypot(half[2]);
+    Some((middle, radius + 2.0))
+}
+
 impl Renderer3d {
     pub fn generated_stats(&self) -> GeneratedStats3d {
         GeneratedStats3d {
@@ -135,7 +148,21 @@ impl Renderer3d {
         }
     }
 
-    /// Uploads the generated meshes of a camera's picture and lists their draws.
+    /// The material of a packed model whose textures a mesh looks up, or says once that there is none.
+    fn packed_textures(&mut self, gpu: &Gpu, t: PackedTextures3d) -> Option<(Mesh3dId, usize)> {
+        let part = usize::from(t.submesh);
+        let found = self
+            .ensure_model(gpu, t.model)
+            .and_then(|m| m.submeshes.get(part)?.material);
+        let key = (t.model.pack as *const _ as usize, t.model.index, t.submesh);
+        if found.is_none() && self.generated.missing.insert(key) {
+            let (index, part) = (t.model.index, t.submesh);
+            eprintln!("generated mesh without textures: model {index} has none in part {part}");
+        }
+        Some((t.model, usize::from(found?)))
+    }
+
+    /// Uploads the generated meshes of a camera's picture and lists their draws, and the balls that cast shadows.
     pub(super) fn pack_generated(
         &mut self,
         gpu: &Gpu,
@@ -146,9 +173,11 @@ impl Renderer3d {
             &mut Vec<(f32, BlendDraw)>,
             &mut Vec<MeshJob>,
         ),
+        bounds: &mut Vec<([f32; 3], f32)>,
     ) {
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
-            let DrawItem3d::GeneratedMesh { mesh, .. } = &list.items()[inst.item_index as usize].2
+            let DrawItem3d::GeneratedMesh { mesh, textures, .. } =
+                &list.items()[inst.item_index as usize].2
             else {
                 continue;
             };
@@ -157,15 +186,20 @@ impl Renderer3d {
             }
             self.ensure_model_pipes(gpu);
             let key = self.generated.ensure(gpu, mesh);
+            let mat = textures.and_then(|t| self.packed_textures(gpu, t));
             let (model, normal) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
+            let cached = mat.and_then(|(id, i)| self.model_cache.get(id)?.materials.get(i));
             let (uniform, dbl, blend) =
-                mesh_uniform(model, normal, None, Some(inst.material), false);
+                mesh_uniform(model, normal, cached, Some(inst.material), false);
+            if inst.cast_shadows {
+                bounds.extend(ball(mesh, &model, inst.scale));
+            }
             let job = MeshJob {
                 draw_idx: draws.len() as u32,
                 mesh: ModelKey::Generated(key),
                 submesh: 0,
                 lod_idx: 0,
-                mat_idx: None,
+                mat,
                 dbl,
                 cast: inst.cast_shadows && !blend,
             };

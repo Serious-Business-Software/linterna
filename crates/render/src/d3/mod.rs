@@ -342,7 +342,7 @@ impl Renderer3d {
             }
         }
         let out = (&mut draws, &mut blend_draws, &mut mesh_jobs);
-        self.pack_generated(gpu, curr_3d, f3d, out);
+        self.pack_generated(gpu, curr_3d, f3d, out, &mut t_bounds);
         let view = (f3d, camera);
         self.pack_splats(gpu, curr_3d, view, s_res, &mut draws, &mut t_bounds);
         let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
@@ -727,7 +727,8 @@ fn dir_shadow_vp(
     let (mut min_b, mut max_b) = ([f32::MAX; 3], [f32::MIN; 3]);
     let mut any = false;
     for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
-        if !inst.cast_shadows {
+        // The box of a generated mesh is known, and is among `t_bounds`.
+        if !inst.cast_shadows || inst.kind == DrawKind3d::GeneratedMesh {
             continue;
         }
         any = true;

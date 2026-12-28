@@ -937,7 +937,8 @@ pub(super) struct MeshJob {
     pub mesh: ModelKey,
     pub submesh: usize,
     pub lod_idx: usize,
-    pub mat_idx: Option<usize>,
+    /// The packed model whose material it has, and which of its materials.
+    pub mat: Option<(Mesh3dId, usize)>,
     pub dbl: bool,
     pub cast: bool,
 }
@@ -1093,7 +1094,7 @@ impl super::Renderer3d {
                     mesh: ModelKey::Packed(mesh),
                     submesh: si,
                     lod_idx,
-                    mat_idx: mi,
+                    mat: mi.map(|i| (mesh, i)),
                     dbl,
                     cast: inst.cast_shadows && !is_blend,
                 };
@@ -1121,8 +1122,8 @@ pub(super) fn draw_mesh_pass(
     };
     let sm = &cm.submeshes[job.submesh];
     let bg = job
-        .mat_idx
-        .and_then(|i| cm.materials.get(i))
+        .mat
+        .and_then(|(id, i)| r.model_cache.get(id)?.materials.get(i))
         .map_or(&mp.default_mat_group, |c| &c.bind_group);
     pass.set_pipeline(&pipes[usize::from(job.dbl)][sm.vertex_format as usize]);
     pass.set_bind_group(1, &r.draw_group, &[job.draw_idx * DRAW_STRIDE as u32]);

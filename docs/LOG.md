@@ -17366,3 +17366,14 @@ First failing test: `crates/render/tests/d3_generated_meshes.rs` and `crates/ren
 Results: a generated cube is byte for byte the picture of the packed one with sun, point and spot light, shadows, fog, toon, unlit, mask and blend, and with splats, debug lines and four cameras. This Mac has no OpenGL ES, so that test was skipped here. 17 and 400 meshes are each found in their own cell. The textures of packed models, and the true reach of shadows, follow in the next step.
 
 Gate flags: none.
+
+### [GM-5] Borrowed textures, whole shadows and a stated limit for generated meshes
+Plan: three things. (1) `textures` binds the material of a part of a packed model; a `MeshJob` names the model that its material comes from. When a pack has no such model or part, the mesh is drawn without textures and the reason goes to stderr once. (2) The shadow map of the sun must reach every caster. For packed models that reach is guessed from the scale, which is too small for a mesh wider than a few units or one that is far from its own origin, so generated meshes give the ball around their real box. (3) The buffer with one entry for each draw was asked for at any size. `draw_room` now stops with the count and the maximum when the device cannot hold them, because a browser with WebGPU would go on and draw nothing.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_generated_mesh_surfaces.rs`; failed with E0425 (no `draw_room` in `render::d3`) before implementation. With the guess in place of the box, `a_wide_mesh_and_one_far_from_its_own_middle_cast_whole_shadows` fails: the floor under the mesh is lit.
+
+Results: the 3 tests pass. A square with borrowed colour texture and normal map is within 1 of 255 of the packed one, also with mirrored textures.
+
+Gate flags: none.

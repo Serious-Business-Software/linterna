@@ -148,6 +148,17 @@ pub fn upload_mesh(dev: &wgpu::Device, label: &str, mesh: &GeneratedMesh3d) -> G
         edge_count: edge_idx.len() as u32,
     }
 }
+/// For how many draws of one camera to make room, when `needed` are asked for and a buffer has at most `max_buffer` bytes.
+/// Stops when they do not fit. A browser with WebGPU would go on without them, so this does not wait for the buffer.
+pub fn draw_room(needed: usize, max_buffer: u64) -> usize {
+    let most = (max_buffer / DRAW_STRIDE) as usize;
+    assert!(
+        needed <= most,
+        "{needed} things to draw in 3D for one camera, and this device takes at most {most}"
+    );
+    needed.next_power_of_two().min(most)
+}
+
 impl Renderer3d {
     pub fn new(gpu: &Gpu, color_format: TextureFormat) -> Self {
         use Primitive3d::*;
@@ -383,7 +394,7 @@ impl Renderer3d {
         if needed <= self.draw_capacity {
             return;
         }
-        self.draw_capacity = needed.next_power_of_two();
+        self.draw_capacity = draw_room(needed, gpu.device.limits().max_buffer_size);
         self.draw_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d3_draws"),
             size: self.draw_capacity as u64 * DRAW_STRIDE,

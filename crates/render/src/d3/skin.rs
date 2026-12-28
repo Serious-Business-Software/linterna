@@ -561,7 +561,7 @@ impl super::Renderer3d {
                         mesh: ModelKey::Packed(mesh),
                         submesh: si,
                         lod_idx,
-                        mat_idx: mi,
+                        mat: mi.map(|i| (mesh, i)),
                         dbl,
                         cast,
                     };
