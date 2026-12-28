@@ -17188,3 +17188,14 @@ First failing test: none, documentation and version only.
 Results: `cargo xtask assets samples --check` passes and the numbers in the release notes are those of `L3D2-18`.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [SPL-1] A packed form for clouds of Gaussian splats
+Plan: add `assets3d::splats`: `SplatCloudAsset3d` with `encode`, `decode` and `texels`. A splat is 16 bytes: a place of 15 bits per axis inside its block, a turn without its largest part, three sizes on a logarithmic scale, and a colour with an alpha. A block of at most 255 splats carries its own origin and step. The file is a new chunk in the `L3D2` container of the models, so that its header, checksums, compression and content limits are used again and not written twice. It is a file of its own rather than part of a model, because a cloud has no meshes, materials or skeleton, and a game loads one without the other. The crate stays free of floats: origins, steps and sizes are carried as bits and codes. Every count and length is checked before memory is reserved, in arithmetic that cannot overflow on 32-bit wasm.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/assets3d/tests/splat_cloud.rs`; failed with E0432 (no `SplatCloudAsset3d` in `assets3d`) before implementation.
+
+Results: the 8 tests pass: the round trip, the fixed layout, arbitrary bytes read without a panic, and counts that would overflow 32 bits refused.
+
+Gate flags: none.
