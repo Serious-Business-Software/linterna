@@ -171,7 +171,7 @@ impl Renderer3d {
         if list.is_empty() {
             return;
         }
-        pass.set_pipeline(&self.bb_pipes[p]);
+        pass.set_pipeline(self.lit_billboards(p).unwrap_or(&self.bb_pipes[p]));
         for &(i, key) in list {
             pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
             pass.set_bind_group(2, &self.atlases[&key].0, &[]);
@@ -424,7 +424,7 @@ impl Renderer3d {
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         self.sync_skin_buffers(gpu, &skins);
         self.upload_lines(gpu, &f3d.debug_lines);
-        self.write_lights(gpu, f3d, &cell_lights(curr_3d, f3d));
+        self.prepare_lighting(gpu, f3d, &cell_lights(curr_3d, f3d));
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));
@@ -533,7 +533,6 @@ impl Renderer3d {
                 skins: &skin_jobs,
             };
             self.draw_solids(&mut pass, &solids, Look::Solid);
-            pass.set_bind_group(0, &self.frame_group, &[]);
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
             let see_through = self.surface_pipes(Look::Blend);

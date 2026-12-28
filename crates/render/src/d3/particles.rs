@@ -1,6 +1,7 @@
 //! Clouds of particles: one instanced draw each, among the see-through items.
 
 use super::BlendDraw;
+use super::lit::{Of, derive};
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d, Renderer3d};
 use crate::atlas::Page;
 use crate::gpu::Gpu;
@@ -147,22 +148,42 @@ fn pipeline(
     })
 }
 
+/// The shader with this source, and the layout of its pipelines with this layout for the camera and lights.
+fn shader_and_layout(
+    r: &Renderer3d,
+    gpu: &Gpu,
+    source: String,
+    frame: &wgpu::BindGroupLayout,
+) -> (wgpu::ShaderModule, wgpu::PipelineLayout) {
+    let device = &gpu.device;
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("d3_particles"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("d3_particles"),
+        bind_group_layouts: &[frame, &r.draw_layout, &r.atlas_layout].map(Some),
+        immediate_size: 0,
+    });
+    (shader, layout)
+}
+
+/// The pipeline for scenes with more light.
+pub(super) fn lit_pipeline(
+    r: &Renderer3d,
+    gpu: &Gpu,
+    frame: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    let source = derive(Of::Particles, PARTICLES_3D_WGSL);
+    let (shader, layout) = shader_and_layout(r, gpu, source, frame);
+    pipeline(&gpu.device, &shader, &layout, Some(r.hdr_format))
+}
+
 impl ParticlePipes {
     fn new(r: &Renderer3d, gpu: &Gpu) -> ParticlePipes {
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("d3_particles"),
-            source: wgpu::ShaderSource::Wgsl(PARTICLES_3D_WGSL.into()),
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("d3_particles"),
-            bind_group_layouts: &[
-                Some(&r.frame_layout),
-                Some(&r.draw_layout),
-                Some(&r.atlas_layout),
-            ],
-            immediate_size: 0,
-        });
+        let source = PARTICLES_3D_WGSL.to_owned();
+        let (shader, layout) = shader_and_layout(r, gpu, source, &r.frame_layout);
         let pipeline = pipeline(device, &shader, &layout, Some(r.hdr_format));
         let view = crate::atlas::upload_pages(gpu, Some(shape_pages()), None);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -283,7 +304,8 @@ impl Renderer3d {
         let shapes = job.atlas.map_or(&pipes.shapes, |key| &self.atlases[&key].0);
         let first = u64::from(job.first) * INSTANCE;
         let solid = pipes.diagnostic.as_ref().filter(|_| diagnostic);
-        pass.set_pipeline(solid.unwrap_or(&pipes.pipeline));
+        let picture = self.lit_particles().unwrap_or(&pipes.pipeline);
+        pass.set_pipeline(solid.unwrap_or(picture));
         pass.set_bind_group(1, &self.draw_group, &[job.draw * DRAW_STRIDE as u32]);
         pass.set_bind_group(2, shapes, &[]);
         // Sliced rather than drawn from a first instance, which WebGL2 does not have.

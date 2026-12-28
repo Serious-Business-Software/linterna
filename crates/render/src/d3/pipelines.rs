@@ -287,8 +287,9 @@ impl Renderer3d {
             (mk_pipe(Some(wgpu::Face::Back), true), mk_pipe(None, true));
         let sky_pipe = make_sky_pipe(dev, &pipeline_layout, &sh, hdr_format);
         let shadow_pipe = make_shadow_pipe(dev, &pipeline_layout, &sh_sh);
-        let ls = [&frame_layout, &draw_layout, &shadow_layout];
-        let (atlas_layout, bb_pipes) = make_bb_pipes(dev, ls, &bb_sh, hdr_format);
+        let atlas_layout = make_atlas_layout(dev);
+        let ls = [&frame_layout, &draw_layout, &atlas_layout, &shadow_layout];
+        let bb_pipes = [0, 1, 2].map(|i| make_bb_pipe(dev, ls, &bb_sh, hdr_format, i));
         let targets = [Some(color_format.into())];
         let tonemap_pipe = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d3_tm"),
@@ -730,12 +731,7 @@ pub(super) fn make_surface_pipeline(
     })
 }
 
-fn make_bb_pipes(
-    dev: &wgpu::Device,
-    ls: [&BindGroupLayout; 3],
-    sh: &wgpu::ShaderModule,
-    format: TextureFormat,
-) -> (BindGroupLayout, [wgpu::RenderPipeline; 3]) {
+fn make_atlas_layout(dev: &wgpu::Device) -> BindGroupLayout {
     let t = wgpu::BindingType::Texture {
         sample_type: wgpu::TextureSampleType::Float { filterable: true },
         view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -748,64 +744,65 @@ fn make_bb_pipes(
         count: None,
         ty: if i == 0 { t } else { s },
     });
-    let al = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &e,
-    });
-    let pl = |b: &[Option<&BindGroupLayout>]| {
-        dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: b,
-            immediate_size: 0,
-        })
+    })
+}
+
+/// A pipeline for billboards: cut out (0), blended (1), or into the shadow map (2), which does not read it.
+pub(super) fn make_bb_pipe(
+    dev: &wgpu::Device,
+    ls: [&BindGroupLayout; 4],
+    sh: &wgpu::ShaderModule,
+    format: TextureFormat,
+    i: usize,
+) -> wgpu::RenderPipeline {
+    let has_c = i < 2;
+    let (used, vs, fs) = match has_c {
+        true => (4, "vs_main", "fs_main"),
+        false => (3, "vs_shadow", "fs_shadow"),
     };
-    let (sp, mp) = (
-        pl(&[Some(ls[0]), Some(ls[1]), Some(&al)]),
-        pl(&[Some(ls[0]), Some(ls[1]), Some(&al), Some(ls[2])]),
-    );
-    let pipes = [0, 1, 2].map(|i| {
-        let (has_c, lay, vs, fs) = if i < 2 {
-            (true, &mp, "vs_main", "fs_main")
-        } else {
-            (false, &sp, "vs_shadow", "fs_shadow")
-        };
-        let mut bias = wgpu::DepthBiasState::default();
-        if !has_c {
-            (bias.constant, bias.slope_scale) = (2, 2.0);
-        }
-        let ds = wgpu::DepthStencilState {
-            format: TextureFormat::Depth24Plus,
-            depth_write_enabled: Some(i != 1),
-            depth_compare: Some(wgpu::CompareFunction::Less),
-            stencil: Default::default(),
-            bias,
-        };
-        let tgt = [Some(wgpu::ColorTargetState {
-            format,
-            blend: (i == 1).then_some(wgpu::BlendState::ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
-        dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None,
-            layout: Some(lay),
-            vertex: wgpu::VertexState {
-                module: sh,
-                entry_point: Some(vs),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: sh,
-                entry_point: Some(fs),
-                compilation_options: Default::default(),
-                targets: if has_c { &tgt } else { &[] },
-            }),
-            primitive: Default::default(),
-            depth_stencil: Some(ds),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        })
+    let lay = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: None,
+        bind_group_layouts: &ls.map(Some)[..used],
+        immediate_size: 0,
     });
-    (al, pipes)
+    let mut bias = wgpu::DepthBiasState::default();
+    if !has_c {
+        (bias.constant, bias.slope_scale) = (2, 2.0);
+    }
+    let ds = wgpu::DepthStencilState {
+        format: TextureFormat::Depth24Plus,
+        depth_write_enabled: Some(i != 1),
+        depth_compare: Some(wgpu::CompareFunction::Less),
+        stencil: Default::default(),
+        bias,
+    };
+    let tgt = [Some(wgpu::ColorTargetState {
+        format,
+        blend: (i == 1).then_some(wgpu::BlendState::ALPHA_BLENDING),
+        write_mask: wgpu::ColorWrites::ALL,
+    })];
+    dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: None,
+        layout: Some(&lay),
+        vertex: wgpu::VertexState {
+            module: sh,
+            entry_point: Some(vs),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: sh,
+            entry_point: Some(fs),
+            compilation_options: Default::default(),
+            targets: if has_c { &tgt } else { &[] },
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(ds),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }

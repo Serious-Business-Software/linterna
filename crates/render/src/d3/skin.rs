@@ -256,7 +256,7 @@ pub struct SkinnedPipelines {
     pub morph_epoch: u64,
 }
 
-const SKIN_VERTEX_FORMATS: [VertexFormatId; 2] =
+pub(super) const SKIN_VERTEX_FORMATS: [VertexFormatId; 2] =
     [VertexFormatId::Skinned44, VertexFormatId::SkinnedUv1_52];
 
 const fn skin_fmt_idx(fmt: VertexFormatId) -> Option<usize> {

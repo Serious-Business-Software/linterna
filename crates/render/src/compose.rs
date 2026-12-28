@@ -448,7 +448,9 @@ impl Composer {
             let reduced = asked == Some(Quality::Reduced);
             self.d3
                 .render_game_frame(gpu, &scene.view, scene_size, frame, reduced);
-            for line in self.d3.take_generated_messages() {
+            let mut lines = self.d3.take_generated_messages();
+            lines.append(&mut self.d3.take_lighting_messages());
+            for line in lines {
                 self.print(line);
             }
         }

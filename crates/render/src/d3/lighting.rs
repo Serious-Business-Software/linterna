@@ -1,9 +1,14 @@
 //! What scenes with more light (`game::d3::Lighting3d`) draw with. All of it is made when a game first asks for it.
 
-use super::light_cells::{CellLight, TEXTURE_SIZE, light_cells};
+use super::light_cells::{CellLight, MAX_LIGHTS, TEXTURE_SIZE, light_cells};
 use super::lit::{Of, derive};
-use super::models::{ALL_VERTEX_FORMATS, MeshJob, compact_model_vertex_layout, draw_mesh_pass};
-use super::skin::{SkinnedJob, draw_skinned_pass};
+use super::models::{
+    ALL_VERTEX_FORMATS, MeshJob, compact_model_vertex_layout, compact_skin_vertex_layout,
+    draw_mesh_pass,
+};
+use super::particles::lit_pipeline;
+use super::pipelines::make_bb_pipe;
+use super::skin::{SKIN_VERTEX_FORMATS, SkinnedJob, draw_skinned_pass};
 use super::{BlendDraw, DRAW_STRIDE, Renderer3d, make_surface_pipeline, vertex_layout_3d};
 use crate::gpu::Gpu;
 use game::d3::Primitive3d;
@@ -61,6 +66,13 @@ pub(super) struct Lighting {
     layout: Option<BindGroupLayout>,
     shapes: Option<LitPipes<1>>,
     models: Option<LitPipes<4>>,
+    skins: Option<LitPipes<2>>,
+    /// Cut out, then blended.
+    billboards: Option<[RenderPipeline; 2]>,
+    particles: Option<RenderPipeline>,
+    messages: Vec<String>,
+    /// Whether it has said that there are too many lights.
+    told: bool,
 }
 
 impl<const N: usize> LitPipes<N> {
@@ -159,9 +171,18 @@ impl Renderer3d {
         let count = |made: bool, formats: usize| if made { 4 * formats } else { 0 };
         let bytes = |t: &wgpu::Texture| u64::from(t.width() * t.height()) * 16;
         LightingStats3d {
-            pipelines: count(l.shapes.is_some(), 1) + count(l.models.is_some(), 4),
+            pipelines: count(l.shapes.is_some(), 1)
+                + count(l.models.is_some(), 4)
+                + count(l.skins.is_some(), 2)
+                + l.billboards.as_ref().map_or(0, |b| b.len())
+                + usize::from(l.particles.is_some()),
             texture_bytes: l.active.as_ref().map_or(0, |a| bytes(&a.cells) + 16),
         }
+    }
+
+    /// What went wrong with the light setting since the last call, each thing once.
+    pub fn take_lighting_messages(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.lighting.messages)
     }
 
     /// Gives back the textures. Called for every frame without the setting, also those without 3D.
@@ -206,8 +227,8 @@ impl Renderer3d {
         })
     }
 
-    /// Makes the pipelines for the kinds of things that this camera draws, and uploads its lists of lights.
-    pub(super) fn write_lights(&mut self, gpu: &Gpu, f3d: &Frame3d, lights: &[CellLight]) {
+    /// Uploads this camera's lists of lights, and makes the pipelines for the kinds of things that it draws.
+    pub(super) fn prepare_lighting(&mut self, gpu: &Gpu, f3d: &Frame3d, lights: &[CellLight]) {
         let Some(active) = &self.lighting.active else {
             return;
         };
@@ -221,28 +242,71 @@ impl Renderer3d {
         let to = active.cells.as_image_copy();
         gpu.queue
             .write_texture(to, bytes, layout, active.cells.size());
-        if let (None, Some(models), Some(layout)) = (
-            &self.lighting.models,
-            &self.model_pipes,
-            &self.lighting.layout,
-        ) {
-            let ls = [
-                layout,
-                &self.draw_layout,
-                &self.shadow_layout,
-                &models.mat_layout,
-            ];
-            let formats = ALL_VERTEX_FORMATS.map(compact_model_vertex_layout);
-            let pipes = LitPipes::new(self, gpu, Of::Models, &ls.map(Some), formats);
-            self.lighting.models = Some(pipes);
+        if cells.left_out > 0 && !self.lighting.told {
+            self.lighting.told = true;
+            self.lighting.messages.push(format!(
+                "render: {} point and spot lights in one camera's view, and only the first {MAX_LIGHTS} of them shine",
+                MAX_LIGHTS + cells.left_out
+            ));
         }
+        self.make_lit_pipelines(gpu, !f3d.billboards.is_empty());
+    }
+
+    fn make_lit_pipelines(&mut self, gpu: &Gpu, billboards: bool) {
+        let l = &self.lighting;
+        let Some(layout) = &l.layout else {
+            return;
+        };
+        let (draw, shadow) = (&self.draw_layout, &self.shadow_layout);
+        let materials = self.model_pipes.as_ref().map(|m| &m.mat_layout);
+        let models = materials.filter(|_| l.models.is_none()).map(|materials| {
+            let layouts = [layout, draw, shadow, materials].map(Some);
+            let formats = ALL_VERTEX_FORMATS.map(compact_model_vertex_layout);
+            LitPipes::new(self, gpu, Of::Models, &layouts, formats)
+        });
+        let skins = self.skin_pipes.as_ref().filter(|_| l.skins.is_none());
+        let skins = skins.zip(materials).map(|(skins, materials)| {
+            let layouts = [layout, &skins.skin_draw_layout, shadow, materials].map(Some);
+            let format = |f| compact_skin_vertex_layout(f).expect("a format with bones");
+            let formats = SKIN_VERTEX_FORMATS.map(format);
+            LitPipes::new(self, gpu, Of::Skins, &layouts, formats)
+        });
+        let flat = (billboards && l.billboards.is_none()).then(|| {
+            let source = derive(Of::Billboards, Of::Billboards.source());
+            let shader = gpu
+                .device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("d3_lit"),
+                    source: wgpu::ShaderSource::Wgsl(source.into()),
+                });
+            let layouts = [layout, draw, &self.atlas_layout, shadow];
+            [0, 1].map(|i| make_bb_pipe(&gpu.device, layouts, &shader, self.hdr_format, i))
+        });
+        let particles = self.particle_pipes.is_some() && l.particles.is_none();
+        let particles = particles.then(|| lit_pipeline(self, gpu, layout));
+        let l = &mut self.lighting;
+        l.models = l.models.take().or(models);
+        l.skins = l.skins.take().or(skins);
+        l.billboards = l.billboards.take().or(flat);
+        l.particles = l.particles.take().or(particles);
+    }
+
+    /// The pipeline for billboards in this scene's picture, when it is not the ordinary one. The shadow map has only that.
+    pub(super) fn lit_billboards(&self, kind: usize) -> Option<&RenderPipeline> {
+        let on = self.lighting.active.is_some();
+        self.lighting.billboards.as_ref().filter(|_| on)?.get(kind)
+    }
+
+    pub(super) fn lit_particles(&self) -> Option<&RenderPipeline> {
+        let on = self.lighting.active.is_some();
+        self.lighting.particles.as_ref().filter(|_| on)
     }
 
     /// The camera and lights for a see-through thing.
     pub(super) fn group_for(&self, draw: &BlendDraw) -> &wgpu::BindGroup {
         match (draw, &self.lighting.active) {
-            (BlendDraw::Prim(..) | BlendDraw::Mesh(_), Some(active)) => &active.group,
-            _ => &self.frame_group,
+            (BlendDraw::Splats(_), _) | (_, None) => &self.frame_group,
+            (_, Some(active)) => &active.group,
         }
     }
 
@@ -258,14 +322,15 @@ impl Renderer3d {
             Look::Blend => [&p.blend_cull, &p.blend_nocull],
         });
         let models = lit.and_then(|l| l.models.as_ref()).map(|p| p.of(look));
-        let skins = self.skin_pipes.as_ref().map(|p| match look {
+        let plain_skins = self.skin_pipes.as_ref().map(|p| match look {
             Look::Solid => [&p.solid_cull, &p.solid_nocull],
             Look::Blend => [&p.blend_cull, &p.blend_nocull],
         });
+        let skins = lit.and_then(|l| l.skins.as_ref()).map(|p| p.of(look));
         SurfacePipes {
             shapes,
             models: models.or(plain),
-            skins,
+            skins: skins.or(plain_skins),
         }
     }
 
@@ -292,7 +357,6 @@ impl Renderer3d {
                 draw_mesh_pass(self, pass, job, pipes, true);
             }
         }
-        pass.set_bind_group(0, &self.frame_group, &[]);
         if let Some(pipes) = pipes.skins {
             for &job in solids.skins {
                 draw_skinned_pass(self, pass, job, pipes, true);

@@ -17463,3 +17463,14 @@ First failing test: `crates/render/tests/d3_many_lights.rs`; failed with E0432 (
 Results: the 3 tests pass. Twenty lights light twenty columns, for a perspective and an orthographic camera. With up to eight lights the picture differs by at most 1 of 255 from the ordinary one. A scene without the setting makes no pipeline and no texture, and its picture is the same byte for byte.
 
 Gate flags: none.
+
+### [LT-6] Every light shines on skinned models, billboards and particles too
+Plan: the lit shaders for the last three kinds that take light, each made when it is first drawn. Particles look up their light in the vertex shader, once for each corner, as they did. Splats, debug lines and the sky take no light and keep their pipelines, so the camera's group is set again for each see-through draw. When more than 128 lights reach one camera's view the renderer says so once, in the way of its other messages.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_many_lights_kinds.rs`; failed with E0599 (no `take_lighting_messages`) before implementation.
+
+Results: the 3 tests pass. With up to eight lights the picture differs by at most 1 of 255 from the ordinary one.
+
+Gate flags: none.
