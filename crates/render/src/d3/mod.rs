@@ -9,7 +9,7 @@ pub mod lighting;
 pub mod lines;
 pub mod lit;
 pub mod models;
-mod near;
+pub mod near;
 pub mod particles;
 pub mod pipelines;
 pub mod skin;
@@ -222,7 +222,7 @@ impl Renderer3d {
             return;
         }
         match frame.curr_3d.lighting() {
-            Some(setting) => self.begin_lighting(gpu, setting, small),
+            Some(setting) => self.begin_lighting(gpu, setting, small, reduced),
             None => self.release_lighting(),
         }
         self.begin_splat_frame();

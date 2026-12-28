@@ -17507,3 +17507,14 @@ First failing test: `crates/render/tests/d3_near_light.rs`; failed by assertion 
 Results: the 5 tests pass. A flat floor stays within 3 of 255, for a perspective and an orthographic camera. The foot of a white wall gets up to 17 darker, and a place one unit away stays within 1. A red wall adds 10 of red to the floor beside it and at most 1 of green and blue, and a white one adds the same to all three.
 
 Gate flags: none.
+
+### [LT-10] Light between surfaces at lower detail, and without it where a device cannot
+Plan: `near_cost` gives each level of detail its own size of survey and number of places to look at: 36 for each pixel at `Full`, then 24, 16 and 8, and at `Low` the survey is a third of the picture's size. `Quality::Reduced` gets at most what `Medium` does. The numbers are a guess until a phone has been measured. A device that cannot draw to a texture of four whole numbers draws all the lights without the light between surfaces, and the renderer says so once. OpenGL ES 3.0 requires that format, so none is expected.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_near_light_detail.rs`; failed with E0603 (module `near` is private) before implementation.
+
+Results: the 4 tests pass.
+
+Gate flags: none.

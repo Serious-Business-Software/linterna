@@ -6,7 +6,7 @@ use super::models::{
     ALL_VERTEX_FORMATS, MeshJob, compact_model_vertex_layout, compact_skin_vertex_layout,
     draw_mesh_pass,
 };
-use super::near::{self, Near, NearPipes};
+use super::near::{self, Near, NearPipes, near_cost, surveys_run};
 use super::particles::lit_pipeline;
 use super::pipelines::make_bb_pipe;
 use super::skin::{SKIN_VERTEX_FORMATS, SkinnedJob, draw_skinned_pass};
@@ -90,6 +90,9 @@ pub(super) struct Lighting {
     messages: Vec<String>,
     /// Whether it has said that there are too many lights.
     told: bool,
+    /// Whether this device can survey a view, once it has been asked, and whether it has been said that it cannot.
+    surveys: Option<bool>,
+    told_near: bool,
 }
 
 impl<const N: usize> LitPipes<N> {
@@ -246,8 +249,37 @@ impl Renderer3d {
         self.lighting.active = None;
     }
 
+    /// Draws as on a device that can or cannot find the light between surfaces, whatever this one can. For tests.
+    pub fn assume_near_light(&mut self, runs: bool) {
+        self.lighting.surveys = Some(runs);
+    }
+
+    /// Whether this device can find the light between surfaces. Says once that it cannot.
+    fn surveys_here(&mut self, gpu: &Gpu) -> bool {
+        let l = &mut self.lighting;
+        let ask = || {
+            surveys_run(
+                &gpu.adapter
+                    .get_texture_format_features(TextureFormat::Rgba32Uint),
+            )
+        };
+        let runs = *l.surveys.get_or_insert_with(ask);
+        if !runs && !l.told_near {
+            l.told_near = true;
+            let line = "render: this device cannot draw to textures of four whole numbers, so near surfaces do not shade or light each other";
+            l.messages.push(line.to_owned());
+        }
+        runs
+    }
+
     /// Makes what the setting of this scene needs for a picture of `size`.
-    pub(super) fn begin_lighting(&mut self, gpu: &Gpu, setting: Lighting3d, size: [u32; 2]) {
+    pub(super) fn begin_lighting(
+        &mut self,
+        gpu: &Gpu,
+        setting: Lighting3d,
+        size: [u32; 2],
+        reduced: bool,
+    ) {
         if self.lighting.layout.is_none() {
             self.lighting.layout = Some(frame_layout(gpu));
         }
@@ -262,8 +294,8 @@ impl Renderer3d {
                 near: None,
             }
         });
-        if near::wanted(setting) {
-            self.ensure_near(gpu, &mut active, size);
+        if near::wanted(setting) && self.surveys_here(gpu) {
+            self.ensure_near(gpu, &mut active, size, near_cost(self.detail, reduced));
         } else {
             active.near = None;
         }
@@ -296,8 +328,8 @@ impl Renderer3d {
             return;
         };
         let mut cells = light_cells(f3d, &cell_lights(list, f3d));
-        if active.near.is_some() {
-            let header = near::header(f3d, setting).map(|t| t.map(f32::to_bits));
+        if let Some(near) = &active.near {
+            let header = near::header(f3d, setting, near.cost).map(|t| t.map(f32::to_bits));
             cells.texels[1..4].copy_from_slice(&header);
         }
         let layout = wgpu::TexelCopyBufferLayout {

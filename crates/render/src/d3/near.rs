@@ -6,17 +6,50 @@ use super::lit::near_light_wgsl;
 use super::{Renderer3d, ops, set_vp};
 use crate::gpu::Gpu;
 use game::d3::Lighting3d;
+use game::render::Detail;
 use render_core::frame3d::Frame3d;
 use wgpu::{LoadOp, TextureFormat, TextureUsages, TextureView};
 
-/// How many times smaller than the picture the survey is along a side.
-const DIVISOR: u32 = 2;
-/// How many lines to look along from each pixel, and how many places on each side of them.
-const SEARCH: [f32; 2] = [3.0, 6.0];
+/// How closely the light between surfaces is looked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NearCost {
+    /// How many times smaller than the picture the survey is along a side.
+    pub divisor: u32,
+    /// How many lines to look along from each pixel.
+    pub lines: u32,
+    /// How many places to look at on each side of a line.
+    pub places: u32,
+}
+
+/// The numbers to change after measuring a phone.
+pub fn near_cost(detail: Detail, reduced: bool) -> NearCost {
+    let detail = match reduced {
+        true => detail.max(Detail::Medium),
+        false => detail,
+    };
+    let (divisor, lines, places) = match detail {
+        Detail::Full => (2, 3, 6),
+        Detail::High => (2, 2, 6),
+        Detail::Medium => (2, 2, 4),
+        Detail::Low => (3, 1, 4),
+    };
+    NearCost {
+        divisor,
+        lines,
+        places,
+    }
+}
+
+/// Whether a device with these features for four whole numbers a pixel can make a survey and read it.
+pub fn surveys_run(features: &wgpu::TextureFormatFeatures) -> bool {
+    let needed = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+    features.allowed_usages.contains(needed)
+}
 
 /// The textures for a picture of one size: the survey, what the search finds, and that smoothed.
 pub(super) struct Near {
     size: [u32; 2],
+    pub(super) cost: NearCost,
     views: [TextureView; 3],
     depth: TextureView,
     /// The camera and lights with each of the three textures, in the order of `views`.
@@ -83,15 +116,15 @@ pub(super) fn wanted(setting: Lighting3d) -> bool {
 }
 
 /// The part of the survey that a camera with this view uses. Every camera starts at the corner.
-fn part([_, _, width, height]: [u32; 4]) -> [u32; 2] {
-    [width, height].map(|side| side.div_ceil(DIVISOR).max(1))
+fn part([_, _, width, height]: [u32; 4], cost: NearCost) -> [u32; 2] {
+    [width, height].map(|side| side.div_ceil(cost.divisor).max(1))
 }
 
 /// The three texels of the header that near.wgsl describes.
-pub(super) fn header(f3d: &Frame3d, setting: Lighting3d) -> [[f32; 4]; 3] {
+pub(super) fn header(f3d: &Frame3d, setting: Lighting3d, cost: NearCost) -> [[f32; 4]; 3] {
     let float = |v: fixed::Fx| v.0 as f32 / 65_536.0;
     let share = |v: fixed::Fx| float(v).clamp(0.0, 1.0);
-    let [width, height] = part(f3d.viewport_px).map(|v| v as f32);
+    let [width, height] = part(f3d.viewport_px, cost).map(|v| v as f32);
     let (vp, axes) = (f3d.camera_view_proj, f3d.camera_rot);
     let scale = |r: usize| (0..3).map(|k| vp[k][r] * axes[r][k]).sum::<f32>();
     let half = [0, 1].map(|r| 1.0 / scale(r).max(1e-6));
@@ -101,8 +134,8 @@ pub(super) fn header(f3d: &Frame3d, setting: Lighting3d) -> [[f32; 4]; 3] {
         [
             share(setting.contact),
             share(setting.bounce),
-            SEARCH[0],
-            SEARCH[1],
+            cost.lines as f32,
+            cost.places as f32,
         ],
         [half[0], half[1], perspective, 0.0],
     ]
@@ -110,9 +143,16 @@ pub(super) fn header(f3d: &Frame3d, setting: Lighting3d) -> [[f32; 4]; 3] {
 
 impl Renderer3d {
     /// The textures for a picture of `size`, made anew when it changes.
-    pub(super) fn ensure_near(&self, gpu: &Gpu, active: &mut Active, size: [u32; 2]) {
-        let size = part([0, 0, size[0], size[1]]);
-        if active.near.as_ref().is_some_and(|n| n.size == size) {
+    pub(super) fn ensure_near(
+        &self,
+        gpu: &Gpu,
+        active: &mut Active,
+        size: [u32; 2],
+        cost: NearCost,
+    ) {
+        let size = part([0, 0, size[0], size[1]], cost);
+        if let Some(near) = active.near.as_mut().filter(|n| n.size == size) {
+            near.cost = cost;
             return;
         }
         let made = [0; 3].map(|_| texture(gpu, size, TextureUsages::RENDER_ATTACHMENT));
@@ -128,6 +168,7 @@ impl Renderer3d {
         });
         active.near = Some(Near {
             size,
+            cost,
             groups: made
                 .each_ref()
                 .map(|t| self.lighting_group(gpu, [&active.cells, t])),
@@ -148,7 +189,7 @@ impl Renderer3d {
         let (Some(near), Some(pipes)) = (near, &self.lighting.near) else {
             return;
         };
-        let [width, height] = part(f3d.viewport_px);
+        let [width, height] = part(f3d.viewport_px, near.cost);
         let mut begin = |to: usize, depth: bool| {
             let depth = depth.then(|| wgpu::RenderPassDepthStencilAttachment {
                 view: &near.depth,
