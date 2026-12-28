@@ -17749,3 +17749,14 @@ First failing test: none (an example only).
 Results: Hetzner server with llvmpipe, 1280 by 720, medians of 16 frames, other jobs may have run beside it. Ground on foot 1,036,800 triangles in 38.9 ms, now 144,480 in 141 draws and 26.3 ms; from the air 47.3 ms, now 29.5 ms. Boulder close 52.8 ms, now 25.4 ms; whole in view 81.0 ms, now 24.2 ms; far 35.4 ms, now 8.3 ms. 2,000 boulders all around 116.0 ms, now 52.5 ms; with shadows 280.7 ms, now 112.1 ms; all in view 242.3 ms, now 129.3 ms. No scene got slower. This server has no graphics card, so its processor time includes the drawing. Metal, phones and browsers are not measured; there, up to 317 draws for one model may cost more than here. The shadow map of the sun counts a packed model as large as its scale, as before this work, so a ground far from its origin casts no shadow on itself.
 
 Gate flags: `--no-test-reason "an example that measures, and no change to the engine"`.
+
+### [HM-19] The example shows the clusters and the time to choose them
+Plan: the example times how long one camera takes to choose among the clusters of the ground, which a picture drawn without a graphics card hides. With a path it draws the sample picture: the ground, and the clusters it was drawn with, coloured by how coarse they are.
+
+Hypothesis: choosing takes less than a millisecond for each camera.
+
+First failing test: none (an example only).
+
+Results: choosing among the ground's 16,887 clusters takes 0.22 ms, which is new work that a mesh in one version did not have.
+
+Gate flags: `--no-test-reason "an example that measures, and no change to the engine"`.
