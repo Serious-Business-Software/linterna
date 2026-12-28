@@ -1,7 +1,7 @@
 //! The shader and pipelines for clouds of splats that take the light of a scene or follow bones, and the textures that
 //! only those have. A game without such a cloud makes none of this.
 
-use super::splat_gpu::{SPLATS_3D_WGSL, layout_of, pipeline};
+use super::splat_gpu::{SPLATS_3D_WGSL, group_of, layout_of, pipeline};
 use assets3d::{SPLATS_IN_BLOCK, SplatFacing3d, SplatSkin3d};
 use std::sync::OnceLock;
 
@@ -47,8 +47,7 @@ pub struct LiveSplatGpu {
     shader: wgpu::ShaderModule,
     /// With the shadow map, for pictures, and without.
     layouts: [wgpu::PipelineLayout; 2],
-    /// The splats, what else is known of them, and the bones.
-    pub cloud_layout: wgpu::BindGroupLayout,
+    cloud_layout: wgpu::BindGroupLayout,
 }
 
 impl LiveSplatGpu {
@@ -76,6 +75,15 @@ impl LiveSplatGpu {
             layouts: [layout(&all), layout(&all[..3])],
             cloud_layout,
         }
+    }
+
+    /// A cloud for bind group 2: its splats, what else is known of them, and its bones.
+    pub fn group(
+        &self,
+        device: &wgpu::Device,
+        textures: [&wgpu::TextureView; 3],
+    ) -> wgpu::BindGroup {
+        group_of(device, &self.cloud_layout, &textures)
     }
 
     /// The same as [`SplatGpu::picture`](super::splat_gpu::SplatGpu::picture), and so are the next two.

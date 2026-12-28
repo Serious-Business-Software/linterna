@@ -18005,3 +18005,14 @@ First failing test: `crates/render/tests/d3_live_splats_shader.rs`; failed with 
 Results: the 3 new tests pass. Every entry point translates to GLSL ES 3.00 without a graphics card.
 
 Gate flags: none.
+
+### [SL-7] A cloud of splats can be bound from several textures
+Plan: the bind group of a cloud is made by a function that takes its textures, for the one of a plain cloud and the three of a live one.
+
+Hypothesis: nothing that is drawn changes.
+
+First failing test: none, since this only moves code.
+
+Results: the 44 tests of splats pass unchanged.
+
+Gate flags: `--refactor 'one function binds the textures of plain and live splat clouds'`.

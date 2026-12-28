@@ -59,16 +59,36 @@ impl SplatGpu {
 
     /// Puts a cloud into a texture, for bind group 2.
     pub fn upload(&self, gpu: &Gpu, cloud: &SplatCloudAsset3d) -> wgpu::BindGroup {
-        let view = texture(gpu, cloud.texels());
-        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("d3_splats"),
-            layout: &self.cloud_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
-        })
+        self.group(&gpu.device, &texture(gpu, cloud.texels()))
     }
+
+    pub(super) fn group(
+        &self,
+        device: &wgpu::Device,
+        splats: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        group_of(device, &self.cloud_layout, &[splats])
+    }
+}
+
+/// A cloud as the textures that [`layout_of`] asks for.
+pub(super) fn group_of(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    textures: &[&wgpu::TextureView],
+) -> wgpu::BindGroup {
+    let entry = |(binding, view)| wgpu::BindGroupEntry {
+        binding,
+        resource: wgpu::BindingResource::TextureView(view),
+    };
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("d3_splats"),
+        layout,
+        entries: &(0..)
+            .zip(textures.iter().copied())
+            .map(entry)
+            .collect::<Vec<_>>(),
+    })
 }
 
 /// The layout of `count` textures of whole numbers, which place splats.
