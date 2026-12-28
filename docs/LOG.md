@@ -17774,3 +17774,58 @@ Gate flags: `--no-test-reason "documentation only"`.
 ## [PR] Granular presentation solver
 Plan: isolate GPU parcel contacts and an optional application motion field from gameplay.
 grain_solver failed on missing granular module, then passed offline release (Naga validation).
+
+Gate for 1e7a9cbd1354a2cc4f6790e57524ca50cf87d6b5
+
+# Gate report
+
+| check | status | detail |
+|---|---|---|
+| env | PASS | no override files above the worktrees; CARGO_HOME config sha256 901273960c8b079c5d5d1fdffae6d357b6986213b5514c344a3e5afcb440bbd6; mode: remote (gogate); remote: no override files above the worktrees; CARGO_HOME config sha256 unreadable; mode: local (forced by --local); gogate g-2666 (g-2666 1e7a9cbd1354 passed 1377s GATE: PASS (step tier)); judge c13106fbe6842ea4bb0dce14587cf3fa368a0c48, https://github.com/Serious-Business-Software/linterna.git refs/heads/develop at c13106fbe6842ea4bb0dce14587cf3fa368a0c48 (epoch 7c12bb81865ed387a74dd39e0dbe4d03d5ba4036) |
+| parent | PASS | parent c13106fbe6842ea4bb0dce14587cf3fa368a0c48: first parent; remote: parent c13106fbe6842ea4bb0dce14587cf3fa368a0c48: first parent |
+| clean | PASS | candidate is a commit and the tree is clean; remote: candidate is a commit and the tree is clean |
+| size | PASS | 108 changed engine source lines (limit 300), 108 with game lines (limit 600) |
+| protected | PASS | no protected file or assertion changed |
+| harness | PASS | 34 harness crate(s) match the merged layout |
+| targets | PASS | every parent target is unchanged |
+| static | PASS | fmt, clippy, minimal features, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny |
+| red_green | PASS | red on parent, green on candidate: crates/render/tests/grain_solver.rs (MissingSymbols; features d3) |
+| tests | PASS | 6774 passed (debug), 6774 passed (release), 753 passed (runtime, all features), 206 passed (web, all features); all features already on in the workspace run: fixed, game, content, render, render_core, world, pong, samples, linterna, apple_services, social, store, render_mono, scene, scene3d, lantern, app, dropline, handheld, phone_speed, starter, teatime |
+| answer_key | PASS | 6773 passed against the parent's tests, 753 passed (runtime, all features), 206 passed (web, all features); all features already on in the workspace run: fixed, game, content, render, render_core, world, pong, samples, linterna, apple_services, social, store, render_mono, scene, scene3d, lantern, app, dropline, handheld, phone_speed, starter, teatime |
+| twins | SKIP | SKIP (inactive) |
+| determinism | SKIP | SKIP (no simulation inputs changed; every changed path is docs, root markdown or a game crate: crates/render/src/grain_solver.wgsl, crates/render/src/granular.rs, crates/render/src/lib.rs, crates/render/tests/grain_solver.rs, crates/render/tests/suite/main.rs, docs/LOG.md) |
+| golden | SKIP | SKIP (inactive) |
+| fuzz | SKIP | SKIP (inactive) |
+| scorecard | SKIP | SKIP (inactive) |
+
+## Timing
+
+| check | seconds |
+|---|---|
+| lock wait (not in total) | 0.0 |
+| env | 0.1 |
+| parent | 0.0 |
+| clean | 0.1 |
+| env | 0.4 |
+| parent | 0.0 |
+| clean | 0.0 |
+| size | 0.0 |
+| protected | 0.1 |
+| harness | 0.2 |
+| targets | 0.3 |
+| static | 249.2 |
+| red_green | 146.1 |
+| tests | 941.4 |
+| answer_key | 414.3 |
+| twins | 0.0 |
+| determinism | 0.0 |
+| golden | 0.0 |
+| fuzz | 0.0 |
+| scorecard | 0.0 |
+| total | 1385.2 |
+
+GATE: PASS (step tier)
+
+## [PR] Granular splat composite
+Plan: render bound sites and loose parcels with a caller-controlled tint and grade.
+grain_shader failed on missing shader then passed release validation of all six entry points.

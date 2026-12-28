@@ -12,3 +12,8 @@ fn radius_for(s:Site)->f32{return u.style.x;}
 pub fn solver(field: Option<&str>) -> String {
     [include_str!("grain_solver.wgsl"), field.unwrap_or(DIRECT)].join("\n")
 }
+
+/// Solver with loose and bound Gaussian splats, self-shadow and opaque composite.
+pub fn shader(field: Option<&str>) -> String {
+    solver(field) + "\n" + include_str!("grain_splat.wgsl")
+}
