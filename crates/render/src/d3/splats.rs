@@ -330,13 +330,14 @@ impl Renderer3d {
     }
 
     /// Adds the clouds that [`Self::pack_splats`] sorted to the see-through draws, which are not sorted yet: each cloud in
-    /// slices, with what is inside it between them.
-    pub(super) fn cut_splats(&mut self, blend_draws: &mut Vec<(f32, BlendDraw)>) {
+    /// slices, with what is inside it between them. `hidden` are the depths of see-through things outside the view.
+    pub(super) fn cut_splats(&mut self, blend_draws: &mut Vec<(f32, BlendDraw)>, hidden: &[f32]) {
         let Some(pipes) = &mut self.splat_pipes else {
             return;
         };
         let runs = std::mem::take(&mut pipes.runs);
-        let cuts = cuts(&runs, blend_draws.iter().map(|d| d.0));
+        let depths = blend_draws.iter().map(|d| d.0);
+        let cuts = cuts(&runs, depths.chain(hidden.iter().copied()));
         let mut slices = Vec::new();
         for run in &runs {
             let (Some(Some(cloud)), Some(sorted)) = (

@@ -3,7 +3,7 @@ use super::models::{
     compact_skin_vertex_layout, encode_qtangent_render, lod_draw_range, mesh_uniform,
 };
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
-use super::sight::Jobs;
+use super::sight::{Jobs, Sight};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_morph::SparseMorphTarget;
@@ -12,6 +12,7 @@ use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
 use game::d3::{DrawItem3d, DrawList3d, Mesh3dId};
 use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d};
+use render_core::view3d::Box3;
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::num::NonZeroU64;
@@ -499,6 +500,7 @@ impl super::Renderer3d {
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
         reduced_quality: bool,
+        sight: &mut Sight,
         out: (
             &mut Vec<DrawUniform3d>,
             &mut Vec<(f32, BlendDraw)>,
@@ -552,6 +554,10 @@ impl super::Renderer3d {
                 let (du, dbl, is_blend) =
                     mesh_uniform(mm, nc, cmat, ov, curr_3d.linear_model_factors());
                 let draw_idx = draws.len() as u32;
+                let shown = sight.shows(
+                    &Box3::EVERYWHERE.placed(&mm),
+                    inst.cast_shadows && !is_blend,
+                );
                 let bones = lod_bones(sm, pal);
                 let lod_idx = lod_view.pick(sm, &mm, bones, reduced_quality);
                 draws.push(du);
@@ -567,7 +573,7 @@ impl super::Renderer3d {
                     if is_blend {
                         blend_draws.push((inst.cam_space_z, BlendDraw::Mesh(mj)));
                     } else {
-                        mesh_jobs.add(mj, inst.cast_shadows);
+                        mesh_jobs.add(mj, shown);
                     }
                     continue;
                 }
@@ -587,7 +593,7 @@ impl super::Renderer3d {
                 if is_blend {
                     blend_draws.push((inst.cam_space_z, BlendDraw::Skinned(job)));
                 } else {
-                    jobs.add(job, inst.cast_shadows);
+                    jobs.add(job, shown);
                 }
             }
         }

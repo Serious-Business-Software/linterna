@@ -17573,3 +17573,14 @@ First failing test: `crates/render/tests/d3_view_counts.rs`; failed with E0432 (
 Results: the 2 new tests pass, and those of `d3_lighting_every_kind.rs` pass before and after the move.
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_lighting_every_kind.rs` (a pure move of helpers into `tests/support`, no assertion changes).
+
+### [HM-3] A picture leaves out what its camera does not see
+Plan: shapes, parts of packed models, grounds, generated meshes, billboards and particles are tested against each camera's view before anything is made for them. Splats already were. What is out of view stays in the shadow map when it casts. The depths of see-through things that are left out still cut the clouds of splats, so their order is as before. Skinned models follow in a step of their own. `view_stats` now tells what was left out too, and `draw_unseen` draws it all, for tests and measurements.
+
+Hypothesis: with most of a scene out of view, the processor's share of a frame falls with the number of things left out; measured in a later step.
+
+First failing test: `crates/render/tests/d3_view_skipping.rs`; failed to compile (no public `draw_unseen` and no count of what is hidden) before implementation.
+
+Results: the 5 tests pass. With sixteen kinds of thing before 15 cameras, with and without light between surfaces, in split screens and in a small picture inside a large one, no byte differs. The other 3D tests of `render` pass unchanged. The one for OpenGL ES is skipped where there is no such driver.
+
+Gate flags: none.

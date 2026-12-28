@@ -404,7 +404,9 @@ impl Renderer3d {
                 }
             }
             let mut clouds = Vec::new();
-            self.pack_particles(gpu, [list_3d; 2], &f3d, &mut draws, &mut clouds);
+            let mut sight = self.sight(&f3d, None);
+            let out = (&mut draws, &mut clouds);
+            self.pack_particles(gpu, [list_3d; 2], &f3d, &mut sight, out);
             self.ensure_particle_diagnostic(gpu);
             let splats = self.pack_splats_diagnostic(gpu, list_3d, &f3d, &mut draws);
             self.ensure_draw_capacity(gpu, draws.len().max(1));

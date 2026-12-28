@@ -1,5 +1,5 @@
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
-use super::sight::Jobs;
+use super::sight::{Jobs, Sight, vertex_box};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_meta::LodRange3d;
@@ -16,6 +16,7 @@ use fixed::Fx;
 use game::d3::{AlphaMode3d, DrawItem3d, DrawList3d, Material3d, Mesh3dId, Shading3d};
 use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d};
 use render_core::palette::srgb_to_linear;
+use render_core::view3d::Box3;
 use std::collections::{BTreeSet, HashMap};
 use std::mem::size_of;
 use std::sync::LazyLock;
@@ -296,6 +297,8 @@ pub struct CachedSubmesh3d {
     pub lods: Vec<LodRange3d>,
     /// The middle of the part's vertices in the model's own space, where its level of detail is measured.
     pub center: [f32; 3],
+    /// Around the part's vertices, before bones and morphs move them.
+    pub around: Box3,
     pub edge_count: u32,
     pub vertex_format: VertexFormatId,
     pub material: Option<u16>,
@@ -797,6 +800,7 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                     min_distance_fx: Fx::ZERO,
                 }],
                 center: [0.0; 3],
+                around: vertex_box(&packed, vertex_format.byte_stride()),
                 edge_count: edge_idx.len() as u32,
                 vertex_format,
                 material: sm.material,
@@ -1050,8 +1054,8 @@ impl super::Renderer3d {
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
         reduced_quality: bool,
-        draws: &mut Vec<DrawUniform3d>,
-        blend_draws: &mut Vec<(f32, BlendDraw)>,
+        sight: &mut Sight,
+        (draws, blend_draws): (&mut Vec<DrawUniform3d>, &mut Vec<(f32, BlendDraw)>),
     ) -> Jobs<MeshJob> {
         let mut jobs = Jobs::new();
         let lod_view = LodView::new(f3d);
@@ -1088,6 +1092,13 @@ impl super::Renderer3d {
                     ov,
                     curr_3d.linear_model_factors(),
                 );
+                let shown = sight.shows(&sm.around.placed(&mm), inst.cast_shadows && !is_blend);
+                if is_blend && !shown.seen {
+                    sight.hidden.push(inst.cam_space_z);
+                }
+                if shown.nowhere() {
+                    continue;
+                }
                 let lod_idx = lod_view.pick(sm, &mm, &[], reduced_quality);
                 let job = MeshJob {
                     draw_idx: draws.len() as u32,
@@ -1101,7 +1112,7 @@ impl super::Renderer3d {
                 if is_blend {
                     blend_draws.push((inst.cam_space_z, BlendDraw::Mesh(job)));
                 } else {
-                    jobs.add(job, inst.cast_shadows);
+                    jobs.add(job, shown);
                 }
             }
         }

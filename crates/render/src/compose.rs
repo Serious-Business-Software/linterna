@@ -289,7 +289,7 @@ impl Composer {
     }
 
     #[cfg(feature = "d3")]
-    pub(crate) fn d3_mut(&mut self) -> &mut crate::d3::Renderer3d {
+    pub fn d3_mut(&mut self) -> &mut crate::d3::Renderer3d {
         &mut self.d3
     }
 

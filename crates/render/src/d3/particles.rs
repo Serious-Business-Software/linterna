@@ -3,6 +3,7 @@
 use super::BlendDraw;
 use super::lit::{Of, derive};
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d, Renderer3d};
+use super::sight::Sight;
 use crate::atlas::Page;
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
@@ -10,6 +11,7 @@ use fixed::mix32;
 use game::d3::{DrawItem3d, DrawList3d, ParticleBlend3d};
 use render_core::frame3d::Frame3d;
 use render_core::particles3d::{FLAMES, PUFFS, ParticleInstance3d, SHAPE_SIZE};
+use render_core::view3d::Box3;
 use wgpu::vertex_attr_array;
 
 pub const PARTICLES_3D_WGSL: &str = include_str!("particles.wgsl");
@@ -213,6 +215,27 @@ impl ParticlePipes {
     }
 }
 
+/// The matrix that changes nothing: particles have their places relative to the camera.
+const STILL: [[f32; 4]; 4] = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
+
+/// Around particles however they are turned and stretched.
+fn instances_box(particles: &[ParticleInstance3d]) -> Box3 {
+    let places = particles.iter().map(|p| [0, 1, 2].map(|k| p.place[k]));
+    let room = particles.iter().map(|p| {
+        let half = p.place[3];
+        let tall = half * f32::from(p.rect[3]) / f32::from(p.rect[2].max(1));
+        let along = p.axis[0].hypot(p.axis[1]).hypot(p.axis[2]) + half;
+        half.hypot(tall.max(along))
+    });
+    let room = room.fold(0.0, f32::max);
+    Box3::around(places).map_or(Box3::EVERYWHERE, |b| b.grown([room; 3]))
+}
+
 impl Renderer3d {
     /// Uploads the particles of `f3d`, and adds a uniform and a see-through draw for each cloud.
     pub(super) fn pack_particles(
@@ -220,8 +243,8 @@ impl Renderer3d {
         gpu: &Gpu,
         lists: [&DrawList3d; 2],
         f3d: &Frame3d,
-        draws: &mut Vec<DrawUniform3d>,
-        blend_draws: &mut Vec<(f32, BlendDraw)>,
+        sight: &mut Sight,
+        (draws, blend_draws): (&mut Vec<DrawUniform3d>, &mut Vec<(f32, BlendDraw)>),
     ) {
         if f3d.particles.is_empty() {
             return;
@@ -251,6 +274,12 @@ impl Renderer3d {
                 }
                 None => (None, [u32::from(SHAPE_SIZE); 2]),
             };
+            let place = instances_box(&pipes.instances[first as usize..]).placed(&STILL);
+            if !sight.shows(&place, false).seen {
+                pipes.instances.truncate(first as usize);
+                sight.hidden.push(batch.cam_space_z);
+                continue;
+            }
             let mut uniform = DrawUniform3d::zeroed();
             let flag = |on: bool| f32::from(u8::from(on));
             let [height, soft] = batch.floor.unwrap_or([0.0, 1.0]);

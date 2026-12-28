@@ -4,7 +4,7 @@
 use super::generated_corners::{corners, float};
 use super::models::{CachedModel3d, CachedSubmesh3d, MeshJob, ModelKey, gpu_buf, mesh_uniform};
 use super::pipelines::{DrawUniform3d, Renderer3d};
-use super::sight::Jobs;
+use super::sight::{Jobs, Sight};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_meta::LodRange3d;
@@ -12,6 +12,7 @@ use assets3d::l3d2_types::VertexFormatId;
 use fixed::{Fx, StateHash};
 use game::d3::{DrawItem3d, DrawList3d, GeneratedMesh3d, Mesh3dId, MeshData3d, PackedTextures3d};
 use render_core::frame3d::Frame3d;
+use render_core::view3d::Box3;
 use std::collections::{HashMap, HashSet};
 use wgpu::{BufferUsages, IndexFormat};
 
@@ -124,6 +125,8 @@ fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
             min_distance_fx: Fx::ZERO,
         }],
         center: [0.0; 3],
+        around: Box3::around(data.positions.iter().map(|v| [v.x, v.y, v.z].map(float)))
+            .unwrap_or(Box3::EVERYWHERE),
         edge_count: 0,
         vertex_format: VertexFormatId::Static32,
         material: None,
@@ -199,6 +202,7 @@ impl Renderer3d {
         gpu: &Gpu,
         list: &DrawList3d,
         f3d: &Frame3d,
+        sight: &mut Sight,
         (draws, blend_draws, jobs): (
             &mut Vec<DrawUniform3d>,
             &mut Vec<(f32, BlendDraw)>,
@@ -222,6 +226,15 @@ impl Renderer3d {
             if inst.cast_shadows {
                 bounds.extend(ball(mesh, &model, inst.scale));
             }
+            let around = self.uploaded(key).map(|m| m.submeshes[0].around);
+            let place = around.unwrap_or(Box3::EVERYWHERE).placed(&model);
+            let shown = sight.shows(&place, inst.cast_shadows && !blend);
+            if blend && !shown.seen {
+                sight.hidden.push(inst.cam_space_z);
+            }
+            if shown.nowhere() {
+                continue;
+            }
             let job = MeshJob {
                 draw_idx: draws.len() as u32,
                 mesh: key,
@@ -234,7 +247,7 @@ impl Renderer3d {
             if blend {
                 blend_draws.push((inst.cam_space_z, BlendDraw::Mesh(job)));
             } else {
-                jobs.add(job, inst.cast_shadows);
+                jobs.add(job, shown);
             }
         }
     }

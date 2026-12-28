@@ -38,6 +38,7 @@ use lighting::Look;
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
 use render_core::game_frame::GameFrame;
 use render_core::palette::srgb_to_linear;
+use render_core::view3d::Box3;
 use sight::Jobs;
 use wgpu::{
     LoadOp, Operations, RenderPassColorAttachment, RenderPassDepthStencilAttachment, StoreOp,
@@ -96,6 +97,12 @@ pub(super) fn model_and_normal(
     ];
     (m, [c(b0, inv(s[0])), c(b1, inv(s[1])), c(b2, inv(s[2]))])
 }
+
+/// The square that a billboard's matrix moves.
+const QUAD: Box3 = Box3 {
+    middle: [0.0; 3],
+    half: [1.0, 1.0, 0.0],
+};
 
 fn bb_model(
     m: BillboardMode,
@@ -272,13 +279,18 @@ impl Renderer3d {
     ) {
         let curr_3d = lists[1];
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
+        let mut sight = self.sight(f3d, Some(curr_3d));
         let (mut draws, mut shapes) = (Vec::new(), Jobs::new());
         let mut pack_prim = |inst: &render_core::frame3d::Instance3d| {
             let DrawKind3d::Primitive(shape) = inst.kind else {
                 return None;
             };
-            self.primitive_mesh(gpu, shape);
+            let around = self.primitive_mesh(gpu, shape).around;
             let (model, normal_cols) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
+            let shown = sight.shows(&around.placed(&model), inst.cast_shadows);
+            if shown.nowhere() {
+                return Some((None, shown));
+            }
             let m = inst.material;
             let ([br, bg, bb], [er, eg, eb]) = (lin(m.base_color.rgba()), lin(m.emissive));
             let (es, byte) = (m.emissive_strength.0 as f32 / 65536.0, |v: u8| {
@@ -298,37 +310,45 @@ impl Renderer3d {
                 params: [byte(m.roughness), byte(m.metallic), 0.5, sh],
                 ..DrawUniform3d::zeroed()
             });
-            Some(((idx, shape, m.double_sided), inst.cast_shadows))
+            Some((Some((idx, shape, m.double_sided)), shown))
         };
         for inst in &f3d.opaque_draws {
-            if let Some((job, casts)) = pack_prim(inst) {
-                shapes.add(job, casts);
+            if let Some((Some(job), shown)) = pack_prim(inst) {
+                shapes.add(job, shown);
             }
         }
-        let mut blend_draws = Vec::new();
+        let (mut blend_draws, mut hidden) = (Vec::new(), Vec::new());
         for inst in &f3d.transparent_draws {
-            if let Some((job, casts)) = pack_prim(inst) {
-                shapes.shadow.extend(casts.then_some(job));
-                let (idx, shape, dbl) = job;
-                blend_draws.push((inst.cam_space_z, BlendDraw::Prim(idx, shape, dbl)));
+            let Some((job, shown)) = pack_prim(inst) else {
+                continue;
+            };
+            shapes.shadow.extend(job.filter(|_| shown.casts));
+            match job.filter(|_| shown.seen) {
+                Some((idx, shape, dbl)) => {
+                    blend_draws.push((inst.cam_space_z, BlendDraw::Prim(idx, shape, dbl)));
+                }
+                None => hidden.push(inst.cam_space_z),
             }
         }
+        sight.hidden = hidden;
         let mut mesh_jobs = self.pack_meshes(
             gpu,
             curr_3d,
             f3d,
             reduced_quality,
-            &mut draws,
-            &mut blend_draws,
+            &mut sight,
+            (&mut draws, &mut blend_draws),
         );
         let (skin_jobs, skins) = self.pack_skinned(
             gpu,
             curr_3d,
             f3d,
             reduced_quality,
+            &mut sight,
             (&mut draws, &mut blend_draws, &mut mesh_jobs),
         );
-        self.pack_particles(gpu, lists, f3d, &mut draws, &mut blend_draws);
+        let out = (&mut draws, &mut blend_draws);
+        self.pack_particles(gpu, lists, f3d, &mut sight, out);
         let (mut t_jobs, mut t_bounds) = (Jobs::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
             if let Some(key) = self
@@ -341,7 +361,11 @@ impl Renderer3d {
                     t_bounds.push(([orig[0] + b[0], orig[1] + b[1], orig[2] + b[2]], b[3]));
                 }
                 let (model, nc) = model_and_normal(orig, [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
-                for &(m, st, cnt) in &ct.2 {
+                for (&(m, st, cnt), around) in ct.2.iter().zip(&ct.5) {
+                    let shown = sight.shows(&around.placed(&model), cast);
+                    if shown.nowhere() {
+                        continue;
+                    }
                     let ([r, g, b], f) = (lin(m.base_color.rgba()), |v| f32::from(v) / 255.0);
                     let t = |s| u8::from(m.shading == s);
                     let sh = f32::from(t(Shading3d::Toon) + 2 * t(Shading3d::Unlit));
@@ -350,13 +374,13 @@ impl Renderer3d {
                     du.base_color = [r, g, b, f(m.base_color.rgba().a)];
                     du.params = [f(m.roughness), f(m.metallic), 0.5, sh];
                     let job = (draws.len() as u32, key, st, cnt, m.double_sided);
-                    t_jobs.add(job, cast);
+                    t_jobs.add(job, shown);
                     draws.push(du);
                 }
             }
         }
         let out = (&mut draws, &mut blend_draws, &mut mesh_jobs);
-        self.pack_generated(gpu, curr_3d, f3d, out, &mut t_bounds);
+        self.pack_generated(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
         let view = (f3d, camera);
         self.pack_splats(gpu, curr_3d, view, s_res, &mut draws, &mut t_bounds);
         let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
@@ -396,11 +420,14 @@ impl Renderer3d {
             du.base_color = [tr, tg, tb, a];
             du.params = [0.85, 0.0, cut, 0.0];
             let (idx, key) = (draws.len() as u32, atlas as *const game::Atlas as usize);
-            draws.push(du);
-            if am == AlphaMode3d::Blend {
-                blend_draws.push((bb.cam_space_z, BlendDraw::Bb(idx, key)));
-            } else {
-                bb_mask.push((idx, key));
+            let seen = sight.shows(&QUAD.placed(&du.model), false).seen;
+            if seen {
+                draws.push(du);
+            }
+            match am == AlphaMode3d::Blend {
+                true if seen => blend_draws.push((bb.cam_space_z, BlendDraw::Bb(idx, key))),
+                true => sight.hidden.push(bb.cam_space_z),
+                false => bb_mask.extend(seen.then_some((idx, key))),
             }
             if shadow_on && cs {
                 du.model = bb_model(mode, f3d.camera_rot, p, bb.size, Some(lf));
@@ -408,7 +435,7 @@ impl Renderer3d {
                 draws.push(du);
             }
         }
-        self.cut_splats(&mut blend_draws);
+        self.cut_splats(&mut blend_draws, &sight.hidden);
         blend_draws.sort_by(|a, b| a.0.total_cmp(&b.0));
         let solids = lighting::Solids {
             shapes: &shapes.seen,
@@ -423,7 +450,7 @@ impl Renderer3d {
             skins: &skin_jobs.shadow,
         };
         let shadows = shadow_on.then_some((&casting, bb_sh.len()));
-        self.tally(&solids, &blend_draws, bb_mask.len(), shadows);
+        self.tally(sight.stats, &solids, &blend_draws, bb_mask.len(), shadows);
         let vp = f3d.viewport_px;
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
         let p00: f32 = (0..4).map(|k| cvp[k][0] * crot[0][k]).sum();

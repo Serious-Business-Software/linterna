@@ -5,6 +5,7 @@ use bytemuck::cast_slice as bytes;
 use game::Color;
 use game::d3::{DrawItem3d, HeightFieldSpec, Material3d, TileExtrusionSpec};
 use render_core::mesh3d_gen::Vertex3d;
+use render_core::view3d::Box3;
 use std::collections::HashMap;
 use wgpu::{BufferUsages as Bu, util::BufferInitDescriptor as Bid, util::DeviceExt};
 
@@ -20,7 +21,14 @@ pub struct TerrainMesh3d {
     pub bounds: [f32; 4],
 }
 
-pub struct CachedTerrain3d(pub Wb, pub Wb, pub Vec<Part3d>, pub [f32; 4], u8);
+pub struct CachedTerrain3d(
+    pub Wb,
+    pub Wb,
+    pub Vec<Part3d>,
+    pub [f32; 4],
+    u8,
+    pub Vec<Box3>,
+);
 
 #[derive(Default)]
 pub struct TerrainCache3d {
@@ -55,11 +63,17 @@ impl TerrainCache3d {
                     usage: u,
                 })
             };
+            let around = m.parts.iter().map(|&(_, first, count)| {
+                let of_part = &m.indices[first as usize..(first + count) as usize];
+                let places = of_part.iter().map(|&i| m.vertices[i as usize].pos);
+                Box3::around(places).unwrap_or(Box3::EVERYWHERE)
+            });
+            let around = around.collect();
             let vb = mk(bytes(&m.vertices), Bu::VERTEX);
             let ib = mk(bytes(&m.indices), Bu::INDEX);
             self.uploads += 1;
             self.entries
-                .insert(key, CachedTerrain3d(vb, ib, m.parts, m.bounds, 0));
+                .insert(key, CachedTerrain3d(vb, ib, m.parts, m.bounds, 0, around));
         }
         self.entries.get_mut(&key).expect("just ensured").4 = 0;
         Some(key)

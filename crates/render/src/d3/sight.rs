@@ -1,13 +1,20 @@
-//! What each camera draws into the picture and into the shadow map.
+//! Leaves out what no camera sees. What is left out of a picture may still cast a shadow into it.
 
 use super::lighting::Solids;
 use super::models::{MeshJob, lod_draw_range};
 use super::skin::SkinnedJob;
 use super::{BlendDraw, Renderer3d};
+use game::d3::{DrawItem3d, DrawList3d, Light3dKind};
+use render_core::frame3d::Frame3d;
+use render_core::view3d::{Box3, ClipView, PlacedBox};
 
-/// What drawing the last frame's 3D took, over all its cameras.
+/// What drawing the last frame's 3D took, over all its cameras. A part is a shape, a billboard, a cloud of particles, or
+/// one part of a model or of a ground.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ViewStats3d {
+    pub parts: u32,
+    /// How many of the parts were outside the view of the camera they were looked at for.
+    pub hidden: u32,
     /// Draws of solid and see-through surfaces into the picture, without splats, lines and the search for near light.
     pub draws: u32,
     pub triangles: u64,
@@ -19,6 +26,20 @@ pub struct ViewStats3d {
 #[derive(Default)]
 pub(super) struct Views {
     pub stats: ViewStats3d,
+    unseen_too: bool,
+}
+
+/// Whether a part goes into the picture and into the shadow map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Shown {
+    pub seen: bool,
+    pub casts: bool,
+}
+
+impl Shown {
+    pub fn nowhere(self) -> bool {
+        !self.seen && !self.casts
+    }
 }
 
 /// The draws of one kind of surface.
@@ -35,10 +56,42 @@ impl<T: Copy> Jobs<T> {
         }
     }
 
-    pub fn add(&mut self, job: T, casts: bool) {
-        self.seen.push(job);
-        self.shadow.extend(casts.then_some(job));
+    pub fn add(&mut self, job: T, shown: Shown) {
+        self.seen.extend(shown.seen.then_some(job));
+        self.shadow.extend(shown.casts.then_some(job));
     }
+}
+
+/// The view of one camera while its draws are listed.
+pub(super) struct Sight {
+    view: ClipView,
+    unseen_too: bool,
+    /// Whether any light casts shadows here.
+    shadows: bool,
+    /// The depths of see-through things that were left out. Clouds of splats are cut at them as if they were there, so that
+    /// the splats keep their order.
+    pub hidden: Vec<f32>,
+    pub stats: ViewStats3d,
+}
+
+impl Sight {
+    /// Whether to draw a part in this place.
+    pub fn shows(&mut self, place: &PlacedBox, casts: bool) -> Shown {
+        let seen = self.unseen_too || self.view.sees(place);
+        self.stats.parts += 1;
+        self.stats.hidden += u32::from(!seen);
+        Shown {
+            seen,
+            casts: casts && self.shadows,
+        }
+    }
+}
+
+/// The box around vertices of `stride` bytes that start with their place.
+pub(super) fn vertex_box(bytes: &[u8], stride: usize) -> Box3 {
+    let float = |v: &[u8], at: usize| f32::from_le_bytes([v[at], v[at + 1], v[at + 2], v[at + 3]]);
+    let places = bytes.chunks_exact(stride.max(12));
+    Box3::around(places.map(|v| [0, 4, 8].map(|at| float(v, at)))).unwrap_or(Box3::EVERYWHERE)
 }
 
 impl Renderer3d {
@@ -47,15 +100,41 @@ impl Renderer3d {
         self.views.stats
     }
 
+    /// Draws what is outside the view too, which changes no pixel. For tests and measurements.
+    pub fn draw_unseen(&mut self, on: bool) {
+        self.views.unseen_too = on;
+    }
+
+    /// The view of one camera. `list` tells whether anything casts a shadow in it, if shadows are drawn at all.
+    pub(super) fn sight(&self, f3d: &Frame3d, list: Option<&DrawList3d>) -> Sight {
+        let sun = list.and_then(|list| {
+            list.items().iter().find_map(|(_, _, item)| match item {
+                DrawItem3d::Light {
+                    kind: Light3dKind::Directional { .. },
+                    shadows,
+                    ..
+                } => Some(*shadows),
+                _ => None,
+            })
+        });
+        Sight {
+            shadows: sun.unwrap_or(false),
+            view: ClipView::new(&f3d.camera_view_proj),
+            unseen_too: self.views.unseen_too,
+            hidden: Vec::new(),
+            stats: self.views.stats,
+        }
+    }
+
     /// Adds up what one camera's picture and its shadow map draw.
     pub(super) fn tally(
         &mut self,
+        mut stats: ViewStats3d,
         solids: &Solids<'_>,
         blended: &[(f32, BlendDraw)],
         billboards: usize,
         shadows: Option<(&Solids<'_>, usize)>,
     ) {
-        let mut stats = self.views.stats;
         let mesh = |job: &MeshJob| {
             let part = &self.uploaded(job.mesh)?.submeshes[job.submesh];
             Some(lod_draw_range(part, job.lod_idx)?.len() / 3)

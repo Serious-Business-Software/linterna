@@ -6,6 +6,7 @@ use game::d3::{Primitive3d, Tonemap3d};
 use game::render::Detail;
 use render_core::frame3d::Frame3d;
 use render_core::mesh3d_gen::{GeneratedMesh3d, Vertex3d, generate_primitive_mesh};
+use render_core::view3d::Box3;
 use std::collections::{BTreeSet, HashMap};
 use std::mem::size_of;
 use std::num::NonZeroU64;
@@ -70,6 +71,7 @@ pub struct GpuMesh3d {
     pub index_count: u32,
     pub edge_buffer: Buffer,
     pub edge_count: u32,
+    pub around: Box3,
 }
 /// What `tonemap.wgsl` reads for one camera: the first and last pixel of its view, then the tone map and
 /// 1 for no glow.
@@ -148,6 +150,7 @@ pub fn upload_mesh(dev: &wgpu::Device, label: &str, mesh: &GeneratedMesh3d) -> G
         index_count: mesh.indices.len() as u32,
         edge_buffer: mk(bytemuck::cast_slice(&edge_idx), Usages::INDEX),
         edge_count: edge_idx.len() as u32,
+        around: Box3::around(mesh.vertices.iter().map(|v| v.pos)).unwrap_or(Box3::EVERYWHERE),
     }
 }
 /// For how many draws of one camera to make room, when `needed` are asked for and a buffer has at most `max_buffer` bytes.

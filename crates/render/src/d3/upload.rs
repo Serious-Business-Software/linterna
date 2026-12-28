@@ -4,6 +4,7 @@ use super::models::{
     CachedMaterial3d, CachedModel3d, CachedSubmesh3d, ModelPipelines, MorphBaseVertices, gpu_buf,
     half_size, make_mat_group,
 };
+use super::sight::vertex_box;
 use super::tex_decode::{compressed_info, decode_block_mip};
 use crate::gpu::Gpu;
 use assets3d::l3d2::L3dView;
@@ -340,6 +341,7 @@ pub fn upload_l3d2_model(
             index_count,
             lods: sm.lods.clone(),
             center: vertex_center(v_slice, sm.vertex_format.byte_stride()),
+            around: vertex_box(v_slice, sm.vertex_format.byte_stride()),
             edge_count: 0,
             vertex_format: sm.vertex_format,
             material: sm.material,
