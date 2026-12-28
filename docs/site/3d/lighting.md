@@ -49,7 +49,8 @@ Set `reach` to about the size of the things that should ground each other: 1 for
 | The same, see-through | Yes | No | No |
 | Billboards and lit particles | Yes | No | No |
 | Unlit materials | No | No | Yes, with the colour they show |
-| Splats, debug lines, sky | No | No | No |
+| Splats of a `LiveSplatCloud` with `light` | Yes | No | No |
+| Other splats, debug lines, sky | No | No | No |
 
 Everything is still drawn, in the same order of depth. Fog, tone mapping, shadows and the depth, normal, id and wireframe captures do not change.
 

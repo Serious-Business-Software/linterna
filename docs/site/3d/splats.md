@@ -1,13 +1,13 @@
 ---
 title: "Gaussian splats"
 weight: 27
-description: "Bring a real place or thing into a 3D game from photographs: pack a .ply file of Gaussian splats, draw it among everything else, and what it costs."
+description: "Bring a real place or thing into a 3D game from photographs: pack a .ply file of Gaussian splats, draw it among everything else, light it, bend it with a skeleton, and what it costs."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
 A cloud of Gaussian splats is a real place or thing made from photographs. It is hundreds of thousands of soft, coloured, see-through ellipses, and shows leaves, hair, dust and reflections that are hard to model. Many tools and phone apps make one from a video, and save it as a `.ply` file.
 
-It is good for scenery you look at: a garden, a statue, a room, a view through a window. It is not good for things that change, since its light is part of the picture: a lamp in your game does not light it, and nothing casts a shadow on it. Nothing in it is solid either, so add [colliders](physics.md) for what a player can touch.
+It is good for scenery you look at: a garden, a statue, a room, a view through a window. By itself it keeps the light of its photographs: a lamp in your game does not light it, and nothing casts a shadow on it. You can ask for both, see [Light on a cloud](#light-on-a-cloud), and a scan of a person or an animal can [follow a skeleton](#a-cloud-that-follows-a-skeleton). Nothing in it is solid, so add [colliders](physics.md) for what a player can touch.
 
 ## Pack a file
 
@@ -33,6 +33,10 @@ This writes `packed/splats/*.l3d` and `src/splats.rs`, which has a constant for 
 | `max_splats` | The most splats to keep, up to 1,000,000. Those that cover the most stay | 200,000 |
 | `scale` | How many units of your game one unit of the file is | 1.0 |
 | `up` | The axis of the file that points up: `"-y"`, `"y"` or `"z"` | `"-y"`, which most training tools write |
+| `turn` | Degrees to turn it by about the axis that points up, after `up` and `scale` | 0 |
+| `move` | Units to move it by, as `[x, y, z]`, after `turn` | `[0, 0, 0]` |
+| `lit` | Works out which way each splat faces, for a cloud that takes the light of the game | `false` |
+| `skin` | The name of an entry of `models`, whose skeleton moves the cloud | None |
 
 The step prints a warning when it leaves splats out: over `max_splats`, too faint to see, or with numbers that make no sense.
 
@@ -79,6 +83,79 @@ out.set_environment(Environment3d { tonemap: Tonemap3d::None, ..Environment3d::d
 
 **Checking it.** `inspect_3d`, the framing and visibility checks and the depth, normal, id and wireframe [captures](checking.md) include clouds. Splats that hide less than three tenths of what is behind them are not in those captures.
 
+## Light on a cloud
+
+Set `"lit": true` for it in `assets.json`, pack again, and draw it with `DrawItem3d::LiveSplatCloud`:
+
+```rust
+use linterna::prelude::*;
+
+fn statue(id: u32, cloud: SplatCloud3dId, pos: WorldPos3, out: &mut DrawList3d) {
+    out.push(
+        id,
+        DrawItem3d::LiveSplatCloud {
+            pose: Pose3d { pos, rot: QuatFx::IDENTITY },
+            scale: Vec3Fx::ONE,
+            cloud,
+            tint: Color::White,
+            light: Some(SplatLight3d::default()),
+            skin_pose: Default::default(),
+            cast_shadows: true,
+        },
+    );
+}
+```
+
+The sun and its shadows, the sky, and the first 8 point and spot lights fall on it, or up to 128 in each view with [`Lighting3d`](lighting.md). It is as bright as a rough mesh of the same colour beside it.
+
+**The light of the photographs stays.** A scan has the light and the shadows of its photographs in its colours. Nothing can take them out again, and the light of the game multiplies them: a side that was dark in the photographs stays dark under your lamp. A scan made under flat, even light, such as an overcast sky, works best. `SplatLight3d` has two numbers to balance the two. `baked` is how much of the photographs shows by itself, 0 unless you set it, and more than 1 glows. `strength` is how strong the light of the scene is, 1 unless you set it.
+
+**Which way a splat faces.** A splat is a flat ellipse, and faces along its thinnest side. With `lit` the packer smooths this over the splats near it. Without `lit` a cloud still takes light, but looks speckled. Round splats face no way, so they take the mean of the light from all sides: hair, leaves and smoke look soft. A splat is lit on the side that you see, so a thin sheet seen from behind is lit from behind.
+
+A cloud is matt: no roughness, metal or shine. Only the sun has shadows, as everywhere in Linterna, and the light between near surfaces of `Lighting3d` leaves clouds out.
+
+## A cloud that follows a skeleton
+
+A scan of a character can move with the skeleton of a model of it. You need that model, a `.glb` with a skin, of the same shape and in the same pose as the scan. It can be rough, since the game does not have to draw it.
+
+```json
+{
+  "models": { "hero": "models/hero.glb" },
+  "splats": {
+    "hero_scan": { "path": "scans/hero.ply", "scale": 1.5, "turn": 90, "move": [0, 0.1, 0], "lit": true, "skin": "hero" }
+  }
+}
+```
+
+Lay the scan over the model with `scale`, `turn` and `move`. The packer then gives each splat the bones of the nearest point of the model, up to four. When more than one splat in ten lies away from the model, it prints a warning with the box of each, which shows how far off they are. Draw both once, side by side and then in one place, to check.
+
+Animate a `Skeleton3d` with the model's rig as in [Animate a character](models-and-animation.md#animate-a-character), and hand its pose to the cloud in place of the mesh:
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{Skeleton3d, SkeletonData3d};
+
+fn hero(hero: &Skeleton3d, rig: &SkeletonData3d, cloud: SplatCloud3dId, pose: Pose3d, out: &mut DrawList3d) {
+    let skin_pose = hero.skin_pose(rig, out);
+    out.push(
+        20,
+        DrawItem3d::LiveSplatCloud {
+            pose,
+            scale: Vec3Fx::ONE,
+            cloud,
+            tint: Color::White,
+            light: Some(SplatLight3d::default()),
+            skin_pose,
+            cast_shadows: true,
+        },
+    );
+}
+```
+
+Its order, its shadow, its light and the captures all follow the pose, and it is smoothed between ticks. Light and skeleton do not need each other: `light: None` keeps the light of the photographs, and an empty `skin_pose` shows the cloud as it was scanned. Several characters can share one cloud, each with its own pose.
+
+The boxes that `inspect_3d` and the framing and visibility checks use are those of the cloud as it was scanned, whatever its pose.
+
 ## What it costs
 
 How large splats are on the screen matters most: each pixel is painted once for every splat over it. A cloud that fills the screen from close by costs far more than the same cloud across a room.
@@ -103,16 +180,31 @@ A cloud is sorted again only when the camera or the cloud turns, or other parts 
 
 The files in that table hold a very even cloud made by code, and a real scan packs less well: count on up to 16 bytes a splat.
 
+Light and bones cost more, and only for the clouds that use them. The time for a whole frame of 640 by 360 with 200,000 splats, a sun, a lamp and a still camera, on the same server. It has no graphics card, so its processor also paints the pixels, and only the differences say something:
+
+| Cloud | A frame |
+|---|---|
+| `SplatCloud` | 102 to 114 ms |
+| `LiveSplatCloud`, lit | 141 to 159 ms |
+| `LiveSplatCloud`, posed | 129 to 138 ms |
+| `LiveSplatCloud`, lit and posed | 164 to 173 ms |
+
+A posed cloud is posed and sorted again in each frame in which its pose changes. Posing took 2.4 ms of that for 200,000 splats, so give a character 50,000 or fewer. `cargo run --release -p render --features d3 --example splats_lit_posed` measures this on your machine.
+
 **No phone, browser or graphics card has been measured yet.** Start with the 200,000 splats you get when you set nothing, or 100,000 for a phone, and measure your own game with [`Play::speed_test`](drawing.md#detail-and-frame-rate-on-a-phone).
 
-A cloud takes 16 bytes a splat in graphics memory and about as much again in the game's memory for sorting.
+A cloud takes 16 bytes a splat in graphics memory and about as much again in the game's memory for sorting. One that is drawn lit or posed takes 16 more in graphics memory, and each pose as much as sorting does. In the packed file, before compression, `lit` adds 3 bytes a splat and `skin` 8.
 
 ## Limits
 
 - The importer has been tried only with files made by code, not with a real scan.
-- No light, shadow or reflection in the game falls on a cloud.
+- A `SplatCloud` takes no light or shadow of the game, only a `LiveSplatCloud` does. Reflections and the light between near surfaces leave both out.
+- The light of the photographs cannot be taken out of the colours.
+- A lit cloud is matt, and has no settings for roughness, metal or glow of a part.
 - Colour that changes with the direction you look from is left out.
-- A cloud is one solid thing: it cannot bend, and no bones move it.
+- A cloud bends only with the skeleton of a packed model of the same thing, of up to 64 bones. Morph targets do not move it.
+- Where a scan bends far, its splats spread, and gaps can show at the outside of a joint.
+- 0.18.0 cannot load clouds. An engine that loads clouds but does not know `lit` and `skin` passes over them, and shows the cloud as it was scanned.
 - Splats are sorted by their middles, so large ones that cross each other can swap places as the camera turns.
 - A cloud is cut at 32 places at most for the see-through things inside it. With more, some show in front of splats they are behind.
 - The `.ply` can be up to 1 GB, and its splats up to 16,384 units from the origin after `scale`.

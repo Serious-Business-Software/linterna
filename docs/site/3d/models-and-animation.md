@@ -115,6 +115,7 @@ The packed bytes are `models::MODELS.blobs[usize::from(models::HERO.index)]`. De
 - **Layers.** Each track is a layer. Play an upper-body clip on track 1 and give it a bone mask with `anim.set_track_mask`. `anim.set_layer_blend(track, LayerBlend3d::Additive, weight)` adds a clip on top, for breathing or recoil.
 - **Morphs.** `hero.set_morph(index, weight)` holds a morph target, such as a smile, over what the clip does.
 - **Equipment.** Parts that a model's extras group as `renderEquipment` can be shown or hidden with `set_equipment_group` and `set_equipment_sets`.
+- **A scan on the same bones.** `hero.skin_pose(rig, out)` hands the pose to a [cloud of Gaussian splats](splats.md#a-cloud-that-follows-a-skeleton) that was packed with the model.
 - **Sockets.** `hero.socket_world_pose(rig, root, "hand_r")` gives the place of a socket in the world this tick, for a sword or a muzzle flash.
 
 ## Feet on the ground, eyes on a target

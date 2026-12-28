@@ -18126,3 +18126,16 @@ First failing test: none; it is an example.
 Results: on an Intel i5-13500 server without a graphics card, where the processor also paints the pixels, 200,000 splats took 102 to 114 ms a frame as an ordinary cloud with a still camera, 141 to 159 lit, 129 to 138 posed, and 164 to 173 with both. Posing alone took 2.4 ms, and directions in the packer 0.11 s.
 
 Gate flags: `--no-test-reason 'an example that measures'`.
+
+### [SL-18] The docs of splats that take light and follow a skeleton
+Plan: the page about splats gets the four new settings, a part about light, a part about skeletons, what both cost and their limits. The pages about light, drawing and animation, the guide and the changelog point to it.
+
+Hypothesis: a game maker can go from a scan and a model to a lit character with the page alone, and learns there that the light of the photographs stays in the colours.
+
+First failing test: none; documentation.
+
+Results: `cargo xtask docs check` is clean, and it compiles the new examples.
+
+Gate flags: `--no-test-reason 'documentation'`.
+
+Correction: the entries of SL-5 and SL-7 name `--refactor`, which the gate refuses for a step without a changed test file. Both steps only move code, change no test, and are gated with `--no-test-reason` and the same reasons.

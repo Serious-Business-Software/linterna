@@ -178,7 +178,7 @@ The mesh is kept between frames by the item's id and `revision`. Raise `revision
 
 ## Gaussian splats
 
-`DrawItem3d::SplatCloud` draws a real place or thing made from photographs, which `cargo xtask assets` packs from a `.ply` file. See [Gaussian splats](splats.md).
+`DrawItem3d::SplatCloud` draws a real place or thing made from photographs, which `cargo xtask assets` packs from a `.ply` file. `DrawItem3d::LiveSplatCloud` draws one that the lights of the scene fall on, or that a skeleton moves. See [Gaussian splats](splats.md).
 
 ## Shapes made in code
 
