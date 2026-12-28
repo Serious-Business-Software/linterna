@@ -16,19 +16,20 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-struct Block {
-    middle: [f32; 3],
-    half: [f32; 3],
+pub(super) struct Block {
+    pub(super) middle: [f32; 3],
+    pub(super) half: [f32; 3],
     /// How far its splats reach past their middles.
-    reach: f32,
+    pub(super) reach: f32,
 }
 
 /// What sorting and culling need to know of a cloud, in its own space.
+#[derive(Default)]
 pub struct SplatPlaces {
-    places: Vec<[f32; 3]>,
-    blocks: Vec<Block>,
+    pub(super) places: Vec<[f32; 3]>,
+    pub(super) blocks: Vec<Block>,
     /// How much the first splats of all the blocks cover, by how many of them.
-    cover: Vec<f64>,
+    pub(super) cover: Vec<f64>,
 }
 
 /// How one camera sees one cloud.
@@ -200,7 +201,7 @@ impl SplatPlaces {
 #[derive(Default)]
 pub struct SplatOrder {
     nearer: [f32; 3],
-    keep: usize,
+    pub(super) keep: usize,
     seen: Vec<u32>,
     /// Places in the texture.
     pub ids: Vec<u32>,

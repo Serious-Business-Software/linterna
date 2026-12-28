@@ -182,6 +182,8 @@ mod d3_sky_fog_tonemap;
 mod d3_sky_reflections;
 #[path = "../d3_splat_order.rs"]
 mod d3_splat_order;
+#[path = "../d3_splat_pose.rs"]
+mod d3_splat_pose;
 #[path = "../d3_splats.rs"]
 mod d3_splats;
 #[path = "../d3_splats_between.rs"]

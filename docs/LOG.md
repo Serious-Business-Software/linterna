@@ -17972,3 +17972,14 @@ First failing test: `crates/skel3d/tests/skin_pose.rs`; failed with E0599 (no `s
 Results: the 2 new tests and all others of `skel3d` pass.
 
 Gate flags: none.
+
+### [SL-4] Clouds that bones moved are sorted and left out by where they are now
+Plan: `splat_pose.rs` moves the places of a cloud's splats by the bones of a pose, on the processor, into the same `SplatPlaces` that sorting and culling already read, so that those need no change. A block's reach grows by a bound on how much its bones stretch: the root of the largest sum of absolute values in a row of the matrix times itself turned over. Only the splats that this level of detail draws are moved. The box for the shadow map leaves out blocks that were strays in the pack. Nothing uses it yet.
+
+Hypothesis: a posed cloud needs no second way to sort or cull.
+
+First failing test: `crates/render/tests/d3_splat_pose.rs`; failed with E0432 (no `splat_pose`) before implementation.
+
+Results: the 8 new tests and the 33 others of splats pass.
+
+Gate flags: none.

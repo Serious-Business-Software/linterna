@@ -17,6 +17,7 @@ mod sight;
 pub mod skin;
 pub mod splat_gpu;
 pub mod splat_order;
+pub mod splat_pose;
 pub mod splats;
 pub mod terrain;
 pub mod tex_decode;
