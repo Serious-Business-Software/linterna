@@ -63,7 +63,7 @@ struct Placed {
 }
 
 /// `e` to the power of `x`, the same on every machine, which the standard library does not promise.
-fn exp(x: f64) -> f64 {
+pub(crate) fn exp(x: f64) -> f64 {
     let x = x.clamp(-700.0, 700.0);
     let halvings = (x / std::f64::consts::LN_2).round();
     let rest = x - halvings * std::f64::consts::LN_2;

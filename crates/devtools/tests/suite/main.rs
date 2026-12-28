@@ -112,6 +112,8 @@ mod spine_import_skins;
 mod splat_assets;
 #[path = "../splat_convert.rs"]
 mod splat_convert;
+#[path = "../splat_facings.rs"]
+mod splat_facings;
 #[path = "../splat_ply.rs"]
 mod splat_ply;
 #[path = "../storekit_file.rs"]

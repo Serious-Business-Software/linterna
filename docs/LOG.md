@@ -18060,3 +18060,14 @@ First failing test: `crates/render/tests/d3_many_lights_splats.rs`; failed with 
 Results: the 4 new tests and the 69 others of splats pass. Of 25 lights, 8 fall on a cloud without the setting and all 25 with it.
 
 Gate flags: none.
+
+### [SL-12] The packer can work out which way splats face
+Plan: `splat_facings.rs` gives every splat of a cloud a direction: the strongest one among the thin axes of its 16 nearest, weighed by how solid, how flat and how near they are. `splat_near.rs` finds the nearest things among many through boxes in boxes, which the bones will need too. Both use only sums, products, quotients and square roots, so every machine writes the same bytes.
+
+Hypothesis: a scan's splats lean every way, and evened out with their neighbours they shade like the surface that they show.
+
+First failing test: `crates/devtools/tests/splat_facings.rs`; failed with E0432 (no module `splat_facings`) before implementation.
+
+Results: the 7 new tests pass. On a ball whose discs lean at random, the error left is less than 0.4 of what it is without neighbours.
+
+Gate flags: none.
