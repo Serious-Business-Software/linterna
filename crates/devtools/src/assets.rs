@@ -563,6 +563,7 @@ pub fn pack_game_with_profile(dir: &Path, profile: ModelProfile) -> Result<Packe
             clip.image
         );
     }
+    let models = pack_models_with_profile(dir, &manifest.models, profile.to_l3d2_profile())?;
     let sizes: Vec<[u32; 2]> = frames.iter().map(|f| [f.w, f.h]).collect();
     let at = shelf_pack(&sizes)?;
     let count = at.iter().map(|a| a[0] + 1).max().unwrap_or(0);
@@ -592,8 +593,8 @@ pub fn pack_game_with_profile(dir: &Path, profile: ModelProfile) -> Result<Packe
         file_clips,
         skeletons,
         videos: probe_videos(dir, &manifest.videos)?,
-        models: pack_models_with_profile(dir, &manifest.models, profile.to_l3d2_profile())?,
-        splats: pack_splats(dir, &manifest.splats)?,
+        splats: pack_splats(dir, &manifest.splats, &models)?,
+        models,
         // A game for a handheld may have the facade too, for its window, but builds without it.
         engine: if depends_on(dir, "handheld") {
             "handheld::game"

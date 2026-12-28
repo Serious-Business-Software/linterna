@@ -18093,3 +18093,14 @@ First failing test: `crates/devtools/tests/splat_skin.rs`; failed with E0432 (no
 Results: the 4 new tests and the 27 others of splats pass, with a file that lists a bone before its parent and has a node over both. Models without a skin, with a bone squashed flat, or with more than 64 bones are refused by name.
 
 Gate flags: none.
+
+### [SL-15] assets.json can light a cloud of splats and hang it on a model
+Plan: an entry of `splats` gets `turn`, `move`, `lit` and `skin`, the name of an entry of `models`. The models are packed first and handed over, so that the check for stale files notices when a cloud's model changes.
+
+Hypothesis: with this the way from a scan and a `.glb` to a cloud that bends in the light of a scene is whole, and an entry without the settings keeps its bytes.
+
+First failing test: `crates/devtools/tests/splat_manifest.rs`; its first two tests failed on the unknown field `turn` before implementation, and so did `crates/render/tests/d3_splats_from_files.rs` on `lit`.
+
+Results: the 3 new tests in `devtools` and the 2 in `render` pass. The latter go from files on disk through the packer to pictures, where the bent scan covers the bent mesh of the same skeleton. `render` tests with `skel3d`, which is one more line of `Cargo.lock`.
+
+Gate flags: none.

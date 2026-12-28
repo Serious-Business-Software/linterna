@@ -3378,6 +3378,7 @@ dependencies = [
  "render_core",
  "serde_json",
  "sim",
+ "skel3d",
  "wgpu",
  "world",
 ]

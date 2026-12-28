@@ -200,6 +200,8 @@ mod d3_splats;
 mod d3_splats_between;
 #[path = "../d3_splats_diagnostic.rs"]
 mod d3_splats_diagnostic;
+#[path = "../d3_splats_from_files.rs"]
+mod d3_splats_from_files;
 #[path = "../d3_splats_shader.rs"]
 mod d3_splats_shader;
 #[path = "../d3_splats_shadow.rs"]

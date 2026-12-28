@@ -40,6 +40,7 @@ port = { path = "../port" }
 pong = { path = "../pong", default-features = false }
 lantern = { path = "../lantern" }
 devtools = { path = "../devtools" }
+skel3d = { path = "../skel3d" }
 serde_json = "1"
 
 [[test]]

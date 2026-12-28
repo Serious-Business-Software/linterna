@@ -1,9 +1,15 @@
 //! The `splats` of `assets.json`: scanned `.ply` files packed into `packed/splats/` and listed in `src/splats.rs`.
 
 use crate::assets::{is_generated, valid_name};
-use crate::splat_convert::{DEFAULT_SPLATS, MOST_SPLATS, SplatSettings, SplatUp, convert};
+use crate::models3d_pack::PackedModel;
+use crate::splat_convert::{
+    DEFAULT_SPLATS, MOST_SPLATS, SplatPlacing, SplatSettings, SplatUp, convert_placed,
+};
+use crate::splat_facings::facings;
 use crate::splat_ply::read_ply;
+use crate::splat_skin::hang;
 use anyhow::{Context, Result, ensure};
+use assets3d::SplatExtras3d;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -32,6 +38,17 @@ pub struct DetailedSplatSpec {
     /// The axis of the file that points up.
     #[serde(default)]
     pub up: SplatUp,
+    /// Degrees to turn it by about the axis that points up, after `up` and `scale`.
+    #[serde(default)]
+    pub turn: f64,
+    /// Units to move it by, after `turn`.
+    #[serde(default, rename = "move")]
+    pub shift: [f64; 3],
+    /// Work out which way its splats face, for a cloud that the lights of a game fall on.
+    #[serde(default)]
+    pub lit: bool,
+    /// The entry of `models` whose bones move it.
+    pub skin: Option<String>,
 }
 
 fn default_splats() -> usize {
@@ -43,6 +60,24 @@ fn default_scale() -> f64 {
 }
 
 impl SplatSpec {
+    fn detailed(&self) -> Option<&DetailedSplatSpec> {
+        match self {
+            Self::Path(_) => None,
+            Self::Detailed(d) => Some(d),
+        }
+    }
+
+    fn placing(&self) -> SplatPlacing {
+        let placing = |d: &DetailedSplatSpec| SplatPlacing {
+            turn: d.turn,
+            shift: d.shift,
+        };
+        self.detailed().map_or_else(SplatPlacing::default, placing)
+    }
+
+    fn skin(&self) -> Option<&str> {
+        self.detailed()?.skin.as_deref()
+    }
     fn path(&self) -> &str {
         match self {
             Self::Path(path) => path,
@@ -97,16 +132,33 @@ pub fn check_splats(splats: &BTreeMap<String, SplatSpec>) -> Result<()> {
     Ok(())
 }
 
-pub fn pack_splats(dir: &Path, splats: &BTreeMap<String, SplatSpec>) -> Result<Vec<PackedSplats>> {
+/// Packs the clouds. `models` are the packed models of the same game, whose bones can move them.
+pub fn pack_splats(
+    dir: &Path,
+    splats: &BTreeMap<String, SplatSpec>,
+    models: &[PackedModel],
+) -> Result<Vec<PackedSplats>> {
     let pack = |(name, spec): (&String, &SplatSpec)| {
         let source = dir.join(spec.path());
         let size = std::fs::metadata(&source)?.len();
         ensure!(size <= MAX_SOURCE, "larger than {MAX_SOURCE} bytes");
-        let made = convert(&read_ply(&std::fs::read(&source)?)?, &spec.settings())?;
+        let file = read_ply(&std::fs::read(&source)?)?;
+        let mut made = convert_placed(&file, &spec.settings(), &spec.placing())?;
+        let mut extras = SplatExtras3d::default();
+        if spec.detailed().is_some_and(|d| d.lit) {
+            extras.facings = facings(&made.cloud);
+        }
+        if let Some(skin) = spec.skin() {
+            let model = models.iter().find(|m| m.name == skin);
+            let model = model.with_context(|| format!("skin {skin:?} is not one of the models"))?;
+            let hung = hang(&made.cloud, &model.l3d).with_context(|| format!("skin {skin:?}"))?;
+            extras.skin = Some(hung.0);
+            made.warnings.extend(hung.1);
+        }
         let warnings = made.warnings.iter().map(|w| format!("splats {name}: {w}"));
         Ok(PackedSplats {
             name: name.clone(),
-            l3d: made.cloud.encode()?,
+            l3d: made.cloud.encode_with(&extras)?,
             bounds: made.bounds,
             warnings: warnings.collect(),
         })
