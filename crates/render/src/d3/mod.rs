@@ -503,7 +503,7 @@ impl Renderer3d {
             meshes: &mesh_jobs,
             skins: &skin_jobs,
         };
-        self.draw_survey(&mut enc, f3d, &solids, shadow_group);
+        self.draw_near_light(&mut enc, f3d, &solids, shadow_group);
         {
             let ca = RenderPassColorAttachment {
                 view: hdr_view,

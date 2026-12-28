@@ -39,6 +39,7 @@ fn near_at(at: vec3<f32>, world_n: vec3<f32>) -> vec4<f32> {
         let corner = vec2<f32>(f32(i & 1u), f32(i >> 1u));
         let q = clamp(first + corner, vec2<f32>(0.0), setting.xy - 1.0);
         let there = load_near(q, setting.xy);
+        if (there.depth == 0.0) { continue; }
         let value = vec4<f32>(there.light, there.open);
         let off = abs(there.depth + place.z);
         if (off < least) {

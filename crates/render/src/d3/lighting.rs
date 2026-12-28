@@ -6,7 +6,7 @@ use super::models::{
     ALL_VERTEX_FORMATS, MeshJob, compact_model_vertex_layout, compact_skin_vertex_layout,
     draw_mesh_pass,
 };
-use super::near::{self, Near};
+use super::near::{self, Near, NearPipes};
 use super::particles::lit_pipeline;
 use super::pipelines::make_bb_pipe;
 use super::skin::{SKIN_VERTEX_FORMATS, SkinnedJob, draw_skinned_pass};
@@ -70,6 +70,12 @@ pub(super) struct Active {
     pub near: Option<Near>,
 }
 
+impl Active {
+    fn picture_group(&self) -> &wgpu::BindGroup {
+        self.near.as_ref().map_or(&self.group, |n| &n.groups[2])
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Lighting {
     pub active: Option<Active>,
@@ -80,6 +86,7 @@ pub(super) struct Lighting {
     /// Cut out, then blended.
     billboards: Option<[RenderPipeline; 2]>,
     particles: Option<RenderPipeline>,
+    pub near: Option<NearPipes>,
     messages: Vec<String>,
     /// Whether it has said that there are too many lights.
     told: bool,
@@ -218,6 +225,7 @@ impl Renderer3d {
             pipelines: l.shapes.as_ref().map_or(0, LitPipes::count)
                 + l.models.as_ref().map_or(0, LitPipes::count)
                 + l.skins.as_ref().map_or(0, LitPipes::count)
+                + 2 * usize::from(l.near.is_some())
                 + l.billboards.as_ref().map_or(0, |b| b.len())
                 + usize::from(l.particles.is_some()),
             texture_bytes: l.active.as_ref().map_or(0, |a| {
@@ -347,14 +355,16 @@ impl Renderer3d {
         });
         let particles = self.particle_pipes.is_some() && l.particles.is_none();
         let particles = particles.then(|| lit_pipeline(self, gpu, layout));
-        let surveyed = l.active.as_ref().is_some_and(|a| a.near.is_some());
+        let searches = l.active.as_ref().is_some_and(|a| a.near.is_some());
+        let near = (searches && l.near.is_none()).then(|| NearPipes::new(gpu, layout));
         let l = &mut self.lighting;
+        l.near = l.near.take().or(near);
         l.shapes = l.shapes.take().or(shapes);
         l.models = l.models.take().or(models);
         l.skins = l.skins.take().or(skins);
         l.billboards = l.billboards.take().or(flat);
         l.particles = l.particles.take().or(particles);
-        if surveyed {
+        if searches {
             l.shapes.iter_mut().for_each(|p| p.add_survey(gpu));
             l.models.iter_mut().for_each(|p| p.add_survey(gpu));
             l.skins.iter_mut().for_each(|p| p.add_survey(gpu));
@@ -376,7 +386,7 @@ impl Renderer3d {
     pub(super) fn group_for(&self, draw: &BlendDraw) -> &wgpu::BindGroup {
         match (draw, &self.lighting.active) {
             (BlendDraw::Splats(_), _) | (_, None) => &self.frame_group,
-            (_, Some(active)) => &active.group,
+            (_, Some(active)) => active.picture_group(),
         }
     }
 
@@ -411,8 +421,11 @@ impl Renderer3d {
         look: Look,
     ) {
         let pipes = self.surface_pipes(look);
-        let active = self.lighting.active.as_ref();
-        let group = active.map_or(&self.frame_group, |a| &a.group);
+        let group = match (&self.lighting.active, look) {
+            (None, _) => &self.frame_group,
+            (Some(active), Look::Survey) => &active.group,
+            (Some(active), _) => active.picture_group(),
+        };
         pass.set_bind_group(0, group, &[]);
         for &(i, shape, dbl, _) in solids.shapes {
             let mesh = &self.primitives[&shape];

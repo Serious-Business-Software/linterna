@@ -1,7 +1,8 @@
-//! The light between near surfaces: a survey of a camera's view at half its size. Nothing is kept for the next
-//! picture.
+//! The light between near surfaces: a survey of a camera's view at half its size, then two passes that search it. Nothing
+//! is kept for the next picture.
 
 use super::lighting::{Active, Look, Solids, texture};
+use super::lit::near_light_wgsl;
 use super::{Renderer3d, ops, set_vp};
 use crate::gpu::Gpu;
 use game::d3::Lighting3d;
@@ -10,17 +11,69 @@ use wgpu::{LoadOp, TextureFormat, TextureUsages, TextureView};
 
 /// How many times smaller than the picture the survey is along a side.
 const DIVISOR: u32 = 2;
-/// The textures for a picture of one size: the survey and its depth.
+/// How many lines to look along from each pixel, and how many places on each side of them.
+const SEARCH: [f32; 2] = [3.0, 6.0];
+
+/// The textures for a picture of one size: the survey, what the search finds, and that smoothed.
 pub(super) struct Near {
     size: [u32; 2],
-    survey: TextureView,
+    views: [TextureView; 3],
     depth: TextureView,
+    /// The camera and lights with each of the three textures, in the order of `views`.
+    pub(super) groups: [wgpu::BindGroup; 3],
 }
 
 impl Near {
-    /// 4 whole numbers a pixel, and a depth of 4 bytes.
+    /// 4 whole numbers a pixel in each of three textures, and a depth of 4 bytes.
     pub(super) fn bytes(&self) -> u64 {
-        u64::from(self.size[0] * self.size[1]) * (16 + 4)
+        u64::from(self.size[0] * self.size[1]) * (3 * 16 + 4)
+    }
+}
+
+pub(super) struct NearPipes {
+    gather: wgpu::RenderPipeline,
+    smooth: wgpu::RenderPipeline,
+}
+
+impl NearPipes {
+    pub(super) fn new(gpu: &Gpu, frame: &wgpu::BindGroupLayout) -> NearPipes {
+        let device = &gpu.device;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("d3_near_light"),
+            source: wgpu::ShaderSource::Wgsl(near_light_wgsl().into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d3_near_light"),
+            bind_group_layouts: &[Some(frame)],
+            immediate_size: 0,
+        });
+        let make = |entry: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("d3_near_light"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_whole"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(TextureFormat::Rgba32Uint.into())],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        NearPipes {
+            gather: make("fs_gather"),
+            smooth: make("fs_smooth"),
+        }
     }
 }
 
@@ -44,8 +97,13 @@ pub(super) fn header(f3d: &Frame3d, setting: Lighting3d) -> [[f32; 4]; 3] {
     let half = [0, 1].map(|r| 1.0 / scale(r).max(1e-6));
     let perspective = f32::from(u8::from(vp[3][3] <= 0.5));
     [
-        [width, height, 0.0, float(setting.reach)],
-        [share(setting.contact), share(setting.bounce), 0.0, 0.0],
+        [width, height, 1.0, float(setting.reach)],
+        [
+            share(setting.contact),
+            share(setting.bounce),
+            SEARCH[0],
+            SEARCH[1],
+        ],
         [half[0], half[1], perspective, 0.0],
     ]
 }
@@ -57,10 +115,10 @@ impl Renderer3d {
         if active.near.as_ref().is_some_and(|n| n.size == size) {
             return;
         }
-        let survey = texture(gpu, size, TextureUsages::RENDER_ATTACHMENT);
+        let made = [0; 3].map(|_| texture(gpu, size, TextureUsages::RENDER_ATTACHMENT));
         let depth = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d3_near_light"),
-            size: survey.size(),
+            size: made[0].size(),
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -70,13 +128,16 @@ impl Renderer3d {
         });
         active.near = Some(Near {
             size,
-            survey: survey.create_view(&Default::default()),
+            groups: made
+                .each_ref()
+                .map(|t| self.lighting_group(gpu, [&active.cells, t])),
+            views: made.map(|t| t.create_view(&Default::default())),
             depth: depth.create_view(&Default::default()),
         });
     }
 
-    /// Surveys the solid surfaces of one camera's picture, when its scene asks for it.
-    pub(super) fn draw_survey(
+    /// Finds the light between the solid surfaces of one camera's picture, when its scene asks for it.
+    pub(super) fn draw_near_light(
         &self,
         enc: &mut wgpu::CommandEncoder,
         f3d: &Frame3d,
@@ -84,30 +145,44 @@ impl Renderer3d {
         shadow: &wgpu::BindGroup,
     ) {
         let near = self.lighting.active.as_ref().and_then(|a| a.near.as_ref());
-        let Some(near) = near else {
+        let (Some(near), Some(pipes)) = (near, &self.lighting.near) else {
             return;
         };
         let [width, height] = part(f3d.viewport_px);
-        let color = wgpu::RenderPassColorAttachment {
-            view: &near.survey,
-            depth_slice: None,
-            resolve_target: None,
-            ops: ops(LoadOp::Clear(wgpu::Color::TRANSPARENT)),
-        };
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("d3_near_light"),
-            color_attachments: &[Some(color)],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+        let mut begin = |to: usize, depth: bool| {
+            let depth = depth.then(|| wgpu::RenderPassDepthStencilAttachment {
                 view: &near.depth,
                 depth_ops: Some(ops(LoadOp::Clear(1.0))),
                 stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        set_vp(&mut pass, [0, 0, width, height]);
-        pass.set_bind_group(2, shadow, &[]);
-        self.draw_solids(&mut pass, solids, Look::Survey);
+            });
+            let color = wgpu::RenderPassColorAttachment {
+                view: &near.views[to],
+                depth_slice: None,
+                resolve_target: None,
+                ops: ops(LoadOp::Clear(wgpu::Color::TRANSPARENT)),
+            };
+            let mut pass = enc
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d3_near_light"),
+                    color_attachments: &[Some(color)],
+                    depth_stencil_attachment: depth,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                })
+                .forget_lifetime();
+            set_vp(&mut pass, [0, 0, width, height]);
+            pass
+        };
+        let mut survey = begin(0, true);
+        survey.set_bind_group(2, shadow, &[]);
+        self.draw_solids(&mut survey, solids, Look::Survey);
+        drop(survey);
+        for (to, pipe) in [(1, &pipes.gather), (2, &pipes.smooth)] {
+            let mut pass = begin(to, false);
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, &near.groups[to - 1], &[]);
+            pass.draw(0..3, 0..1);
+        }
     }
 }

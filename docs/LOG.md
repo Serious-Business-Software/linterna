@@ -17496,3 +17496,14 @@ First failing test: `crates/render/tests/d3_near_survey.rs`; failed by assertion
 Results: the 2 tests pass.
 
 Gate flags: none.
+
+### [LT-9] Near surfaces shade each other and pass light on
+Plan: two passes search the survey of LT-8 with the shader of LT-7, and the ordinary shaders of solid surfaces look the result up from the four nearest pixels, each as far as it shows the same surface. Contact takes from the light of the sky only. Bounced light is what leaves the near surfaces, in their own colour, and does not depend on the light of the sky. Each camera uses its own corner of the textures and clears them first, so no camera sees another's. See-through things, billboards, particles, splats, lines and the sky are drawn as before.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_near_light.rs`; failed by assertion (the foot of a wall was no darker) before implementation.
+
+Results: the 5 tests pass. A flat floor stays within 3 of 255, for a perspective and an orthographic camera. The foot of a white wall gets up to 17 darker, and a place one unit away stays within 1. A red wall adds 10 of red to the floor beside it and at most 1 of green and blue, and a white one adds the same to all three.
+
+Gate flags: none.
