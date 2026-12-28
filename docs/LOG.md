@@ -18038,3 +18038,14 @@ First failing test: `crates/render/tests/d3_posed_splats_everywhere.rs`; failed 
 Results: the 5 new tests and the 54 others of splats pass.
 
 Gate flags: none.
+
+### [SL-10] The lights of a scene fall on clouds of splats
+Plan: a cloud that asks for light is drawn with the live shader, whose uniform says how much of its own light it keeps and how strongly the scene's falls on it. A splat faces along its thinnest axis when its pack does not say otherwise, and is the surer of it the flatter it is; a ball is lit alike from everywhere. The point where the sun's shadow is looked up is lifted off the surface by the width of a typical splat, so that a cloud does not shade itself.
+
+Hypothesis: a matt board of splats is as bright as a matt box beside it under every kind of light, because both use the same sums.
+
+First failing test: `crates/render/tests/d3_lit_splats.rs`; its tests of light failed on what they assert before implementation, since a cloud with light was drawn plain.
+
+Results: the 10 new tests and the 59 others of splats pass. A board differs from a box of roughness 255 by at most 9 of 255, which is the faint shine that a box keeps.
+
+Gate flags: none.

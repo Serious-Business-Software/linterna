@@ -30,6 +30,8 @@ pub struct SplatPlaces {
     pub(super) blocks: Vec<Block>,
     /// How much the first splats of all the blocks cover, by how many of them.
     pub(super) cover: Vec<f64>,
+    /// The second width of a splat in the middle of all, as a standard deviation.
+    pub(super) typical: f32,
 }
 
 /// How one camera sees one cloud.
@@ -45,6 +47,7 @@ impl SplatPlaces {
     pub fn new(cloud: &SplatCloudAsset3d) -> SplatPlaces {
         let mut places = Vec::with_capacity(cloud.splats.len());
         let mut cover = vec![0.0; SPLATS_IN_BLOCK + 1];
+        let (mut widths, mut solid) = (0u64, 0u64);
         let each = cloud
             .blocks
             .iter()
@@ -64,6 +67,9 @@ impl SplatPlaces {
                 let area = f64::from(u32::from(size[1]) + u32::from(size[2])) / 16.0 - 20.0;
                 cover[n + 1] += area.exp() * f64::from(s.color[3]);
                 places.push(at);
+                if s.color[3] > 0 {
+                    (widths, solid) = (widths + u64::from(size[1]), solid + 1);
+                }
             }
             Block {
                 middle: [0, 1, 2].map(|i| (low[i] + high[i]) * 0.5),
@@ -79,6 +85,7 @@ impl SplatPlaces {
             places,
             blocks,
             cover,
+            typical: (widths as f32 / solid.max(1) as f32 / 16.0 - 10.0).exp(),
         }
     }
 

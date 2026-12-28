@@ -1,13 +1,14 @@
-//! Clouds of splats that follow bones. All of it is made when a game first draws one.
+//! Clouds of splats that take the light of a scene or follow bones. All of it is made when a game first draws one.
 
 use super::pipelines::Renderer3d;
+use super::splat_facing::facing;
 use super::splat_gpu::texture;
 use super::splat_live_gpu::{LiveSplatGpu, extra_texels, splats_live_wgsl};
 use super::splat_order::SplatPlaces;
 use super::splat_pose::{Rows, from_capture};
 use super::splats::CloudKey;
 use crate::gpu::Gpu;
-use assets3d::{SplatFacing3d, SplatSkin3d};
+use assets3d::{SplatCloudAsset3d, SplatFacing3d, SplatSkin3d};
 use game::d3::SplatCloud3dId;
 use std::collections::HashMap;
 
@@ -18,12 +19,16 @@ pub(super) type PoseKey = (u32, u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum How {
     Plain,
+    /// Lit, where it was captured.
+    Rest,
     Posed(PoseKey),
 }
 
 /// What is read from a pack for a cloud that is more than plain.
 struct Extras {
     texture: wgpu::TextureView,
+    /// For drawing it where it was captured.
+    group: wgpu::BindGroup,
     skin: Option<SplatSkin3d>,
     /// Whether it has been said that a pose does nothing here.
     told: bool,
@@ -91,7 +96,7 @@ impl LivePipes {
     }
 
     /// Reads what else a pack has for a cloud, once, and says what is wrong with it. The cloud is drawn without that.
-    fn ensure(&mut self, gpu: &Gpu, rest: &Rest) {
+    pub fn ensure(&mut self, gpu: &Gpu, rest: &Rest) {
         if self.extras.contains_key(&rest.key) {
             return;
         }
@@ -108,12 +113,28 @@ impl LivePipes {
                 (None, true)
             }
         };
-        let facings = vec![SplatFacing3d::default(); count];
+        let mut facings = SplatFacing3d::decode(blob, count).unwrap_or_else(|e| {
+            let line = format!(
+                "render: splat cloud {} faces the way its splats lie: {e}",
+                id.index
+            );
+            self.messages.push(line);
+            Vec::new()
+        });
+        if let (true, Ok(cloud)) = (facings.is_empty(), SplatCloudAsset3d::decode(blob)) {
+            facings = cloud.splats.iter().map(facing).collect();
+        }
         let texture = texture(gpu, extra_texels(&facings, skin.as_ref()));
+        let none = super::lighting::texture(gpu, [1, 1], wgpu::TextureUsages::empty());
+        let none = none.create_view(&Default::default());
+        let group = self
+            .gpu_side
+            .group(&gpu.device, [rest.texture, &texture, &none]);
         self.extras.insert(
             rest.key,
             Extras {
                 texture,
+                group,
                 skin,
                 told,
             },
@@ -178,8 +199,11 @@ impl LivePipes {
         self.poses.get(&key).map(|p| (&p.places, p.epoch))
     }
 
-    pub fn group(&self, key: PoseKey) -> Option<&wgpu::BindGroup> {
-        self.poses.get(&key).map(|p| &p.group)
+    pub fn group(&self, cloud: CloudKey, how: How) -> Option<&wgpu::BindGroup> {
+        match how {
+            How::Posed(key) => self.poses.get(&key).map(|p| &p.group),
+            How::Plain | How::Rest => self.extras.get(&cloud).map(|e| &e.group),
+        }
     }
 
     /// How often a cloud was moved by its bones since the start.
