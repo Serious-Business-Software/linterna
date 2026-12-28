@@ -14,7 +14,9 @@ fn seen_side(n: vec3<f32>, place: vec3<f32>, perspective: bool) -> vec3<f32> {
 fn surveyed(at: vec3<f32>, world_n: vec3<f32>, light: vec3<f32>) -> vec4<u32> {
     let place = to_camera(at);
     let n = seen_side(to_camera(world_n), place, near_setting(3u).z > 0.5);
-    return pack_near(Near(-place.z, n, light, 1.0));
+    // A depth of 0 stands for nothing, and a flat view can hold a surface at just that.
+    let depth = select(-place.z, 1e-6, place.z == 0.0);
+    return pack_near(Near(depth, n, light, 1.0));
 }
 // Reads the four nearest pixels of the smaller survey, each as far as it shows the same surface.
 fn near_at(at: vec3<f32>, world_n: vec3<f32>) -> vec4<f32> {
@@ -30,7 +32,7 @@ fn near_at(at: vec3<f32>, world_n: vec3<f32>) -> vec4<f32> {
     let first = floor(p);
     let part = p - first;
     let pixel = 2.0 * lens.y / setting.y * select(1.0, -place.z, lens.z > 0.5);
-    let slack = 2.0 * pixel + 0.02 * setting.w;
+    let slack = 3.0 * pixel;
     var sum = vec4<f32>(0.0);
     var total = 0.0;
     var closest = none;

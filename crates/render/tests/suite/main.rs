@@ -112,6 +112,8 @@ mod d3_lighting_cameras;
 mod d3_lighting_every_kind;
 #[path = "../d3_lights_of_a_scene.rs"]
 mod d3_lights_of_a_scene;
+#[path = "../d3_lights_past_the_limit.rs"]
+mod d3_lights_past_the_limit;
 #[path = "../d3_linear_factors.rs"]
 mod d3_linear_factors;
 #[path = "../d3_lit_shaders.rs"]
@@ -138,6 +140,8 @@ mod d3_near_light;
 mod d3_near_light_detail;
 #[path = "../d3_near_light_shader.rs"]
 mod d3_near_light_shader;
+#[path = "../d3_near_light_steps.rs"]
+mod d3_near_light_steps;
 #[path = "../d3_near_survey.rs"]
 mod d3_near_survey;
 #[path = "../d3_particles.rs"]

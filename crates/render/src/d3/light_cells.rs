@@ -33,6 +33,8 @@ pub struct LightCells {
 struct View {
     axes: [[f64; 3]; 3],
     scale: [f64; 2],
+    /// How far ahead the view begins and ends.
+    ends: [f64; 2],
     perspective: bool,
 }
 
@@ -45,10 +47,19 @@ impl View {
         let axes = [0, 1, 2].map(|c| [0, 1, 2].map(|r| f64::from(f.camera_rot[c][r])));
         let along =
             |r: usize| (0..3).map(move |k| f64::from(f.camera_view_proj[k][r]) * axes[r][k]);
+        let perspective = f.camera_view_proj[3][3] <= 0.5;
+        // Depth in the picture is `start - slope * ahead`, over `ahead` for perspective: 0 where the view begins, 1 where it ends.
+        let (slope, start) = (along(2).sum::<f64>(), f64::from(f.camera_view_proj[3][2]));
+        let end = match perspective {
+            true if slope < -1.0 => start / (slope + 1.0),
+            true => f64::MAX,
+            false => (start - 1.0) / slope,
+        };
         View {
             axes,
             scale: [along(0).sum(), along(1).sum()],
-            perspective: f.camera_view_proj[3][3] <= 0.5,
+            ends: [start / slope, end],
+            perspective,
         }
     }
 
@@ -73,11 +84,13 @@ impl View {
 
     fn in_view(&self, ball: Ball) -> bool {
         let almost = 1.0 - 1e-9;
-        let ahead = !self.perspective || ball.0[2] + ball.1 > 0.0;
+        let (depth, [begin, end]) = (ball.0[2], self.ends);
+        // A little further than the end, which 32 bits hold less exactly the further it is.
+        let within = depth + ball.1 > begin && depth - ball.1 < end + end.abs() * 0.01;
         let inside = |side, place: f64| {
             self.between(ball, side, [-1.0, place]) && self.between(ball, side, [-place, 1.0])
         };
-        ahead && inside(0, almost) && inside(1, almost)
+        within && inside(0, almost) && inside(1, almost)
     }
 
     /// Where the cells along the view start, and how many there are for each step of depth or its logarithm.

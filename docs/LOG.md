@@ -17529,3 +17529,14 @@ First failing test: none, since these tests cover what LT-5 to LT-10 built. With
 Results: the 8 tests pass. The one for OpenGL ES is skipped where there is no such driver.
 
 Gate flags: `--coverage-only "covers the light setting of LT-5 to LT-10 with every kind of thing and camera"`.
+
+### [LT-12] Lights beyond the view give way, and small steps keep their light apart
+Plan: three faults that a review of LT-1 to LT-11 found. With more than 128 lights, those past the far end of the view, and those behind an orthographic camera, now go before those that can be seen; only lights beside the view and behind a perspective camera did. Two parallel surfaces counted as one when they were closer than a fiftieth of the reach, so with a reach of 10 a trench 0.2 deep darkened the ground beside it; now only the size of a pixel decides. A surface at a depth of exactly 0, which an orthographic camera can see, no longer counts as nothing. The same review noted that LT-5 says pipelines are made when a kind is first drawn: for models and skinned models that is when the game first draws one, with the setting or without.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_lights_past_the_limit.rs` and `crates/render/tests/d3_near_light_steps.rs`; both failed by assertion before the fix (100 lights left out, and a pixel beside the trench 6 darker). The tests of the ninth spot light and of the floor at the height of the eye passed before as well: rounding kept that floor from a depth of exactly 0.
+
+Results: the 4 tests pass.
+
+Gate flags: none.

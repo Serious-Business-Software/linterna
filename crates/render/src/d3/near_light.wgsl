@@ -85,7 +85,7 @@ fn fs_smooth(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<u32> {
     if (here.depth == 0.0) { return vec4<u32>(0u); }
     let place = place_near(middle, here.depth, size, lens);
     let wide = 2.0 * lens.y / size.y * select(1.0, here.depth, lens.z > 0.5);
-    let slack = 2.0 * wide + 0.02 * setting.w;
+    let slack = 3.0 * wide;
     var sum = vec4<f32>(here.light, here.open);
     var total = 1.0;
     for (var y = -2.0; y < 2.5; y = y + 1.0) {
