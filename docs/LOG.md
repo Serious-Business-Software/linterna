@@ -17950,3 +17950,14 @@ First failing test: `crates/assets3d/tests/splat_extras.rs`; failed with E0432 (
 Results: the 6 tests pass. Damage of either chunk is refused by the name of what is wrong, before anything is inflated or set aside for it.
 
 Gate flags: none.
+
+### [SL-2] A draw list can ask for a cloud of splats that takes light and follows bones
+Plan: `DrawItem3d::LiveSplatCloud`, a cloud with an optional `SplatLight3d` and an optional `skin_pose`, beside `SplatCloud`, which is unchanged. Its bones are smoothed between ticks as those of a skinned mesh are, in a function that both now use, and end up in `Frame3d::skin_palettes`. The renderer draws it as a plain cloud, which is right for one that asks for neither, and wrong for others until the next steps. An agent frames it by its box at rest, as it does a skinned mesh.
+
+Hypothesis: a new item breaks no game or test that builds the old one, which new fields would.
+
+First failing test: `crates/render_core/tests/live_splat_clouds_3d.rs`, `crates/agent/tests/live_splat_bounds_3d.rs` and `crates/render/tests/d3_live_splats.rs`; failed with E0599 and E0432 (no `LiveSplatCloud`, no `SplatLight3d`) before implementation.
+
+Results: the 6 new tests pass, and the tests of smoothing for skinned meshes are unchanged.
+
+Gate flags: none.

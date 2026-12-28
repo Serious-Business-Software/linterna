@@ -57,6 +57,25 @@ impl SplatCloud3dId {
     }
 }
 
+/// How the lights of a scene fall on a cloud of splats. Its colours are taken for those of a matt surface, though the light
+/// that the photographs were taken in is still part of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplatLight3d {
+    /// How much of the photographs shows by itself, whatever the light: 0 for none, 1 for all, and more to glow.
+    pub baked: Fx,
+    /// How strong the light of the scene is on it: 1 as on other things.
+    pub strength: Fx,
+}
+
+impl Default for SplatLight3d {
+    fn default() -> SplatLight3d {
+        SplatLight3d {
+            baked: Fx::ZERO,
+            strength: Fx::ONE,
+        }
+    }
+}
+
 impl PartialEq for SplatCloud3dId {
     fn eq(&self, other: &Self) -> bool {
         core::ptr::eq(self.pack, other.pack) && self.index == other.index

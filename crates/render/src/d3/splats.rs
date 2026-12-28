@@ -7,6 +7,7 @@ use super::splat_order::{SplatOrder, SplatPlaces, SplatScratch, SplatView};
 use crate::gpu::Gpu;
 use assets3d::{SPLATS_IN_BLOCK, SplatCloudAsset3d};
 use bytemuck::Zeroable;
+use game::Color;
 use game::d3::{DrawItem3d, DrawList3d, SplatCloud3dId};
 use render_core::frame3d::Frame3d;
 use render_core::palette::srgb_to_linear;
@@ -218,6 +219,19 @@ fn mul(a: [[f32; 4]; 4], b: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
     b.map(|c| [0, 1, 2, 3].map(|r| (0..4).map(|k| a[k][r] * c[k]).sum()))
 }
 
+/// The tint of a cloud, and whether it casts a shadow.
+fn looks(item: &DrawItem3d) -> Option<(Color, bool)> {
+    match *item {
+        DrawItem3d::SplatCloud {
+            tint, cast_shadows, ..
+        }
+        | DrawItem3d::LiveSplatCloud {
+            tint, cast_shadows, ..
+        } => Some((tint, cast_shadows)),
+        _ => None,
+    }
+}
+
 /// The middle and size of a ball around a box in a cloud's own space, given as raw fixed-point values.
 fn ball(model: &[[f32; 4]; 4], [low, high]: &[[i32; 3]; 2]) -> ([f32; 3], f32) {
     let unit = |v: i32| v as f32 / 65_536.0;
@@ -266,10 +280,8 @@ impl Renderer3d {
         let [bx, by, bz, _] = f3d.camera_rot[2];
         let toward = |v: [f32; 4]| bx * v[0] + by * v[1] + bz * v[2];
         for (i, splats) in f3d.splats.iter().enumerate() {
-            let DrawItem3d::SplatCloud {
-                tint, cast_shadows, ..
-            } = list.items()[splats.item_index as usize].2
-            else {
+            let item = &list.items()[splats.item_index as usize].2;
+            let Some((tint, cast_shadows)) = looks(item) else {
                 continue;
             };
             let id = splats.cloud;
@@ -439,8 +451,8 @@ impl Renderer3d {
             pipes.diagnostic = Some(pipes.gpu_side.diagnostic(&gpu.device));
         }
         for splats in &f3d.splats {
-            let DrawItem3d::SplatCloud { tint, .. } = list.items()[splats.item_index as usize].2
-            else {
+            let item = &list.items()[splats.item_index as usize].2;
+            let Some((tint, _)) = looks(item) else {
                 continue;
             };
             let key = pipes.ensure(gpu, splats.cloud);

@@ -1,7 +1,7 @@
 use crate::d3::camera::Camera3d;
 use crate::d3::generated::GeneratedMesh3d;
 use crate::d3::particles::ParticleCloud3d;
-use crate::d3::splats::SplatCloud3dId;
+use crate::d3::splats::{SplatCloud3dId, SplatLight3d};
 use crate::draw::{Color, Rgba, SpriteId};
 use crate::prelude::*;
 use core::hash::{Hash, Hasher};
@@ -261,6 +261,19 @@ pub enum DrawItem3d {
         scale: Vec3Fx,
         cloud: SplatCloud3dId,
         tint: Color,
+        cast_shadows: bool,
+    },
+    /// A cloud like [`Self::SplatCloud`] that takes the light of the scene, follows a skeleton, or both. It costs more.
+    LiveSplatCloud {
+        pose: Pose3d,
+        scale: Vec3Fx,
+        cloud: SplatCloud3dId,
+        tint: Color,
+        /// How the lights of the scene fall on it. Without this it brings its own light.
+        light: Option<SplatLight3d>,
+        /// The bones that move it, from [`DrawList3d::alloc_skin_pose`]: those of the model that it was packed with. The
+        /// default is empty, and shows the cloud as it was captured.
+        skin_pose: DrawSlice3d,
         cast_shadows: bool,
     },
     /// A mesh that the game made while it runs. Light, shadows and fog fall on it as on a packed model.

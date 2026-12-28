@@ -366,7 +366,7 @@ pub mod prelude {
     pub use game::d3::{
         Camera3d, DrawItem3d, DrawList3d, Emitter3d, Emitter3dConfig, GeneratedMesh3d, Lighting3d,
         LookTracker, Material3d, Mesh3dId, MeshData3d, ModelPack, PointerMode3d, Pose3d,
-        Primitive3d, Projection3d, SplatCloud3dId, SplatPack,
+        Primitive3d, Projection3d, SplatCloud3dId, SplatLight3d, SplatPack,
     };
     pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;

@@ -53,6 +53,8 @@ pub struct SplatInstance3d {
     pub cam_rel_pos: [f32; 3],
     pub rot: [f32; 4],
     pub scale: [f32; 3],
+    /// Which of [`Frame3d::skin_palettes`] moves its splats.
+    pub palette: Option<u32>,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LightsUniform3d(pub Vec<(u32, [f32; 3])>);
@@ -210,9 +212,42 @@ fn splat_geom(it: &DrawItem3d) -> Option<(SplatCloud3dId, Pose3d, Vec3Fx)> {
     match *it {
         DrawItem3d::SplatCloud {
             pose, scale, cloud, ..
+        }
+        | DrawItem3d::LiveSplatCloud {
+            pose, scale, cloud, ..
         } => Some((cloud, pose, scale)),
         _ => None,
     }
+}
+/// The bones that move a cloud, or none when it has no pose.
+fn splat_bones(
+    lists: [&DrawList3d; 2],
+    before: Option<&DrawItem3d>,
+    now: &DrawItem3d,
+    t: f32,
+) -> Option<Vec<BoneMat3x4>> {
+    let bones = |list: usize, it: &DrawItem3d| match *it {
+        DrawItem3d::LiveSplatCloud {
+            cloud, skin_pose, ..
+        } => Some((cloud, lists[list].skin_slice(skin_pose))),
+        _ => None,
+    };
+    let (cloud, now) = bones(1, now).filter(|(_, now)| !now.is_empty())?;
+    let before = before.and_then(|it| bones(0, it));
+    Some(match before {
+        Some((old, before)) if old == cloud && before.len() == now.len() => {
+            lerp_bones(before, now, t)
+        }
+        _ => now.iter().copied().map(affine_rows).collect(),
+    })
+}
+fn lerp_bones(before: &[Affine3], now: &[Affine3], t: f32) -> Vec<BoneMat3x4> {
+    let pairs = before.iter().zip(now);
+    let between = |(&pa, &ca): (&Affine3, &Affine3)| {
+        let (pr, cr) = (affine_rows(pa), affine_rows(ca));
+        [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| pr[r][c] + (cr[r][c] - pr[r][c]) * t))
+    };
+    pairs.map(between).collect()
 }
 fn affine_rows(a: Affine3) -> BoneMat3x4 {
     let [c0, c1, c2] = a.cols;
@@ -250,15 +285,7 @@ fn interp_skin(
         _ => None,
     });
     let pal = match prev_match {
-        Some((ps, _)) => pl
-            .skin_slice(ps)
-            .iter()
-            .zip(c_mats)
-            .map(|(&pa, &ca)| {
-                let (pr, cr) = (affine_rows(pa), affine_rows(ca));
-                [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| pr[r][c] + (cr[r][c] - pr[r][c]) * t))
-            })
-            .collect(),
+        Some((ps, _)) => lerp_bones(pl.skin_slice(ps), c_mats, t),
         None => c_mats.iter().copied().map(affine_rows).collect(),
     };
     let c_m = cl.morph_slice(cm);
@@ -407,6 +434,10 @@ fn build_one(
         } else if let Some((cloud, pose, sc)) = splat_geom(item) {
             let (_, old, os) = p_it.and_then(splat_geom).unwrap_or((cloud, pose, sc));
             let (ps, cs) = (vec_f(os), vec_f(sc));
+            let palette = splat_bones([pl, cl], p_it, item, t).map(|bones| {
+                skin_palettes.push(bones);
+                skin_palettes.len() as u32 - 1
+            });
             splats.push(SplatInstance3d {
                 draw_id: *id,
                 item_index,
@@ -414,6 +445,7 @@ fn build_one(
                 cam_rel_pos: rel_lerp(pe, old.pos, ce, pose.pos, t),
                 rot: slerp_f(quat_f(old.rot), quat_f(pose.rot), t),
                 scale: [0, 1, 2].map(|k| ps[k] + (cs[k] - ps[k]) * t),
+                palette,
             });
         } else {
             particles.extend(ParticleBatch3d::new([pl, cl], [pe, ce], idx, t, cz));

@@ -119,6 +119,9 @@ pub fn scene_bounds(
             }
             DrawItem3d::SplatCloud {
                 pose, scale, cloud, ..
+            }
+            | DrawItem3d::LiveSplatCloud {
+                pose, scale, cloud, ..
             } => {
                 for corner in corners(cloud.box_at(pose.pos, pose.rot, *scale)) {
                     grow(&mut lo, &mut hi, corner, 0.0);

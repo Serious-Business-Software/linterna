@@ -60,6 +60,8 @@ mod goals_tick_cap;
 mod inputs_unknown_fields;
 #[path = "../inspect_3d.rs"]
 mod inspect_3d;
+#[path = "../live_splat_bounds_3d.rs"]
+mod live_splat_bounds_3d;
 #[path = "../mouse_inputs_parse.rs"]
 mod mouse_inputs_parse;
 #[path = "../os9_session_cap.rs"]

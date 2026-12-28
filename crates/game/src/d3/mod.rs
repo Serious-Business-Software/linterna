@@ -16,4 +16,4 @@ pub use pointer::{LookTracker, PointerMode3d};
 pub use spatial::{
     ColliderRole3d, Landmark3d, NavTri3d, SpatialBody3d, SpatialShape3d, SpatialWorld3d,
 };
-pub use splats::{SplatCloud3dId, SplatPack};
+pub use splats::{SplatCloud3dId, SplatLight3d, SplatPack};
