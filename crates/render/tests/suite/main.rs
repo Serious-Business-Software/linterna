@@ -106,6 +106,10 @@ mod d3_l3d2_lod_selection;
 mod d3_l3d2_upload_and_draw;
 #[path = "../d3_light_cells.rs"]
 mod d3_light_cells;
+#[path = "../d3_lighting_cameras.rs"]
+mod d3_lighting_cameras;
+#[path = "../d3_lighting_every_kind.rs"]
+mod d3_lighting_every_kind;
 #[path = "../d3_lights_of_a_scene.rs"]
 mod d3_lights_of_a_scene;
 #[path = "../d3_linear_factors.rs"]

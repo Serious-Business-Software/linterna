@@ -17518,3 +17518,14 @@ First failing test: `crates/render/tests/d3_near_light_detail.rs`; failed with E
 Results: the 4 tests pass.
 
 Gate flags: none.
+
+### [LT-11] Everything is still drawn with more light, by every camera
+Plan: tests only. Sixteen kinds of thing stand before a wall and behind bars, in fog, and each is taken out in turn: what that changes without the light setting must change with it, and nothing may show through. The kinds that take no light between surfaces stay as they were, and the sky does to the byte. Two, three and four cameras of different sizes, and a small picture inside a large one, each draw what they would alone. A renderer that has drawn other sizes and numbers of cameras draws the same bytes as a new one. The depth, normal, id and wireframe pictures do not change.
+
+Hypothesis: none (not a performance change).
+
+First failing test: none, since these tests cover what LT-5 to LT-10 built. With the skinned models left out on purpose, `every_kind_is_drawn_where_it_was` fails.
+
+Results: the 8 tests pass. The one for OpenGL ES is skipped where there is no such driver.
+
+Gate flags: `--coverage-only "covers the light setting of LT-5 to LT-10 with every kind of thing and camera"`.
