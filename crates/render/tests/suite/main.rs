@@ -146,6 +146,8 @@ mod d3_splats;
 mod d3_splats_between;
 #[path = "../d3_splats_shader.rs"]
 mod d3_splats_shader;
+#[path = "../d3_splats_shadow.rs"]
+mod d3_splats_shadow;
 #[path = "../d3_split_screen.rs"]
 mod d3_split_screen;
 #[path = "../d3_texture_mipmaps.rs"]

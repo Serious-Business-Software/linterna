@@ -20,6 +20,24 @@ type OrderKey = (usize, u32, u32);
 struct Cloud {
     places: SplatPlaces,
     group: wgpu::BindGroup,
+    /// The splats that cast a shadow, and how much larger they are drawn. Made when a shadow is first asked for.
+    shadow: Option<(wgpu::Buffer, u32, f32)>,
+}
+
+impl Cloud {
+    /// The shadow of a cloud is that of its largest splats, wherever the camera is and at every level of detail.
+    fn shadow(&mut self, gpu: &Gpu) -> f32 {
+        let places = &self.places;
+        let make = || {
+            let (keep, larger) = places.thin(SHADOW_SPLATS);
+            let ids = places.every(keep);
+            let buffer = index_buffer(gpu, ids.len());
+            gpu.queue
+                .write_buffer(&buffer, 0, bytemuck::cast_slice(&ids));
+            (buffer, ids.len() as u32, larger)
+        };
+        self.shadow.get_or_insert_with(make).2
+    }
 }
 
 struct Sorted {
@@ -38,6 +56,9 @@ pub(super) struct SplatJob {
     first: u32,
     count: u32,
 }
+
+/// The most splats of a cloud that cast its shadow. More make it no better, since it is only as sharp as the shadow map.
+const SHADOW_SPLATS: usize = 50_000;
 
 /// A cloud that one camera draws, and how near to the camera it starts and ends.
 struct Run {
@@ -94,6 +115,7 @@ pub struct SplatStats {
 pub(super) struct SplatPipes {
     gpu_side: SplatGpu,
     pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: wgpu::RenderPipeline,
     /// None for a cloud that cannot be read.
     clouds: HashMap<CloudKey, Option<Cloud>>,
     orders: HashMap<OrderKey, Sorted>,
@@ -101,6 +123,8 @@ pub(super) struct SplatPipes {
     stats: SplatStats,
     /// The clouds of the camera that is being drawn.
     runs: Vec<Run>,
+    /// The uniforms and clouds that cast a shadow for that camera.
+    shadows: Vec<(u32, CloudKey)>,
 }
 
 fn index_buffer(gpu: &Gpu, count: usize) -> wgpu::Buffer {
@@ -117,12 +141,14 @@ impl SplatPipes {
         let gpu_side = SplatGpu::new(&gpu.device, &r.frame_layout, &r.draw_layout);
         SplatPipes {
             pipeline: gpu_side.picture(&gpu.device, r.hdr_format),
+            shadow_pipeline: gpu_side.shadow(&gpu.device),
             gpu_side,
             clouds: HashMap::new(),
             orders: HashMap::new(),
             scratch: SplatScratch::default(),
             stats: SplatStats::default(),
             runs: Vec::new(),
+            shadows: Vec::new(),
         }
     }
 
@@ -137,6 +163,7 @@ impl SplatPipes {
             Ok(asset) => Some(Cloud {
                 places: SplatPlaces::new(&asset),
                 group: self.gpu_side.upload(gpu, &asset),
+                shadow: None,
             }),
             Err(e) => {
                 eprintln!("splat cloud {} is not drawn: {e}", id.index);
@@ -177,6 +204,17 @@ fn mul(a: [[f32; 4]; 4], b: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
     b.map(|c| [0, 1, 2, 3].map(|r| (0..4).map(|k| a[k][r] * c[k]).sum()))
 }
 
+/// The middle and size of a ball around a box in a cloud's own space, given as raw fixed-point values.
+fn ball(model: &[[f32; 4]; 4], [low, high]: &[[i32; 3]; 2]) -> ([f32; 3], f32) {
+    let unit = |v: i32| v as f32 / 65_536.0;
+    let middle = [0, 1, 2].map(|k| (unit(low[k]) + unit(high[k])) * 0.5);
+    let half = [0, 1, 2].map(|k| (unit(high[k]) - unit(low[k])) * 0.5);
+    let at = |r: usize| model[3][r] + (0..3).map(|k| model[k][r] * middle[k]).sum::<f32>();
+    let length = |c: [f32; 4]| c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
+    let size = (0..3).map(|k| length(model[k]) * half[k] * half[k]);
+    ([0, 1, 2].map(at), size.sum::<f32>().sqrt())
+}
+
 impl Renderer3d {
     /// Whether a cloud of splats was ever drawn.
     pub fn has_splat_pipelines(&self) -> bool {
@@ -190,15 +228,20 @@ impl Renderer3d {
             .unwrap_or_default()
     }
 
-    /// Sorts the splats that camera number `camera` sees, and adds a uniform for each cloud. [`Self::cut_splats`] adds the
-    /// draws.
+    /// Sorts the splats that camera number `camera` sees, and adds a uniform for each cloud, and to `casters` a ball around
+    /// each that casts a shadow. [`Self::cut_splats`] adds the draws.
     pub(super) fn pack_splats(
         &mut self,
         gpu: &Gpu,
         list: &DrawList3d,
         (f3d, camera): (&Frame3d, usize),
+        shadow_map: u32,
         draws: &mut Vec<DrawUniform3d>,
+        casters: &mut Vec<([f32; 3], f32)>,
     ) {
+        if let Some(pipes) = &mut self.splat_pipes {
+            pipes.shadows.clear();
+        }
         if f3d.splats.is_empty() {
             return;
         }
@@ -209,7 +252,9 @@ impl Renderer3d {
         let [bx, by, bz, _] = f3d.camera_rot[2];
         let toward = |v: [f32; 4]| bx * v[0] + by * v[1] + bz * v[2];
         for (i, splats) in f3d.splats.iter().enumerate() {
-            let DrawItem3d::SplatCloud { tint, .. } = list.items()[splats.item_index as usize].2
+            let DrawItem3d::SplatCloud {
+                tint, cast_shadows, ..
+            } = list.items()[splats.item_index as usize].2
             else {
                 continue;
             };
@@ -230,13 +275,11 @@ impl Renderer3d {
             };
             pipes.sort(gpu, key, cloud_key, &view, limit);
             let (Some(Some(cloud)), Some(sorted)) =
-                (pipes.clouds.get(&cloud_key), pipes.orders.get(&key))
+                (pipes.clouds.get_mut(&cloud_key), pipes.orders.get(&key))
             else {
                 continue;
             };
-            let Some([far, near]) = sorted.order.ends(&cloud.places) else {
-                continue;
-            };
+            let draw = draws.len() as u32;
             let [_, _, width, height] = f3d.viewport_px.map(|v| v as f32);
             let tint = tint.rgba();
             let [red, green, blue] = [tint.r, tint.g, tint.b].map(srgb_to_linear);
@@ -245,13 +288,24 @@ impl Renderer3d {
             uniform.model = model;
             uniform.normal_cols[0] = [width, height, cloud.places.thin(limit).1, 0.0];
             uniform.normal_cols[1] = [red, green, blue, f32::from(tint.a) / 255.0];
+            let bounds = id.pack.bounds.get(usize::from(id.index));
+            // A cloud casts its shadow whether or not the camera sees any of it.
+            if let (true, Some(bounds)) = (cast_shadows, bounds) {
+                let texels = shadow_map as f32;
+                uniform.normal_cols[2] = [texels, texels, cloud.shadow(gpu), 0.0];
+                casters.push(ball(&model, bounds));
+                pipes.shadows.push((draw, cloud_key));
+            }
+            draws.push(uniform);
+            let Some([far, near]) = sorted.order.ends(&cloud.places) else {
+                continue;
+            };
             let job = SplatJob {
-                draw: draws.len() as u32,
+                draw,
                 order: key,
                 first: 0,
                 count: sorted.order.ids.len() as u32,
             };
-            draws.push(uniform);
             pipes.stats.splats += job.count;
             let base = toward(model[3]);
             pipes.runs.push(Run {
@@ -338,5 +392,22 @@ impl Renderer3d {
             sorted.buffer.slice(first..first + u64::from(job.count) * 4),
         );
         pass.draw(0..4, 0..job.count);
+    }
+    /// Draws the clouds that cast a shadow into the sun's shadow map.
+    pub(super) fn draw_splat_shadows(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(pipes) = &self.splat_pipes else {
+            return;
+        };
+        pass.set_pipeline(&pipes.shadow_pipeline);
+        for (draw, cloud) in &pipes.shadows {
+            if let Some(Some(cloud)) = pipes.clouds.get(cloud)
+                && let Some((buffer, count, _)) = &cloud.shadow
+            {
+                pass.set_bind_group(1, &self.draw_group, &[draw * DRAW_STRIDE as u32]);
+                pass.set_bind_group(2, &cloud.group, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..4, 0..*count);
+            }
+        }
     }
 }

@@ -302,7 +302,6 @@ impl Renderer3d {
             (&mut draws, &mut blend_draws, &mut mesh_jobs),
         );
         self.pack_particles(gpu, lists, f3d, &mut draws, &mut blend_draws);
-        self.pack_splats(gpu, curr_3d, (f3d, camera), &mut draws);
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
             if let Some(key) = self
@@ -328,6 +327,8 @@ impl Renderer3d {
                 }
             }
         }
+        let view = (f3d, camera);
+        self.pack_splats(gpu, curr_3d, view, s_res, &mut draws, &mut t_bounds);
         let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
         let shadow_on = lights_ubo.shadow_params[0] > 0.5;
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
@@ -464,6 +465,7 @@ impl Renderer3d {
                     }
                 }
                 self.draw_bbs(&mut pass, 2, &bb_sh);
+                self.draw_splat_shadows(&mut pass);
             }
         }
         {

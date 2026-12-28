@@ -56,28 +56,52 @@ impl SplatGpu {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
     ) -> wgpu::RenderPipeline {
-        let targets = [Some(wgpu::ColorTargetState {
+        let target = wgpu::ColorTargetState {
             format,
             blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
-        })];
+        };
+        let names = ("vs_main", "fs_main");
+        self.pipeline(device, names, Some(target), Default::default())
+    }
+
+    /// Draws splats into the sun's shadow map.
+    pub fn shadow(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+        let bias = wgpu::DepthBiasState {
+            constant: 2,
+            slope_scale: 2.0,
+            clamp: 0.0,
+        };
+        self.pipeline(device, ("vs_shadow", "fs_shadow"), None, bias)
+    }
+
+    fn pipeline(
+        &self,
+        device: &wgpu::Device,
+        (vertex, fragment): (&str, &str),
+        target: Option<wgpu::ColorTargetState>,
+        bias: wgpu::DepthBiasState,
+    ) -> wgpu::RenderPipeline {
         let buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: 4,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![0 => Uint32],
         })];
+        // What is mixed with the picture hides nothing. The rest is there or not, and hides what is behind it.
+        let mixed = target.as_ref().is_some_and(|t| t.blend.is_some());
+        let targets: Vec<_> = target.into_iter().map(Some).collect();
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d3_splats"),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
                 module: &self.shader,
-                entry_point: Some("vs_main"),
+                entry_point: Some(vertex),
                 compilation_options: Default::default(),
                 buffers: &buffers,
             },
             fragment: Some(wgpu::FragmentState {
                 module: &self.shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(fragment),
                 compilation_options: Default::default(),
                 targets: &targets,
             }),
@@ -87,10 +111,10 @@ impl SplatGpu {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth24Plus,
-                depth_write_enabled: Some(false),
+                depth_write_enabled: Some(!mixed),
                 depth_compare: Some(wgpu::CompareFunction::Less),
                 stencil: Default::default(),
-                bias: Default::default(),
+                bias,
             }),
             multisample: Default::default(),
             multiview_mask: None,

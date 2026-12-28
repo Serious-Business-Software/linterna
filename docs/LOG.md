@@ -17287,3 +17287,14 @@ First failing test: `crates/render/tests/d3_splats_between.rs`, `glass_inside_a_
 Results: the tests pass.
 
 Gate flags: none.
+
+### [SPL-10] Splat clouds cast shadows from the sun
+Plan: draw the clouds with `cast_shadows` into the sun's shadow map, from a list of splats of their own that is made once and depends on neither camera nor level of detail: the largest, at most about 50,000, drawn wider to fill the gaps but no thicker. A splat casts where it hides at least three tenths of the light. The box of the pack widens the shadow map's reach, as terrain does. Splats keep the light they were photographed in, so nothing casts a shadow on them.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_splats_shadow.rs`, `a_cloud_behind_the_camera_keeps_its_shadow`; failed on its assertion before implementation, since clouds cast no shadow.
+
+Results: the 6 tests pass: a cloud behind the camera, the shadow in one place for two cameras, faint clouds, a cloud of 90,000 splats at all four levels of detail, no sun and no shadows, and split screen.
+
+Gate flags: none.

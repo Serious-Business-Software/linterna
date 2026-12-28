@@ -1,7 +1,8 @@
 struct CameraUniform { view_proj: mat4x4<f32>, cam_rot: mat4x4<f32>, params: vec4<f32> }
 struct LightsEnvUniform { dir_hemi: array<vec4<f32>, 4>, points: array<vec4<f32>, 32>, fog_sky: array<vec4<f32>, 5>, shadow_vp: mat4x4<f32>, shadow_params: vec4<f32> }
 // One cloud. `size` is the picture in pixels, then how much larger than its own size a splat is drawn.
-struct CloudUniform { model: mat4x4<f32>, size: vec4<f32>, tint: vec4<f32> }
+// `shadow` is the same for the shadow map.
+struct CloudUniform { model: mat4x4<f32>, size: vec4<f32>, tint: vec4<f32>, shadow: vec4<f32> }
 @group(0) @binding(0) var<uniform> cam: CameraUniform;
 @group(0) @binding(1) var<uniform> env: LightsEnvUniform;
 @group(1) @binding(0) var<uniform> cloud: CloudUniform;
@@ -136,4 +137,27 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (dot(in.q, in.q) > 1.0) { discard; }
     let alpha = cover(in.color.a, in.q);
     return vec4<f32>(in.color.rgb * alpha, alpha);
+}
+
+// Larger, but no thicker.
+fn wider(s: Splat, by: f32) -> Splat {
+    let long = vec3<f32>(dot(s.a, s.a), dot(s.b, s.b), dot(s.c, s.c));
+    let thin = min(long.x, min(long.y, long.z));
+    let grow = select(vec3<f32>(by), vec3<f32>(1.0), long <= vec3<f32>(thin));
+    return Splat(s.at, s.a * grow.x, s.b * grow.y, s.c * grow.z, s.color);
+}
+struct SolidOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) q: vec2<f32>,
+    @location(1) @interpolate(flat) alpha: f32,
+}
+// The shadow map, which knows there or not there: a splat is as large as the part that hides much of the light.
+@vertex
+fn vs_shadow(@builtin(vertex_index) vi: u32, @location(0) id: u32) -> SolidOut {
+    let e = ellipse(wider(read_splat(id), cloud.shadow.z), env.shadow_vp, cloud.shadow.xy, vi);
+    return SolidOut(e.clip, e.q, byte(texel(id).w, 24u) / 255.0 * cloud.tint.a);
+}
+@fragment
+fn fs_shadow(in: SolidOut) {
+    if (cover(in.alpha, in.q) < 0.3) { discard; }
 }
