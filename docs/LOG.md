@@ -17595,3 +17595,14 @@ First failing test: `crates/render/tests/d3_view_skipping_posed.rs`; both tests 
 Results: the 2 tests pass: 756 pairs of pictures of four poses, three morph weights and 63 places of the camera do not differ in any byte.
 
 Gate flags: none.
+
+### [HM-5] The shadow map leaves out what cannot darken anything in view
+Plan: a thing out of view stays in the shadow map only when its shadow can fall into the view: the light has to lead from behind a side of the view back inside, and the thing has to be in the map at all. The view is taken wider by as far as the shaders look to the side for soft edges. What the map covers does not change, so the shadows that are left are the same to the byte.
+
+Hypothesis: none (measured in a later step).
+
+First failing test: `a_shadow_beside_the_view_is_left_out` in `crates/render/tests/d3_view_shadows.rs`; failed by assertion before implementation (all 101 things drawn into the map in every picture).
+
+Results: it passes. 24 cameras and slanted suns, with hard and soft shadows, give the same bytes with and without. The other tests of `render` pass unchanged.
+
+Gate flags: none.

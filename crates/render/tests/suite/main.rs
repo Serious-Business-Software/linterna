@@ -194,6 +194,8 @@ mod d3_texture_mipmaps;
 mod d3_tile_extrusion;
 #[path = "../d3_view_counts.rs"]
 mod d3_view_counts;
+#[path = "../d3_view_shadows.rs"]
+mod d3_view_shadows;
 #[path = "../d3_view_skipping.rs"]
 mod d3_view_skipping;
 #[path = "../d3_view_skipping_posed.rs"]

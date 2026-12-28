@@ -322,7 +322,9 @@ impl Renderer3d {
             let Some((job, shown)) = pack_prim(inst) else {
                 continue;
             };
-            shapes.shadow.extend(job.filter(|_| shown.casts));
+            if let Some(job) = job {
+                shapes.cast(job, shown);
+            }
             match job.filter(|_| shown.seen) {
                 Some((idx, shape, dbl)) => {
                     blend_draws.push((inst.cam_space_z, BlendDraw::Prim(idx, shape, dbl)));
@@ -339,7 +341,7 @@ impl Renderer3d {
             &mut sight,
             (&mut draws, &mut blend_draws),
         );
-        let (skin_jobs, skins) = self.pack_skinned(
+        let (mut skin_jobs, skins) = self.pack_skinned(
             gpu,
             curr_3d,
             f3d,
@@ -385,6 +387,11 @@ impl Renderer3d {
         self.pack_splats(gpu, curr_3d, view, s_res, &mut draws, &mut t_bounds);
         let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
         let shadow_on = lights_ubo.shadow_params[0] > 0.5;
+        let casts = sight.casts(&lights_ubo);
+        shapes.settle(&casts);
+        t_jobs.settle(&casts);
+        mesh_jobs.settle(&casts);
+        skin_jobs.settle(&casts);
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
         let (mut bb_mask, mut bb_sh) = (Vec::new(), Vec::new());
         for bb in &f3d.billboards {
@@ -431,8 +438,10 @@ impl Renderer3d {
             }
             if shadow_on && cs {
                 du.model = bb_model(mode, f3d.camera_rot, p, bb.size, Some(lf));
-                bb_sh.push((draws.len() as u32, key));
-                draws.push(du);
+                if casts.needs(&QUAD.placed(&du.model)) {
+                    bb_sh.push((draws.len() as u32, key));
+                    draws.push(du);
+                }
             }
         }
         self.cut_splats(&mut blend_draws, &sight.hidden);

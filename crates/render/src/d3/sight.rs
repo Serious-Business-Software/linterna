@@ -2,11 +2,12 @@
 
 use super::lighting::Solids;
 use super::models::{MeshJob, lod_draw_range};
+use super::pipelines::LightsEnvUniform3d;
 use super::skin::SkinnedJob;
 use super::{BlendDraw, Renderer3d};
 use game::d3::{DrawItem3d, DrawList3d, Light3dKind};
 use render_core::frame3d::Frame3d;
-use render_core::view3d::{Box3, ClipView, PlacedBox};
+use render_core::view3d::{Box3, ClipView, PlacedBox, ShadowView};
 
 /// What drawing the last frame's 3D took, over all its cameras. A part is a shape, a billboard, a cloud of particles, or
 /// one part of a model or of a ground.
@@ -30,10 +31,11 @@ pub(super) struct Views {
 }
 
 /// Whether a part goes into the picture and into the shadow map.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Shown {
     pub seen: bool,
     pub casts: bool,
+    place: PlacedBox,
 }
 
 impl Shown {
@@ -45,6 +47,8 @@ impl Shown {
 /// The draws of one kind of surface.
 pub(super) struct Jobs<T> {
     pub seen: Vec<T>,
+    /// What casts, and where it is.
+    casting: Vec<(T, PlacedBox)>,
     pub shadow: Vec<T>,
 }
 
@@ -52,13 +56,42 @@ impl<T: Copy> Jobs<T> {
     pub fn new() -> Self {
         Jobs {
             seen: Vec::new(),
+            casting: Vec::new(),
             shadow: Vec::new(),
         }
     }
 
     pub fn add(&mut self, job: T, shown: Shown) {
         self.seen.extend(shown.seen.then_some(job));
-        self.shadow.extend(shown.casts.then_some(job));
+        self.cast(job, shown);
+    }
+
+    /// For what is drawn into the picture in another way.
+    pub fn cast(&mut self, job: T, shown: Shown) {
+        self.casting
+            .extend(shown.casts.then_some((job, shown.place)));
+    }
+
+    /// Keeps in `shadow` what can darken something in view.
+    pub fn settle(&mut self, view: &CastView) {
+        let casting = self.casting.drain(..);
+        self.shadow = casting
+            .filter(|(_, p)| view.needs(p))
+            .map(|c| c.0)
+            .collect();
+    }
+}
+
+/// Says which things to draw into the shadow map.
+pub(super) struct CastView {
+    view: ShadowView,
+    none: bool,
+    all: bool,
+}
+
+impl CastView {
+    pub fn needs(&self, place: &PlacedBox) -> bool {
+        !self.none && (self.all || self.view.needs(place))
     }
 }
 
@@ -83,6 +116,21 @@ impl Sight {
         Shown {
             seen,
             casts: casts && self.shadows,
+            place: *place,
+        }
+    }
+
+    /// What can cast a shadow into this view, by the lights that will be drawn.
+    pub fn casts(&self, lights: &LightsEnvUniform3d) -> CastView {
+        let [on, _, bias, radius] = lights.shadow_params;
+        // The bias is two texels of the map wide. The shaders look up to a few radii to the side for a soft edge on a
+        // surface that the light only grazes.
+        let aside = bias * (4.0 * (radius + 2.0) + 2.0);
+        let [x, y, z, _] = lights.dir_hemi[0];
+        CastView {
+            view: ShadowView::new(self.view, &lights.shadow_vp, [x, y, z], aside),
+            none: on <= 0.5,
+            all: self.unseen_too,
         }
     }
 }
