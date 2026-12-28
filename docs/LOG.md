@@ -17961,3 +17961,14 @@ First failing test: `crates/render_core/tests/live_splat_clouds_3d.rs`, `crates/
 Results: the 6 new tests pass, and the tests of smoothing for skinned meshes are unchanged.
 
 Gate flags: none.
+
+### [SL-3] A character's bones can be handed to a cloud of splats
+Plan: the matrices that `Skeleton3d::draw` gives a skinned mesh come from a function of their own, `Skeleton3d::skin_matrices`, and `Skeleton3d::skin_pose` puts them into a draw list for the `skin_pose` of a cloud. `draw` uses the same function, so that a mesh and a cloud of one character cannot come apart.
+
+Hypothesis: nothing that was drawn changes.
+
+First failing test: `crates/skel3d/tests/skin_pose.rs`; failed with E0599 (no `skin_matrices`, no `skin_pose`) before implementation.
+
+Results: the 2 new tests and all others of `skel3d` pass.
+
+Gate flags: none.

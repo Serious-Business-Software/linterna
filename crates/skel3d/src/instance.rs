@@ -3,7 +3,7 @@ use crate::data::{Bone3dId, SkeletonData3d};
 use assets3d::EquipmentSet3d;
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
 use game::StateHasher;
-use game::d3::{DrawItem3d, DrawList3d, Mesh3dId, Pose3d};
+use game::d3::{DrawItem3d, DrawList3d, DrawSlice3d, Mesh3dId, Pose3d};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -21,6 +21,21 @@ pub fn select_top_8_morphs(weights: &[Fx]) -> [(u16, Fx); 8] {
         *dst = src;
     }
     out
+}
+
+fn skin_matrices(pose: &Pose3dEval, rig: &SkeletonData3d) -> Vec<Affine3> {
+    let count = rig.bones().len().min(pose.local.len());
+    let mut world: Vec<Affine3> = Vec::with_capacity(count);
+    for (i, b) in rig.bones()[..count].iter().enumerate() {
+        let l = pose.local[i];
+        let local = Affine3::from_trs(l.pos, l.rot, l.scale);
+        let w = match b.parent {
+            Some(Bone3dId(p)) => world[usize::from(p)].then(local),
+            None => rig.root_transform().then(local),
+        };
+        world.push(w);
+    }
+    rig.skinning_matrices(&world)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +149,17 @@ impl Skeleton3d {
         })
     }
 
+    /// The matrix of each joint for what this character is doing now, for a mesh or a cloud of splats that was packed with
+    /// the model of `rig`.
+    pub fn skin_matrices(&self, rig: &SkeletonData3d) -> Vec<Affine3> {
+        skin_matrices(&self.evaluate(rig), rig)
+    }
+
+    /// Puts those matrices into a draw list, for the `skin_pose` of an item.
+    pub fn skin_pose(&self, rig: &SkeletonData3d, out: &mut DrawList3d) -> DrawSlice3d {
+        out.alloc_skin_pose(&self.skin_matrices(rig))
+    }
+
     pub fn draw(
         &self,
         id: u32,
@@ -144,18 +170,7 @@ impl Skeleton3d {
         out: &mut DrawList3d,
     ) {
         let pose = self.evaluate(rig);
-        let count = rig.bones().len().min(pose.local.len());
-        let mut world: Vec<Affine3> = Vec::with_capacity(count);
-        for (i, b) in rig.bones()[..count].iter().enumerate() {
-            let l = pose.local[i];
-            let local = Affine3::from_trs(l.pos, l.rot, l.scale);
-            let w = match b.parent {
-                Some(Bone3dId(p)) => world[usize::from(p)].then(local),
-                None => rig.root_transform().then(local),
-            };
-            world.push(w);
-        }
-        let skin = rig.skinning_matrices(&world);
+        let skin = skin_matrices(&pose, rig);
         let top8 = select_top_8_morphs(&pose.morphs);
         let skin_pose = out.alloc_skin_pose(&skin);
         let morph_weights = out.alloc_morphs(&top8);
