@@ -17639,3 +17639,14 @@ First failing test: none (a refactor). `crates/devtools/tests/models3d_lod_pinne
 Results: it passes, and so do all other tests of `devtools`.
 
 Gate flags: `--refactor "the setup of the simplifier moves into functions of its own, and its results are pinned to the bit"`.
+
+### [HM-9] Simpler clusters that fit together at any mix of levels
+Plan: `devtools::models3d_cluster_levels` makes each group of clusters half as large with the simplifier that whole parts already use, keeps the group's border, and cuts the result into clusters again, round after round. The error of a group is the simplifier's own estimate, added to the largest error of what it replaces. The next step measures it instead, and only then are the normals in the mesh's description read.
+
+Hypothesis: none (the packing time is measured in the next step).
+
+First failing test: `crates/devtools/tests/models3d_cluster_levels.rs`; failed with E0432 (no `models3d_cluster_levels` in `devtools`) before implementation.
+
+Results: the 4 tests pass. Sixty random mixes of levels of a closed ball have no open edge, and 1 and 8 threads give the same clusters.
+
+Gate flags: none.

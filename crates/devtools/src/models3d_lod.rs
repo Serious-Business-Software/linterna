@@ -54,7 +54,7 @@ pub(crate) struct Collapse<'a> {
     heap: BTreeSet<(u64, u32, u32)>,
     edge_key: BTreeMap<(u32, u32), u64>,
     live_tris: usize,
-    max_qem_err: f64,
+    pub(crate) max_qem_err: f64,
     attrs: Option<AttrQuadrics>,
     /// The squared distance that the largest allowed attribute error counts as when ordering collapses.
     attr_weight: f64,

@@ -3,6 +3,7 @@
 pub mod accessor;
 pub mod animation;
 pub mod clip;
+pub mod clusters;
 pub mod extract;
 pub mod forward;
 pub mod l3d;
@@ -30,6 +31,7 @@ pub use animation::{
     RawTrack3d, RawTrackKind3d, SkinBindAsset3d, extract_skins,
 };
 pub use clip::{extract_skins_and_clips, extract_skins_and_clips_with_diagnostics};
+pub use clusters::{Cluster3d, ClusterGroup3d, ClusteredPart3d};
 pub use extract::{
     ColliderTag3d, EquipmentSet3d, ExtractedCollider3d, ModelSimData, Socket3d, extract_model_sim,
 };
