@@ -18049,3 +18049,14 @@ First failing test: `crates/render/tests/d3_lit_splats.rs`; its tests of light f
 Results: the 10 new tests and the 59 others of splats pass. A board differs from a box of roughness 255 by at most 9 of 255, which is the faint shine that a box keeps.
 
 Gate flags: none.
+
+### [SL-11] Every light of a scene falls on clouds of splats
+Plan: with the light setting, clouds that take light are drawn with a shader made from the one for eight lights, by the same swaps as the other kinds of things. Whether a camera sees such a cloud is noted while its clouds are packed, so a scene without one makes no pipeline for it.
+
+Hypothesis: other clouds are drawn as ever, since they keep their pipeline and their bind group.
+
+First failing test: `crates/render/tests/d3_many_lights_splats.rs`; failed with E0599 (no variant `Splats`) before implementation.
+
+Results: the 4 new tests and the 69 others of splats pass. Of 25 lights, 8 fall on a cloud without the setting and all 25 with it.
+
+Gate flags: none.

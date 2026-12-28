@@ -61,6 +61,8 @@ struct Sorted {
 pub(super) struct SplatJob {
     draw: u32,
     how: How,
+    /// The scene's light falls on it.
+    pub lit: bool,
     order: OrderKey,
     first: u32,
     count: u32,
@@ -143,6 +145,8 @@ pub(super) struct SplatPipes {
     stats: SplatStats,
     /// The clouds of the camera that is being drawn.
     runs: Vec<Run>,
+    /// Whether light falls on one of them.
+    lit: bool,
     /// The clouds that cast a shadow for that camera.
     shadows: Vec<WholeJob>,
 }
@@ -170,6 +174,7 @@ impl SplatPipes {
             scratch: SplatScratch::default(),
             stats: SplatStats::default(),
             runs: Vec::new(),
+            lit: false,
             shadows: Vec::new(),
         }
     }
@@ -361,6 +366,11 @@ impl Renderer3d {
             .unwrap_or_default()
     }
 
+    /// Whether the last camera that was packed sees a cloud that takes light.
+    pub(super) fn has_lit_splats(&self) -> bool {
+        self.splat_pipes.as_ref().is_some_and(|p| p.lit)
+    }
+
     /// What went wrong with the bones of clouds since the last call, each thing once.
     pub fn take_splat_messages(&mut self) -> Vec<String> {
         let live = self.splat_pipes.as_mut().and_then(|p| p.live.as_mut());
@@ -387,6 +397,7 @@ impl Renderer3d {
         let pipes = self.splat_pipes.take();
         let mut pipes = pipes.unwrap_or_else(|| SplatPipes::new(self, gpu));
         pipes.runs.clear();
+        pipes.lit = false;
         let limit = super::detail::detail_cost(self.detail).splats;
         let [bx, by, bz, _] = f3d.camera_rot[2];
         let toward = |v: [f32; 4]| bx * v[0] + by * v[1] + bz * v[2];
@@ -468,12 +479,14 @@ impl Renderer3d {
             let job = SplatJob {
                 draw,
                 how,
+                lit: light.is_some(),
                 order: key,
                 first: 0,
                 count: sorted.order.ids.len() as u32,
             };
             pipes.stats.splats += job.count;
             let base = toward(model[3]);
+            pipes.lit |= light.is_some();
             pipes.runs.push(Run {
                 job,
                 cloud: cloud_key,
@@ -548,7 +561,10 @@ impl Renderer3d {
             return;
         };
         let of = (sorted.cloud, job.how);
-        let with = pipes.drawn_with(of, Some(&pipes.pipeline), |live| Some(&live.picture));
+        let many = self.many_lit_splats().filter(|_| job.lit);
+        let with = pipes.drawn_with(of, Some(&pipes.pipeline), |live| {
+            Some(many.unwrap_or(&live.picture))
+        });
         let Some((pipeline, group)) = with else {
             return;
         };

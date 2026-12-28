@@ -10,6 +10,7 @@ use super::near::{self, Near, NearPipes, near_cost, surveys_run};
 use super::particles::lit_pipeline;
 use super::pipelines::make_bb_pipe;
 use super::skin::{SKIN_VERTEX_FORMATS, SkinnedJob, draw_skinned_pass};
+use super::splat_live_gpu::LiveSplatGpu;
 use super::{BlendDraw, DRAW_STRIDE, Renderer3d, make_surface_pipeline, vertex_layout_3d};
 use crate::gpu::Gpu;
 use game::d3::{DrawList3d, Lighting3d, Primitive3d};
@@ -86,6 +87,7 @@ pub(super) struct Lighting {
     /// Cut out, then blended.
     billboards: Option<[RenderPipeline; 2]>,
     particles: Option<RenderPipeline>,
+    splats: Option<RenderPipeline>,
     pub near: Option<NearPipes>,
     messages: Vec<String>,
     /// Whether it has said that there are too many lights.
@@ -230,7 +232,8 @@ impl Renderer3d {
                 + l.skins.as_ref().map_or(0, LitPipes::count)
                 + 2 * usize::from(l.near.is_some())
                 + l.billboards.as_ref().map_or(0, |b| b.len())
-                + usize::from(l.particles.is_some()),
+                + usize::from(l.particles.is_some())
+                + usize::from(l.splats.is_some()),
             texture_bytes: l.active.as_ref().map_or(0, |a| {
                 let near = a.near.as_ref().map_or(0, Near::bytes);
                 let cells = u64::from(a.cells.width() * a.cells.height()) * 16;
@@ -387,6 +390,11 @@ impl Renderer3d {
         });
         let particles = self.particle_pipes.is_some() && l.particles.is_none();
         let particles = particles.then(|| lit_pipeline(self, gpu, layout));
+        let splats = (self.has_lit_splats() && l.splats.is_none()).then(|| {
+            let source = derive(Of::Splats, Of::Splats.source());
+            LiveSplatGpu::new(&gpu.device, [layout, draw, shadow], &source)
+                .picture(&gpu.device, self.hdr_format)
+        });
         let searches = l.active.as_ref().is_some_and(|a| a.near.is_some());
         let near = (searches && l.near.is_none()).then(|| NearPipes::new(gpu, layout));
         let l = &mut self.lighting;
@@ -396,6 +404,7 @@ impl Renderer3d {
         l.skins = l.skins.take().or(skins);
         l.billboards = l.billboards.take().or(flat);
         l.particles = l.particles.take().or(particles);
+        l.splats = l.splats.take().or(splats);
         if searches {
             l.shapes.iter_mut().for_each(|p| p.add_survey(gpu));
             l.models.iter_mut().for_each(|p| p.add_survey(gpu));
@@ -414,10 +423,17 @@ impl Renderer3d {
         self.lighting.particles.as_ref().filter(|_| on)
     }
 
+    /// For clouds that take light. The others are drawn as ever.
+    pub(super) fn many_lit_splats(&self) -> Option<&RenderPipeline> {
+        let on = self.lighting.active.is_some();
+        self.lighting.splats.as_ref().filter(|_| on)
+    }
+
     /// The camera and lights for a see-through thing.
     pub(super) fn group_for(&self, draw: &BlendDraw) -> &wgpu::BindGroup {
         match (draw, &self.lighting.active) {
-            (BlendDraw::Splats(_), _) | (_, None) => &self.frame_group,
+            (_, None) => &self.frame_group,
+            (BlendDraw::Splats(job), _) if !job.lit => &self.frame_group,
             (_, Some(active)) => active.picture_group(),
         }
     }

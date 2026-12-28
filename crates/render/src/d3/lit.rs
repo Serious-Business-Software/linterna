@@ -12,6 +12,8 @@ pub enum Of {
     Skins,
     Billboards,
     Particles,
+    /// Clouds of splats that take light.
+    Splats,
 }
 
 impl Of {
@@ -23,6 +25,7 @@ impl Of {
             Of::Skins => SKIN_WGSL,
             Of::Billboards => BILLBOARD_3D_WGSL,
             Of::Particles => super::particles::PARTICLES_3D_WGSL,
+            Of::Splats => super::splat_live_gpu::splats_live_wgsl(),
         }
     }
 
@@ -58,7 +61,7 @@ pub fn derive(of: Of, source: &str) -> String {
     let mut text = source.to_owned();
     let at = match of {
         Of::Billboards => "in.wp",
-        Of::Particles => "at",
+        Of::Particles | Of::Splats => "at",
         _ => "in.world_pos",
     };
     let each = format!(

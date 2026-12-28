@@ -134,6 +134,8 @@ mod d3_lod_follows_size_on_screen;
 mod d3_many_lights;
 #[path = "../d3_many_lights_kinds.rs"]
 mod d3_many_lights_kinds;
+#[path = "../d3_many_lights_splats.rs"]
+mod d3_many_lights_splats;
 #[path = "../d3_mesh_aov_capture.rs"]
 mod d3_mesh_aov_capture;
 #[path = "../d3_mesh_aov_gate2_fix.rs"]
