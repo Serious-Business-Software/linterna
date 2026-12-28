@@ -17727,3 +17727,14 @@ First failing test: `crates/render/tests/d3_clusters_in_view.rs`; failed with E0
 Results: 4 of the 5 tests pass on the build server. The ball in clusters covers the same pixels as the full one but for a pixel at its outline, and leaving out clusters out of view changes no byte. The fifth, for OpenGL ES, skipped itself, because the server has no such driver.
 
 Gate flags: none.
+
+### [HM-17] An example measures what large models cost to pack
+Plan: `crates/render/examples/detail_levels.rs` makes a ground of 1,036,800 triangles, a boulder of 2,073,600 and one of 10,000, packs each with whole versions and with clusters, and prints times, file sizes and graphics memory. It needs the feature `d3`. The gate allows no `required-features` in a manifest, so it says so at its top instead.
+
+Hypothesis: clusters make a file at most a quarter larger.
+
+First failing test: none (an example only).
+
+Results: Hetzner server, 20 threads, release. The ground's file grew from 14.2 to 15.7 MiB and its indices from 20.8 to 23.7 MiB, and packing fell from 10.5 to 4.3 s. The boulder's file grew from 31.0 to 34.0 MiB and its indices from 41.5 to 47.6 MiB, and packing fell from 21.6 to 8.6 s.
+
+Gate flags: `--no-test-reason "an example that measures, and no change to the engine"`.
