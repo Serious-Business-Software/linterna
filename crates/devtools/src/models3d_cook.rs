@@ -1,18 +1,20 @@
 //! Offline `L3D2` model cooker: orchestrates bone pre-sort, keyframe pruning,
 //! submesh optimization, portable texture mip cooking, and chunk assembly.
 
-use crate::models3d_levels::PartLevels;
+use crate::models3d_levels::{PartLevels, fit_levels};
 use crate::models3d_lod::DEFAULT_LOD_RATIOS;
 use crate::models3d_opt::optimize_submesh;
 use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins};
 use crate::models3d_tex::cook_textures;
 use assets3d::l3d2_meta::{L3d2Meta, L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc};
-use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2};
+use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_clusters};
 use assets3d::l3d2_rows::encode_texture_rows;
 use assets3d::l3d2_sim::{L3dSimBundle, encode_sim0};
-use assets3d::l3d2_types::{ChunkCodec, IndexWidth, L3d2Profile};
+use assets3d::l3d2_types::{ChunkCodec, IndexWidth, L3d2Profile, MAX_RAW_CHUNK_BYTES};
 use assets3d::model::ModelAsset3d;
+use assets3d::verts::SubmeshAsset3d;
 use assets3d::wire::Asset3dError;
+use game::d3::AlphaMode3d;
 use miniz_oxide::deflate;
 use std::collections::BTreeSet;
 
@@ -175,6 +177,14 @@ pub fn cook_model_to_l3d2(
     model: &ModelAsset3d,
     opts: &ModelPackOptions,
 ) -> Result<Vec<u8>, Asset3dError> {
+    Ok(cook_model_with_notes(model, opts)?.0)
+}
+
+/// As [`cook_model_to_l3d2`], with a message about each part that has less detail to choose from than its size deserves.
+pub fn cook_model_with_notes(
+    model: &ModelAsset3d,
+    opts: &ModelPackOptions,
+) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
     let max_tex = validate_opts(opts)?;
     let (mut sim, mut skins, mut clips) =
         (model.sim.clone(), model.skins.clone(), model.clips.clone());
@@ -219,13 +229,34 @@ pub fn cook_model_to_l3d2(
         eb
     });
     let mut edges_set = BTreeSet::new();
-    let mut more_detail = false;
-    for (sm, bone_palette) in model.submeshes.iter().zip(palettes) {
-        let uses_uv1 = sm
-            .material
-            .and_then(|mi| model.materials.get(mi as usize))
-            .is_some_and(|m| m.uv_transform.tex_coord == 1);
-        let opt = optimize_submesh(sm, uses_uv1);
+    let material = |sm: &SubmeshAsset3d| model.materials.get(usize::from(sm.material?));
+    let optimized: Vec<_> = model
+        .submeshes
+        .iter()
+        .map(|sm| {
+            let uses_uv1 = material(sm).is_some_and(|m| m.uv_transform.tex_coord == 1);
+            optimize_submesh(sm, uses_uv1)
+        })
+        .collect();
+    let levels = model.submeshes.iter().zip(&optimized).map(|(sm, opt)| {
+        let see_through = material(sm).is_some_and(|m| m.alpha_mode == AlphaMode3d::Blend);
+        let ratios = opts.lod_ratios.as_deref();
+        (opt, PartLevels::new(opt, ratios, see_through))
+    });
+    let mut levels: Vec<_> = levels.collect();
+    let notes = fit_levels(&mut levels, MAX_RAW_CHUNK_BYTES);
+    let whole = DEFAULT_LOD_RATIOS.len();
+    let more = |l: &PartLevels| l.clusters.is_some() || l.lods.len() > whole;
+    let more_detail = opts.lod_ratios.is_none() && levels.iter().any(|(_, l)| more(l));
+    let notes = notes.into_iter().map(|(i, note)| {
+        let name = &model.submeshes[i].name;
+        format!("part {name:?} {note}")
+    });
+    let notes = notes.collect();
+    let mut clusters = Vec::new();
+    let parts = model.submeshes.iter().zip(palettes).zip(levels);
+    for (i, ((sm, bone_palette), (opt, levels))) in (0..).zip(parts) {
+        clusters.extend(levels.clusters.map(|c| (i, c)));
         while !vertex_bytes.len().is_multiple_of(16) {
             vertex_bytes.push(0);
         }
@@ -235,9 +266,6 @@ pub fn cook_model_to_l3d2(
             index_bytes.push(0);
         }
         let index_byte_offset = index_bytes.len() as u32;
-        let ratios = opts.lod_ratios.as_deref();
-        let levels = PartLevels::new(&opt, ratios);
-        more_detail |= ratios.is_none() && levels.lods.len() > DEFAULT_LOD_RATIOS.len();
         match opt.index_width {
             IndexWidth::U16 => {
                 index_bytes.extend(
@@ -266,7 +294,7 @@ pub fn cook_model_to_l3d2(
             }
         }
         let morph_names = opt.morphs.iter().map(|m| m.name.clone()).collect();
-        morphs.push(opt.morphs);
+        morphs.push(opt.morphs.clone());
         submeshes.push(L3d2SubmeshMeta {
             name: sm.name.clone(),
             part_order: sm.part_order,
@@ -293,7 +321,7 @@ pub fn cook_model_to_l3d2(
     } else {
         pick_codec(&tex_bytes, opts.profile, true)
     };
-    encode_l3d2(&L3d2CookedInput {
+    let input = L3d2CookedInput {
         profile: opts.profile,
         render_fingerprint: render_fingerprint(model, opts, max_tex, more_detail)?,
         sim: sim_bundle,
@@ -309,5 +337,6 @@ pub fn cook_model_to_l3d2(
         debug_edges: edge_bytes,
         geometry_codec,
         tex_codec,
-    })
+    };
+    Ok((encode_l3d2_with_clusters(&input, &clusters)?, notes))
 }

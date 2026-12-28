@@ -40,6 +40,16 @@ pub struct ClusteredPart3d {
     pub simpler: Vec<u32>,
 }
 
+impl ClusteredPart3d {
+    /// How many bytes the part takes in a pack before it is compressed.
+    pub fn byte_len(&self) -> usize {
+        PART_LEN
+            + self.groups.len() * GROUP_LEN
+            + self.clusters.len() * CLUSTER_LEN
+            + self.simpler.len() * 4
+    }
+}
+
 /// The name of the chunk that holds clusters. Readers that do not know it draw the full mesh.
 pub const CLUSTER_TAG: [u8; 4] = *b"CLUS";
 /// The version of the chunk, which has its own because the rest of a pack does not depend on it.

@@ -1,6 +1,6 @@
 use crate::assets::{is_generated, valid_name};
 use crate::models3d::prepare_model_for_pack;
-use crate::models3d_cook::{ModelPackOptions, cook_model_to_l3d2};
+use crate::models3d_cook::{ModelPackOptions, cook_model_with_notes};
 use crate::skel_assets::MAX_SOURCE;
 use anyhow::{Context, Result, bail, ensure};
 use assets3d::animation::RawEvent3d;
@@ -247,8 +247,9 @@ pub fn pack_models_with_profile(
             crate::models3d::place_static(mesh, world);
         }
         prepare_model_for_pack(&mut model).with_context(|| format!("model {name}"))?;
-        let l3d = cook_model_to_l3d2(&model, &pack_opts)
+        let (l3d, notes) = cook_model_with_notes(&model, &pack_opts)
             .with_context(|| format!("model {name}: cook L3D2"))?;
+        warnings.extend(notes.into_iter().map(|n| format!("model {name}: {n}")));
         out.push(PackedModel {
             name: name.clone(),
             l3d,

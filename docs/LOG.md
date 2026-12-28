@@ -17683,3 +17683,14 @@ First failing test: `crates/devtools/tests/models3d_whole_levels.rs`; `the_numbe
 Results: the 3 tests pass, and so do all others of `devtools`.
 
 Gate flags: none.
+
+### [HM-13] The packer cuts large rigid parts into clusters
+Plan: a part that cannot bend, has no morph targets, is not blended and has 20,000 triangles or more is cut into clusters. Other parts keep whole versions. When the clusters or the indices do not fit in a chunk, the simplest versions are left out, and the packer says which. It also names a part of which over a tenth stays at any distance, and a very large one that lost versions because they would only be drawn more than 32,767 units away. That last message, and the room for the four bytes at the start of the clusters' chunk, came from a review.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/devtools/tests/models3d_levels.rs`; failed to compile (no `fit_levels` and no `cook_model_with_notes`) before implementation.
+
+Results: the 6 tests pass, and so do all others of `devtools`. The simulation data and its checksum are the same with and without clusters, and packing with 1 and 7 threads gives the same bytes.
+
+Gate flags: none.
