@@ -4,6 +4,7 @@
 use super::generated_corners::{corners, float};
 use super::models::{CachedModel3d, CachedSubmesh3d, MeshJob, ModelKey, gpu_buf, mesh_uniform};
 use super::pipelines::{DrawUniform3d, Renderer3d};
+use super::sight::Jobs;
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_meta::LodRange3d;
@@ -201,7 +202,7 @@ impl Renderer3d {
         (draws, blend_draws, jobs): (
             &mut Vec<DrawUniform3d>,
             &mut Vec<(f32, BlendDraw)>,
-            &mut Vec<MeshJob>,
+            &mut Jobs<MeshJob>,
         ),
         bounds: &mut Vec<([f32; 3], f32)>,
     ) {
@@ -228,13 +229,12 @@ impl Renderer3d {
                 lod_idx: 0,
                 mat,
                 dbl,
-                cast: inst.cast_shadows && !blend,
             };
             draws.push(uniform);
             if blend {
                 blend_draws.push((inst.cam_space_z, BlendDraw::Mesh(job)));
             } else {
-                jobs.push(job);
+                jobs.add(job, inst.cast_shadows);
             }
         }
     }

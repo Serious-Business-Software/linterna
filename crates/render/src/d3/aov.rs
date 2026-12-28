@@ -387,7 +387,7 @@ impl Renderer3d {
                     }
                 }
             }
-            for &(id, ii, orig, cast) in &f3d.terrains {
+            for &(id, ii, orig, _) in &f3d.terrains {
                 if let Some(key) =
                     self.terrain
                         .ensure_item(gpu, id, &list_3d.items()[ii as usize].2)
@@ -398,7 +398,7 @@ impl Renderer3d {
                     for &(m, st, cnt) in &ct.2 {
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) = (model, nc, [r, g, b, 1.0]);
-                        t_jobs.push((draws.len() as u32, key, st, cnt, m.double_sided, cast));
+                        t_jobs.push((draws.len() as u32, key, st, cnt, m.double_sided));
                         draws.push(du);
                     }
                 }

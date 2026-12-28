@@ -56,7 +56,7 @@ pub(super) struct SurfacePipes<'a> {
 
 /// The surfaces of one camera's picture that hide what is behind them.
 pub(super) struct Solids<'a> {
-    pub shapes: &'a [(u32, Primitive3d, bool, bool)],
+    pub shapes: &'a [(u32, Primitive3d, bool)],
     pub terrain: &'a [super::terrain::TerrainJob],
     pub meshes: &'a [MeshJob],
     pub skins: &'a [SkinnedJob],
@@ -459,7 +459,7 @@ impl Renderer3d {
             (Some(active), _) => active.picture_group(),
         };
         pass.set_bind_group(0, group, &[]);
-        for &(i, shape, dbl, _) in solids.shapes {
+        for &(i, shape, dbl) in solids.shapes {
             let mesh = &self.primitives[&shape];
             pass.set_pipeline(pipes.shapes[usize::from(dbl)]);
             pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);

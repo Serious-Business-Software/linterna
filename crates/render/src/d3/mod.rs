@@ -12,6 +12,7 @@ pub mod models;
 pub mod near;
 pub mod particles;
 pub mod pipelines;
+mod sight;
 pub mod skin;
 pub mod splat_gpu;
 pub mod splat_order;
@@ -24,6 +25,7 @@ pub use generated::GeneratedStats3d;
 pub use lighting::LightingStats3d;
 pub use models::*;
 pub use pipelines::*;
+pub use sight::ViewStats3d;
 pub use skin::*;
 pub use tex_decode::decode_block_mip;
 pub use upload::*;
@@ -36,6 +38,7 @@ use lighting::Look;
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
 use render_core::game_frame::GameFrame;
 use render_core::palette::srgb_to_linear;
+use sight::Jobs;
 use wgpu::{
     LoadOp, Operations, RenderPassColorAttachment, RenderPassDepthStencilAttachment, StoreOp,
 };
@@ -186,17 +189,15 @@ impl Renderer3d {
         jobs: &[terrain::TerrainJob],
         pipes: Option<[&wgpu::RenderPipeline; 2]>,
     ) {
-        for &(i, key, st, cnt, dbl, cast) in jobs {
-            if pipes.is_some() || cast {
-                if let Some(ps) = pipes {
-                    p.set_pipeline(ps[usize::from(dbl)]);
-                }
-                let ct = &self.terrain.entries[&key];
-                p.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
-                p.set_vertex_buffer(0, ct.0.slice(..));
-                p.set_index_buffer(ct.1.slice(..), wgpu::IndexFormat::Uint32);
-                p.draw_indexed(st..(st + cnt), 0, 0..1);
+        for &(i, key, st, cnt, dbl) in jobs {
+            if let Some(ps) = pipes {
+                p.set_pipeline(ps[usize::from(dbl)]);
             }
+            let ct = &self.terrain.entries[&key];
+            p.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+            p.set_vertex_buffer(0, ct.0.slice(..));
+            p.set_index_buffer(ct.1.slice(..), wgpu::IndexFormat::Uint32);
+            p.draw_indexed(st..(st + cnt), 0, 0..1);
         }
     }
 
@@ -216,6 +217,7 @@ impl Renderer3d {
         let small = cost.size(size, frame.plan.resolution_mode());
         let frames = build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, small);
         self.last_tonemap_passes = 0;
+        self.views.stats = ViewStats3d::default();
         if frames.is_empty() {
             self.finish_generated_frame();
             self.release_lighting();
@@ -270,7 +272,7 @@ impl Renderer3d {
     ) {
         let curr_3d = lists[1];
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
-        let (mut draws, mut opaque_jobs) = (Vec::new(), Vec::new());
+        let (mut draws, mut shapes) = (Vec::new(), Jobs::new());
         let mut pack_prim = |inst: &render_core::frame3d::Instance3d| {
             let DrawKind3d::Primitive(shape) = inst.kind else {
                 return None;
@@ -296,19 +298,18 @@ impl Renderer3d {
                 params: [byte(m.roughness), byte(m.metallic), 0.5, sh],
                 ..DrawUniform3d::zeroed()
             });
-            Some((idx, shape, m.double_sided, inst.cast_shadows))
+            Some(((idx, shape, m.double_sided), inst.cast_shadows))
         };
         for inst in &f3d.opaque_draws {
-            if let Some(job) = pack_prim(inst) {
-                opaque_jobs.push(job);
+            if let Some((job, casts)) = pack_prim(inst) {
+                shapes.add(job, casts);
             }
         }
-        let (mut blend_draws, mut trans_shadow) = (Vec::new(), Vec::new());
+        let mut blend_draws = Vec::new();
         for inst in &f3d.transparent_draws {
-            if let Some((idx, shape, dbl, cast)) = pack_prim(inst) {
-                if cast {
-                    trans_shadow.push((idx, shape, dbl, cast));
-                }
+            if let Some((job, casts)) = pack_prim(inst) {
+                shapes.shadow.extend(casts.then_some(job));
+                let (idx, shape, dbl) = job;
                 blend_draws.push((inst.cam_space_z, BlendDraw::Prim(idx, shape, dbl)));
             }
         }
@@ -328,7 +329,7 @@ impl Renderer3d {
             (&mut draws, &mut blend_draws, &mut mesh_jobs),
         );
         self.pack_particles(gpu, lists, f3d, &mut draws, &mut blend_draws);
-        let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
+        let (mut t_jobs, mut t_bounds) = (Jobs::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
             if let Some(key) = self
                 .terrain
@@ -348,7 +349,8 @@ impl Renderer3d {
                     (du.model, du.normal_cols) = (model, nc);
                     du.base_color = [r, g, b, f(m.base_color.rgba().a)];
                     du.params = [f(m.roughness), f(m.metallic), 0.5, sh];
-                    t_jobs.push((draws.len() as u32, key, st, cnt, m.double_sided, cast));
+                    let job = (draws.len() as u32, key, st, cnt, m.double_sided);
+                    t_jobs.add(job, cast);
                     draws.push(du);
                 }
             }
@@ -408,6 +410,20 @@ impl Renderer3d {
         }
         self.cut_splats(&mut blend_draws);
         blend_draws.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let solids = lighting::Solids {
+            shapes: &shapes.seen,
+            terrain: &t_jobs.seen,
+            meshes: &mesh_jobs.seen,
+            skins: &skin_jobs.seen,
+        };
+        let casting = lighting::Solids {
+            shapes: &shapes.shadow,
+            terrain: &t_jobs.shadow,
+            meshes: &mesh_jobs.shadow,
+            skins: &skin_jobs.shadow,
+        };
+        let shadows = shadow_on.then_some((&casting, bb_sh.len()));
+        self.tally(&solids, &blend_draws, bb_mask.len(), shadows);
         let vp = f3d.viewport_px;
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
         let p00: f32 = (0..4).map(|k| cvp[k][0] * crot[0][k]).sum();
@@ -456,53 +472,30 @@ impl Renderer3d {
             if shadow_on {
                 pass.set_pipeline(&self.shadow_pipe);
                 pass.set_bind_group(0, &self.frame_group, &[]);
-                for &(i, shape, _, cast) in opaque_jobs.iter().chain(&trans_shadow) {
-                    if !cast {
-                        continue;
-                    }
+                for &(i, shape, _) in &shapes.shadow {
                     let mesh = &self.primitives[&shape];
                     pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
                     pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                     pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
-                self.draw_ter(&mut pass, &t_jobs, None);
+                self.draw_ter(&mut pass, &t_jobs.shadow, None);
                 if let Some(mp) = &self.model_pipes {
-                    for &job in &mesh_jobs {
-                        if job.cast {
-                            draw_mesh_pass(
-                                self,
-                                &mut pass,
-                                job,
-                                [&mp.shadow_pipe, &mp.shadow_pipe],
-                                false,
-                            );
-                        }
+                    let pipes = [&mp.shadow_pipe, &mp.shadow_pipe];
+                    for &job in &mesh_jobs.shadow {
+                        draw_mesh_pass(self, &mut pass, job, pipes, false);
                     }
                 }
                 if let Some(sp) = &self.skin_pipes {
-                    for &job in &skin_jobs {
-                        if job.cast {
-                            draw_skinned_pass(
-                                self,
-                                &mut pass,
-                                job,
-                                [&sp.shadow_pipe, &sp.shadow_pipe],
-                                false,
-                            );
-                        }
+                    let pipes = [&sp.shadow_pipe, &sp.shadow_pipe];
+                    for &job in &skin_jobs.shadow {
+                        draw_skinned_pass(self, &mut pass, job, pipes, false);
                     }
                 }
                 self.draw_bbs(&mut pass, 2, &bb_sh);
                 self.draw_splat_shadows(&mut pass);
             }
         }
-        let solids = lighting::Solids {
-            shapes: &opaque_jobs,
-            terrain: &t_jobs,
-            meshes: &mesh_jobs,
-            skins: &skin_jobs,
-        };
         self.draw_near_light(&mut enc, f3d, &solids, shadow_group);
         {
             let ca = RenderPassColorAttachment {

@@ -3,6 +3,7 @@ use super::models::{
     compact_skin_vertex_layout, encode_qtangent_render, lod_draw_range, mesh_uniform,
 };
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
+use super::sight::Jobs;
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_morph::SparseMorphTarget;
@@ -501,11 +502,11 @@ impl super::Renderer3d {
         out: (
             &mut Vec<DrawUniform3d>,
             &mut Vec<(f32, BlendDraw)>,
-            &mut Vec<MeshJob>,
+            &mut Jobs<MeshJob>,
         ),
-    ) -> (Vec<SkinnedJob>, Vec<SkinUniform3d>) {
+    ) -> (Jobs<SkinnedJob>, Vec<SkinUniform3d>) {
         let (draws, blend_draws, mesh_jobs) = out;
-        let (mut jobs, mut skins) = (Vec::new(), Vec::new());
+        let (mut jobs, mut skins) = (Jobs::new(), Vec::new());
         let lod_view = LodView::new(f3d);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::SkinnedMesh { mesh, .. } = inst.kind {
@@ -551,7 +552,6 @@ impl super::Renderer3d {
                 let (du, dbl, is_blend) =
                     mesh_uniform(mm, nc, cmat, ov, curr_3d.linear_model_factors());
                 let draw_idx = draws.len() as u32;
-                let cast = inst.cast_shadows && !is_blend;
                 let bones = lod_bones(sm, pal);
                 let lod_idx = lod_view.pick(sm, &mm, bones, reduced_quality);
                 draws.push(du);
@@ -563,12 +563,11 @@ impl super::Renderer3d {
                         lod_idx,
                         mat: mi.map(|i| (mesh, i)),
                         dbl,
-                        cast,
                     };
                     if is_blend {
                         blend_draws.push((inst.cam_space_z, BlendDraw::Mesh(mj)));
                     } else {
-                        mesh_jobs.push(mj);
+                        mesh_jobs.add(mj, inst.cast_shadows);
                     }
                     continue;
                 }
@@ -584,12 +583,11 @@ impl super::Renderer3d {
                     lod_idx,
                     mat_idx: mi,
                     dbl,
-                    cast,
                 };
                 if is_blend {
                     blend_draws.push((inst.cam_space_z, BlendDraw::Skinned(job)));
                 } else {
-                    jobs.push(job);
+                    jobs.add(job, inst.cast_shadows);
                 }
             }
         }
@@ -681,7 +679,6 @@ impl super::Renderer3d {
                 lod_idx,
                 mat_idx: sm.material.map(usize::from),
                 dbl,
-                cast: false,
             });
         }
     }
@@ -768,7 +765,6 @@ pub(super) struct SkinnedJob {
     pub lod_idx: usize,
     pub mat_idx: Option<usize>,
     pub dbl: bool,
-    pub cast: bool,
 }
 
 pub(super) fn draw_skinned_pass(

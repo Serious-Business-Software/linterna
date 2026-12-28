@@ -8,7 +8,7 @@ use render_core::mesh3d_gen::Vertex3d;
 use std::collections::HashMap;
 use wgpu::{BufferUsages as Bu, util::BufferInitDescriptor as Bid, util::DeviceExt};
 
-pub type TerrainJob = (u32, (u32, u64), u32, u32, bool, bool);
+pub type TerrainJob = (u32, (u32, u64), u32, u32, bool);
 pub type Part3d = (Material3d, u32, u32);
 type Wb = wgpu::Buffer;
 

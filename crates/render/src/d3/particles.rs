@@ -22,7 +22,7 @@ const INSTANCE: u64 = size_of::<ParticleInstance3d>() as u64;
 pub(super) struct ParticleJob {
     draw: u32,
     first: u32,
-    count: u32,
+    pub(super) count: u32,
     atlas: Option<usize>,
 }
 

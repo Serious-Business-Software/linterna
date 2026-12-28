@@ -17562,3 +17562,14 @@ First failing test: `crates/render_core/tests/view3d_leaves_out_only_the_unseen.
 Results: the 7 tests pass. In 60,000 random triangles before three cameras none was left out that could be drawn.
 
 Gate flags: none.
+
+### [HM-2] The renderer counts what it draws
+Plan: shapes, parts of packed models, skinned parts and grounds each get two lists of draws, one for the picture and one for the shadow map, in place of one list with a mark on each draw. `view_stats` adds up the draws and triangles of both over all cameras of a frame. What is drawn does not change. The sixteen kinds of thing that `d3_lighting_every_kind.rs` draws move unchanged into `crates/render/tests/support/every_kind.rs`, so that other test files can use them when they are built alone.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_view_counts.rs`; failed with E0432 (no `ViewStats3d`) before implementation.
+
+Results: the 2 new tests pass, and those of `d3_lighting_every_kind.rs` pass before and after the move.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_lighting_every_kind.rs` (a pure move of helpers into `tests/support`, no assertion changes).

@@ -192,6 +192,8 @@ mod d3_split_screen;
 mod d3_texture_mipmaps;
 #[path = "../d3_tile_extrusion.rs"]
 mod d3_tile_extrusion;
+#[path = "../d3_view_counts.rs"]
+mod d3_view_counts;
 #[path = "../describe_screen.rs"]
 mod describe_screen;
 #[path = "../describe_text.rs"]

@@ -1,4 +1,5 @@
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
+use super::sight::Jobs;
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_meta::LodRange3d;
@@ -940,7 +941,6 @@ pub(super) struct MeshJob {
     /// The packed model whose material it has, and which of its materials.
     pub mat: Option<(Mesh3dId, usize)>,
     pub dbl: bool,
-    pub cast: bool,
 }
 
 fn lin4(c: game::Rgba, s: f32) -> [f32; 4] {
@@ -1052,8 +1052,8 @@ impl super::Renderer3d {
         reduced_quality: bool,
         draws: &mut Vec<DrawUniform3d>,
         blend_draws: &mut Vec<(f32, BlendDraw)>,
-    ) -> Vec<MeshJob> {
-        let mut jobs = Vec::new();
+    ) -> Jobs<MeshJob> {
+        let mut jobs = Jobs::new();
         let lod_view = LodView::new(f3d);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::Mesh { mesh, .. } = inst.kind {
@@ -1096,13 +1096,12 @@ impl super::Renderer3d {
                     lod_idx,
                     mat: mi.map(|i| (mesh, i)),
                     dbl,
-                    cast: inst.cast_shadows && !is_blend,
                 };
                 draws.push(du);
                 if is_blend {
                     blend_draws.push((inst.cam_space_z, BlendDraw::Mesh(job)));
                 } else {
-                    jobs.push(job);
+                    jobs.add(job, inst.cast_shadows);
                 }
             }
         }
