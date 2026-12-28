@@ -18115,3 +18115,14 @@ First failing test: none; it is an example.
 Results: the picture is as expected and the same bytes on every run.
 
 Gate flags: `--no-test-reason 'an example that draws a picture'`.
+
+### [SL-17] The example measures what light and bones cost a cloud
+Plan: without a path the example prints a table for 20,000 and 200,000 splats: an ordinary cloud, and the same as a live one in its own colours, lit, posed, and both, with a camera that stands still and one that moves. Posing alone and working out directions in the packer have lines of their own.
+
+Hypothesis: posing 200,000 splats takes a few milliseconds of the processor, and light costs the graphics side more than that.
+
+First failing test: none; it is an example.
+
+Results: on an Intel i5-13500 server without a graphics card, where the processor also paints the pixels, 200,000 splats took 102 to 114 ms a frame as an ordinary cloud with a still camera, 141 to 159 lit, 129 to 138 posed, and 164 to 173 with both. Posing alone took 2.4 ms, and directions in the packer 0.11 s.
+
+Gate flags: `--no-test-reason 'an example that measures'`.

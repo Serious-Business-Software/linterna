@@ -1,12 +1,15 @@
-//! Shows what light and bones do to a cloud of Gaussian splats, without a window.
+//! Measures what light and bones cost a cloud of Gaussian splats, without a window.
 //!
 //! It needs `--features d3` and does not compile without it.
 //!
-//! `cargo run --release -p render --features d3 --example splats_lit_posed -- sample.png` draws a picture: one cloud three
-//! times, in the colours of its file, in the light of the scene, and posed as well.
+//! `cargo run --release -p render --features d3 --example splats_lit_posed` prints a table. With a path for a PNG behind
+//! it, it draws a picture instead: one cloud three times, in the colours of its file, in the light of the scene, and
+//! posed as well.
 
 use anyhow::{Context, Result};
-use assets3d::{SPLAT_WEIGHT, SplatBones3d, SplatExtras3d, SplatSkin3d};
+use assets3d::{
+    SPLAT_WEIGHT, SplatBones3d, SplatCloudAsset3d, SplatExtras3d, SplatFacing3d, SplatSkin3d,
+};
 use devtools::splat_convert::{SplatSettings, SplatUp, convert};
 use devtools::splat_facings::facings;
 use devtools::splat_ply::PlySplat;
@@ -17,6 +20,11 @@ use game::d3::{
 };
 use game::{Color, DrawList, Rgba};
 use render::capture::Capturer;
+use render::d3::splat_order::SplatPlaces;
+use render::d3::splat_pose::from_capture;
+use std::time::Instant;
+
+const FRAMES: i32 = 16;
 
 /// The parts of a wooden figure: two ends, how thick, and the bone that moves it.
 const PARTS: [([f32; 3], [f32; 3], f32, u8); 9] = [
@@ -237,6 +245,19 @@ fn stand(
     list.push(id, item);
 }
 
+fn ordinary(cloud: SplatCloud3dId) -> DrawItem3d {
+    DrawItem3d::SplatCloud {
+        pose: Pose3d {
+            pos: WorldPos3::ORIGIN,
+            rot: QuatFx::IDENTITY,
+        },
+        scale: Vec3Fx::ONE,
+        cloud,
+        tint: Color::White,
+        cast_shadows: true,
+    }
+}
+
 fn draw_picture(path: &str) -> Result<()> {
     let cloud = figure(90_000, true)?;
     let mut list = scene([0.0, 1.7, 7.4], [0.0, 1.12, 0.0]);
@@ -256,7 +277,87 @@ fn draw_picture(path: &str) -> Result<()> {
     image.write_png(std::path::Path::new(path))
 }
 
+/// The middle one of the times of some frames, in milliseconds. The first is left out.
+fn time(mut frame: impl FnMut(i32) -> Result<()>) -> Result<f64> {
+    let mut times = Vec::new();
+    for i in 0..=FRAMES {
+        let start = Instant::now();
+        frame(i)?;
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    times.remove(0);
+    times.sort_by(f64::total_cmp);
+    Ok(times[times.len() / 2])
+}
+
+fn measure(count: usize) -> Result<()> {
+    let cloud = figure(count, true)?;
+    let mut cap = Capturer::new()?;
+    let lit = Some(SplatLight3d::default());
+    // The same cloud as an ordinary one, which has neither.
+    let plain = figure(count, false)?;
+    for (name, light, posed) in [
+        ("ordinary", None, false),
+        ("in its own colours", None, false),
+        ("lit", lit, false),
+        ("posed", None, true),
+        ("lit and posed", lit, true),
+    ] {
+        let mut took = [0.0; 2];
+        for (moves, took) in [false, true].into_iter().zip(&mut took) {
+            *took = time(|i| {
+                let i = if moves { i } else { 0 };
+                let around = (i as f32 * 0.15).sin_cos();
+                let mut list = scene([around.0 * 6.0, 1.5, around.1 * 6.0], [0.0, 1.2, 0.0]);
+                let bones = pose([
+                    [0; 3],
+                    [0, i, 0],
+                    [0, 0, i],
+                    [0, i, 0],
+                    [0, 0, -i],
+                    [0, i, 0],
+                ]);
+                let bones = if posed { &bones[..] } else { &[] };
+                if name == "ordinary" {
+                    list.push(10, ordinary(plain));
+                } else {
+                    stand(&mut list, 10, (cloud, 0.0), light, bones);
+                }
+                cap.capture_3d(&list, &DrawList::default(), [640, 360])?;
+                Ok(())
+            })?;
+        }
+        println!(
+            "{count:>8} | {name:<18} | {:>8.1} | {:>8.1}",
+            took[0], took[1]
+        );
+    }
+    let blob = cloud.pack.blobs[0];
+    let asset = SplatCloudAsset3d::decode(blob)?;
+    let skin = SplatSkin3d::decode(blob, asset.splats.len())?.context("bones")?;
+    let (rest, mut places) = (SplatPlaces::new(&asset), SplatPlaces::default());
+    let rows = from_capture(&skin, &vec![[[1.0, 0.0, 0.0, 0.0]; 3]; JOINTS.len()]);
+    let posing = time(|_| {
+        rest.posed(&skin, &rows, assets3d::SPLATS_IN_BLOCK, &mut places);
+        Ok(())
+    })?;
+    let packing = time(|_| {
+        let all: Vec<SplatFacing3d> = facings(&asset);
+        std::hint::black_box(all);
+        Ok(())
+    })?;
+    println!("{count:>8} | posing alone {posing:.2}, directions in the packer {packing:.0}");
+    Ok(())
+}
+
 fn main() -> Result<()> {
-    let path = std::env::args().nth(1);
-    draw_picture(&path.context("say where to write the picture")?)
+    if let Some(path) = std::env::args().nth(1) {
+        return draw_picture(&path);
+    }
+    println!("milliseconds a frame of 640 by 360, the middle one of {FRAMES}");
+    println!(
+        "{:>8} | {:<18} | {:>8} | {:>8}",
+        "splats", "cloud", "still", "moving"
+    );
+    [20_000, 200_000].into_iter().try_for_each(measure)
 }
