@@ -23,19 +23,7 @@ impl SplatGpu {
         frame_layout: &wgpu::BindGroupLayout,
         draw_layout: &wgpu::BindGroupLayout,
     ) -> SplatGpu {
-        let cloud_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("d3_splats"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Uint,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
+        let cloud_layout = layout_of(device, 1);
         SplatGpu {
             shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("d3_splats"),
@@ -56,35 +44,112 @@ impl SplatGpu {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
     ) -> wgpu::RenderPipeline {
+        pipeline::picture(device, (&self.layout, &self.shader), format)
+    }
+
+    /// Draws splats into the sun's shadow map.
+    pub fn shadow(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+        pipeline::shadow(device, (&self.layout, &self.shader))
+    }
+
+    /// Draws splats into the diagnostic captures of `aov.rs`.
+    pub fn diagnostic(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+        pipeline::diagnostic(device, (&self.layout, &self.shader))
+    }
+
+    /// Puts a cloud into a texture, for bind group 2.
+    pub fn upload(&self, gpu: &Gpu, cloud: &SplatCloudAsset3d) -> wgpu::BindGroup {
+        let view = texture(gpu, cloud.texels());
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d3_splats"),
+            layout: &self.cloud_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            }],
+        })
+    }
+}
+
+/// The layout of `count` textures of whole numbers, which place splats.
+pub(super) fn layout_of(device: &wgpu::Device, count: u32) -> wgpu::BindGroupLayout {
+    let entry = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Uint,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("d3_splats"),
+        entries: &(0..count).map(entry).collect::<Vec<_>>(),
+    })
+}
+
+/// Puts what is known of a cloud's splats into a texture, in rows.
+pub(super) fn texture(gpu: &Gpu, mut texels: Vec<[u32; 4]>) -> wgpu::TextureView {
+    texels.resize(texels.len().next_multiple_of(ROW), [0; 4]);
+    let texture = gpu.device.create_texture_with_data(
+        &gpu.queue,
+        &wgpu::TextureDescriptor {
+            label: Some("d3_splats"),
+            size: wgpu::Extent3d {
+                width: ROW as u32,
+                height: (texels.len() / ROW) as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        TextureDataOrder::LayerMajor,
+        bytemuck::cast_slice(&texels),
+    );
+    texture.create_view(&Default::default())
+}
+
+/// The three ways to draw splats, plain or live.
+pub(super) mod pipeline {
+    type From<'a> = (&'a wgpu::PipelineLayout, &'a wgpu::ShaderModule);
+
+    pub fn picture(
+        device: &wgpu::Device,
+        from: From,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
         let target = wgpu::ColorTargetState {
             format,
             blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
         };
         let names = ("vs_main", "fs_main");
-        self.pipeline(device, names, Some(target), Default::default())
+        make(device, from, names, Some(target), Default::default())
     }
 
-    /// Draws splats into the sun's shadow map.
-    pub fn shadow(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+    pub fn shadow(device: &wgpu::Device, from: From) -> wgpu::RenderPipeline {
         let bias = wgpu::DepthBiasState {
             constant: 2,
             slope_scale: 2.0,
             clamp: 0.0,
         };
-        self.pipeline(device, ("vs_shadow", "fs_shadow"), None, bias)
+        make(device, from, ("vs_shadow", "fs_shadow"), None, bias)
     }
 
-    /// Draws splats into the diagnostic captures of `aov.rs`.
-    pub fn diagnostic(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+    pub fn diagnostic(device: &wgpu::Device, from: From) -> wgpu::RenderPipeline {
         let target = wgpu::TextureFormat::Rgba8Unorm.into();
         let names = ("vs_aov", "fs_aov");
-        self.pipeline(device, names, Some(target), Default::default())
+        make(device, from, names, Some(target), Default::default())
     }
 
-    fn pipeline(
-        &self,
+    fn make(
         device: &wgpu::Device,
+        (layout, shader): From,
         (vertex, fragment): (&str, &str),
         target: Option<wgpu::ColorTargetState>,
         bias: wgpu::DepthBiasState,
@@ -99,15 +164,15 @@ impl SplatGpu {
         let targets: Vec<_> = target.into_iter().map(Some).collect();
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d3_splats"),
-            layout: Some(&self.layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &self.shader,
+                module: shader,
                 entry_point: Some(vertex),
                 compilation_options: Default::default(),
                 buffers: &buffers,
             },
             fragment: Some(wgpu::FragmentState {
-                module: &self.shader,
+                module: shader,
                 entry_point: Some(fragment),
                 compilation_options: Default::default(),
                 targets: &targets,
@@ -126,40 +191,6 @@ impl SplatGpu {
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
-        })
-    }
-
-    /// Puts a cloud into a texture, for bind group 2.
-    pub fn upload(&self, gpu: &Gpu, cloud: &SplatCloudAsset3d) -> wgpu::BindGroup {
-        let mut texels = cloud.texels();
-        texels.resize(texels.len().next_multiple_of(ROW), [0; 4]);
-        let texture = gpu.device.create_texture_with_data(
-            &gpu.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("d3_splats"),
-                size: wgpu::Extent3d {
-                    width: ROW as u32,
-                    height: (texels.len() / ROW) as u32,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba32Uint,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&texels),
-        );
-        let view = texture.create_view(&Default::default());
-        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("d3_splats"),
-            layout: &self.cloud_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
         })
     }
 }

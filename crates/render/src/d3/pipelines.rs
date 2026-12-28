@@ -239,7 +239,7 @@ impl Renderer3d {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: Stages::FRAGMENT,
+                    visibility: Stages::VERTEX_FRAGMENT,
                     count: None,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
@@ -249,7 +249,7 @@ impl Renderer3d {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: Stages::FRAGMENT,
+                    visibility: Stages::VERTEX_FRAGMENT,
                     count: None,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 },

@@ -17983,3 +17983,14 @@ First failing test: `crates/render/tests/d3_splat_pose.rs`; failed with E0432 (n
 Results: the 8 new tests and the 33 others of splats pass.
 
 Gate flags: none.
+
+### [SL-5] What draws splats is ready to be shared
+Plan: the pipelines, the texture and the bind group layout of clouds of splats become functions that take a shader and a layout, so that clouds with light and bones can use the same ones in the next step. The vertex stage may read the shadow map, which only changes who may see a binding.
+
+Hypothesis: nothing that is drawn changes.
+
+First failing test: none, since this only moves code.
+
+Results: the 41 tests of splats pass unchanged, among them those that compare whole pictures.
+
+Gate flags: `--refactor 'moves the splat pipelines into functions that two shaders can share'`.
