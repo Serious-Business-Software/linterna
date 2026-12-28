@@ -217,3 +217,53 @@ impl Pass {
         Ok(())
     }
 }
+
+/// Portable little-endian initial state. GPU buffers and shader source stay local.
+pub struct Cloud {
+    /// [rest.xyz, arrival], [position.xyz, variation], [velocity.xyz, release].
+    pub parcels: Vec<[Lane; 3]>,
+    /// [point.xyz, parcel index as bits], [normal.xyz, variation].
+    pub sites: Vec<[Lane; 2]>,
+}
+impl Cloud {
+    pub fn pack(&self) -> Result<Vec<u8>> {
+        let n = u32::try_from(self.parcels.len())?;
+        let m = u32::try_from(self.sites.len())?;
+        ensure!(
+            n > 0 && m > 0 && n <= 1 << 24 && m <= 1 << 24,
+            "invalid counts"
+        );
+        let mut out = b"LGRN0001".to_vec();
+        out.extend(n.to_le_bytes());
+        out.extend(m.to_le_bytes());
+        for v in self
+            .parcels
+            .iter()
+            .flatten()
+            .chain(self.sites.iter().flatten())
+            .flatten()
+        {
+            out.extend(v.to_le_bytes());
+        }
+        Ok(out)
+    }
+    pub fn unpack(bytes: &[u8]) -> Result<Self> {
+        ensure!(
+            bytes.len() >= 16 && bytes.starts_with(b"LGRN0001"),
+            "bad grain header"
+        );
+        let n = u32::from_le_bytes(bytes[8..12].try_into()?) as usize;
+        let m = u32::from_le_bytes(bytes[12..16].try_into()?) as usize;
+        ensure!(
+            n > 0 && m > 0 && n <= 1 << 24 && m <= 1 << 24 && bytes.len() == 16 + 48 * n + 32 * m,
+            "invalid grain payload length"
+        );
+        let mut words = bytes[16..].chunks_exact(4);
+        let mut lane = || {
+            std::array::from_fn(|_| f32::from_le_bytes(words.next().unwrap().try_into().unwrap()))
+        };
+        let parcels = (0..n).map(|_| [lane(), lane(), lane()]).collect();
+        let sites = (0..m).map(|_| [lane(), lane()]).collect();
+        Ok(Self { parcels, sites })
+    }
+}
