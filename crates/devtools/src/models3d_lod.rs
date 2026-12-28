@@ -42,7 +42,7 @@ fn normalize_ratios(ratios: &[f32]) -> Vec<f32> {
     targets
 }
 
-struct Collapse<'a> {
+pub(crate) struct Collapse<'a> {
     pos: Vec<[f64; 3]>,
     tris: Vec<[u32; 3]>,
     tri_alive: Vec<bool>,
@@ -58,9 +58,72 @@ struct Collapse<'a> {
     attrs: Option<AttrQuadrics>,
     /// The squared distance that the largest allowed attribute error counts as when ordering collapses.
     attr_weight: f64,
+    /// The largest attribute error that is allowed.
+    attr_limit: f64,
 }
 
 impl<'a> Collapse<'a> {
+    /// `locked` vertices stay where they are, and so do those on an edge that has not exactly two triangles.
+    pub(crate) fn new(
+        pos: Vec<[f64; 3]>,
+        tris: Vec<[u32; 3]>,
+        mut locked: Vec<bool>,
+        bones: Option<&'a [[u8; 4]]>,
+        (attrs, attr_weight, attr_limit): (Option<AttrQuadrics>, f64, f64),
+    ) -> Self {
+        let (vc, live_tris) = (pos.len(), tris.len());
+        let mut vert_tris = vec![Vec::new(); vc];
+        let mut quadrics = vec![[0.0; 10]; vc];
+        let mut edges: BTreeMap<[u32; 2], u32> = BTreeMap::new();
+        for (ti, &t) in tris.iter().enumerate() {
+            let k = tri_plane_quadric(&pos, t);
+            for &v in &t {
+                vert_tris[v as usize].push(ti as u32);
+                quadrics[v as usize] = add_quadric(quadrics[v as usize], k);
+            }
+            for [a, b] in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] {
+                *edges.entry([a.min(b), a.max(b)]).or_insert(0) += 1;
+                if bones.is_some_and(|bs| bs[a as usize] != bs[b as usize]) {
+                    locked[a as usize] = true;
+                    locked[b as usize] = true;
+                }
+            }
+        }
+        for (&[a, b], &cnt) in &edges {
+            if cnt != 2 {
+                (locked[a as usize], locked[b as usize]) = (true, true);
+            }
+        }
+        let mut st = Collapse {
+            attrs,
+            attr_weight,
+            attr_limit,
+            pos,
+            tris,
+            tri_alive: vec![true; live_tris],
+            vert_tris,
+            alive: vec![true; vc],
+            locked,
+            bones,
+            quadrics,
+            heap: BTreeSet::new(),
+            edge_key: BTreeMap::new(),
+            live_tris,
+            max_qem_err: 0.0,
+        };
+        for &[a, b] in edges.keys() {
+            st.push_edge(a, b);
+            st.push_edge(b, a);
+        }
+        st
+    }
+
+    /// The triangles that are left.
+    pub(crate) fn left(&self) -> impl Iterator<Item = [u32; 3]> + '_ {
+        let alive = self.tris.iter().zip(&self.tri_alive);
+        alive.filter(|(_, alive)| **alive).map(|(t, _)| *t)
+    }
+
     fn push_edge(&mut self, u: u32, v: u32) {
         let (ui, vi) = (u as usize, v as usize);
         if u == v
@@ -75,7 +138,7 @@ impl<'a> Collapse<'a> {
             .attrs
             .as_ref()
             .map_or(0.0, |a| a.error(ui, vi, self.pos[vi]));
-        if attr_err > 1.0 {
+        if attr_err > self.attr_limit {
             self.remove_edge(u, v);
             return;
         }
@@ -174,7 +237,7 @@ impl<'a> Collapse<'a> {
         }
     }
 
-    fn collapse_until(&mut self, target_tris: usize) {
+    pub(crate) fn collapse_until(&mut self, target_tris: usize) {
         while self.live_tris > target_tris {
             let Some((bits, u, v)) = self.heap.pop_first() else {
                 break;
@@ -246,50 +309,10 @@ pub fn generate_shared_vb_lods_with_attrs(
         .map(|c| [c[0], c[1], c[2]])
         .collect();
     let orig_tris = tris.len();
-    let mut locked = locked_vertices.to_vec();
-    let mut vert_tris = vec![Vec::new(); vc];
-    let mut quadrics = vec![[0.0; 10]; vc];
-    let mut edges: BTreeMap<[u32; 2], u32> = BTreeMap::new();
-    for (ti, &t) in tris.iter().enumerate() {
-        let k = tri_plane_quadric(&pos, t);
-        for &v in &t {
-            vert_tris[v as usize].push(ti as u32);
-            quadrics[v as usize] = add_quadric(quadrics[v as usize], k);
-        }
-        for [a, b] in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] {
-            *edges.entry([a.min(b), a.max(b)]).or_insert(0) += 1;
-            if bone_ids.is_some_and(|bs| bs[a as usize] != bs[b as usize]) {
-                locked[a as usize] = true;
-                locked[b as usize] = true;
-            }
-        }
-    }
-    for (&[a, b], &cnt) in &edges {
-        if cnt != 2 {
-            (locked[a as usize], locked[b as usize]) = (true, true);
-        }
-    }
-    let attr_quadrics = AttrQuadrics::new(&pos, &tris, attrs, radius);
-    let mut st = Collapse {
-        attrs: attr_quadrics,
-        attr_weight: radius * MAX_UV_SHIFT * radius * MAX_UV_SHIFT,
-        pos,
-        tris,
-        tri_alive: vec![true; orig_tris],
-        vert_tris,
-        alive: vec![true; vc],
-        locked,
-        bones: bone_ids,
-        quadrics,
-        heap: BTreeSet::new(),
-        edge_key: BTreeMap::new(),
-        live_tris: orig_tris,
-        max_qem_err: 0.0,
-    };
-    for &[a, b] in edges.keys() {
-        st.push_edge(a, b);
-        st.push_edge(b, a);
-    }
+    let attrs = AttrQuadrics::new(&pos, &tris, attrs, radius);
+    let attr_weight = radius * MAX_UV_SHIFT * radius * MAX_UV_SHIFT;
+    let locked = locked_vertices.to_vec();
+    let mut st = Collapse::new(pos, tris, locked, bone_ids, (attrs, attr_weight, 1.0));
 
     let (mut prev_tris, mut prev_dist) = (orig_tris, Fx::ZERO);
     for ratio in targets {
@@ -307,13 +330,7 @@ pub fn generate_shared_vb_lods_with_attrs(
         };
         let min_d = fx_from_f64_clamped((err_world * 16.0 * lod_idx).max(radius * 4.0 * lod_idx));
         let min_distance_fx = Fx(min_d.0.max(prev_dist.0.saturating_add(1)));
-        let raw: Vec<u32> = st
-            .tris
-            .iter()
-            .enumerate()
-            .filter(|&(ti, _)| st.tri_alive[ti])
-            .flat_map(|(_, t)| *t)
-            .collect();
+        let raw: Vec<u32> = st.left().flatten().collect();
         let reordered = forsyth_reorder(&raw, vc);
         lods.push(LodRange3d {
             index_offset: out.len() as u32,

@@ -54,6 +54,8 @@ mod models3d_cook_fidelity;
 mod models3d_l3d2_cook;
 #[path = "../models3d_lod.rs"]
 mod models3d_lod;
+#[path = "../models3d_lod_pinned.rs"]
+mod models3d_lod_pinned;
 #[path = "../models3d_opt.rs"]
 mod models3d_opt;
 #[path = "../models3d_partition.rs"]

@@ -17628,3 +17628,14 @@ First failing test: `crates/devtools/tests/models3d_clusters.rs`; failed with E0
 Results: the 6 tests pass.
 
 Gate flags: none.
+
+### [HM-8] The simplifier can start from a piece of a part
+Plan: the setup of the collapse of edges moves from the function that makes whole versions into `Collapse::new`, with the limit for changes of colour and texture as a number of its own, and `AttrQuadrics::with` takes the values that vary from its caller. The next step uses both for groups of clusters. What whole parts get does not change.
+
+Hypothesis: none (not a performance change).
+
+First failing test: none (a refactor). `crates/devtools/tests/models3d_lod_pinned.rs` pins the simpler versions of a sheet to the bit: plain, painted with locked vertices, and on two bones. Its numbers were taken from the code before this step, and it passes on both sides.
+
+Results: it passes, and so do all other tests of `devtools`.
+
+Gate flags: `--refactor "the setup of the simplifier moves into functions of its own, and its results are pinned to the bit"`.

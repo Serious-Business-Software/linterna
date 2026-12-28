@@ -31,17 +31,28 @@ impl AttrQuadrics {
         attrs: &[[f32; 8]],
         radius: f64,
     ) -> Option<Self> {
-        let first = attrs.first()?;
-        assert_eq!(attrs.len(), pos.len(), "attrs length mismatch");
-        let scales: Vec<(usize, f64)> = (0..8)
-            .filter(|&k| attrs.iter().any(|a| a[k] != first[k]))
-            .filter_map(|k| {
-                let scale = match k {
-                    0..4 => 1.0 / MAX_COLOR_SHIFT,
-                    _ => units_per_uv(pos, tris, attrs, k & !1)? / (MAX_UV_SHIFT * radius),
-                };
-                scale.is_finite().then_some((k, scale))
+        assert!(
+            attrs.is_empty() || attrs.len() == pos.len(),
+            "attrs length mismatch"
+        );
+        Self::with(pos, tris, attrs, &varying(pos, tris, attrs), radius)
+    }
+
+    /// As [`Self::new`], for a piece of a part that has these `channels`.
+    pub fn with(
+        pos: &[[f64; 3]],
+        tris: &[[u32; 3]],
+        attrs: &[[f32; 8]],
+        channels: &[Channel],
+        radius: f64,
+    ) -> Option<Self> {
+        let scales: Vec<(usize, f64)> = channels
+            .iter()
+            .map(|&(k, units)| match units {
+                None => (k, 1.0 / MAX_COLOR_SHIFT),
+                Some(units) => (k, units / (MAX_UV_SHIFT * radius)),
             })
+            .filter(|(_, scale)| scale.is_finite())
             .collect();
         let channels = scales.len();
         if channels == 0 {
@@ -131,6 +142,24 @@ impl AttrQuadrics {
             *to = std::array::from_fn(|i| to[i] + from[i]);
         }
     }
+}
+
+/// One of the eight values of a vertex: a colour, or a texture coordinate with the average length on the surface of one
+/// unit of it.
+pub(crate) type Channel = (usize, Option<f64>);
+
+/// The values that are not the same everywhere.
+pub(crate) fn varying(pos: &[[f64; 3]], tris: &[[u32; 3]], attrs: &[[f32; 8]]) -> Vec<Channel> {
+    let Some(first) = attrs.first() else {
+        return Vec::new();
+    };
+    (0..8)
+        .filter(|&k| attrs.iter().any(|a| a[k] != first[k]))
+        .filter_map(|k| match k {
+            0..4 => Some((k, None)),
+            _ => Some((k, Some(units_per_uv(pos, tris, attrs, k & !1)?))),
+        })
+        .collect()
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
