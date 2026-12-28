@@ -17,7 +17,7 @@ use wgpu::{BufferUsages, IndexFormat};
 /// What a mesh was made from, and which of the meshes with the same number it is.
 pub(super) type GeneratedKey = ([u32; 2], u32);
 
-/// How many frames in a row a mesh can be missing from before its memory is released.
+/// After this many frames in a row without a mesh, its memory is released.
 const KEPT_FRAMES: u8 = 2;
 
 struct Entry {
@@ -74,6 +74,16 @@ impl GeneratedCache3d {
         };
         self.entries.insert(key, entry);
         key
+    }
+
+    /// The lines between the corners of a mesh, for the wireframe capture.
+    pub fn ensure_edges(&mut self, gpu: &Gpu, key: GeneratedKey) {
+        if let Some(entry) = self.entries.get_mut(&key) {
+            let part = &mut entry.model.submeshes[0];
+            if part.edge_buffer.is_none() {
+                part.set_edges(&gpu.device, &entry.mesh.data().indices);
+            }
+        }
     }
 
     pub fn finish_frame(&mut self) {
@@ -162,6 +172,18 @@ impl Renderer3d {
         Some((t.model, usize::from(found?)))
     }
 
+    /// The uploaded form of an item, or `None` when it is not a generated mesh or has no triangles.
+    pub(super) fn ensure_generated(&mut self, gpu: &Gpu, item: &DrawItem3d) -> Option<ModelKey> {
+        let DrawItem3d::GeneratedMesh { mesh, .. } = item else {
+            return None;
+        };
+        if mesh.data().indices.is_empty() {
+            return None;
+        }
+        self.ensure_model_pipes(gpu);
+        Some(ModelKey::Generated(self.generated.ensure(gpu, mesh)))
+    }
+
     /// Uploads the generated meshes of a camera's picture and lists their draws, and the balls that cast shadows.
     pub(super) fn pack_generated(
         &mut self,
@@ -176,16 +198,13 @@ impl Renderer3d {
         bounds: &mut Vec<([f32; 3], f32)>,
     ) {
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
-            let DrawItem3d::GeneratedMesh { mesh, textures, .. } =
-                &list.items()[inst.item_index as usize].2
-            else {
+            let item = &list.items()[inst.item_index as usize].2;
+            let DrawItem3d::GeneratedMesh { mesh, textures, .. } = item else {
                 continue;
             };
-            if mesh.data().indices.is_empty() {
+            let Some(key) = self.ensure_generated(gpu, item) else {
                 continue;
-            }
-            self.ensure_model_pipes(gpu);
-            let key = self.generated.ensure(gpu, mesh);
+            };
             let mat = textures.and_then(|t| self.packed_textures(gpu, t));
             let (model, normal) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
             let cached = mat.and_then(|(id, i)| self.model_cache.get(id)?.materials.get(i));
@@ -196,7 +215,7 @@ impl Renderer3d {
             }
             let job = MeshJob {
                 draw_idx: draws.len() as u32,
-                mesh: ModelKey::Generated(key),
+                mesh: key,
                 submesh: 0,
                 lod_idx: 0,
                 mat,

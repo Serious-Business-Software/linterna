@@ -17377,3 +17377,14 @@ First failing test: `crates/render/tests/d3_generated_mesh_surfaces.rs`; failed 
 Results: the 3 tests pass. A square with borrowed colour texture and normal map is within 1 of 255 of the packed one, also with mirrored textures.
 
 Gate flags: none.
+
+### [GM-6] Generated meshes in the depth, normal, id and wireframe captures
+Plan: the jobs of the diagnostic passes name their model by `ModelKey` too, so that generated meshes go through the same draws as packed ones. The edges for the wireframe are made from the mesh's own indices, only when that capture is asked for. The captures age the cache like any other frame.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_generated_mesh_diagnostic.rs`; the mesh was in none of the four captures on the parent.
+
+Results: a generated box gives the same depth, normals, ids and edges as the engine's own box of the same shape, from two cameras, one-sided and two-sided, and a mesh above 65,535 corners has an id and edges.
+
+Gate flags: none.

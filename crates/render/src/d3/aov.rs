@@ -1,7 +1,7 @@
 //! Diagnostic 3D AOV capture types, portable WGSL shader, pipelines, and readback decoders.
 
 use super::Renderer3d;
-use super::models::{LodView, lod_draw_range};
+use super::models::{LodView, ModelKey, lod_draw_range};
 use super::pipelines::{CameraUniform3d, DRAW_STRIDE, DrawUniform3d, vertex_layout_3d};
 use super::skin::{draw_skinned_pass, draw_skinned_wire};
 use super::{BlendDraw, model_and_normal, ops, set_vp};
@@ -351,12 +351,23 @@ impl Renderer3d {
                                 } else {
                                     lod_view.pick(&cm.submeshes[si], &model, &[], false)
                                 };
-                                m_jobs.push((draws.len() as u32, mesh, si, dbl, lod_idx));
+                                let key = ModelKey::Packed(mesh);
+                                m_jobs.push((draws.len() as u32, key, si, dbl, lod_idx));
                                 draws.push(du);
                             }
                         }
                     }
-                    DrawKind3d::GeneratedMesh => {}
+                    DrawKind3d::GeneratedMesh => {
+                        let item = &list_3d.items()[inst.item_index as usize].2;
+                        if let Some(key) = self.ensure_generated(gpu, item) {
+                            let mut du = DrawUniform3d::zeroed();
+                            (du.model, du.normal_cols, du.emissive) =
+                                (model, normal_cols, [r, g, b, 1.0]);
+                            let dbl = inst.material.double_sided;
+                            m_jobs.push((draws.len() as u32, key, 0, dbl, 0));
+                            draws.push(du);
+                        }
+                    }
                     DrawKind3d::SkinnedMesh { .. } => {
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =
@@ -415,8 +426,15 @@ impl Renderer3d {
                 let wire_targets = m_jobs
                     .iter()
                     .map(|&(_, id, si, _, _)| (id, si))
-                    .chain(s_jobs.iter().map(|j| (j.mesh, j.submesh)));
-                for (id, si) in wire_targets {
+                    .chain(s_jobs.iter().map(|j| (ModelKey::Packed(j.mesh), j.submesh)));
+                for (key, si) in wire_targets {
+                    let id = match key {
+                        ModelKey::Packed(id) => id,
+                        ModelKey::Generated(key) => {
+                            self.generated.ensure_edges(gpu, key);
+                            continue;
+                        }
+                    };
                     if let Some(blob) = id.pack.blobs.get(usize::from(id.index))
                         && let Some(sm) = self
                             .model_cache
@@ -461,8 +479,8 @@ impl Renderer3d {
                     p.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
                 self.draw_ter(&mut p, &t_jobs, Some([&ap.solid_cull, &ap.solid_nocull]));
-                for &(di, mesh_id, si, dbl, lod_idx) in &m_jobs {
-                    if let Some(cm) = self.model_cache.get(mesh_id) {
+                for &(di, key, si, dbl, lod_idx) in &m_jobs {
+                    if let Some(cm) = self.uploaded(key) {
                         let sm = &cm.submeshes[si];
                         let fi = sm.vertex_format as usize;
                         p.set_pipeline(
@@ -496,8 +514,8 @@ impl Renderer3d {
                         p.set_index_buffer(mesh.edge_buffer.slice(..), wgpu::IndexFormat::Uint16);
                         p.draw_indexed(0..mesh.edge_count, 0, 0..1);
                     }
-                    for &(di, mesh_id, si, _, _) in &m_jobs {
-                        if let Some(cm) = self.model_cache.get(mesh_id) {
+                    for &(di, key, si, _, _) in &m_jobs {
+                        if let Some(cm) = self.uploaded(key) {
                             let sm = &cm.submeshes[si];
                             if let Some(eb) = sm.edge_buffer.as_ref()
                                 && sm.edge_count > 0
@@ -520,6 +538,7 @@ impl Renderer3d {
             gpu.queue.submit([enc.finish()]);
         }
         self.terrain.finish_frame();
+        self.finish_generated_frame();
         self.finish_skin_frame();
     }
 }

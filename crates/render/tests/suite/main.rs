@@ -78,6 +78,8 @@ mod d3_detail_levels;
 mod d3_generated_corners;
 #[path = "../d3_generated_mesh_cache.rs"]
 mod d3_generated_mesh_cache;
+#[path = "../d3_generated_mesh_diagnostic.rs"]
+mod d3_generated_mesh_diagnostic;
 #[path = "../d3_generated_mesh_surfaces.rs"]
 mod d3_generated_mesh_surfaces;
 #[path = "../d3_generated_meshes.rs"]

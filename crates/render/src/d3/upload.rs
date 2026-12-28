@@ -459,9 +459,20 @@ impl CachedSubmesh3d {
             } else {
                 return None;
             };
-            self.edge_count = edge_idx.len() as u32;
-            self.edge_buffer = Some(gpu_buf(dev, bytemuck::cast_slice(&edge_idx), Usages::INDEX));
+            self.upload_edges(dev, &edge_idx);
         }
         self.edge_buffer.as_ref().map(|b| (b, self.edge_count))
+    }
+
+    /// The edges of these triangles, for a mesh that comes from no pack.
+    pub(super) fn set_edges(&mut self, dev: &wgpu::Device, triangles: &[u32]) {
+        if let Some(edges) = edges_from_triangles(triangles, self.vertex_count) {
+            self.upload_edges(dev, &edges);
+        }
+    }
+
+    fn upload_edges(&mut self, dev: &wgpu::Device, edges: &[u32]) {
+        self.edge_count = edges.len() as u32;
+        self.edge_buffer = Some(gpu_buf(dev, bytemuck::cast_slice(edges), Usages::INDEX));
     }
 }

@@ -615,7 +615,7 @@ impl super::Renderer3d {
         force_lod0: bool,
         draws: &mut Vec<DrawUniform3d>,
         skins: &mut Vec<SkinUniform3d>,
-        m_jobs: &mut Vec<(u32, Mesh3dId, usize, bool, usize)>,
+        m_jobs: &mut Vec<(u32, ModelKey, usize, bool, usize)>,
         s_jobs: &mut Vec<SkinnedJob>,
     ) {
         let DrawKind3d::SkinnedMesh {
@@ -666,7 +666,7 @@ impl super::Renderer3d {
             let draw_idx = draws.len() as u32;
             draws.push(du_base);
             if skin_fmt_idx(sm.vertex_format).is_none() {
-                m_jobs.push((draw_idx, mesh, si, dbl, lod_idx));
+                m_jobs.push((draw_idx, ModelKey::Packed(mesh), si, dbl, lod_idx));
                 continue;
             }
             let skin_idx = skins.len() as u32;
