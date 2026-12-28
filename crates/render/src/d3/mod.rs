@@ -9,6 +9,7 @@ pub mod pipelines;
 pub mod skin;
 pub mod splat_gpu;
 pub mod splat_order;
+pub mod splats;
 pub mod terrain;
 pub mod tex_decode;
 pub mod upload;
@@ -36,6 +37,7 @@ pub(in crate::d3) enum BlendDraw {
     Mesh(MeshJob),
     Skinned(SkinnedJob),
     Particles(particles::ParticleJob),
+    Splats(splats::SplatJob),
 }
 
 pub(super) fn set_vp(pass: &mut wgpu::RenderPass<'_>, vp: [u32; 4]) {
@@ -198,10 +200,11 @@ impl Renderer3d {
         if frames.is_empty() {
             return;
         }
+        self.begin_splat_frame();
         for (i, f3d) in frames.iter().enumerate() {
             let quality = (s_res, reduced);
             let lists = [frame.prev_3d, frame.curr_3d];
-            self.render_one(gpu, small, lists, f3d, quality, i == 0);
+            self.render_one(gpu, small, lists, (f3d, i), quality);
         }
         self.ensure_tonemap_views(gpu, &frames);
         if small != size {
@@ -236,9 +239,8 @@ impl Renderer3d {
         gpu: &Gpu,
         size: [u32; 2],
         lists: [&DrawList3d; 2],
-        f3d: &Frame3d,
+        (f3d, camera): (&Frame3d, usize),
         (s_res, reduced_quality): (u32, bool),
-        clear_hdr: bool,
     ) {
         let curr_3d = lists[1];
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
@@ -300,6 +302,7 @@ impl Renderer3d {
             (&mut draws, &mut blend_draws, &mut mesh_jobs),
         );
         self.pack_particles(gpu, lists, f3d, &mut draws, &mut blend_draws);
+        self.pack_splats(gpu, curr_3d, (f3d, camera), &mut draws, &mut blend_draws);
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
             if let Some(key) = self
@@ -467,7 +470,7 @@ impl Renderer3d {
                 view: hdr_view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: ops(if clear_hdr {
+                ops: ops(if camera == 0 {
                     LoadOp::Clear(wgpu::Color::BLACK)
                 } else {
                     LoadOp::Load
@@ -550,6 +553,7 @@ impl Renderer3d {
                         }
                     }
                     BlendDraw::Particles(job) => self.draw_particles(&mut pass, job, false),
+                    BlendDraw::Splats(job) => self.draw_splats(&mut pass, job),
                     BlendDraw::Skinned(job) => {
                         if let Some(sp) = &self.skin_pipes {
                             pass.set_bind_group(2, shadow_group, &[]);

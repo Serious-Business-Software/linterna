@@ -18,20 +18,23 @@ pub struct DetailCost {
     /// The share of a big cloud's particles, in percent. The rest are drawn stronger, and the game's own particles
     /// stay as they are.
     pub particles: u32,
+    /// The most splats of one cloud. The largest stay, and are drawn a little larger.
+    pub splats: usize,
 }
 
 pub fn detail_cost(detail: Detail) -> DetailCost {
-    let (pixels, shadow_map, glow, particles) = match detail {
-        Detail::Full => (100, 2048, true, 100),
-        Detail::High => (85, 1024, true, 100),
-        Detail::Medium => (70, 1024, false, 60),
-        Detail::Low => (50, 512, false, 35),
+    let (pixels, shadow_map, glow, particles, splats) = match detail {
+        Detail::Full => (100, 2048, true, 100, 1_000_000),
+        Detail::High => (85, 1024, true, 100, 400_000),
+        Detail::Medium => (70, 1024, false, 60, 200_000),
+        Detail::Low => (50, 512, false, 35, 100_000),
     };
     DetailCost {
         pixels,
         shadow_map,
         glow,
         particles,
+        splats,
     }
 }
 

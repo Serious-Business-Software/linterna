@@ -140,6 +140,8 @@ mod d3_sky_fog_tonemap;
 mod d3_sky_reflections;
 #[path = "../d3_splat_order.rs"]
 mod d3_splat_order;
+#[path = "../d3_splats.rs"]
+mod d3_splats;
 #[path = "../d3_splats_shader.rs"]
 mod d3_splats_shader;
 #[path = "../d3_split_screen.rs"]

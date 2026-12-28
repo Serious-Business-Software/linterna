@@ -1,0 +1,247 @@
+//! Clouds of Gaussian splats, drawn among the see-through items from far to near.
+
+use super::BlendDraw;
+use super::pipelines::{DRAW_STRIDE, DrawUniform3d, Renderer3d};
+use super::splat_gpu::SplatGpu;
+use super::splat_order::{SplatOrder, SplatPlaces, SplatScratch, SplatView};
+use crate::gpu::Gpu;
+use assets3d::SplatCloudAsset3d;
+use bytemuck::Zeroable;
+use game::d3::{DrawItem3d, DrawList3d, SplatCloud3dId};
+use render_core::frame3d::Frame3d;
+use render_core::palette::srgb_to_linear;
+use std::collections::HashMap;
+
+/// A pack and an index.
+type CloudKey = (usize, u16);
+/// A camera, a draw id, and which of the clouds with that id.
+type OrderKey = (usize, u32, u32);
+
+struct Cloud {
+    places: SplatPlaces,
+    group: wgpu::BindGroup,
+}
+
+struct Sorted {
+    order: SplatOrder,
+    cloud: CloudKey,
+    buffer: wgpu::Buffer,
+    /// Drawn in this frame.
+    used: bool,
+}
+
+/// Some of the splats of a cloud, for one draw.
+#[derive(Clone, Copy)]
+pub(super) struct SplatJob {
+    draw: u32,
+    order: OrderKey,
+    first: u32,
+    count: u32,
+}
+
+/// What drawing the splats of the last frame took.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SplatStats {
+    /// How often a cloud was sorted: once for each camera that turned.
+    pub sorts: u32,
+    pub splats: u32,
+    pub draws: u32,
+}
+
+pub(super) struct SplatPipes {
+    gpu_side: SplatGpu,
+    pipeline: wgpu::RenderPipeline,
+    /// None for a cloud that cannot be read.
+    clouds: HashMap<CloudKey, Option<Cloud>>,
+    orders: HashMap<OrderKey, Sorted>,
+    scratch: SplatScratch,
+    pub(super) stats: SplatStats,
+}
+
+fn index_buffer(gpu: &Gpu, count: usize) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("d3_splats"),
+        size: count.max(256).next_power_of_two() as u64 * 4,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+impl SplatPipes {
+    fn new(r: &Renderer3d, gpu: &Gpu) -> SplatPipes {
+        let gpu_side = SplatGpu::new(&gpu.device, &r.frame_layout, &r.draw_layout);
+        SplatPipes {
+            pipeline: gpu_side.picture(&gpu.device, r.hdr_format),
+            gpu_side,
+            clouds: HashMap::new(),
+            orders: HashMap::new(),
+            scratch: SplatScratch::default(),
+            stats: SplatStats::default(),
+        }
+    }
+
+    /// Reads a cloud, or says why it will not be drawn: once, since what comes of it is kept.
+    fn load(&self, gpu: &Gpu, id: SplatCloud3dId) -> Option<Cloud> {
+        let blob = id.pack.blobs.get(usize::from(id.index));
+        let missing = assets3d::Asset3dError::InvalidL3d("its pack has no such cloud");
+        match blob
+            .ok_or(missing)
+            .and_then(|b| SplatCloudAsset3d::decode(b))
+        {
+            Ok(asset) => Some(Cloud {
+                places: SplatPlaces::new(&asset),
+                group: self.gpu_side.upload(gpu, &asset),
+            }),
+            Err(e) => {
+                eprintln!("splat cloud {} is not drawn: {e}", id.index);
+                None
+            }
+        }
+    }
+
+    /// Sorts what a camera sees of a cloud, unless it did in the last frame.
+    fn sort(&mut self, gpu: &Gpu, key: OrderKey, cloud: CloudKey, view: &SplatView, limit: usize) {
+        let Some(Some(Cloud { places, .. })) = self.clouds.get(&cloud) else {
+            return;
+        };
+        let new = || Sorted {
+            order: SplatOrder::default(),
+            cloud,
+            buffer: index_buffer(gpu, 0),
+            used: true,
+        };
+        let sorted = self.orders.entry(key).or_insert_with(new);
+        if sorted.cloud != cloud {
+            (sorted.cloud, sorted.order) = (cloud, SplatOrder::default());
+        }
+        sorted.used = true;
+        let thin = places.thin(limit);
+        if sorted.order.update(places, view, thin, &mut self.scratch) {
+            self.stats.sorts += 1;
+            let ids: &[u8] = bytemuck::cast_slice(&sorted.order.ids);
+            if ids.len() as u64 > sorted.buffer.size() {
+                sorted.buffer = index_buffer(gpu, sorted.order.ids.len());
+            }
+            gpu.queue.write_buffer(&sorted.buffer, 0, ids);
+        }
+    }
+}
+
+fn mul(a: [[f32; 4]; 4], b: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
+    b.map(|c| [0, 1, 2, 3].map(|r| (0..4).map(|k| a[k][r] * c[k]).sum()))
+}
+
+impl Renderer3d {
+    /// Whether a cloud of splats was ever drawn.
+    pub fn has_splat_pipelines(&self) -> bool {
+        self.splat_pipes.is_some()
+    }
+
+    pub fn splat_stats(&self) -> SplatStats {
+        self.splat_pipes
+            .as_ref()
+            .map(|p| p.stats)
+            .unwrap_or_default()
+    }
+
+    /// Sorts the splats that camera number `camera` sees, and adds a uniform and a see-through draw for each cloud.
+    pub(super) fn pack_splats(
+        &mut self,
+        gpu: &Gpu,
+        list: &DrawList3d,
+        (f3d, camera): (&Frame3d, usize),
+        draws: &mut Vec<DrawUniform3d>,
+        blend_draws: &mut Vec<(f32, BlendDraw)>,
+    ) {
+        if f3d.splats.is_empty() {
+            return;
+        }
+        let pipes = self.splat_pipes.take();
+        let mut pipes = pipes.unwrap_or_else(|| SplatPipes::new(self, gpu));
+        let limit = super::detail::detail_cost(self.detail).splats;
+        let [bx, by, bz, _] = f3d.camera_rot[2];
+        let toward = |v: [f32; 4]| bx * v[0] + by * v[1] + bz * v[2];
+        for (i, splats) in f3d.splats.iter().enumerate() {
+            let DrawItem3d::SplatCloud { tint, .. } = list.items()[splats.item_index as usize].2
+            else {
+                continue;
+            };
+            let id = splats.cloud;
+            let cloud = (std::ptr::from_ref(id.pack) as usize, id.index);
+            if !pipes.clouds.contains_key(&cloud) {
+                let made = pipes.load(gpu, id);
+                pipes.clouds.insert(cloud, made);
+            }
+            let same_id = f3d.splats[..i]
+                .iter()
+                .filter(|s| s.draw_id == splats.draw_id);
+            let key = (camera, splats.draw_id, same_id.count() as u32);
+            let (model, _) = super::model_and_normal(splats.cam_rel_pos, splats.rot, splats.scale);
+            let view = SplatView {
+                clip: mul(f3d.camera_view_proj, model),
+                nearer: [0, 1, 2].map(|k| toward(model[k])),
+            };
+            pipes.sort(gpu, key, cloud, &view, limit);
+            let (Some(Some(cloud)), Some(sorted)) =
+                (pipes.clouds.get(&cloud), pipes.orders.get(&key))
+            else {
+                continue;
+            };
+            let Some([far, near]) = sorted.order.ends(&cloud.places) else {
+                continue;
+            };
+            let [_, _, width, height] = f3d.viewport_px.map(|v| v as f32);
+            let tint = tint.rgba();
+            let [red, green, blue] = [tint.r, tint.g, tint.b].map(srgb_to_linear);
+            let mut uniform = DrawUniform3d::zeroed();
+            // In the order of `CloudUniform` in the shader.
+            uniform.model = model;
+            uniform.normal_cols[0] = [width, height, cloud.places.thin(limit).1, 0.0];
+            uniform.normal_cols[1] = [red, green, blue, f32::from(tint.a) / 255.0];
+            let job = SplatJob {
+                draw: draws.len() as u32,
+                order: key,
+                first: 0,
+                count: sorted.order.ids.len() as u32,
+            };
+            draws.push(uniform);
+            let middle = toward(model[3]) + (far + near) * 0.5;
+            blend_draws.push((middle, BlendDraw::Splats(job)));
+            pipes.stats.splats += job.count;
+            pipes.stats.draws += 1;
+        }
+        self.splat_pipes = Some(pipes);
+    }
+
+    /// Forgets the orders that no camera used in the last frame. Call it before the first camera of a frame.
+    pub(super) fn begin_splat_frame(&mut self) {
+        if let Some(pipes) = &mut self.splat_pipes {
+            pipes.stats = SplatStats::default();
+            pipes
+                .orders
+                .retain(|_, sorted| std::mem::take(&mut sorted.used));
+        }
+    }
+
+    pub(super) fn draw_splats(&self, pass: &mut wgpu::RenderPass<'_>, job: SplatJob) {
+        let Some(pipes) = &self.splat_pipes else {
+            return;
+        };
+        let Some(sorted) = pipes.orders.get(&job.order) else {
+            return;
+        };
+        let Some(Some(cloud)) = pipes.clouds.get(&sorted.cloud) else {
+            return;
+        };
+        pass.set_pipeline(&pipes.pipeline);
+        pass.set_bind_group(1, &self.draw_group, &[job.draw * DRAW_STRIDE as u32]);
+        pass.set_bind_group(2, &cloud.group, &[]);
+        // Sliced rather than drawn from a first instance, which WebGL2 does not have.
+        let first = u64::from(job.first) * 4;
+        pass.set_vertex_buffer(
+            0,
+            sorted.buffer.slice(first..first + u64::from(job.count) * 4),
+        );
+        pass.draw(0..4, 0..job.count);
+    }
+}

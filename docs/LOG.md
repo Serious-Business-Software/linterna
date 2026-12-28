@@ -17265,3 +17265,14 @@ First failing test: `crates/render/tests/d3_splats_shader.rs`; failed with E0432
 Results: the tests pass: the shader translates to GLSL ES 3.00 within the portable profile, and the largest cloud fits a texture of 2,048 by 515 texels.
 
 Gate flags: none.
+
+### [SPL-8] Draw splat clouds in the picture
+Plan: draw `Frame3d::splats` with the see-through items. A cloud is read and uploaded once. Every camera and draw keeps its own order and its own buffer, which is written again only when the order changes, so split screen and several clouds are each right. The pipeline is made with the first cloud, so a game without splats makes none and draws what it did. A cloud whose file cannot be read is skipped and named once. A cloud draws at most 1,000,000, 400,000, 200,000 or 100,000 splats from the Full level of detail to Low.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_splats.rs`; failed with E0599 (no `splat_stats` on `Renderer3d`) before implementation.
+
+Results: the tests pass on lavapipe. The OpenGL ES test is skipped on the build server, which has no such adapter.
+
+Gate flags: none.
