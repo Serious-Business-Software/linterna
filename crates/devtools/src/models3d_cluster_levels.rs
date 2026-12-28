@@ -3,6 +3,7 @@
 //! In each round neighbouring clusters are grouped, each group is made half as large with its border kept, and cut into
 //! clusters again. What a group had to keep of its border is freed when a later round groups it differently.
 
+use crate::models3d_cluster_error::Piece;
 use crate::models3d_clusters::{group, place_ids, split};
 use crate::models3d_lod::Collapse;
 use crate::models3d_lod_attrs::{AttrQuadrics, Channel, MAX_UV_SHIFT, varying};
@@ -132,7 +133,7 @@ fn borders(clusters: &[&[[u32; 3]]], groups: &[Vec<u32>], place: &[u32]) -> Vec<
     shared
 }
 
-/// Halves the triangles of a group and says how far off that is. `None` when too few could go.
+/// Halves the triangles of a group and measures what that changed. `None` when too few could go.
 fn simplify(
     mesh: &ClusterMesh<'_>,
     channels: &[Channel],
@@ -150,6 +151,7 @@ fn simplify(
         .map(|v| mesh.positions[of(v)].map(f64::from))
         .collect();
     let attrs: Vec<_> = vertices.iter().map(|v| mesh.attrs[of(v)]).collect();
+    let normals: Vec<_> = vertices.iter().map(|v| mesh.normals[of(v)]).collect();
     let locked = vertices
         .iter()
         .map(|v| mesh.locked[of(v)] || border(of(v)))
@@ -158,13 +160,19 @@ fn simplify(
     let quadrics = AttrQuadrics::with(&pos, &old, &attrs, channels, radius);
     let weight = radius * MAX_UV_SHIFT * radius * MAX_UV_SHIFT;
     let limits = (quadrics, weight, f64::INFINITY);
-    let mut work = Collapse::new(pos, old.clone(), locked, None, limits);
+    let mut work = Collapse::new(pos.clone(), old.clone(), locked, None, limits);
     work.collapse_until(old.len() / 2);
     let new: Vec<[u32; 3]> = work.left().collect();
     if new.len() as f64 > old.len() as f64 * MOST_KEPT {
         return None;
     }
-    let error = work.max_qem_err.sqrt();
+    let piece = Piece {
+        pos: &pos,
+        normals: &normals,
+        attrs: &attrs,
+        channels,
+    };
+    let error = piece.error(&old, &new);
     let there = |t: [u32; 3]| t.map(|v| vertices[v as usize]);
     Some((error, new.into_iter().map(there).collect()))
 }

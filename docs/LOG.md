@@ -17650,3 +17650,14 @@ First failing test: `crates/devtools/tests/models3d_cluster_levels.rs`; failed w
 Results: the 4 tests pass. Sixty random mixes of levels of a closed ball have no open edge, and 1 and 8 threads give the same clusters.
 
 Gate flags: none.
+
+### [HM-10] The error of a simpler cluster is measured
+Plan: the simplifier only estimates its error, and not for colours and slopes. Now the error of a group is measured: how far the old and new surfaces are from each other at the corners, sides and middles of their triangles, added to the largest error of what it replaces. A change of colour or slope counts by the size of the triangle that shows it, so paint is kept until it is about a pixel wide.
+
+Hypothesis: a million triangles pack in under 10 seconds. Held: 1.8 to 2.3 seconds on 20 threads (release), with the simpler clusters as large as the full mesh's list of triangles.
+
+First failing test: `crates/devtools/tests/models3d_cluster_error.rs`; `paint_is_kept_until_it_is_too_small_to_see` and `a_smoother_mesh_needs_fewer_triangles_for_the_same_error` failed by assertion before implementation.
+
+Results: the 3 tests pass. No vertex of the full mesh is further from a simpler one than its error says. A rough ball of 1,009,200 triangles goes down to 126.
+
+Gate flags: none.
