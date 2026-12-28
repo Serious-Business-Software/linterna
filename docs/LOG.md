@@ -17408,3 +17408,14 @@ First failing test: `crates/game/tests/generated_mesh_damaged_save.rs`; on the p
 Results: the test passes for a list one longer than the limit.
 
 Gate flags: none.
+
+### [LT-1] A setting for more light in 3D
+Plan: add `Lighting3d` and `DrawList3d::set_lighting`: how much near surfaces shade each other (`contact`), how much light they pass on (`bounce`) and how far apart they can be (`reach`). It is on the draw list, which is presentation only, and not in `Environment3d`, which games write out in full. The renderer does not read it yet.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/game/tests/lighting_setting_3d.rs`; failed with E0432 (no `Lighting3d` in `game::d3`) before implementation.
+
+Results: the 2 tests pass.
+
+Gate flags: none.

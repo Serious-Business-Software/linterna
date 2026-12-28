@@ -86,6 +86,8 @@ mod launch_decimal_profiles;
 mod launch_sessions;
 #[path = "../light_occluders.rs"]
 mod light_occluders;
+#[path = "../lighting_setting_3d.rs"]
+mod lighting_setting_3d;
 #[path = "../moment_bounds.rs"]
 mod moment_bounds;
 #[path = "../moment_link.rs"]

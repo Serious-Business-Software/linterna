@@ -152,6 +152,35 @@ impl Default for Environment3d {
         }
     }
 }
+/// More light in a 3D scene, off until [`DrawList3d::set_lighting`]. Up to 128 point and spot lights shine in each
+/// camera's view in place of 8. Surfaces within `reach` of each other can also darken the corners between them and pass
+/// light on. Only what is in the picture does so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lighting3d {
+    /// How much of the light from the sky near surfaces keep out, from 0 to 1.
+    pub contact: Fx,
+    /// How much of the light that leaves near surfaces arrives, from 0 to 1. It has their colour.
+    pub bounce: Fx,
+    /// How far apart surfaces can be and still do this, in units. At 0 they do not.
+    pub reach: Fx,
+}
+impl Lighting3d {
+    /// More lights, and nothing between surfaces.
+    pub const LIGHTS_ONLY: Lighting3d = Lighting3d {
+        contact: Fx::ZERO,
+        bounce: Fx::ZERO,
+        reach: Fx::ZERO,
+    };
+}
+impl Default for Lighting3d {
+    fn default() -> Self {
+        Lighting3d {
+            contact: Fx::ONE,
+            bounce: Fx::ONE,
+            reach: Fx::ONE,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DrawSlice3d {
     pub offset: u32,
@@ -275,6 +304,7 @@ pub struct DrawList3d {
     shadow_radius_texels: u8,
     cameras: Vec<Camera3d>,
     environment: Option<Environment3d>,
+    lighting: Option<Lighting3d>,
     items: Vec<(u32, bool, DrawItem3d)>,
     skin_matrices: Vec<Affine3>,
     morph_weights: Vec<(u16, Fx)>,
@@ -288,6 +318,7 @@ impl DrawList3d {
         shadow_radius_texels: 0,
         cameras: Vec::new(),
         environment: None,
+        lighting: None,
         items: Vec::new(),
         skin_matrices: Vec::new(),
         morph_weights: Vec::new(),
@@ -305,6 +336,7 @@ impl DrawList3d {
             && self.shadow_radius_texels == 0
             && !self.linear_model_factors
             && self.environment.is_none()
+            && self.lighting.is_none()
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
             && self.debug_lines.is_empty()
@@ -329,6 +361,14 @@ impl DrawList3d {
     }
     pub fn environment(&self) -> Environment3d {
         self.environment.unwrap_or_default()
+    }
+    /// Turns on more light for this frame. Without it the scene has its first 8 point and spot lights, and surfaces do
+    /// not see each other.
+    pub fn set_lighting(&mut self, lighting: Lighting3d) {
+        self.lighting = Some(lighting);
+    }
+    pub fn lighting(&self) -> Option<Lighting3d> {
+        self.lighting
     }
     pub fn push(&mut self, id: u32, item: DrawItem3d) {
         self.items.push((id, false, item));
