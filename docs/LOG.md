@@ -17199,3 +17199,14 @@ First failing test: `crates/assets3d/tests/splat_cloud.rs`; failed with E0432 (n
 Results: the 8 tests pass: the round trip, the fixed layout, arbitrary bytes read without a panic, and counts that would overflow 32 bits refused.
 
 Gate flags: none.
+
+### [SPL-2] Read the .ply files that Gaussian splat training writes
+Plan: add `devtools::splat_ply::read_ply`, which reads the vertices of a standard 3D Gaussian splatting `.ply`: binary little endian and ASCII, properties found by name in any order and of any scalar type, other properties and elements skipped. Big endian files, files without splats (a plain mesh or point cloud), lists among the vertex properties and wrong lengths are refused, and the message says what is wrong and what to do.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/devtools/tests/splat_ply.rs`; failed with E0432 (no `devtools::splat_ply`) before implementation.
+
+Results: the tests pass on small files that the tests write themselves. Arbitrary changes to a file never cause a panic.
+
+Gate flags: none.
