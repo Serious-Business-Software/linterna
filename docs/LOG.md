@@ -17694,3 +17694,14 @@ First failing test: `crates/devtools/tests/models3d_levels.rs`; failed to compil
 Results: the 6 tests pass, and so do all others of `devtools`. The simulation data and its checksum are the same with and without clusters, and packing with 1 and 7 threads gives the same bytes.
 
 Gate flags: none.
+
+### [HM-14] Each camera picks clusters by the size of their error in pixels
+Plan: `render_core::clusters3d` holds a mesh's clusters with a box each, and a ball around what each group replaces. A group is too coarse when its error, at the nearest point of its ball, takes more pixels than allowed. This counts the angle from the middle of the picture, where the same shift takes up to 2.4 times the pixels in a corner. A group that uses clusters of one that is too coarse is too coarse as well, so exactly one version of every place is drawn. Groups are sorted by error, so a search skips those that are fine even at the nearest point of the mesh. The picked clusters in view are joined into ranges of indices.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render_core/tests/clusters3d_pick_one_version_of_each_place.rs`; failed with E0432 (no `clusters3d` in `render_core`) before implementation.
+
+Results: the 6 tests and all others of `render_core` with `d3` pass. Over 3,000 random places, turns, sizes and cameras, no error in the picture took more than 1.02 pixels in any direction.
+
+Gate flags: none.
