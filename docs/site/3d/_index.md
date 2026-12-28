@@ -1,7 +1,7 @@
 ---
 title: "Make a 3D game"
 weight: 35
-description: "Everything for a 3D or 2.5D game: a complete first game, drawing, particles, Gaussian splats, models, animation, physics, scenes, navigation, and how an agent checks what a 3D scene looks like."
+description: "Everything for a 3D or 2.5D game: a complete first game, drawing, particles, Gaussian splats, meshes made in code, models, animation, physics, scenes, navigation, and how an agent checks what a 3D scene looks like."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -11,6 +11,7 @@ Everything for a 3D or 2.5D game. A 3D game is an ordinary Linterna game with on
 - [Draw in 3D](drawing.md): The whole 3D drawing API: units and axes, cameras, shapes, materials, lights, sky, fog, tone mapping, terrain, billboards, transparency, post effects, how motion is smoothed, and the limits.
 - [Particles in 3D](particles.md): Fire, smoke, sparks, magic, dust, rain, snow and explosions in a 3D game: ready effects, how to write your own, how they are drawn, and what they cost.
 - [Gaussian splats](splats.md): Bring a real place or thing into a 3D game from photographs: pack a .ply file of Gaussian splats, draw it among everything else, and what it costs.
+- [Meshes made while the game runs](generated-meshes.md): Build a 3D shape in code from positions, triangles and colours, draw it like a packed model, change it at any time, and what it costs.
 - [Models and animation](models-and-animation.md): Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use inverse kinematics, morphs, equipment and sockets.
 - [Physics and characters](physics.md): Deterministic 3D rigid bodies in your game state: bodies, colliders, joints, sensors, ray and shape casts, and a character controller for slopes, steps and moving platforms.
 - [Scenes and levels](scenes.md): Keep a level as JSON with named nodes, prefabs, landmarks and models, or block one out in code from rooms, corridors, stairs and ramps, then draw it and describe it to agents.

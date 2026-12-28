@@ -17388,3 +17388,12 @@ First failing test: `crates/render/tests/d3_generated_mesh_diagnostic.rs`; the m
 Results: a generated box gives the same depth, normals, ids and edges as the engine's own box of the same shape, from two cameras, one-sided and two-sided, and a mesh above 65,535 corners has an id and edges.
 
 Gate flags: none.
+
+### [GM-7] A page about meshes made while the game runs, and what they cost
+Plan: `docs/site/3d/generated-meshes.md` with examples that compile, the limits, and what making, uploading and drawing cost; links from the 3D index, the drawing page and the guide; lines in the changelog.
+
+Results: measured with a throwaway program on an Apple M4 Pro (Metal, release build, headless, 320 by 180, medians of 9, three runs, so the numbers are given as ranges). `GeneratedMesh3d::new` takes 0.5 ms for 10,000 positions and 58 to 73 ms for 1,048,576. A new mesh of 100,000 positions makes its frame 5 to 9 ms longer. 4,000 different meshes that stay the same take 17 to 26 ms a frame, and 4,000 packed models 19 to 26 ms.
+
+Queued: simpler versions of a generated mesh for the distance, drawing many copies in one call, textures made while the game runs, skeletons for generated meshes, and a scene file node.
+
+Gate flags: `--no-test-reason "documentation only"`.

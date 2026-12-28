@@ -5,7 +5,9 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 ## Unreleased
 
 - Added: clouds of Gaussian splats in 3D, real places and things made from photographs. `splats` in `assets.json` packs the `.ply` files that training tools write, and `DrawItem3d::SplatCloud` draws them among everything else, with shadows from the sun. No light in the game falls on them, and colour that changes with the direction of view is left out. Not tried on a phone or in a browser yet, and only with files made by code, not with a real scan.
-- Changed: `DrawItem3d` has a new kind, `SplatCloud`, so a `match` on it that lists every kind needs one more arm.
+- Added: 3D meshes made while the game runs, `GeneratedMesh3d` and `DrawItem3d::GeneratedMesh`. Give positions and triangles, and normals, colours or texture coordinates if you like. They are drawn like packed models and can change at any time. Not tried on a phone or in a browser yet.
+- Changed: `DrawItem3d` has two new kinds, `SplatCloud` and `GeneratedMesh`, so a `match` on it that lists every kind needs two more arms.
+- Changed: a 3D scene with more things than the device can draw for one camera, 1,048,576 on most, stops with a message that has both numbers.
 
 ## 0.18.0 (preview)
 

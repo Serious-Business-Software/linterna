@@ -180,6 +180,10 @@ The mesh is kept between frames by the item's id and `revision`. Raise `revision
 
 `DrawItem3d::SplatCloud` draws a real place or thing made from photographs, which `cargo xtask assets` packs from a `.ply` file. See [Gaussian splats](splats.md).
 
+## Shapes made in code
+
+`DrawItem3d::GeneratedMesh` draws a shape that your game builds from positions and triangles while it runs, and changes when it likes. See [Meshes made while the game runs](generated-meshes.md).
+
 ## Debug lines
 
 `out.push_debug_line(id, DebugLine3d { from, to, color, xray })` draws a line one pixel wide, to see a collider, a path or a ray while you work. See [Lines over the picture](checking.md#lines-over-the-picture).
