@@ -176,6 +176,10 @@ The mesh is kept between frames by the item's id and `revision`. Raise `revision
 
 `Emitter3d` keeps an effect such as fire, smoke or rain in your state and draws all of it with one `DrawItem3d::Particles`. See [Particles in 3D](particles.md).
 
+## Gaussian splats
+
+`DrawItem3d::SplatCloud` draws a real place or thing made from photographs, which `cargo xtask assets` packs from a `.ply` file. See [Gaussian splats](splats.md).
+
 ## Debug lines
 
 `out.push_debug_line(id, DebugLine3d { from, to, color, xray })` draws a line one pixel wide, to see a collider, a path or a ray while you work. See [Lines over the picture](checking.md#lines-over-the-picture).
@@ -205,12 +209,12 @@ The game ticks at its own rate and the screen may be faster. The renderer blends
 
 A 3D frame is drawn at one of four levels of detail. The engine starts at `Full`, on every platform:
 
-| Level | Pixels along each side | Shadow map | Glow of `Agx` and `Aces` | Particles drawn |
-|---|---|---|---|---|
-| `Full` | 100% | 2048 | yes | 100% |
-| `High` | 85% | 1024 | yes | 100% |
-| `Medium` | 70% | 1024 | no | 60% |
-| `Low` | 50% | 512 | no | 35% |
+| Level | Pixels along each side | Shadow map | Glow of `Agx` and `Aces` | Particles drawn | Most splats of a cloud |
+|---|---|---|---|---|---|
+| `Full` | 100% | 2048 | yes | 100% | 1,000,000 |
+| `High` | 85% | 1024 | yes | 100% | 400,000 |
+| `Medium` | 70% | 1024 | no | 60% | 200,000 |
+| `Low` | 50% | 512 | no | 35% | 100,000 |
 
 The 3D picture is enlarged to the screen, and the HUD and other 2D parts are always drawn at full size.
 

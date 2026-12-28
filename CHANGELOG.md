@@ -4,6 +4,9 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+- Added: clouds of Gaussian splats in 3D, real places and things made from photographs. `splats` in `assets.json` packs the `.ply` files that training tools write, and `DrawItem3d::SplatCloud` draws them among everything else, with shadows from the sun. No light in the game falls on them, and colour that changes with the direction of view is left out. Not tried on a phone or in a browser yet, and only with files made by code, not with a real scan.
+- Changed: `DrawItem3d` has a new kind, `SplatCloud`, so a `match` on it that lists every kind needs one more arm.
+
 ## 0.18.0 (preview)
 
 - Added: goal bots turn the crank of a handheld, with `Intent::crank` and `CrankIntent`: turn, point at an angle, or fold away. An `Intent` that lists every field needs one more, or `..Intent::default()`.

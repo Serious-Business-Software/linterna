@@ -17309,3 +17309,16 @@ First failing test: `crates/render/tests/d3_splats_diagnostic.rs`, `splats_have_
 Results: the 5 tests pass: ids and depths in either order of the file, slanted splats with both kinds of camera, faint splats, the wireframe, and no pipeline without splats.
 
 Gate flags: none.
+
+### [SPL-12] A page about Gaussian splats, and what they cost
+Plan: add `docs/site/3d/splats.md`: packing a file, drawing a cloud, shadows, cost and limits, with links from the 3D index, the drawing page and the guide, the splats of each level of detail, and changelog entries.
+
+Hypothesis: none (documentation).
+
+First failing test: none: only documentation changes, whose examples `cargo xtask docs check` compiles.
+
+Results: `cargo xtask docs check` finds 0 problems.
+
+Measured on the build server (i5-13500, release build, other jobs running at the time), medians, with one even cloud of splats 0.018 units wide, 5 units away, at 1280 by 720. Sorting on the processor, first the version in the pull request that this replaces, then this one while the camera turns, then while it stands still: 100,000 splats 1.41, 0.46 and 0.004 ms; 200,000 splats 2.82, 0.93 and 0.007 ms; 400,000 splats 10.2, 2.01 and 0.014 ms; 1,000,000 splats 11.4, 6.04 and 0.035 ms. A whole frame without shadows, drawn in software by lavapipe, which says how much work there is but not how long a graphics card takes: 448 and 64 ms, 902 and 117 ms, 1,057 and 215 ms, 2,641 and 528 ms. The earlier version also lit each splat, which this one does not. The same cloud with shadows: 557 and 96 ms at 100,000 splats, 4,009 and 563 ms at 1,000,000. Its files were 6.4 MB for 100,000 splats, and are 0.5 MB. No phone, browser or graphics card was measured.
+
+Gate flags: `--no-test-reason "documentation only"`.
