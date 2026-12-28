@@ -166,6 +166,8 @@ mod d3_particles_light;
 mod d3_pbr_and_toon;
 #[path = "../d3_pipeline_init.rs"]
 mod d3_pipeline_init;
+#[path = "../d3_posed_splats.rs"]
+mod d3_posed_splats;
 #[path = "../d3_primitives_capture.rs"]
 mod d3_primitives_capture;
 #[path = "../d3_qtangent_shaders.rs"]

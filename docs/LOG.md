@@ -18016,3 +18016,14 @@ First failing test: none, since this only moves code.
 Results: the 44 tests of splats pass unchanged.
 
 Gate flags: `--refactor 'one function binds the textures of plain and live splat clouds'`.
+
+### [SL-8] Clouds of splats follow bones in the picture
+Plan: `splat_live.rs` reads the bones of a pack when a pose first asks for them, and keeps for each draw id the pose, the splats' places in it and its bones on the graphics card. All cameras share those, and they are made again only when the pose, the cloud or the level of detail is another. Each pose has a number of its own, by which an order knows whether it is still right. Sorting, culling and the cuts between other things read the posed places. The shadow and the captures follow in the next step.
+
+Hypothesis: a cloud without a pose runs the same code as before, and a tick looks the same whatever was drawn before it.
+
+First failing test: `crates/render/tests/d3_posed_splats.rs`; failed with E0609 (no field `poses`) before implementation.
+
+Results: the 8 new tests and the 46 others of splats pass. At rest a posed cloud is at most 1 of 255 off the plain one.
+
+Gate flags: none.

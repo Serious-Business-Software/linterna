@@ -2,24 +2,27 @@
 
 use super::BlendDraw;
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d, Renderer3d};
-use super::splat_gpu::SplatGpu;
+use super::splat_gpu::{SplatGpu, texture};
+use super::splat_live::{How, LivePipes, PoseKey, Rest};
 use super::splat_order::{SplatOrder, SplatPlaces, SplatScratch, SplatView};
+use super::splat_pose::Rows;
 use crate::gpu::Gpu;
 use assets3d::{SPLATS_IN_BLOCK, SplatCloudAsset3d};
 use bytemuck::Zeroable;
 use game::Color;
 use game::d3::{DrawItem3d, DrawList3d, SplatCloud3dId};
-use render_core::frame3d::Frame3d;
+use render_core::frame3d::{Frame3d, SplatInstance3d};
 use render_core::palette::srgb_to_linear;
 use std::collections::HashMap;
 
 /// A pack and an index.
-type CloudKey = (usize, u16);
+pub(super) type CloudKey = (usize, u16);
 /// A camera, a draw id, and which of the clouds with that id.
 type OrderKey = (usize, u32, u32);
 
 struct Cloud {
     places: SplatPlaces,
+    texture: wgpu::TextureView,
     group: wgpu::BindGroup,
     /// The splats that cast a shadow, and how much larger they are drawn. Made when a shadow is first asked for.
     shadow: Option<(wgpu::Buffer, u32, f32)>,
@@ -47,6 +50,8 @@ struct Sorted {
     order: SplatOrder,
     cloud: CloudKey,
     buffer: wgpu::Buffer,
+    /// The pose that it is for, 0 at rest.
+    epoch: u64,
     /// Drawn in this frame.
     used: bool,
 }
@@ -55,6 +60,7 @@ struct Sorted {
 #[derive(Clone, Copy)]
 pub(super) struct SplatJob {
     draw: u32,
+    how: How,
     order: OrderKey,
     first: u32,
     count: u32,
@@ -113,6 +119,8 @@ pub struct SplatStats {
     pub sorts: u32,
     pub splats: u32,
     pub draws: u32,
+    /// How often bones moved a cloud: once for all cameras, and not again while they are still.
+    pub poses: u32,
 }
 
 pub(super) struct SplatPipes {
@@ -120,6 +128,8 @@ pub(super) struct SplatPipes {
     pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     diagnostic: Option<wgpu::RenderPipeline>,
+    /// For clouds with bones.
+    live: Option<LivePipes>,
     /// None for a cloud that cannot be read.
     clouds: HashMap<CloudKey, Option<Cloud>>,
     orders: HashMap<OrderKey, Sorted>,
@@ -147,6 +157,7 @@ impl SplatPipes {
             pipeline: gpu_side.picture(&gpu.device, r.hdr_format),
             shadow_pipeline: gpu_side.shadow(&gpu.device),
             diagnostic: None,
+            live: None,
             gpu_side,
             clouds: HashMap::new(),
             orders: HashMap::new(),
@@ -165,12 +176,16 @@ impl SplatPipes {
             .ok_or(missing)
             .and_then(|b| SplatCloudAsset3d::decode(b))
         {
-            Ok(asset) => Some(Cloud {
-                places: SplatPlaces::new(&asset),
-                group: self.gpu_side.upload(gpu, &asset),
-                shadow: None,
-                all: None,
-            }),
+            Ok(asset) => {
+                let texture = texture(gpu, asset.texels());
+                Some(Cloud {
+                    places: SplatPlaces::new(&asset),
+                    group: self.gpu_side.group(&gpu.device, &texture),
+                    texture,
+                    shadow: None,
+                    all: None,
+                })
+            }
             Err(e) => {
                 eprintln!("splat cloud {} is not drawn: {e}", id.index);
                 None
@@ -188,19 +203,31 @@ impl SplatPipes {
     }
 
     /// Sorts what a camera sees of a cloud, unless it did in the last frame.
-    fn sort(&mut self, gpu: &Gpu, key: OrderKey, cloud: CloudKey, view: &SplatView, limit: usize) {
-        let Some(Some(Cloud { places, .. })) = self.clouds.get(&cloud) else {
+    fn sort(
+        &mut self,
+        gpu: &Gpu,
+        key: OrderKey,
+        (cloud, how): (CloudKey, How),
+        view: &SplatView,
+        limit: usize,
+    ) {
+        let Some((places, epoch)) = places(&self.clouds, &self.live, cloud, how) else {
             return;
         };
         let new = || Sorted {
             order: SplatOrder::default(),
             cloud,
             buffer: index_buffer(gpu, 0),
+            epoch,
             used: true,
         };
         let sorted = self.orders.entry(key).or_insert_with(new);
         if sorted.cloud != cloud {
             (sorted.cloud, sorted.order) = (cloud, SplatOrder::default());
+        }
+        if sorted.epoch != epoch {
+            sorted.epoch = epoch;
+            sorted.order.forget();
         }
         sorted.used = true;
         let thin = places.thin(limit);
@@ -212,6 +239,45 @@ impl SplatPipes {
             }
             gpu.queue.write_buffer(&sorted.buffer, 0, ids);
         }
+    }
+
+    /// Moves the splats of a cloud by the bones of its item, if it has any.
+    fn pose(
+        &mut self,
+        r: &Renderer3d,
+        gpu: &Gpu,
+        splats: &SplatInstance3d,
+        (cloud, bones, limit): (CloudKey, Option<&Vec<Rows>>, usize),
+        key: PoseKey,
+    ) -> How {
+        let (Some(bones), Some(Some(at_rest))) = (bones, self.clouds.get(&cloud)) else {
+            return How::Plain;
+        };
+        let live = self.live.get_or_insert_with(|| LivePipes::new(r, gpu));
+        let rest = Rest {
+            id: splats.cloud,
+            key: cloud,
+            places: &at_rest.places,
+            texture: &at_rest.texture,
+        };
+        let keep = at_rest.places.thin(limit).0;
+        let before = live.count();
+        let how = live.pose(gpu, &rest, (key, bones, keep));
+        self.stats.poses += (live.count() - before) as u32;
+        how
+    }
+}
+
+/// Where the splats of a cloud are, and for which pose, 0 at rest.
+fn places<'a>(
+    clouds: &'a HashMap<CloudKey, Option<Cloud>>,
+    live: &'a Option<LivePipes>,
+    cloud: CloudKey,
+    how: How,
+) -> Option<(&'a SplatPlaces, u64)> {
+    match how {
+        How::Plain => clouds.get(&cloud)?.as_ref().map(|c| (&c.places, 0)),
+        How::Posed(key) => live.as_ref()?.places(key),
     }
 }
 
@@ -289,13 +355,17 @@ impl Renderer3d {
             let same_id = f3d.splats[..i]
                 .iter()
                 .filter(|s| s.draw_id == splats.draw_id);
-            let key = (camera, splats.draw_id, same_id.count() as u32);
+            let nth = same_id.count() as u32;
+            let key = (camera, splats.draw_id, nth);
+            let bones = splats.palette.map(|p| &f3d.skin_palettes[p as usize]);
+            let how = (cloud_key, bones, limit);
+            let how = pipes.pose(self, gpu, splats, how, (splats.draw_id, nth));
             let (model, _) = super::model_and_normal(splats.cam_rel_pos, splats.rot, splats.scale);
             let view = SplatView {
                 clip: mul(f3d.camera_view_proj, model),
                 nearer: [0, 1, 2].map(|k| toward(model[k])),
             };
-            pipes.sort(gpu, key, cloud_key, &view, limit);
+            pipes.sort(gpu, key, (cloud_key, how), &view, limit);
             let (Some(Some(cloud)), Some(sorted)) =
                 (pipes.clouds.get_mut(&cloud_key), pipes.orders.get(&key))
             else {
@@ -318,12 +388,17 @@ impl Renderer3d {
                 casters.push(ball(&model, bounds));
                 pipes.shadows.push((draw, cloud_key));
             }
+            if how != How::Plain {
+                uniform.emissive[3] = 1.0;
+            }
             draws.push(uniform);
-            let Some([far, near]) = sorted.order.ends(&cloud.places) else {
+            let at = places(&pipes.clouds, &pipes.live, cloud_key, how);
+            let Some([far, near]) = at.and_then(|(at, _)| sorted.order.ends(at)) else {
                 continue;
             };
             let job = SplatJob {
                 draw,
+                how,
                 order: key,
                 first: 0,
                 count: sorted.order.ids.len() as u32,
@@ -352,8 +427,8 @@ impl Renderer3d {
         let cuts = cuts(&runs, depths.chain(hidden.iter().copied()));
         let mut slices = Vec::new();
         for run in &runs {
-            let (Some(Some(cloud)), Some(sorted)) = (
-                pipes.clouds.get(&run.cloud),
+            let (Some((at, _)), Some(sorted)) = (
+                places(&pipes.clouds, &pipes.live, run.cloud, run.job.how),
                 pipes.orders.get(&run.job.order),
             ) else {
                 continue;
@@ -364,7 +439,7 @@ impl Renderer3d {
             for (z, last) in inside.map(|z| (*z, false)).chain([(run.near, true)]) {
                 let end = match last {
                     true => run.job.count,
-                    false => sorted.order.farther(&cloud.places, z - run.base) as u32,
+                    false => sorted.order.farther(at, z - run.base) as u32,
                 };
                 if end > first {
                     let count = end - first;
@@ -392,6 +467,7 @@ impl Renderer3d {
             pipes
                 .orders
                 .retain(|_, sorted| std::mem::take(&mut sorted.used));
+            pipes.live.iter_mut().for_each(LivePipes::begin_frame);
         }
     }
 
@@ -402,12 +478,23 @@ impl Renderer3d {
         let Some(sorted) = pipes.orders.get(&job.order) else {
             return;
         };
-        let Some(Some(cloud)) = pipes.clouds.get(&sorted.cloud) else {
+        let (pipeline, group) = match (job.how, &pipes.live) {
+            (How::Posed(key), Some(live)) => (&live.picture, live.group(key)),
+            _ => {
+                let cloud = pipes.clouds.get(&sorted.cloud).and_then(Option::as_ref);
+                (&pipes.pipeline, cloud.map(|c| &c.group))
+            }
+        };
+        let Some(group) = group else {
             return;
         };
-        pass.set_pipeline(&pipes.pipeline);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(1, &self.draw_group, &[job.draw * DRAW_STRIDE as u32]);
-        pass.set_bind_group(2, &cloud.group, &[]);
+        pass.set_bind_group(2, group, &[]);
+        // A see-through model before this one has put its material here.
+        if let (true, Some((.., shadow))) = (job.how != How::Plain, &self.shadow) {
+            pass.set_bind_group(3, shadow, &[]);
+        }
         // Sliced rather than drawn from a first instance, which WebGL2 does not have.
         let first = u64::from(job.first) * 4;
         pass.set_vertex_buffer(

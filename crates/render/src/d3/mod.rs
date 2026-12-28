@@ -16,6 +16,7 @@ pub mod pipelines;
 mod sight;
 pub mod skin;
 pub mod splat_gpu;
+mod splat_live;
 pub mod splat_live_gpu;
 pub mod splat_order;
 pub mod splat_pose;
