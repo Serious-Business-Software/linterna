@@ -18082,3 +18082,14 @@ First failing test: `crates/devtools/tests/splat_placing.rs`; failed with E0432 
 Results: the 4 new tests and the 23 others of splats pass.
 
 Gate flags: none.
+
+### [SL-14] The packer can hang a cloud of splats on the bones of a model
+Plan: `splat_skin.rs` reads a packed model with a skin, puts its corners where they are at rest, and gives each splat the bones of the nearest point on it, mixed from the corners of that triangle and cut to the four strongest. The matrices back from rest come from the same `skel3d` calls that a game poses with, which is a new dependency of `devtools` and one line of `Cargo.lock`. A cloud of which more than one splat in ten lies off the model gets a warning with both boxes.
+
+Hypothesis: hanging the cloud on the model as drawn at rest, not on its bind space, needs no knowledge of how the file was made: units, nodes over the bones and their order all cancel out.
+
+First failing test: `crates/devtools/tests/splat_skin.rs`; failed with E0432 (no module `splat_skin`) before implementation.
+
+Results: the 4 new tests and the 27 others of splats pass, with a file that lists a bone before its parent and has a node over both. Models without a skin, with a bone squashed flat, or with more than 64 bones are refused by name.
+
+Gate flags: none.

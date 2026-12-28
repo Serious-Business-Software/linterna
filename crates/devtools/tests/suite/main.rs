@@ -118,6 +118,8 @@ mod splat_facings;
 mod splat_placing;
 #[path = "../splat_ply.rs"]
 mod splat_ply;
+#[path = "../splat_skin.rs"]
+mod splat_skin;
 #[path = "../storekit_file.rs"]
 mod storekit_file;
 #[path = "../tex_encode_bcn.rs"]

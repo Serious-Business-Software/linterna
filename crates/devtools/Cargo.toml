@@ -38,6 +38,8 @@ game = { path = "../game" }
 # Probes the clips listed in `assets.json`.
 video = { path = "../video" }
 skel = { path = "../skel" }
+# The place of a model's joints at rest, for the clouds of splats that hang on them.
+skel3d = { path = "../skel3d" }
 
 [dev-dependencies]
 proptest = "1"

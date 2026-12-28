@@ -20,7 +20,7 @@ fn minus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 /// The shares of a triangle's corners in its point nearest to `p` (Ericson, Real-Time Collision Detection, 5.1.5).
-fn nearest(p: [f64; 3], [a, b, c]: [[f64; 3]; 3]) -> [f64; 3] {
+pub(crate) fn nearest(p: [f64; 3], [a, b, c]: [[f64; 3]; 3]) -> [f64; 3] {
     let (ab, ac, ap) = (minus(b, a), minus(c, a), minus(p, a));
     let (d1, d2) = (dot3(ab, ap), dot3(ac, ap));
     if d1 <= 0.0 && d2 <= 0.0 {

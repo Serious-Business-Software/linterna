@@ -43,6 +43,7 @@ pub mod splat_facings;
 pub mod splat_near;
 pub mod splat_pack;
 pub mod splat_ply;
+pub mod splat_skin;
 pub mod storekit;
 pub mod tex_encode;
 pub mod video_assets;
