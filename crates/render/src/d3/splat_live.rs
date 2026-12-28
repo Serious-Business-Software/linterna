@@ -25,6 +25,8 @@ pub(super) enum How {
 struct Extras {
     texture: wgpu::TextureView,
     skin: Option<SplatSkin3d>,
+    /// Whether it has been said that a pose does nothing here.
+    told: bool,
 }
 
 /// A cloud as its bones have it in this frame.
@@ -45,9 +47,13 @@ struct Posed {
 pub(super) struct LivePipes {
     gpu_side: LiveSplatGpu,
     pub picture: wgpu::RenderPipeline,
+    /// Made when a posed cloud first casts a shadow, and for the first diagnostic capture of one.
+    pub shadow: Option<wgpu::RenderPipeline>,
+    pub diagnostic: Option<wgpu::RenderPipeline>,
     extras: HashMap<CloudKey, Extras>,
     poses: HashMap<PoseKey, Posed>,
     epoch: u64,
+    messages: Vec<String>,
 }
 
 /// A cloud that a pose is for: its place in the pack, its splats at rest, and their texture.
@@ -64,36 +70,73 @@ impl LivePipes {
         let gpu_side = LiveSplatGpu::new(&gpu.device, layouts, splats_live_wgsl());
         LivePipes {
             picture: gpu_side.picture(&gpu.device, r.hdr_format),
+            shadow: None,
+            diagnostic: None,
             gpu_side,
             extras: HashMap::new(),
             poses: HashMap::new(),
             epoch: 0,
+            messages: Vec::new(),
         }
     }
 
-    /// Reads what else a pack has for a cloud, once. The cloud is drawn without what is wrong.
+    pub fn ensure_shadow(&mut self, gpu: &Gpu) {
+        let make = || self.gpu_side.shadow(&gpu.device);
+        self.shadow.get_or_insert_with(make);
+    }
+
+    pub fn ensure_diagnostic(&mut self, gpu: &Gpu) {
+        let make = || self.gpu_side.diagnostic(&gpu.device);
+        self.diagnostic.get_or_insert_with(make);
+    }
+
+    /// Reads what else a pack has for a cloud, once, and says what is wrong with it. The cloud is drawn without that.
     fn ensure(&mut self, gpu: &Gpu, rest: &Rest) {
         if self.extras.contains_key(&rest.key) {
             return;
         }
         let (id, count) = (rest.id, rest.places.len());
         let blob = id.pack.blobs[usize::from(id.index)];
-        let skin = SplatSkin3d::decode(blob, count).unwrap_or_default();
+        let (skin, told) = match SplatSkin3d::decode(blob, count) {
+            Ok(skin) => (skin, false),
+            Err(e) => {
+                let line = format!(
+                    "render: splat cloud {} does not follow its bones: {e}",
+                    id.index
+                );
+                self.messages.push(line);
+                (None, true)
+            }
+        };
         let facings = vec![SplatFacing3d::default(); count];
         let texture = texture(gpu, extra_texels(&facings, skin.as_ref()));
-        self.extras.insert(rest.key, Extras { texture, skin });
+        self.extras.insert(
+            rest.key,
+            Extras {
+                texture,
+                skin,
+                told,
+            },
+        );
     }
 
-    /// Moves a cloud by its bones, unless that is done, and says how to draw it: as at rest if it has none.
+    /// Moves a cloud by its bones, unless that is done, and says how to draw it: as at rest if it has none. `keep` is how
+    /// many splats of each block must be right in [`Self::places`].
     pub fn pose(
         &mut self,
         gpu: &Gpu,
         rest: &Rest,
-        (key, pose, keep): (PoseKey, &[Rows], usize),
+        (key, pose, keep): (PoseKey, &[Rows], Option<usize>),
     ) -> How {
         self.ensure(gpu, rest);
-        let extras = &self.extras[&rest.key];
+        let extras = self.extras.get_mut(&rest.key).expect("read just now");
         let Some(skin) = &extras.skin else {
+            if !std::mem::replace(&mut extras.told, true) {
+                self.messages.push(format!(
+                    "render: splat cloud {} was packed without a skin, so a pose does not move it",
+                    rest.id.index
+                ));
+            }
             return How::Plain;
         };
         let old = self.poses.remove(&key).filter(|p| p.cloud == rest.key);
@@ -115,6 +158,7 @@ impl LivePipes {
             }
         });
         posed.used = true;
+        let keep = keep.unwrap_or(posed.keep);
         if posed.epoch == 0 || posed.pose != pose || posed.keep != keep {
             self.epoch += 1;
             (posed.epoch, posed.keep, posed.pose) = (self.epoch, keep, pose.to_vec());
@@ -146,5 +190,9 @@ impl LivePipes {
     /// Forgets the poses that were not drawn in the last frame.
     pub fn begin_frame(&mut self) {
         self.poses.retain(|_, p| std::mem::take(&mut p.used));
+    }
+
+    pub fn take_messages(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.messages)
     }
 }

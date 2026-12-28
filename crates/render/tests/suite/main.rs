@@ -168,6 +168,8 @@ mod d3_pbr_and_toon;
 mod d3_pipeline_init;
 #[path = "../d3_posed_splats.rs"]
 mod d3_posed_splats;
+#[path = "../d3_posed_splats_everywhere.rs"]
+mod d3_posed_splats_everywhere;
 #[path = "../d3_primitives_capture.rs"]
 mod d3_primitives_capture;
 #[path = "../d3_qtangent_shaders.rs"]

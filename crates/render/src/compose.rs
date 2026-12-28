@@ -451,6 +451,7 @@ impl Composer {
             let mut lines = self.d3.take_generated_messages();
             lines.append(&mut self.d3.take_lighting_messages());
             lines.append(&mut self.d3.take_model_messages());
+            lines.append(&mut self.d3.take_splat_messages());
             for line in lines {
                 self.print(line);
             }

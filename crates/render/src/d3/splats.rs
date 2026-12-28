@@ -66,6 +66,9 @@ pub(super) struct SplatJob {
     count: u32,
 }
 
+/// The uniform of a cloud that is drawn whole, in no order, and how: into the shadow map or a diagnostic capture.
+pub(super) type WholeJob = (u32, CloudKey, How);
+
 /// The most splats of a cloud that cast its shadow. More make it no better, since it is only as sharp as the shadow map.
 const SHADOW_SPLATS: usize = 50_000;
 
@@ -137,8 +140,8 @@ pub(super) struct SplatPipes {
     stats: SplatStats,
     /// The clouds of the camera that is being drawn.
     runs: Vec<Run>,
-    /// The uniforms and clouds that cast a shadow for that camera.
-    shadows: Vec<(u32, CloudKey)>,
+    /// The clouds that cast a shadow for that camera.
+    shadows: Vec<WholeJob>,
 }
 
 fn index_buffer(gpu: &Gpu, count: usize) -> wgpu::Buffer {
@@ -247,7 +250,7 @@ impl SplatPipes {
         r: &Renderer3d,
         gpu: &Gpu,
         splats: &SplatInstance3d,
-        (cloud, bones, limit): (CloudKey, Option<&Vec<Rows>>, usize),
+        (cloud, bones, keep): (CloudKey, Option<&Vec<Rows>>, Option<usize>),
         key: PoseKey,
     ) -> How {
         let (Some(bones), Some(Some(at_rest))) = (bones, self.clouds.get(&cloud)) else {
@@ -260,11 +263,26 @@ impl SplatPipes {
             places: &at_rest.places,
             texture: &at_rest.texture,
         };
-        let keep = at_rest.places.thin(limit).0;
         let before = live.count();
         let how = live.pose(gpu, &rest, (key, bones, keep));
         self.stats.poses += (live.count() - before) as u32;
         how
+    }
+
+    /// The pipeline and textures of a cloud, from those for plain clouds and for posed ones.
+    fn drawn_with<'a>(
+        &'a self,
+        (cloud, how): (CloudKey, How),
+        plain: Option<&'a wgpu::RenderPipeline>,
+        posed: impl Fn(&'a LivePipes) -> Option<&'a wgpu::RenderPipeline>,
+    ) -> Option<(&'a wgpu::RenderPipeline, &'a wgpu::BindGroup)> {
+        match how {
+            How::Plain => Some((plain?, &self.clouds.get(&cloud)?.as_ref()?.group)),
+            How::Posed(key) => {
+                let live = self.live.as_ref()?;
+                Some((posed(live)?, live.group(key)?))
+            }
+        }
     }
 }
 
@@ -298,11 +316,16 @@ fn looks(item: &DrawItem3d) -> Option<(Color, bool)> {
     }
 }
 
-/// The middle and size of a ball around a box in a cloud's own space, given as raw fixed-point values.
-fn ball(model: &[[f32; 4]; 4], [low, high]: &[[i32; 3]; 2]) -> ([f32; 3], f32) {
-    let unit = |v: i32| v as f32 / 65_536.0;
-    let middle = [0, 1, 2].map(|k| (unit(low[k]) + unit(high[k])) * 0.5);
-    let half = [0, 1, 2].map(|k| (unit(high[k]) - unit(low[k])) * 0.5);
+/// Which of the clouds with its id the cloud at `i` is.
+fn nth(f3d: &Frame3d, i: usize) -> u32 {
+    let same = |s: &&SplatInstance3d| s.draw_id == f3d.splats[i].draw_id;
+    f3d.splats[..i].iter().filter(same).count() as u32
+}
+
+/// The middle and size of a ball around a box in a cloud's own space.
+fn ball(model: &[[f32; 4]; 4], [low, high]: [[f32; 3]; 2]) -> ([f32; 3], f32) {
+    let middle = [0, 1, 2].map(|k| (low[k] + high[k]) * 0.5);
+    let half = [0, 1, 2].map(|k| (high[k] - low[k]) * 0.5);
     let at = |r: usize| model[3][r] + (0..3).map(|k| model[k][r] * middle[k]).sum::<f32>();
     let length = |c: [f32; 4]| c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
     let size = (0..3).map(|k| length(model[k]) * half[k] * half[k]);
@@ -320,6 +343,12 @@ impl Renderer3d {
             .as_ref()
             .map(|p| p.stats)
             .unwrap_or_default()
+    }
+
+    /// What went wrong with the bones of clouds since the last call, each thing once.
+    pub fn take_splat_messages(&mut self) -> Vec<String> {
+        let live = self.splat_pipes.as_mut().and_then(|p| p.live.as_mut());
+        live.map(LivePipes::take_messages).unwrap_or_default()
     }
 
     /// Sorts the splats that camera number `camera` sees, and adds a uniform for each cloud, and to `casters` a ball around
@@ -352,13 +381,15 @@ impl Renderer3d {
             };
             let id = splats.cloud;
             let cloud_key = pipes.ensure(gpu, id);
-            let same_id = f3d.splats[..i]
-                .iter()
-                .filter(|s| s.draw_id == splats.draw_id);
-            let nth = same_id.count() as u32;
+            let nth = nth(f3d, i);
             let key = (camera, splats.draw_id, nth);
             let bones = splats.palette.map(|p| &f3d.skin_palettes[p as usize]);
-            let how = (cloud_key, bones, limit);
+            let at_rest = pipes.clouds.get(&cloud_key).and_then(Option::as_ref);
+            let keep = |c: &Cloud| {
+                let casts = if cast_shadows { SHADOW_SPLATS } else { 0 };
+                c.places.thin(limit.max(casts)).0
+            };
+            let how = (cloud_key, bones, at_rest.map(keep));
             let how = pipes.pose(self, gpu, splats, how, (splats.draw_id, nth));
             let (model, _) = super::model_and_normal(splats.cam_rel_pos, splats.rot, splats.scale);
             let view = SplatView {
@@ -385,12 +416,23 @@ impl Renderer3d {
             if let (true, Some(bounds)) = (cast_shadows, bounds) {
                 let texels = shadow_map as f32;
                 uniform.normal_cols[2] = [texels, texels, cloud.shadow(gpu), 0.0];
-                casters.push(ball(&model, bounds));
-                pipes.shadows.push((draw, cloud_key));
+                let unit = |v: i32| v as f32 / 65_536.0;
+                let bounds = bounds.map(|corner| corner.map(unit));
+                let posed = match (how, &mut pipes.live) {
+                    (How::Posed(pose), Some(live)) => {
+                        live.ensure_shadow(gpu);
+                        live.places(pose).and_then(|(p, _)| {
+                            let all = [[f32::MIN; 3], [f32::MAX; 3]];
+                            p.around(&cloud.places, bounds)
+                                .or_else(|| p.around(&cloud.places, all))
+                        })
+                    }
+                    _ => None,
+                };
+                casters.push(ball(&model, posed.unwrap_or(bounds)));
+                pipes.shadows.push((draw, cloud_key, how));
             }
-            if how != How::Plain {
-                uniform.emissive[3] = 1.0;
-            }
+            uniform.emissive[3] = f32::from(how != How::Plain);
             draws.push(uniform);
             let at = places(&pipes.clouds, &pipes.live, cloud_key, how);
             let Some([far, near]) = at.and_then(|(at, _)| sorted.order.ends(at)) else {
@@ -478,14 +520,9 @@ impl Renderer3d {
         let Some(sorted) = pipes.orders.get(&job.order) else {
             return;
         };
-        let (pipeline, group) = match (job.how, &pipes.live) {
-            (How::Posed(key), Some(live)) => (&live.picture, live.group(key)),
-            _ => {
-                let cloud = pipes.clouds.get(&sorted.cloud).and_then(Option::as_ref);
-                (&pipes.pipeline, cloud.map(|c| &c.group))
-            }
-        };
-        let Some(group) = group else {
+        let of = (sorted.cloud, job.how);
+        let with = pipes.drawn_with(of, Some(&pipes.pipeline), |live| Some(&live.picture));
+        let Some((pipeline, group)) = with else {
             return;
         };
         pass.set_pipeline(pipeline);
@@ -508,13 +545,15 @@ impl Renderer3d {
         let Some(pipes) = &self.splat_pipes else {
             return;
         };
-        pass.set_pipeline(&pipes.shadow_pipeline);
-        for (draw, cloud) in &pipes.shadows {
-            if let Some(Some(cloud)) = pipes.clouds.get(cloud)
+        for &(draw, key, how) in &pipes.shadows {
+            let plain = Some(&pipes.shadow_pipeline);
+            let with = pipes.drawn_with((key, how), plain, |live| live.shadow.as_ref());
+            if let (Some((pipeline, group)), Some(Some(cloud))) = (with, pipes.clouds.get(&key))
                 && let Some((buffer, count, _)) = &cloud.shadow
             {
+                pass.set_pipeline(pipeline);
                 pass.set_bind_group(1, &self.draw_group, &[draw * DRAW_STRIDE as u32]);
-                pass.set_bind_group(2, &cloud.group, &[]);
+                pass.set_bind_group(2, group, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..4, 0..*count);
             }
@@ -527,7 +566,7 @@ impl Renderer3d {
         list: &DrawList3d,
         f3d: &Frame3d,
         draws: &mut Vec<DrawUniform3d>,
-    ) -> Vec<(u32, CloudKey)> {
+    ) -> Vec<WholeJob> {
         let mut jobs = Vec::new();
         if f3d.splats.is_empty() {
             return jobs;
@@ -537,12 +576,18 @@ impl Renderer3d {
         if pipes.diagnostic.is_none() {
             pipes.diagnostic = Some(pipes.gpu_side.diagnostic(&gpu.device));
         }
-        for splats in &f3d.splats {
+        for (i, splats) in f3d.splats.iter().enumerate() {
             let item = &list.items()[splats.item_index as usize].2;
             let Some((tint, _)) = looks(item) else {
                 continue;
             };
             let key = pipes.ensure(gpu, splats.cloud);
+            let bones = splats.palette.map(|p| &f3d.skin_palettes[p as usize]);
+            let pose = (splats.draw_id, nth(f3d, i));
+            let how = pipes.pose(self, gpu, splats, (key, bones, None), pose);
+            if let (true, Some(live)) = (how != How::Plain, &mut pipes.live) {
+                live.ensure_diagnostic(gpu);
+            }
             let Some(Some(cloud)) = pipes.clouds.get_mut(&key) else {
                 continue;
             };
@@ -561,7 +606,8 @@ impl Renderer3d {
             uniform.normal_cols[1][3] = f32::from(tint.rgba().a) / 255.0;
             let [r, g, b, _] = splats.item_index.to_le_bytes();
             uniform.base_color = [r, g, b, 255].map(|v| f32::from(v) / 255.0);
-            jobs.push((draws.len() as u32, key));
+            uniform.emissive[3] = f32::from(how != How::Plain);
+            jobs.push((draws.len() as u32, key, how));
             draws.push(uniform);
         }
         self.splat_pipes = Some(pipes);
@@ -571,17 +617,20 @@ impl Renderer3d {
     pub(super) fn draw_splats_diagnostic(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        jobs: &[(u32, CloudKey)],
+        jobs: &[WholeJob],
     ) {
-        for (draw, key) in jobs {
-            if let Some(pipes) = &self.splat_pipes
-                && let (Some(pipeline), Some(Some(cloud))) =
-                    (&pipes.diagnostic, pipes.clouds.get(key))
+        let Some(pipes) = &self.splat_pipes else {
+            return;
+        };
+        for &(draw, key, how) in jobs {
+            let plain = pipes.diagnostic.as_ref();
+            let with = pipes.drawn_with((key, how), plain, |live| live.diagnostic.as_ref());
+            if let (Some((pipeline, group)), Some(Some(cloud))) = (with, pipes.clouds.get(&key))
                 && let Some((buffer, count)) = &cloud.all
             {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(1, &self.draw_group, &[draw * DRAW_STRIDE as u32]);
-                pass.set_bind_group(2, &cloud.group, &[]);
+                pass.set_bind_group(2, group, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..4, 0..*count);
             }

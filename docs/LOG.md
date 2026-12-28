@@ -18027,3 +18027,14 @@ First failing test: `crates/render/tests/d3_posed_splats.rs`; failed with E0609 
 Results: the 8 new tests and the 46 others of splats pass. At rest a posed cloud is at most 1 of 255 off the plain one.
 
 Gate flags: none.
+
+### [SL-9] The shadow and the captures of a posed cloud follow its bones
+Plan: the shadow map and the diagnostic captures draw a posed cloud with the live shader, whose pipelines for them are made when first needed. The ball that the shadow map has to cover is made from the splats' posed places, without blocks that were strays in the pack. What is wrong with the bones of a pack, and a pose for a cloud without bones, is said once and passed on by the composer, since a browser has no stderr.
+
+Hypothesis: a cloud that its bones carry far from its own place still casts a sharp shadow, because the ball goes with it.
+
+First failing test: `crates/render/tests/d3_posed_splats_everywhere.rs`; failed with E0599 (no `take_splat_messages`) before implementation.
+
+Results: the 5 new tests and the 54 others of splats pass.
+
+Gate flags: none.
