@@ -44,6 +44,15 @@ impl Default for SplatSettings {
     }
 }
 
+/// Where a cloud is put after `up` and `scale`, so that it lies as the game wants it, or over a model.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SplatPlacing {
+    /// Degrees about the axis that points up, to the left seen from above.
+    pub turn: f64,
+    /// Units to move it by, after the turn.
+    pub shift: [f64; 3],
+}
+
 /// A cloud, the box around it in 1/65536 units, and what was left out.
 #[derive(Clone, Debug)]
 pub struct Converted {
@@ -78,6 +87,53 @@ fn ln(x: f64) -> f64 {
     (0..64).fold(0.0, |y, _| y + 2.0 * (x - exp(y)) / (x + exp(y)))
 }
 
+/// The cosine and sine of an angle in degrees, the same on every machine and exact for quarter turns.
+fn wave(degrees: f64) -> [f64; 2] {
+    let quarters = (degrees / 90.0).round();
+    let x = (degrees - quarters * 90.0) * std::f64::consts::PI / 180.0;
+    // The series of both, from the last part to the first.
+    let series = |first: i32| {
+        let parts = (1..=9).rev().map(|n| f64::from(2 * n + first));
+        parts.fold(1.0, |sum, n| 1.0 - sum * x * x / (n * (n - 1.0)))
+    };
+    let (cos, sin) = (series(0), x * series(1));
+    match quarters.rem_euclid(4.0) as u8 {
+        0 => [cos, sin],
+        1 => [-sin, cos],
+        2 => [-cos, -sin],
+        _ => [sin, -cos],
+    }
+}
+
+/// A [`SplatPlacing`] with the cosine and sine of its turn, and of half of it.
+#[derive(Clone, Copy)]
+struct Way {
+    turn: [f64; 2],
+    half: [f64; 2],
+    shift: [f64; 3],
+}
+
+impl Way {
+    fn place(&self, [x, y, z]: [f64; 3]) -> [f64; 3] {
+        let ([cos, sin], by) = (self.turn, self.shift);
+        [
+            cos * x + sin * z + by[0],
+            y + by[1],
+            cos * z - sin * x + by[2],
+        ]
+    }
+
+    fn turn(&self, [x, y, z, w]: [f64; 4]) -> [f64; 4] {
+        let [cos, sin] = self.half;
+        [
+            cos * x + sin * z,
+            cos * y + sin * w,
+            cos * z - sin * x,
+            cos * w - sin * y,
+        ]
+    }
+}
+
 /// The turn of the file's axes to the engine's, as `w` and `x`: all of them turn about x.
 fn axes(up: SplatUp) -> [f64; 2] {
     let half = std::f64::consts::FRAC_1_SQRT_2;
@@ -93,13 +149,14 @@ fn byte(v: f64) -> u8 {
 }
 
 /// The splat in the engine's axes, or none when its numbers make no sense or are out of reach.
-fn place(s: &PlySplat, log_scale: f64, set: &SplatSettings) -> Option<Placed> {
+fn place(s: &PlySplat, log_scale: f64, set: &SplatSettings, to: Option<Way>) -> Option<Placed> {
     let [x, y, z] = s.pos.map(|v| f64::from(v) * set.scale);
     let pos = match set.up {
         SplatUp::MinusY => [x, -y, -z],
         SplatUp::Y => [x, y, z],
         SplatUp::Z => [x, z, -y],
     };
+    let pos = to.as_ref().map_or(pos, |to| to.place(pos));
     let [w, i, j, k] = s.turn.map(f64::from);
     let ([a, b], length) = (axes(set.up), (w * w + i * i + j * j + k * k).sqrt());
     let numbers = s.harmonic.iter().chain(&s.log_size).chain([&s.opacity]);
@@ -109,6 +166,7 @@ fn place(s: &PlySplat, log_scale: f64, set: &SplatSettings) -> Option<Placed> {
     }
     // The product of the two turns, as x, y, z and w, of which the largest is left out.
     let turn = [a * i + b * w, a * j - b * k, a * k + b * j, a * w - b * i].map(|v| v / length);
+    let turn = to.as_ref().map_or(turn, |to| to.turn(turn));
     let left_out = (0..4).fold(0, |m, n| if turn[n].abs() > turn[m].abs() { n } else { m });
     let to_byte = 127.0 * std::f64::consts::SQRT_2 * if turn[left_out] < 0.0 { -1.0 } else { 1.0 };
     let mut kept = (0..4)
@@ -204,6 +262,15 @@ fn store(all: &mut [Placed], cloud: &mut SplatCloudAsset3d) {
 
 /// Makes a cloud of the splats of a file.
 pub fn convert(splats: &[PlySplat], set: &SplatSettings) -> Result<Converted> {
+    convert_placed(splats, set, &SplatPlacing::default())
+}
+
+/// The same, and puts it somewhere.
+pub fn convert_placed(
+    splats: &[PlySplat],
+    set: &SplatSettings,
+    to: &SplatPlacing,
+) -> Result<Converted> {
     ensure!(
         (1..=MOST_SPLATS).contains(&set.max_splats),
         "max_splats must be from 1 to {MOST_SPLATS}"
@@ -212,10 +279,22 @@ pub fn convert(splats: &[PlySplat], set: &SplatSettings) -> Result<Converted> {
         (0.0001..=10_000.0).contains(&set.scale),
         "scale must be from 0.0001 to 10000"
     );
+    let SplatPlacing { turn, shift } = *to;
+    ensure!(turn.abs() <= 360.0, "turn must be from -360 to 360");
+    ensure!(
+        shift.iter().all(|v| v.abs() <= FARTHEST),
+        "move must be at most {FARTHEST} on each axis"
+    );
     let log_scale = ln(set.scale);
+    // One that stays has the bytes that it always had, also where they say -0.
+    let to = (*to != SplatPlacing::default()).then(|| Way {
+        turn: wave(turn),
+        half: wave(turn / 2.0),
+        shift,
+    });
     let mut all: Vec<Placed> = splats
         .iter()
-        .filter_map(|s| place(s, log_scale, set))
+        .filter_map(|s| place(s, log_scale, set, to))
         .collect();
     let mut warnings = Vec::new();
     let mut warn = |count: usize, why: &str| {

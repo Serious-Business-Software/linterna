@@ -18071,3 +18071,14 @@ First failing test: `crates/devtools/tests/splat_facings.rs`; failed with E0432 
 Results: the 7 new tests pass. On a ball whose discs lean at random, the error left is less than 0.4 of what it is without neighbours.
 
 Gate flags: none.
+
+### [SL-13] A cloud can be turned and moved while it is packed
+Plan: `convert_placed` turns the splats of a file about the axis that points up and then moves them, so that a scan can be laid over a model or stand where a game wants it. The cosine and sine are the packer's own, exact for quarter turns. `convert` is the same with nothing to do, and then skips the sums, since adding 0 to -0 would change the bytes of packs that exist.
+
+Hypothesis: clouds without the setting keep their bytes, also those with a coordinate of -0.
+
+First failing test: `crates/devtools/tests/splat_placing.rs`; failed with E0432 (no `convert_placed`) before implementation.
+
+Results: the 4 new tests and the 23 others of splats pass.
+
+Gate flags: none.
