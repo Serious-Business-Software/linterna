@@ -95,6 +95,7 @@ pub struct Renderer3d {
     pub(super) particle_pipes: Option<super::particles::ParticlePipes>,
     pub(super) line_pipes: Option<super::lines::LinePipes>,
     pub(super) splat_pipes: Option<super::splats::SplatPipes>,
+    pub(super) lighting: super::lighting::Lighting,
     pub last_tonemap_passes: u32,
     pub camera_buf: Buffer,
     pub lights_buf: Buffer,
@@ -330,6 +331,7 @@ impl Renderer3d {
             particle_pipes: None,
             line_pipes: None,
             splat_pipes: None,
+            lighting: Default::default(),
             last_tonemap_passes: 0,
             camera_buf,
             lights_buf,
@@ -674,6 +676,20 @@ pub fn make_solid_pipeline_v(
     blend: bool,
     vb: wgpu::VertexBufferLayout<'static>,
 ) -> wgpu::RenderPipeline {
+    let shader = (shader, "fs_main");
+    make_surface_pipeline(dev, layout, shader, format, cull_mode, blend, vb)
+}
+
+/// A pipeline that draws surfaces with the fragment entry point named beside the shader.
+pub(super) fn make_surface_pipeline(
+    dev: &wgpu::Device,
+    layout: &PipelineLayout,
+    (shader, fragment): (&wgpu::ShaderModule, &str),
+    format: TextureFormat,
+    cull_mode: Option<wgpu::Face>,
+    blend: bool,
+    vb: wgpu::VertexBufferLayout<'static>,
+) -> wgpu::RenderPipeline {
     let depth = wgpu::DepthStencilState {
         format: TextureFormat::Depth24Plus,
         depth_write_enabled: Some(!blend),
@@ -698,7 +714,7 @@ pub fn make_solid_pipeline_v(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_main"),
+            entry_point: Some(fragment),
             compilation_options: Default::default(),
             targets: &targets,
         }),

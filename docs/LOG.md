@@ -17452,3 +17452,14 @@ First failing test: `crates/render/tests/d3_lights_of_a_scene.rs`; failed with E
 Results: the test passes, and so do the existing 3D tests, which compare pictures.
 
 Gate flags: none.
+
+### [LT-5] Every point and spot light shines on primitives, terrain and models
+Plan: when a scene sets `Lighting3d`, primitives, terrain, packed models and generated meshes are drawn with the shaders of LT-3 and the lists of LT-2, solid and see-through ones alike. Pipelines are made when a kind is first drawn and stay; the texture is there only while a scene uses the setting. `lighting_stats` counts both. On `develop` the ninth light and those after it are dropped without a word. Skinned models, billboards and particles still use the first eight; the next step changes that.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_many_lights.rs`; failed with E0432 (no `LightingStats3d` in `render::d3`) before implementation.
+
+Results: the 3 tests pass. Twenty lights light twenty columns, for a perspective and an orthographic camera. With up to eight lights the picture differs by at most 1 of 255 from the ordinary one. A scene without the setting makes no pipeline and no texture, and its picture is the same byte for byte.
+
+Gate flags: none.

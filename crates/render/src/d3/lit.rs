@@ -112,6 +112,8 @@ fn see_near(of: Of, text: &mut String) {
         (ambient, format!("({open} * near.a + near.rgb){end}")),
         ("+ ibl +", "+ ibl * (near.a * gloss) +".to_owned()),
         (gloss_from, format!("{inside} * gloss)")),
+        ("vec3<f32>(rim)", "vec3<f32>(rim * gloss)".to_owned()),
+        ("0.35, pow(", "0.35 * gloss, pow(".to_owned()),
         (metal, format!("{metal_part} * gloss;")),
         (
             "if (dens <= 0.0) { return rgb; }",

@@ -20,6 +20,7 @@ pub mod tex_decode;
 pub mod upload;
 pub use aov::*;
 pub use generated::GeneratedStats3d;
+pub use lighting::LightingStats3d;
 pub use models::*;
 pub use pipelines::*;
 pub use skin::*;
@@ -216,7 +217,12 @@ impl Renderer3d {
         self.last_tonemap_passes = 0;
         if frames.is_empty() {
             self.finish_generated_frame();
+            self.release_lighting();
             return;
+        }
+        match frame.curr_3d.lighting() {
+            Some(_) => self.begin_lighting(gpu),
+            None => self.release_lighting(),
         }
         self.begin_splat_frame();
         for (i, f3d) in frames.iter().enumerate() {
@@ -418,6 +424,7 @@ impl Renderer3d {
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         self.sync_skin_buffers(gpu, &skins);
         self.upload_lines(gpu, &f3d.debug_lines);
+        self.write_lights(gpu, f3d, &cell_lights(curr_3d, f3d));
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));
@@ -526,10 +533,12 @@ impl Renderer3d {
                 skins: &skin_jobs,
             };
             self.draw_solids(&mut pass, &solids, Look::Solid);
+            pass.set_bind_group(0, &self.frame_group, &[]);
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
             let see_through = self.surface_pipes(Look::Blend);
             for &(_, kind) in &blend_draws {
+                pass.set_bind_group(0, self.group_for(&kind), &[]);
                 match kind {
                     BlendDraw::Prim(i, sh, dbl) => {
                         let mesh = &self.primitives[&sh];

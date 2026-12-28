@@ -114,6 +114,8 @@ mod d3_linear_factors;
 mod d3_lit_shaders;
 #[path = "../d3_lod_follows_size_on_screen.rs"]
 mod d3_lod_follows_size_on_screen;
+#[path = "../d3_many_lights.rs"]
+mod d3_many_lights;
 #[path = "../d3_mesh_aov_capture.rs"]
 mod d3_mesh_aov_capture;
 #[path = "../d3_mesh_aov_gate2_fix.rs"]

@@ -386,6 +386,7 @@ impl Composer {
         #[cfg(feature = "d3")]
         if !frame.has_3d() {
             self.d3.finish_generated_frame();
+            self.d3.release_lighting();
         }
         if frame.is_legacy() {
             let aspect = size[0] as f32 / size[1] as f32;
