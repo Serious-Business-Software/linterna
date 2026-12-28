@@ -17344,3 +17344,14 @@ First failing test: `crates/render_core/tests/generated_meshes_3d.rs` and `crate
 Results: the tests pass. The renderer does not draw the meshes yet.
 
 Gate flags: none.
+
+### [GM-3] The corners of generated meshes, as the graphics card takes them
+Plan: `render::d3::generated_corners::corners` turns the lists of a mesh into the 32-byte vertices that packed models without a skeleton have. Normals that the game leaves out are the average of the triangles at each position, weighted by area. Tangents for normal maps come from the texture coordinates, in the way of the packer (`devtools::models3d`). Sums are in `f64` from the raw fixed-point numbers, so the smallest triangle has a normal. Vertex colours go from sRGB to linear light in 8 bits, as packs hold them.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_generated_corners.rs`; failed with E0432 (no `generated_corners` in `render::d3`) before implementation.
+
+Results: the 4 tests pass: normals worked out by hand, triangles with almost no and no area, mirrored textures, and colours.
+
+Gate flags: none.

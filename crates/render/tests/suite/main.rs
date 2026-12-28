@@ -74,6 +74,8 @@ mod d3_billboard_25d;
 mod d3_debug_lines;
 #[path = "../d3_detail_levels.rs"]
 mod d3_detail_levels;
+#[path = "../d3_generated_corners.rs"]
+mod d3_generated_corners;
 #[path = "../d3_glb_pbr_capture.rs"]
 mod d3_glb_pbr_capture;
 #[path = "../d3_glow_and_smoothing.rs"]

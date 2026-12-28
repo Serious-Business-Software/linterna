@@ -345,7 +345,7 @@ fn linear_to_srgb_u8(v: f32) -> u8 {
 }
 
 /// Linear light for each sRGB byte, since making the smaller levels of one texture asks millions of times.
-static LINEAR: LazyLock<[f32; 256]> =
+pub(super) static LINEAR: LazyLock<[f32; 256]> =
     LazyLock::new(|| std::array::from_fn(|b| srgb_to_linear(b as u8)));
 
 /// The next smaller version of a texture: each texel is the average of a 2 by 2 block.
