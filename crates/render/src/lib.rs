@@ -13,6 +13,7 @@ pub mod d3;
 pub mod from_sim;
 pub mod gpu;
 pub mod gpu_time;
+pub mod granular;
 mod light;
 pub mod material;
 pub mod normals;

@@ -17771,3 +17771,6 @@ First failing test: none (documentation only).
 Results: `cargo xtask docs check` finds no problems.
 
 Gate flags: `--no-test-reason "documentation only"`.
+## [PR] Granular presentation solver
+Plan: isolate GPU parcel contacts and an optional application motion field from gameplay.
+grain_solver failed on missing granular module, then passed offline release (Naga validation).

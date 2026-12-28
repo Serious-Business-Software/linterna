@@ -240,6 +240,8 @@ mod gl_materials_sample_their_atlas_page;
 mod gles_backend_compiles_the_portable_set;
 #[path = "../gpu_frame_time.rs"]
 mod gpu_frame_time;
+#[path = "../grain_solver.rs"]
+mod grain_solver;
 #[path = "../images_compare_by_class.rs"]
 mod images_compare_by_class;
 #[path = "../iso_hex_capture.rs"]
