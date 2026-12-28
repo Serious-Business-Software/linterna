@@ -10,6 +10,7 @@ use crate::readback::RgbaImage;
 use bytemuck::Zeroable;
 use game::d3::{DrawList3d, Projection3d};
 use render_core::frame3d::{DrawKind3d, build_frames_3d};
+use render_core::view3d::Box3;
 use wgpu::{
     DepthStencilState, Face, LoadOp, PrimitiveTopology, RenderPassColorAttachment,
     RenderPassDepthStencilAttachment, TextureFormat,
@@ -291,6 +292,7 @@ impl Renderer3d {
         crate::compose::fill(gpu, target, cc);
         let (near, far) = cam_near_far(list_3d);
         let id_col = |idx: u32| [0, 8, 16].map(|s| ((idx >> s) & 255) as f32 / 255.0);
+        self.views.stats = Default::default();
         for f3d in build_frames_3d(list_3d, list_3d, 1.0, size) {
             for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
                 match inst.kind {
@@ -304,6 +306,7 @@ impl Renderer3d {
                     DrawKind3d::Primitive(_) | DrawKind3d::GeneratedMesh => {}
                 }
             }
+            let mut sight = self.sight_of_diagnostic(&f3d, pass_kind == P::Wireframe);
             let lod_view = LodView::new(&f3d);
             let force_lod0 = pass_kind == P::Wireframe;
             let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs, mut skins) = (
@@ -319,7 +322,10 @@ impl Renderer3d {
                 let [r, g, b] = id_col(inst.item_index);
                 match inst.kind {
                     DrawKind3d::Primitive(shape) => {
-                        self.primitive_mesh(gpu, shape);
+                        let around = self.primitive_mesh(gpu, shape).around;
+                        if !sight.shows(&around.placed(&model), false).seen {
+                            continue;
+                        }
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =
                             (model, normal_cols, [r, g, b, 1.0]);
@@ -333,6 +339,10 @@ impl Renderer3d {
                                 i..(i + usize::from(i < cm.submeshes.len()))
                             });
                             for si in rng {
+                                let around = cm.submeshes[si].around;
+                                if !sight.shows(&around.placed(&model), false).seen {
+                                    continue;
+                                }
                                 let mut du = DrawUniform3d::zeroed();
                                 (du.model, du.normal_cols, du.emissive) =
                                     (model, normal_cols, [r, g, b, 1.0]);
@@ -360,6 +370,11 @@ impl Renderer3d {
                     DrawKind3d::GeneratedMesh => {
                         let item = &list_3d.items()[inst.item_index as usize].2;
                         if let Some(key) = self.ensure_generated(gpu, item) {
+                            let mesh = self.uploaded(key);
+                            let around = mesh.map_or(Box3::EVERYWHERE, |m| m.submeshes[0].around);
+                            if !sight.shows(&around.placed(&model), false).seen {
+                                continue;
+                            }
                             let mut du = DrawUniform3d::zeroed();
                             (du.model, du.normal_cols, du.emissive) =
                                 (model, normal_cols, [r, g, b, 1.0]);
@@ -379,6 +394,7 @@ impl Renderer3d {
                             inst,
                             du,
                             force_lod0,
+                            &mut sight,
                             &mut draws,
                             &mut skins,
                             &mut m_jobs,
@@ -395,7 +411,10 @@ impl Renderer3d {
                     let ct = &self.terrain.entries[&key];
                     let (model, nc) = model_and_normal(orig, [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
                     let [r, g, b] = id_col(ii);
-                    for &(m, st, cnt) in &ct.2 {
+                    for (&(m, st, cnt), around) in ct.2.iter().zip(&ct.5) {
+                        if !sight.shows(&around.placed(&model), false).seen {
+                            continue;
+                        }
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) = (model, nc, [r, g, b, 1.0]);
                         t_jobs.push((draws.len() as u32, key, st, cnt, m.double_sided));
@@ -404,9 +423,9 @@ impl Renderer3d {
                 }
             }
             let mut clouds = Vec::new();
-            let mut sight = self.sight(&f3d, None);
             let out = (&mut draws, &mut clouds);
             self.pack_particles(gpu, [list_3d; 2], &f3d, &mut sight, out);
+            self.tally_diagnostic(&sight);
             self.ensure_particle_diagnostic(gpu);
             let splats = self.pack_splats_diagnostic(gpu, list_3d, &f3d, &mut draws);
             self.ensure_draw_capacity(gpu, draws.len().max(1));

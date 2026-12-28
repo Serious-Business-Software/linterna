@@ -153,6 +153,25 @@ impl Renderer3d {
         self.views.unseen_too = on;
     }
 
+    /// The view of one camera in a diagnostic picture. The edges of a `wire` one are lines a pixel wide, drawn up to 0.02
+    /// nearer to the camera than the surface.
+    pub(super) fn sight_of_diagnostic(&self, f3d: &Frame3d, wire: bool) -> Sight {
+        let mut sight = self.sight(f3d, None);
+        sight.stats = ViewStats3d::default();
+        if wire {
+            let [_, _, w, h] = f3d.viewport_px;
+            let two_pixels = [w, h].map(|v| 4.0 / v.max(1) as f32);
+            sight.view = ClipView::wider(&f3d.camera_view_proj, two_pixels, 0.03);
+        }
+        sight
+    }
+
+    /// Tells `view_stats` what a diagnostic picture left out.
+    pub(super) fn tally_diagnostic(&mut self, sight: &Sight) {
+        self.views.stats.parts += sight.stats.parts;
+        self.views.stats.hidden += sight.stats.hidden;
+    }
+
     /// The view of one camera. `list` tells whether anything casts a shadow in it, if shadows are drawn at all.
     pub(super) fn sight(&self, f3d: &Frame3d, list: Option<&DrawList3d>) -> Sight {
         let sun = list.and_then(|list| {

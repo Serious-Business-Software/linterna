@@ -17606,3 +17606,14 @@ First failing test: `a_shadow_beside_the_view_is_left_out` in `crates/render/tes
 Results: it passes. 24 cameras and slanted suns, with hard and soft shadows, give the same bytes with and without. The other tests of `render` pass unchanged.
 
 Gate flags: none.
+
+### [HM-6] The diagnostic pictures leave out what their camera does not see
+Plan: the depth, normal, id and wireframe pictures test each part against the view as the ordinary picture does. The view of a wireframe is a little wider, for the width of its lines and because they are drawn up to 0.02 nearer to the camera.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `the_diagnostic_pictures_are_the_same_from_everywhere` in `crates/render/tests/d3_view_diagnostics.rs`; failed by assertion before implementation (nothing was left out).
+
+Results: it passes, and so does the same for a posed part: no byte differs from any camera in any of the four pictures.
+
+Gate flags: none.

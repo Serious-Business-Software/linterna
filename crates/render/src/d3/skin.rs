@@ -686,6 +686,7 @@ impl super::Renderer3d {
         inst: &render_core::frame3d::Instance3d,
         du_base: DrawUniform3d,
         force_lod0: bool,
+        sight: &mut Sight,
         draws: &mut Vec<DrawUniform3d>,
         skins: &mut Vec<SkinUniform3d>,
         m_jobs: &mut Vec<(u32, ModelKey, usize, bool, usize)>,
@@ -723,6 +724,14 @@ impl super::Renderer3d {
             if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
                 continue;
             }
+            let bones =
+                skin_fmt_idx(sm.vertex_format).map(|_| build_skin_uniform(pal, &sm.bone_palette));
+            let around = bones
+                .as_ref()
+                .map_or(sm.around, |skin| sm.moves.posed(skin, active_m));
+            if !sight.shows(&around.placed(&mm), false).seen {
+                continue;
+            }
             let dbl = ov.map_or_else(
                 || {
                     sm.material
@@ -738,12 +747,12 @@ impl super::Renderer3d {
             };
             let draw_idx = draws.len() as u32;
             draws.push(du_base);
-            if skin_fmt_idx(sm.vertex_format).is_none() {
+            let Some(bones) = bones else {
                 m_jobs.push((draw_idx, ModelKey::Packed(mesh), si, dbl, lod_idx));
                 continue;
-            }
+            };
             let skin_idx = skins.len() as u32;
-            skins.push(build_skin_uniform(pal, &sm.bone_palette));
+            skins.push(bones);
             let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
             s_jobs.push(SkinnedJob {
                 draw_idx,
