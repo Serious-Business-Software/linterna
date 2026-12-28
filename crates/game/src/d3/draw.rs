@@ -233,6 +233,7 @@ pub enum DrawItem3d {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DrawList3d {
+    linear_model_factors: bool,
     shadow_radius_texels: u8,
     cameras: Vec<Camera3d>,
     environment: Option<Environment3d>,
@@ -242,6 +243,7 @@ pub struct DrawList3d {
 }
 impl DrawList3d {
     pub const EMPTY: DrawList3d = DrawList3d {
+        linear_model_factors: false,
         shadow_radius_texels: 0,
         cameras: Vec::new(),
         environment: None,
@@ -259,6 +261,7 @@ impl DrawList3d {
         self.items.is_empty()
             && self.cameras.is_empty()
             && self.shadow_radius_texels == 0
+            && !self.linear_model_factors
             && self.environment.is_none()
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
@@ -343,5 +346,18 @@ impl DrawList3d {
 
     pub fn shadow_radius_texels(&self) -> u8 {
         self.shadow_radius_texels
+    }
+}
+
+impl DrawList3d {
+    /// Treat packed base color and emissive factors as linear UNORM bytes,
+    /// as stored by the glTF importer. Leave off for legacy sRGB assets.
+    /// Explicit game material overrides always use sRGB.
+    pub fn set_linear_model_factors(&mut self, enabled: bool) {
+        self.linear_model_factors = enabled;
+    }
+
+    pub fn linear_model_factors(&self) -> bool {
+        self.linear_model_factors
     }
 }

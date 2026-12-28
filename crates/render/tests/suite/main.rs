@@ -92,6 +92,8 @@ mod d3_l3d2_compressed_textures;
 mod d3_l3d2_lod_selection;
 #[path = "../d3_l3d2_upload_and_draw.rs"]
 mod d3_l3d2_upload_and_draw;
+#[path = "../d3_linear_factors.rs"]
+mod d3_linear_factors;
 #[path = "../d3_lod_follows_size_on_screen.rs"]
 mod d3_lod_follows_size_on_screen;
 #[path = "../d3_mesh_aov_capture.rs"]

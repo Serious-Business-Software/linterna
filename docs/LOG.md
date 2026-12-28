@@ -17094,3 +17094,64 @@ First failing test: `crates/render/tests/d3_shadow_filter.rs` calls the new Draw
 Results: The feature-enabled test failed with E0599 on the parent. The filter state and original directional shadow tests pass, as do formatting and clippy for game and render with d3. A matched Arcilla capture of a skinned actor and a primitive receiver showed softer shadow boundaries with the wider filter. Both settings matched independent Linterna draws of the packed file. This is an optional quality setting with additional texture reads. No frame-time claim.
 
 Gate flags: none.
+
+# Gate report
+
+| check | status | detail |
+|---|---|---|
+| env | PASS | no override files above the worktrees; CARGO_HOME config sha256 901273960c8b079c5d5d1fdffae6d357b6986213b5514c344a3e5afcb440bbd6; mode: remote (gogate); remote: no override files above the worktrees; CARGO_HOME config sha256 unreadable; mode: local (forced by --local); gogate g-2576 (g-2576 d7a9ad66800c passed 1704s GATE: PASS (step tier)); judge 4be964d06a289c1c198e5748213e3115de34ac43, https://github.com/Serious-Business-Software/linterna.git refs/heads/develop at 4be964d06a289c1c198e5748213e3115de34ac43 (epoch 7c12bb81865ed387a74dd39e0dbe4d03d5ba4036) |
+| parent | PASS | parent 4be964d06a289c1c198e5748213e3115de34ac43: first parent; remote: parent 4be964d06a289c1c198e5748213e3115de34ac43: first parent |
+| clean | PASS | candidate is a commit and the tree is clean; remote: candidate is a commit and the tree is clean |
+| size | PASS | 127 changed engine source lines (limit 300), 127 with game lines (limit 600) |
+| protected | PASS | no protected file or assertion changed |
+| harness | PASS | 34 harness crate(s) match the merged layout |
+| targets | PASS | every parent target is unchanged |
+| static | PASS | fmt, clippy, minimal features, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny |
+| red_green | PASS | red on parent, green on candidate: crates/render/tests/d3_shadow_filter.rs (MissingSymbols; features d3) |
+| tests | PASS | 6544 passed (debug), 6544 passed (release), 753 passed (runtime, all features), 206 passed (web, all features); all features already on in the workspace run: fixed, game, content, render, render_core, lantern, pong, world, app, render_mono, social, store, samples, linterna, apple_services, scene, scene3d, dropline, handheld, phone_speed, starter, teatime |
+| answer_key | PASS | 6543 passed against the parent's tests, 753 passed (runtime, all features), 206 passed (web, all features); all features already on in the workspace run: fixed, game, content, render, render_core, lantern, pong, world, app, render_mono, social, store, samples, linterna, apple_services, scene, scene3d, dropline, handheld, phone_speed, starter, teatime |
+| twins | SKIP | SKIP (inactive) |
+| determinism | SKIP | SKIP (no simulation inputs changed; every changed path is docs, root markdown or a game crate: crates/game/src/d3/draw.rs, crates/render/src/d3/billboard.wgsl, crates/render/src/d3/mod.rs, crates/render/src/d3/models.rs, crates/render/src/d3/pbr_textured.wgsl, crates/render/src/d3/pipelines.rs, crates/render/src/d3/shaders.wgsl, crates/render/src/d3/skin.rs, crates/render/src/d3/skin.wgsl, crates/render/src/d3/visibility.wgsl, crates/render/tests/d3_shadow_filter.rs, crates/render/tests/suite/main.rs, docs/LOG.md) |
+| golden | SKIP | SKIP (inactive) |
+| fuzz | SKIP | SKIP (inactive) |
+| scorecard | SKIP | SKIP (inactive) |
+
+## Timing
+
+| check | seconds |
+|---|---|
+| lock wait (not in total) | 0.0 |
+| env | 0.1 |
+| parent | 0.0 |
+| clean | 0.1 |
+| env | 1.0 |
+| parent | 0.0 |
+| clean | 0.0 |
+| size | 0.1 |
+| protected | 2.7 |
+| harness | 0.4 |
+| targets | 0.6 |
+| static | 291.9 |
+| red_green | 197.6 |
+| tests | 1238.2 |
+| answer_key | 374.9 |
+| twins | 0.0 |
+| determinism | 0.0 |
+| golden | 0.0 |
+| fuzz | 0.0 |
+| scorecard | 0.0 |
+| total | 1715.2 |
+
+GATE: PASS (step tier)
+
+### [ARC-S3] Keep imported material factors in linear light
+
+Plan: Verify an unlit half-intensity packed model against its equivalent sRGB game override. Use the packed model's linear bytes directly for base color and emission, preserving alpha, emission strength and game-authored overrides.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_linear_factors.rs` compares the same surface with both representations.
+
+Results: The parent produced dimmer red and green than the override. Treating every cached model as linear also changed hand-built sRGB assets in the existing skinning test. Linear model factors are now explicit on DrawList3d. The test checks that both overrides match, imported factors agree with the override in linear mode, and legacy output remains distinct. The GLB PBR, skinning and factor tests pass with d3, as does clippy.
+
+Gate flags: none.

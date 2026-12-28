@@ -548,7 +548,8 @@ impl super::Renderer3d {
                 }
                 let mi = sm.material.map(usize::from);
                 let cmat: Option<&CachedMaterial3d> = mi.and_then(|i| cm.materials.get(i));
-                let (du, dbl, is_blend) = mesh_uniform(mm, nc, cmat, ov);
+                let (du, dbl, is_blend) =
+                    mesh_uniform(mm, nc, cmat, ov, curr_3d.linear_model_factors());
                 let draw_idx = draws.len() as u32;
                 let cast = inst.cast_shadows && !is_blend;
                 let bones = lod_bones(sm, pal);

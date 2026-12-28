@@ -945,6 +945,7 @@ pub(super) fn mesh_uniform(
     normal_cols: [[f32; 4]; 3],
     cmat: Option<&CachedMaterial3d>,
     ov: Option<Material3d>,
+    linear_factors: bool,
 ) -> (DrawUniform3d, bool, bool) {
     let (byte, fx) = (
         |v: u8| f32::from(v) / 255.0,
@@ -967,9 +968,22 @@ pub(super) fn mesh_uniform(
             o.shading == Shading3d::Unlit,
         )
     } else if let Some(cm) = cmat.map(|c| &c.mat) {
+        // GLB and L3D store linear factors as UNORM8. Game overrides and legacy
+        // assets use sRGB. Texture sampling handles its own conversion.
+        let factor = |c: game::Rgba, strength: f32| {
+            if !linear_factors {
+                return lin4(c, strength);
+            }
+            [
+                byte(c.r) * strength,
+                byte(c.g) * strength,
+                byte(c.b) * strength,
+                byte(c.a),
+            ]
+        };
         (
-            lin4(cm.base_color, 1.0),
-            lin4(cm.emissive, fx(cm.emissive_strength)),
+            factor(cm.base_color, 1.0),
+            factor(cm.emissive, fx(cm.emissive_strength)),
             byte(cm.roughness),
             byte(cm.metallic),
             0.0,
@@ -1052,8 +1066,13 @@ impl super::Renderer3d {
             for si in rng {
                 let sm = &cm.submeshes[si];
                 let mi = sm.material.map(usize::from);
-                let (du, dbl, is_blend) =
-                    mesh_uniform(mm, nc, mi.and_then(|i| cm.materials.get(i)), ov);
+                let (du, dbl, is_blend) = mesh_uniform(
+                    mm,
+                    nc,
+                    mi.and_then(|i| cm.materials.get(i)),
+                    ov,
+                    curr_3d.linear_model_factors(),
+                );
                 let lod_idx = lod_view.pick(sm, &mm, &[], reduced_quality);
                 let job = MeshJob {
                     draw_idx: draws.len() as u32,
