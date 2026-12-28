@@ -1,0 +1,64 @@
+//! Clouds of Gaussian splats: places and things captured from photographs. `cargo xtask assets` makes them from `.ply`
+//! files; [`DrawItem3d::SplatCloud`](crate::d3::DrawItem3d::SplatCloud) draws them.
+
+use core::hash::{Hash, Hasher};
+use fixed::{Affine3, Fx, QuatFx, Vec3Fx, WorldPos3};
+
+/// The splat clouds of a game, as `cargo xtask assets` writes them to `src/splats.rs`.
+#[derive(Debug)]
+pub struct SplatPack {
+    pub blobs: &'static [&'static [u8]],
+    /// For each cloud two opposite corners of the box around it, as the raw values of [`Fx`], without the few splats that
+    /// lie far from the rest.
+    pub bounds: &'static [[[i32; 3]; 2]],
+}
+
+/// One cloud of a pack.
+#[derive(Clone, Copy)]
+pub struct SplatCloud3dId {
+    pub pack: &'static SplatPack,
+    pub index: u16,
+}
+
+impl SplatCloud3dId {
+    /// The middle and half the size of the upright box around the cloud when it is drawn at this place, turn and scale,
+    /// or none when the pack has no such cloud.
+    pub fn box_at(
+        &self,
+        pos: WorldPos3,
+        rot: QuatFx,
+        scale: Vec3Fx,
+    ) -> Option<(WorldPos3, Vec3Fx)> {
+        // Halved first, so that no box is too wide.
+        let corner = |[x, y, z]: [i32; 3]| Vec3Fx::new(Fx(x / 2), Fx(y / 2), Fx(z / 2));
+        let [low, high] = self.pack.bounds.get(usize::from(self.index))?.map(corner);
+        let turned = Affine3::from_trs(Vec3Fx::ZERO, rot, scale);
+        let middle = turned.apply_vector(low.add_sat(high));
+        let [x, y, z] = turned.cols;
+        let wide = high.sub_sat(low);
+        let along = |v: Vec3Fx, by: Fx| {
+            let size = |v: Fx| Fx(v.raw().saturating_abs());
+            Vec3Fx::new(size(v.x), size(v.y), size(v.z)).scale_sat(size(by))
+        };
+        let half = along(x, wide.x).add_sat(along(y, wide.y));
+        Some((pos.offset(middle), half.add_sat(along(z, wide.z))))
+    }
+}
+
+impl PartialEq for SplatCloud3dId {
+    fn eq(&self, other: &Self) -> bool {
+        core::ptr::eq(self.pack, other.pack) && self.index == other.index
+    }
+}
+impl Eq for SplatCloud3dId {}
+impl Hash for SplatCloud3dId {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        core::ptr::hash(self.pack, state);
+        self.index.hash(state);
+    }
+}
+impl core::fmt::Debug for SplatCloud3dId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "SplatCloud3dId({})", self.index)
+    }
+}

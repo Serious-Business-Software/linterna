@@ -118,6 +118,8 @@ mod spatial3d_sheet;
 mod spatial_check;
 #[path = "../spatial_check_wiring.rs"]
 mod spatial_check_wiring;
+#[path = "../splat_bounds_3d.rs"]
+mod splat_bounds_3d;
 #[path = "../step_max_events.rs"]
 mod step_max_events;
 #[path = "../tool_command.rs"]

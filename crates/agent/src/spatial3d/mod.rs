@@ -12,7 +12,7 @@ pub use inspect::{Blocker3d, PixelHit3d, PixelPick3d, TargetVisibility3d, inspec
 
 use crate::{AgentError, ErrorCode};
 use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
-use game::d3::{Camera3d, DrawItem3d, DrawList3d, ParticleCloud3d, Projection3d, SpatialWorld3d};
+use game::d3::{Camera3d, DrawItem3d, DrawList3d, Projection3d, SpatialWorld3d};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -70,9 +70,9 @@ fn err_bad(msg: impl Into<String>, valid: Vec<String>) -> AgentError {
     }
 }
 
-/// Two opposite corners of the box around a cloud's particles, or none when it has none.
-fn corners(cloud: &ParticleCloud3d) -> Vec<[f32; 3]> {
-    let Some((middle, half)) = cloud.bounds() else {
+/// Two opposite corners of the box around a cloud, or none when it has nothing in it.
+fn corners(cloud: Option<(WorldPos3, Vec3Fx)>) -> Vec<[f32; 3]> {
+    let Some((middle, half)) = cloud else {
         return Vec::new();
     };
     let middle = WorldPos3::ORIGIN.delta_raw(middle);
@@ -117,9 +117,16 @@ pub fn scene_bounds(
                 let r = (size.x.raw().max(size.y.raw()) as f32 / 65536.0) * 0.5;
                 grow(&mut lo, &mut hi, pos_f(*pos), r.max(0.25));
             }
+            DrawItem3d::SplatCloud {
+                pose, scale, cloud, ..
+            } => {
+                for corner in corners(cloud.box_at(pose.pos, pose.rot, *scale)) {
+                    grow(&mut lo, &mut hi, corner, 0.0);
+                }
+            }
             // Smoke and rain reach far past what a scene is about, so they count only when asked for.
             DrawItem3d::Particles { cloud } if ids.is_some_and(|f| f.contains(id)) => {
-                for corner in corners(cloud) {
+                for corner in corners(cloud.bounds()) {
                     grow(&mut lo, &mut hi, corner, 0.0);
                 }
             }
@@ -147,7 +154,7 @@ pub fn scene_bounds(
     if lo[0] > hi[0] {
         for (_, _, item) in list.items().iter().filter(|(id, _, _)| want(*id)) {
             if let DrawItem3d::Particles { cloud } = item {
-                for corner in corners(cloud) {
+                for corner in corners(cloud.bounds()) {
                     grow(&mut lo, &mut hi, corner, 0.0);
                 }
             }

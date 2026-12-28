@@ -17221,3 +17221,14 @@ First failing test: `crates/devtools/tests/splat_convert.rs`; failed with E0432 
 Results: the tests pass, each on splats written by hand: every activation, all three up axes against a turned ellipsoid, the quaternion order, the cut to `max_splats`, stray splats and the warnings.
 
 Gate flags: none.
+
+### [SPL-4] A draw item for splat clouds, smooth between ticks
+Plan: add `DrawItem3d::SplatCloud { pose, scale, cloud, tint, cast_shadows }`, `SplatPack` and `SplatCloud3dId`, shaped like `Mesh3dId` and `ModelPack`. Game code holds an id and fixed-point values only. The pack lists the box of each cloud, from which `inspect_3d` and the visibility checks know where a cloud is without reading its file. `render_core` interpolates pose and scale between ticks into `Frame3d::splats`, as it does for the other items.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/game/tests/splat_clouds_3d.rs`, `crates/render_core/tests/splat_clouds_3d.rs` and `crates/agent/tests/splat_bounds_3d.rs`; failed with E0432 (no `SplatCloud3dId` in `game::d3`) before implementation.
+
+Results: the tests of the three crates pass. The renderer does not draw clouds yet.
+
+Gate flags: none.

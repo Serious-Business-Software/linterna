@@ -262,6 +262,8 @@ mod signals;
 mod social;
 #[path = "../social_text.rs"]
 mod social_text;
+#[path = "../splat_clouds_3d.rs"]
+mod splat_clouds_3d;
 #[path = "../sprite_items.rs"]
 mod sprite_items;
 #[path = "../state_diff.rs"]

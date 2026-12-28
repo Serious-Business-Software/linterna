@@ -42,6 +42,16 @@ pub struct BillboardInstance3d {
     pub size: [f32; 2],
     pub cam_space_z: f32,
 }
+/// A cloud of splats, whose tint and shadow are in the item at `item_index`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplatInstance3d {
+    pub draw_id: u32,
+    pub item_index: u32,
+    pub cloud: SplatCloud3dId,
+    pub cam_rel_pos: [f32; 3],
+    pub rot: [f32; 4],
+    pub scale: [f32; 3],
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LightsUniform3d(pub Vec<(u32, [f32; 3])>);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -57,6 +67,7 @@ pub struct Frame3d {
     pub transparent_draws: Vec<Instance3d>,
     pub billboards: Vec<BillboardInstance3d>,
     pub particles: Vec<ParticleBatch3d>,
+    pub splats: Vec<SplatInstance3d>,
     pub debug_lines: DebugLines3d,
     pub terrains: Vec<(u32, u32, [f32; 3], bool)>,
     pub lights: LightsUniform3d,
@@ -186,6 +197,14 @@ fn geom(it: &DrawItem3d) -> Option<(DrawKind3d, Pose3d, Vec3Fx, Material3d, bool
         _ => None,
     }
 }
+fn splat_geom(it: &DrawItem3d) -> Option<(SplatCloud3dId, Pose3d, Vec3Fx)> {
+    match *it {
+        DrawItem3d::SplatCloud {
+            pose, scale, cloud, ..
+        } => Some((cloud, pose, scale)),
+        _ => None,
+    }
+}
 fn affine_rows(a: Affine3) -> BoneMat3x4 {
     let [c0, c1, c2] = a.cols;
     let tr = a.translation;
@@ -312,7 +331,7 @@ fn build_one(
         Vec::new(),
         Vec::new(),
     );
-    let mut particles = Vec::new();
+    let (mut particles, mut splats) = (Vec::new(), Vec::new());
     for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
         let item_index = idx as u32;
         let p_it = (!snap)
@@ -376,6 +395,17 @@ fn build_one(
         } else if let Some(cp) = lpos(item) {
             let pp = p_it.and_then(lpos).unwrap_or(cp);
             lights.push((item_index, rel_lerp(pe, pp, ce, cp, t)));
+        } else if let Some((cloud, pose, sc)) = splat_geom(item) {
+            let (_, old, os) = p_it.and_then(splat_geom).unwrap_or((cloud, pose, sc));
+            let (ps, cs) = (vec_f(os), vec_f(sc));
+            splats.push(SplatInstance3d {
+                draw_id: *id,
+                item_index,
+                cloud,
+                cam_rel_pos: rel_lerp(pe, old.pos, ce, pose.pos, t),
+                rot: slerp_f(quat_f(old.rot), quat_f(pose.rot), t),
+                scale: [0, 1, 2].map(|k| ps[k] + (cs[k] - ps[k]) * t),
+            });
         } else {
             particles.extend(ParticleBatch3d::new([pl, cl], [pe, ce], idx, t, cz));
         }
@@ -390,6 +420,7 @@ fn build_one(
         transparent_draws,
         billboards,
         particles,
+        splats,
         debug_lines: DebugLines3d::new([pl, cl], [pe, ce], t),
         terrains,
         lights: LightsUniform3d(lights),
