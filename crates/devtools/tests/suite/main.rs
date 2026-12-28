@@ -96,6 +96,8 @@ mod spine_import_goldens;
 mod spine_import_mesh;
 #[path = "../spine_import_skins.rs"]
 mod spine_import_skins;
+#[path = "../splat_assets.rs"]
+mod splat_assets;
 #[path = "../splat_convert.rs"]
 mod splat_convert;
 #[path = "../splat_ply.rs"]

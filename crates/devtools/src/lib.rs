@@ -35,6 +35,7 @@ pub mod skel_assets;
 pub mod skel_import;
 pub mod social_setup;
 pub mod splat_convert;
+pub mod splat_pack;
 pub mod splat_ply;
 pub mod storekit;
 pub mod tex_encode;

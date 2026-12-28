@@ -13,6 +13,9 @@ use crate::models3d_pack::{
     write_models,
 };
 use crate::skel_assets::{Built, SkeletonSpec, build, json_path, skeleton_table};
+use crate::splat_pack::{
+    PackedSplats, SplatSpec, check_splats, check_splats_stale, pack_splats, write_splats,
+};
 pub use crate::video_assets::{Cue, Video, VideoBusSpec, VideoSpec, probe_videos, video_files};
 pub use crate::video_assets::{copy_videos, game_dir, video_table};
 pub use crate::video_assets::{copy_videos_in, video_copy_script, video_files_in};
@@ -39,6 +42,9 @@ pub struct Manifest {
     /// 3D glTF binary models, in name order.
     #[serde(default)]
     pub models: BTreeMap<String, ModelSpec>,
+    /// Clouds of Gaussian splats, in name order.
+    #[serde(default)]
+    pub splats: BTreeMap<String, SplatSpec>,
 }
 
 /// A sequence of named sprites to turn into a game clip.
@@ -214,6 +220,7 @@ pub fn read_manifest(text: &str) -> Result<Manifest> {
     }
     crate::video_assets::check_videos(&m.videos)?;
     check_models(&m.models)?;
+    check_splats(&m.splats)?;
     Ok(m)
 }
 
@@ -362,6 +369,8 @@ pub struct Packed {
     pub videos: Vec<Video>,
     /// The game's 3D models, in name order.
     pub models: Vec<PackedModel>,
+    /// The game's clouds of splats, in name order.
+    pub splats: Vec<PackedSplats>,
     /// The path the table imports the drawing types from: `linterna::game` for a game that depends on the
     /// `linterna` facade, otherwise `game`.
     pub engine: &'static str,
@@ -584,6 +593,7 @@ pub fn pack_game_with_profile(dir: &Path, profile: ModelProfile) -> Result<Packe
         skeletons,
         videos: probe_videos(dir, &manifest.videos)?,
         models: pack_models_with_profile(dir, &manifest.models, profile.to_l3d2_profile())?,
+        splats: pack_splats(dir, &manifest.splats)?,
         // A game for a handheld may have the facade too, for its window, but builds without it.
         engine: if depends_on(dir, "handheld") {
             "handheld::game"
@@ -766,6 +776,7 @@ pub fn write_game(dir: &Path, p: &Packed) -> Result<()> {
         std::fs::write(table, text)?;
     }
     write_models(dir, &p.models, p.engine)?;
+    write_splats(dir, &p.splats, p.engine)?;
     Ok(())
 }
 
@@ -817,6 +828,7 @@ pub fn check_game_with_profile(dir: &Path, profile: ModelProfile) -> Result<Vec<
         stale.push(videos.display().to_string());
     }
     stale.extend(check_models_stale(dir, &p.models, p.engine));
+    stale.extend(check_splats_stale(dir, &p.splats, p.engine));
     Ok(stale)
 }
 
@@ -905,7 +917,8 @@ pub fn run_with_profile(
             for warning in p.skeletons.iter().flat_map(|b| &b.warnings) {
                 println!("warning: {warning}");
             }
-            for warning in p.models.iter().flat_map(|m| &m.warnings) {
+            let models = p.models.iter().flat_map(|m| &m.warnings);
+            for warning in models.chain(p.splats.iter().flat_map(|s| &s.warnings)) {
                 println!("warning: {warning}");
             }
             let (f, n) = (p.rects.len(), p.pages.len());

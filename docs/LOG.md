@@ -17232,3 +17232,14 @@ First failing test: `crates/game/tests/splat_clouds_3d.rs`, `crates/render_core/
 Results: the tests of the three crates pass. The renderer does not draw clouds yet.
 
 Gate flags: none.
+
+### [SPL-5] Pack splat clouds with cargo xtask assets
+Plan: add `splats` to `assets.json`, written as `models` is: a path, or a path with `max_splats`, `scale` and `up`. `cargo xtask assets` writes `packed/splats/<name>.l3d` and `src/splats.rs` with the pack and one constant for each cloud, `--check` names what is out of date, and clouds that are gone from the manifest lose their files. A `src/splats.rs` that this did not write is never touched.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/devtools/tests/splat_assets.rs`; failed with E0609 (no `splats` in the manifest) before implementation.
+
+Results: the tests pass.
+
+Gate flags: none.
