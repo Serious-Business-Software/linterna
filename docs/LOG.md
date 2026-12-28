@@ -17254,3 +17254,14 @@ First failing test: `crates/render/tests/d3_splat_order.rs`; failed with E0432 (
 Results: the 5 tests pass. The cost is measured in a later step.
 
 Gate flags: none.
+
+### [SPL-7] A splat shader that WebGL2 can run
+Plan: add the shader and pipeline that draw splats, and the upload of a cloud. The splats are read from a whole-number texture with `textureLoad` and never from a storage buffer, which WebGL2 and older Android phones cannot read while placing vertices, so there is one path for every platform. A splat is an ellipse with a soft edge, from the projection of its three axes. Its corners take the depth of the splat behind them, so that a flat splat meets walls and floors where it lies.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_splats_shader.rs`; failed with E0432 (no `render::d3::splat_gpu`) before implementation.
+
+Results: the tests pass: the shader translates to GLSL ES 3.00 within the portable profile, and the largest cloud fits a texture of 2,048 by 515 texels.
+
+Gate flags: none.
