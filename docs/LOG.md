@@ -17177,3 +17177,14 @@ First failing test: `crates/render/tests/d3_debug_lines.rs`, `crates/render_core
 Results: on the Linux server the whole workspace passed (6,553 tests), as did `render` with `d3` (567), `game` (737) and `render_core` with `d3` (34), `cargo fmt --check`, clippy for the workspace, for the renderer with `d3`, for `render_core` without it and for `game` without its default features, and `cargo xtask docs check`. The shader passes the portable profile, but the test that draws lines with OpenGL ES was skipped there for lack of a GL library, and nothing was tried in a browser or on a phone.
 
 Gate flags: none.
+
+### [REL-18] Version 0.18.0
+Plan: set the workspace version to 0.18.0 (minor: `DrawList3d` gains `set_shadow_radius_texels`, `set_linear_model_factors` and `push_debug_line`, and goal bots turn the crank; textured models are a smaller download in the browser, and files packed before still load), update `Cargo.lock`, and write the changelog and release notes for everything since 0.17.0. The guide to packing a model said every pack carries the smaller sizes of its textures, which is no longer so for the browser. The shadow and colour settings came without a changelog entry or a guide, so they get both.
+
+Hypothesis: none.
+
+First failing test: none, documentation and version only.
+
+Results: `cargo xtask assets samples --check` passes and the numbers in the release notes are those of `L3D2-18`.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

@@ -124,6 +124,7 @@ fn lights(lamp: WorldPos3, out: &mut DrawList3d) {
 
 - One directional light works: the first one pushed. `direction` is the way the light travels, so a sun overhead points down.
 - Only that light casts shadows. One shadow map covers every item with `cast_shadows: true`, so turn it off on huge ground and far scenery to keep the rest sharp.
+- `out.set_shadow_radius_texels(4)` softens the edges of its shadows. The radius is in texels of the shadow map, up to 16, and 0, the default, keeps the edges as they were. Any other radius reads the shadow map 32 times for each pixel in place of 4. Its cost on a phone has not been measured.
 - The first eight `Point` and `Spot` lights are used. Push the ones that matter first, for instance sorted by distance to the player.
 - With no lights at all, the scene gets a soft default light, so shapes are never black while you start out.
 
