@@ -7,6 +7,7 @@ pub mod models;
 pub mod particles;
 pub mod pipelines;
 pub mod skin;
+pub mod splat_order;
 pub mod terrain;
 pub mod tex_decode;
 pub mod upload;

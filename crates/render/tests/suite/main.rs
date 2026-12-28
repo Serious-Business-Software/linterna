@@ -138,6 +138,8 @@ mod d3_skinned_aov;
 mod d3_sky_fog_tonemap;
 #[path = "../d3_sky_reflections.rs"]
 mod d3_sky_reflections;
+#[path = "../d3_splat_order.rs"]
+mod d3_splat_order;
 #[path = "../d3_split_screen.rs"]
 mod d3_split_screen;
 #[path = "../d3_texture_mipmaps.rs"]

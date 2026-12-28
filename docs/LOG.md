@@ -17243,3 +17243,14 @@ First failing test: `crates/devtools/tests/splat_assets.rs`; failed with E0609 (
 Results: the tests pass.
 
 Gate flags: none.
+
+### [SPL-6] Sort splats from far to near only when the view turns
+Plan: add `render::d3::splat_order`: the places of a cloud's splats on the processor, which blocks of 255 can be seen, and their order from far to near by a counting sort over 65,536 steps. The order stays as it is while the camera moves without turning and the same blocks can be seen, since only the direction of view decides it. Fewer splats, for a lower level of detail, are the first of every block, which are those that cover the most, drawn a little larger. The steps span the bulk of the visible splats, so that one far away does not blur the order of the rest.
+
+Hypothesis: sorting every frame is most of the processor's share of the 12 to 18 ms that the first version reported. Sorting only when the view turns should bring that share to about nothing for a camera that stands still or slides.
+
+First failing test: `crates/render/tests/d3_splat_order.rs`; failed with E0432 (no `render::d3::splat_order`) before implementation.
+
+Results: the 5 tests pass. The cost is measured in a later step.
+
+Gate flags: none.
