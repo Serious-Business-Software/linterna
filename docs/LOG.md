@@ -18104,3 +18104,14 @@ First failing test: `crates/devtools/tests/splat_manifest.rs`; its first two tes
 Results: the 3 new tests in `devtools` and the 2 in `render` pass. The latter go from files on disk through the packer to pictures, where the bent scan covers the bent mesh of the same skeleton. `render` tests with `skel3d`, which is one more line of `Cargo.lock`.
 
 Gate flags: none.
+
+### [SL-16] An example shows one cloud unlit, lit and posed
+Plan: `splats_lit_posed` makes a wooden figure of 90,000 splats, works out its directions with the packer, hangs it on six bones, and draws it three times beside each other: in the colours of its file, in the light of a sun, a sky and a blue lamp, and posed as well.
+
+Hypothesis: one picture shows that light arrives on the right side, that the head and a raised arm turn with their light, and that the shadow is that of the pose.
+
+First failing test: none; it is an example.
+
+Results: the picture is as expected and the same bytes on every run.
+
+Gate flags: `--no-test-reason 'an example that draws a picture'`.
