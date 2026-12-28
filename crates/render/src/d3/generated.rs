@@ -1,6 +1,7 @@
 //! Meshes that games make while they run. Each is uploaded as a model with one part, and the pipelines of the packed
 //! models draw it, so light, shadows, fog and order are the same for both.
 
+use super::cuts::Detail;
 use super::generated_corners::{corners, float};
 use super::models::{CachedModel3d, CachedSubmesh3d, MeshJob, ModelKey, gpu_buf, mesh_uniform};
 use super::pipelines::{DrawUniform3d, Renderer3d};
@@ -135,6 +136,7 @@ fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
         morph_base: None,
         morph_targets: Vec::new(),
         moves: Default::default(),
+        clusters: None,
     };
     let bytes = part.vertex_buffer.size() + part.index_buffer.size();
     let model = CachedModel3d {
@@ -240,7 +242,7 @@ impl Renderer3d {
                 draw_idx: draws.len() as u32,
                 mesh: key,
                 submesh: 0,
-                lod_idx: 0,
+                detail: Detail::Level(0),
                 mat,
                 dbl,
             };

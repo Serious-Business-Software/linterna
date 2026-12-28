@@ -307,7 +307,7 @@ impl Renderer3d {
                 }
             }
             let mut sight = self.sight_of_diagnostic(&f3d, pass_kind == P::Wireframe);
-            let lod_view = LodView::new(&f3d);
+            let lod_view = LodView::new(&f3d, false);
             let force_lod0 = pass_kind == P::Wireframe;
             let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs, mut skins) = (
                 Vec::new(),
@@ -359,7 +359,7 @@ impl Renderer3d {
                                 let lod_idx = if force_lod0 {
                                     0
                                 } else {
-                                    lod_view.pick(&cm.submeshes[si], &model, &[], false)
+                                    lod_view.pick(&cm.submeshes[si], &model, &[])
                                 };
                                 let key = ModelKey::Packed(mesh);
                                 m_jobs.push((draws.len() as u32, key, si, dbl, lod_idx));

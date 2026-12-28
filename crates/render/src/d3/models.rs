@@ -1,3 +1,4 @@
+use super::cuts::Detail;
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::sight::{Jobs, Sight, vertex_box};
 use super::skin::PartMoves;
@@ -15,6 +16,7 @@ use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
 use fixed::Fx;
 use game::d3::{AlphaMode3d, DrawItem3d, DrawList3d, Material3d, Mesh3dId, Shading3d};
+use render_core::clusters3d::{ClusterTree, DetailView};
 use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d};
 use render_core::palette::srgb_to_linear;
 use render_core::view3d::Box3;
@@ -309,6 +311,8 @@ pub struct CachedSubmesh3d {
     pub morph_targets: Vec<SparseMorphTarget>,
     /// How bones and morphs move the part.
     pub moves: PartMoves,
+    /// What picks among the clusters of a large part.
+    pub clusters: Option<ClusterTree>,
 }
 
 pub struct CachedMaterial3d {
@@ -812,6 +816,7 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                 morph_base,
                 moves: PartMoves::new(&packed, vertex_format, &morph_targets),
                 morph_targets,
+                clusters: None,
             }
         })
         .collect();
@@ -866,10 +871,13 @@ pub(super) struct LodView {
     /// Under an orthographic camera, the distance at which a 720 px perspective camera shows things at the same size.
     /// The real distance changes nothing there.
     fixed_dist: Option<f32>,
+    reduced_quality: bool,
+    /// What clusters are picked by.
+    pub(super) errors: DetailView,
 }
 
 impl LodView {
-    pub fn new(f3d: &Frame3d) -> Self {
+    pub fn new(f3d: &Frame3d, reduced_quality: bool) -> Self {
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
         let p11: f32 = (0..4).map(|k| cvp[k][1] * crot[1][k]).sum();
         // Pixels per unit: at distance 1 in perspective, at any distance when orthographic.
@@ -878,6 +886,13 @@ impl LodView {
         Self {
             proj_scale_px: if orthographic || px <= 0.0 { 720.0 } else { px },
             fixed_dist: orthographic.then_some(720.0 / px),
+            reduced_quality,
+            errors: DetailView::new(
+                &cvp,
+                [f3d.viewport_px[2], f3d.viewport_px[3]].map(|v| v as f32),
+                // As for whole versions, whose distances shrink to this share.
+                if reduced_quality { 1.0 / 0.6 } else { 1.0 },
+            ),
         }
     }
 
@@ -887,7 +902,6 @@ impl LodView {
         sm: &CachedSubmesh3d,
         model: &[[f32; 4]; 4],
         palette: &[BoneMat3x4],
-        reduced_quality: bool,
     ) -> usize {
         if sm.lods.len() <= 1 {
             return 0;
@@ -918,7 +932,7 @@ impl LodView {
         let p = [0, 1, 2]
             .map(|r| model[0][r] * at[0] + model[1][r] * at[1] + model[2][r] * at[2] + model[3][r]);
         let dist = self.fixed_dist.unwrap_or_else(|| len(p)) / scale;
-        select_lod_index(&sm.lods, dist, self.proj_scale_px, reduced_quality)
+        select_lod_index(&sm.lods, dist, self.proj_scale_px, self.reduced_quality)
     }
 }
 
@@ -945,7 +959,7 @@ pub(super) struct MeshJob {
     pub draw_idx: u32,
     pub mesh: ModelKey,
     pub submesh: usize,
-    pub lod_idx: usize,
+    pub detail: Detail,
     /// The packed model whose material it has, and which of its materials.
     pub mat: Option<(Mesh3dId, usize)>,
     pub dbl: bool,
@@ -1062,7 +1076,7 @@ impl super::Renderer3d {
         (draws, blend_draws): (&mut Vec<DrawUniform3d>, &mut Vec<(f32, BlendDraw)>),
     ) -> Jobs<MeshJob> {
         let mut jobs = Jobs::new();
-        let lod_view = LodView::new(f3d);
+        let lod_view = LodView::new(f3d, reduced_quality);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::Mesh { mesh, .. } = inst.kind {
                 self.ensure_model(gpu, mesh);
@@ -1103,12 +1117,12 @@ impl super::Renderer3d {
                 if shown.nowhere() {
                     continue;
                 }
-                let lod_idx = lod_view.pick(sm, &mm, &[], reduced_quality);
+                let detail = lod_view.detail((sm, is_blend), &mm, &mut self.cuts);
                 let job = MeshJob {
                     draw_idx: draws.len() as u32,
                     mesh: ModelKey::Packed(mesh),
                     submesh: si,
-                    lod_idx,
+                    detail,
                     mat: mi.map(|i| (mesh, i)),
                     dbl,
                 };
@@ -1144,10 +1158,9 @@ pub(super) fn draw_mesh_pass(
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
-    let Some(range) = lod_draw_range(sm, job.lod_idx) else {
-        return;
-    };
     pass.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
     pass.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
-    pass.draw_indexed(range, 0, 0..1);
+    for range in r.cuts.ranges(sm, job.detail) {
+        pass.draw_indexed(range, 0, 0..1);
+    }
 }

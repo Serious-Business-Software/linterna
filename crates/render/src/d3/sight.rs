@@ -204,37 +204,38 @@ impl Renderer3d {
     ) {
         let mesh = |job: &MeshJob| {
             let part = &self.uploaded(job.mesh)?.submeshes[job.submesh];
-            Some(lod_draw_range(part, job.lod_idx)?.len() / 3)
+            let ranges = self.cuts.ranges(part, job.detail);
+            Some(ranges.fold((0, 0), |(n, sum), r| (n + 1, sum + r.len() / 3)))
         };
         let skin = |job: &SkinnedJob| {
             let part = &self.model_cache.get(job.mesh)?.submeshes[job.submesh];
-            Some(lod_draw_range(part, job.lod_idx)?.len() / 3)
+            Some((1, lod_draw_range(part, job.lod_idx)?.len() / 3))
         };
-        let shape = |shape| self.primitives[&shape].index_count as usize / 3;
+        let shape = |shape| (1, self.primitives[&shape].index_count as usize / 3);
         let solid = |s: &Solids<'_>, squares: usize| {
             let shapes = s.shapes.iter().map(|j| shape(j.1));
-            let grounds = s.terrain.iter().map(|j| j.3 as usize / 3);
+            let grounds = s.terrain.iter().map(|j| (1, j.3 as usize / 3));
             let all = shapes
                 .chain(grounds)
                 .chain(s.meshes.iter().filter_map(mesh));
             let all = all.chain(s.skins.iter().filter_map(skin));
-            let (draws, triangles) = all.fold((0, 0), |(n, sum), t| (n + 1, sum + t as u64));
+            let (draws, triangles) = all.fold((0, 0), |(n, sum), (m, t)| (n + m, sum + t as u64));
             (draws + squares as u32, triangles + 2 * squares as u64)
         };
         let (draws, triangles) = solid(solids, billboards);
         stats.draws += draws;
         stats.triangles += triangles;
         for (_, kind) in blended {
-            let triangles = match kind {
+            let took = match kind {
                 BlendDraw::Prim(_, of, _) => Some(shape(*of)),
-                BlendDraw::Bb(..) => Some(2),
+                BlendDraw::Bb(..) => Some((1, 2)),
                 BlendDraw::Mesh(job) => mesh(job),
                 BlendDraw::Skinned(job) => skin(job),
-                BlendDraw::Particles(job) => Some(2 * job.count as usize),
+                BlendDraw::Particles(job) => Some((1, 2 * job.count as usize)),
                 BlendDraw::Splats(_) => None,
             };
-            if let Some(triangles) = triangles {
-                stats.draws += 1;
+            if let Some((draws, triangles)) = took {
+                stats.draws += draws;
                 stats.triangles += triangles as u64;
             }
         }

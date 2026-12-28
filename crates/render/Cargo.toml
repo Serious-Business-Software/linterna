@@ -39,6 +39,7 @@ world = { path = "../world" }
 port = { path = "../port" }
 pong = { path = "../pong", default-features = false }
 lantern = { path = "../lantern" }
+devtools = { path = "../devtools" }
 serde_json = "1"
 
 [[test]]

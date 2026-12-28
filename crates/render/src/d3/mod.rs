@@ -1,6 +1,7 @@
 //! 3D wgpu rendering state, pipelines, and frame draw recording.
 
 pub mod aov;
+mod cuts;
 pub mod detail;
 pub mod generated;
 pub mod generated_corners;
@@ -279,6 +280,7 @@ impl Renderer3d {
     ) {
         let curr_3d = lists[1];
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
+        self.cuts.clear();
         let mut sight = self.sight(f3d, Some(curr_3d));
         let (mut draws, mut shapes) = (Vec::new(), Jobs::new());
         let mut pack_prim = |inst: &render_core::frame3d::Instance3d| {

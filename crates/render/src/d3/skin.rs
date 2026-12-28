@@ -571,7 +571,7 @@ impl super::Renderer3d {
     ) -> (Jobs<SkinnedJob>, Vec<SkinUniform3d>) {
         let (draws, blend_draws, mesh_jobs) = out;
         let (mut jobs, mut skins) = (Jobs::new(), Vec::new());
-        let lod_view = LodView::new(f3d);
+        let lod_view = LodView::new(f3d, reduced_quality);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::SkinnedMesh { mesh, .. } = inst.kind {
                 self.ensure_model(gpu, mesh);
@@ -628,14 +628,14 @@ impl super::Renderer3d {
                     continue;
                 }
                 let draw_idx = draws.len() as u32;
-                let lod_idx = lod_view.pick(sm, &mm, lod_bones(sm, pal), reduced_quality);
                 draws.push(du);
                 let Some(bones) = bones else {
+                    let detail = lod_view.detail((sm, is_blend), &mm, &mut self.cuts);
                     let mj = MeshJob {
                         draw_idx,
                         mesh: ModelKey::Packed(mesh),
                         submesh: si,
-                        lod_idx,
+                        detail,
                         mat: mi.map(|i| (mesh, i)),
                         dbl,
                     };
@@ -655,7 +655,7 @@ impl super::Renderer3d {
                     morph_key,
                     mesh,
                     submesh: si,
-                    lod_idx,
+                    lod_idx: lod_view.pick(sm, &mm, pal),
                     mat_idx: mi,
                     dbl,
                 };
@@ -710,7 +710,7 @@ impl super::Renderer3d {
             } => material_override,
             _ => None,
         };
-        let lod_view = LodView::new(f3d);
+        let lod_view = LodView::new(f3d, false);
         let (mm, _) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
         let pal = f3d
             .skin_palettes
@@ -743,7 +743,7 @@ impl super::Renderer3d {
             let lod_idx = if force_lod0 {
                 0
             } else {
-                lod_view.pick(sm, &mm, lod_bones(sm, pal), false)
+                lod_view.pick(sm, &mm, lod_bones(sm, pal))
             };
             let draw_idx = draws.len() as u32;
             draws.push(du_base);

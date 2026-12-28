@@ -17705,3 +17705,14 @@ First failing test: `crates/render_core/tests/clusters3d_pick_one_version_of_eac
 Results: the 6 tests and all others of `render_core` with `d3` pass. Over 3,000 random places, turns, sizes and cameras, no error in the picture took more than 1.02 pixels in any direction.
 
 Gate flags: none.
+
+### [HM-15] A large mesh is drawn with the detail that each place needs
+Plan: the renderer reads a pack's clusters when it uploads the model, with the simpler triangles behind the full mesh's in the same index buffer. For each camera it picks clusters whose error is at most a pixel (1/0.6 pixels at reduced quality) and draws them as ranges with the pipelines there are. The picture, the search for near light and the shadow map use the same choice. A material that is see-through draws the full mesh, since the order of its triangles can be seen, and so does a pack with damaged clusters. The captures still draw the full mesh, and clusters out of view are still drawn; both follow in the next step. `render` now uses `devtools` in its tests, to pack a mesh.
+
+Hypothesis: none (not a performance change; the measurements are in HM-18).
+
+First failing test: `crates/render/tests/d3_clusters.rs`; `detail_differs_across_one_mesh` failed by assertion before implementation, because all triangles were drawn at every distance. Where the parent lacks the new dev-dependency too, the file fails with E0433.
+
+Results: the 5 tests pass, and so do all others of `render` with `d3`. From 27 views, near and far, wide, narrow and orthographic, with and without light between surfaces, the ball in clusters looks like the full one but for its outline and the edges of shadows.
+
+Gate flags: none.

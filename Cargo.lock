@@ -3363,6 +3363,7 @@ dependencies = [
  "anyhow",
  "assets3d",
  "bytemuck",
+ "devtools",
  "fixed",
  "game",
  "gif",

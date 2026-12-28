@@ -1,5 +1,6 @@
 //! Zero-copy/inflated `L3D2` GPU upload and lazy wireframe edge builder.
 
+use super::cuts::{cluster_tree, clusters_of};
 use super::models::{
     CachedMaterial3d, CachedModel3d, CachedSubmesh3d, ModelPipelines, MorphBaseVertices, gpu_buf,
     half_size, make_mat_group,
@@ -8,11 +9,14 @@ use super::sight::vertex_box;
 use super::skin::PartMoves;
 use super::tex_decode::{compressed_info, decode_block_mip};
 use crate::gpu::Gpu;
+use assets3d::ClusteredPart3d;
 use assets3d::l3d2::L3dView;
 use assets3d::l3d2_meta::{L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc};
 use assets3d::l3d2_types::{IndexWidth, L3D2_MAGIC, MipKind, TexFormat, VertexFormatId};
 use assets3d::model::ModelAsset3d;
 use assets3d::verts::L3D_MAGIC;
+use render_core::clusters3d::ClusterTree;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use wgpu::{Buffer, BufferUsages as Usages, IndexFormat, TextureFormat, TextureView};
 
@@ -309,6 +313,7 @@ pub fn upload_l3d2_model(
             }
         })
         .collect();
+    let mut clusters = clusters_of(view, &meta).into_iter().peekable();
     let mut submeshes = Vec::with_capacity(meta.submeshes.len());
     for (si, sm) in meta.submeshes.iter().enumerate() {
         let v_start = sm.vertex_offset as usize;
@@ -333,10 +338,15 @@ pub fn upload_l3d2_model(
                 sm.vertex_count,
             )?)
         };
+        let clusters = clusters.next_if(|c| c.0 as usize == si);
+        let (clusters, i_slice) = match clusters {
+            Some((_, part)) => with_clusters(&part, sm, v_slice, i_slice),
+            None => (None, Cow::Borrowed(i_slice)),
+        };
         let moves = PartMoves::new(v_slice, sm.vertex_format, &morph_targets);
         submeshes.push(CachedSubmesh3d {
             vertex_buffer: gpu_buf(dev, v_slice, Usages::VERTEX),
-            index_buffer: gpu_buf(dev, i_slice, Usages::INDEX),
+            index_buffer: gpu_buf(dev, &i_slice, Usages::INDEX),
             index_format,
             edge_buffer: None,
             vertex_count: sm.vertex_count,
@@ -352,12 +362,51 @@ pub fn upload_l3d2_model(
             morph_base,
             morph_targets,
             moves,
+            clusters,
         });
     }
     Some(CachedModel3d {
         submeshes,
         materials,
     })
+}
+
+/// What picks among a part's clusters, and the indices of the full mesh with those of the simpler clusters behind them.
+fn with_clusters<'a>(
+    part: &ClusteredPart3d,
+    sm: &L3d2SubmeshMeta,
+    vertices: &[u8],
+    full: &'a [u8],
+) -> (Option<ClusterTree>, Cow<'a, [u8]>) {
+    let mut indices: Vec<u32> = match sm.index_width {
+        IndexWidth::U16 => {
+            let shorts = full.chunks_exact(2);
+            shorts
+                .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+                .collect()
+        }
+        IndexWidth::U32 => {
+            let words = full.chunks_exact(4);
+            words
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect()
+        }
+    };
+    indices.extend(&part.simpler);
+    let stride = sm.vertex_format.byte_stride();
+    let Some(tree) = cluster_tree(part, vertices, stride, &indices) else {
+        return (None, Cow::Borrowed(full));
+    };
+    let mut bytes =
+        Vec::with_capacity(full.len() + part.simpler.len() * sm.index_width.byte_stride() + 4);
+    bytes.extend_from_slice(full);
+    for &v in &part.simpler {
+        match sm.index_width {
+            IndexWidth::U16 => bytes.extend_from_slice(&(v as u16).to_le_bytes()),
+            IndexWidth::U32 => bytes.extend_from_slice(&v.to_le_bytes()),
+        }
+    }
+    (Some(tree), Cow::Owned(bytes))
 }
 
 /// The average position in `verts`, the point from which the cooker measured the part's radius.
