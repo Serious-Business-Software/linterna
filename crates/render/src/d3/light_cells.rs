@@ -2,7 +2,9 @@
 //! cells, and each has one bit for every light. A list may name a light that does not reach, and never misses one that
 //! does, so the picture is the sum over all lights.
 
+use game::d3::{DrawItem3d, DrawList3d, Light3dKind};
 use render_core::frame3d::Frame3d;
+use render_core::palette::srgb_to_linear;
 
 /// The most point and spot lights in one camera's view.
 pub const MAX_LIGHTS: usize = 128;
@@ -143,4 +145,50 @@ pub fn light_cells(f: &Frame3d, lights: &[CellLight]) -> LightCells {
         }
     }
     LightCells { texels, left_out }
+}
+
+pub(super) fn norm3(v: fixed::Vec3Fx) -> [f32; 3] {
+    let [x, y, z] = [v.x, v.y, v.z].map(|v| v.0 as f32 / 65536.0);
+    let l = (x * x + y * y + z * z).sqrt().max(1e-6);
+    [x / l, y / l, z / l]
+}
+
+/// The point and spot lights of a scene, as shaders read them.
+pub fn cell_lights(list: &DrawList3d, f3d: &Frame3d) -> Vec<CellLight> {
+    let fx = |v: fixed::Fx| v.0 as f32 / 65536.0;
+    let cos = |a: fixed::Angle| {
+        ((a.bits() as f64 / 4_294_967_296.0) * std::f64::consts::TAU).cos() as f32
+    };
+    let light = |&(item, [x, y, z]): &(u32, [f32; 3])| {
+        let mut light = [[0.0; 4]; 4];
+        let DrawItem3d::Light {
+            kind,
+            color,
+            intensity,
+            ..
+        } = list.items()[item as usize].2
+        else {
+            return CellLight(light);
+        };
+        let [r, g, b] = [color.rgba().r, color.rgba().g, color.rgba().b].map(srgb_to_linear);
+        light[1] = [r, g, b, fx(intensity)];
+        match kind {
+            Light3dKind::Point { range, .. } => light[0] = [x, y, z, fx(range)],
+            Light3dKind::Spot {
+                direction,
+                range,
+                inner_cone,
+                outer_cone,
+                ..
+            } => {
+                let [dx, dy, dz] = norm3(direction);
+                light[0] = [x, y, z, fx(range)];
+                light[2] = [dx, dy, dz, cos(inner_cone)];
+                light[3] = [cos(outer_cone), 1.0, 0.0, 0.0];
+            }
+            Light3dKind::Directional { .. } => {}
+        }
+        CellLight(light)
+    };
+    f3d.lights.0.iter().map(light).collect()
 }

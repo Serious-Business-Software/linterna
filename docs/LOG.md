@@ -17441,3 +17441,14 @@ First failing test: `crates/render/tests/d3_lit_shaders.rs`; failed with E0432 (
 Results: the 3 tests pass; all five shaders pass the check for GLSL ES 3.00.
 
 Gate flags: none.
+
+### [LT-4] The lights of a scene and the pipelines of its surfaces, each in one place
+Plan: `light_cells::cell_lights` reads every point and spot light of a scene, and the ordinary uniform now takes its first eight from there. `lighting.rs` names the pipelines for solid and see-through surfaces in one place, and draws the solid ones. The next steps swap those pipelines when a scene asks for more light. No picture changes.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_lights_of_a_scene.rs`; failed with E0432 (no `cell_lights` in `light_cells`) before implementation.
+
+Results: the test passes, and so do the existing 3D tests, which compare pictures.
+
+Gate flags: none.

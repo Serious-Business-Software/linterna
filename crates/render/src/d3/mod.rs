@@ -5,6 +5,7 @@ pub mod detail;
 pub mod generated;
 pub mod generated_corners;
 pub mod light_cells;
+pub mod lighting;
 pub mod lines;
 pub mod lit;
 pub mod models;
@@ -28,6 +29,8 @@ pub use upload::*;
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
 use game::d3::{AlphaMode3d, BillboardMode, DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d};
+use light_cells::{CellLight, cell_lights, norm3};
+use lighting::Look;
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
 use render_core::game_frame::GameFrame;
 use render_core::palette::srgb_to_linear;
@@ -516,38 +519,21 @@ impl Renderer3d {
             pass.set_pipeline(&self.sky_pipe);
             pass.draw(0..3, 0..1);
             pass.set_bind_group(2, shadow_group, &[]);
-            for &(i, shape, dbl, _) in &opaque_jobs {
-                let mesh = &self.primitives[&shape];
-                pass.set_pipeline([&self.solid_cull, &self.solid_nocull][usize::from(dbl)]);
-                pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
-                pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-            }
-            self.draw_ter(
-                &mut pass,
-                &t_jobs,
-                Some([&self.solid_cull, &self.solid_nocull]),
-            );
-            if let Some(mp) = &self.model_pipes {
-                let ps = [&mp.solid_cull, &mp.solid_nocull];
-                for &job in &mesh_jobs {
-                    draw_mesh_pass(self, &mut pass, job, ps, true);
-                }
-            }
-            if let Some(sp) = &self.skin_pipes {
-                let ps = [&sp.solid_cull, &sp.solid_nocull];
-                for &job in &skin_jobs {
-                    draw_skinned_pass(self, &mut pass, job, ps, true);
-                }
-            }
+            let solids = lighting::Solids {
+                shapes: &opaque_jobs,
+                terrain: &t_jobs,
+                meshes: &mesh_jobs,
+                skins: &skin_jobs,
+            };
+            self.draw_solids(&mut pass, &solids, Look::Solid);
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
+            let see_through = self.surface_pipes(Look::Blend);
             for &(_, kind) in &blend_draws {
                 match kind {
                     BlendDraw::Prim(i, sh, dbl) => {
                         let mesh = &self.primitives[&sh];
-                        pass.set_pipeline([&self.blend_cull, &self.blend_nocull][usize::from(dbl)]);
+                        pass.set_pipeline(see_through.shapes[usize::from(dbl)]);
                         pass.set_bind_group(2, shadow_group, &[]);
                         pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
                         pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
@@ -562,29 +548,17 @@ impl Renderer3d {
                         self.draw_bbs(&mut pass, 1, &[(i, key)]);
                     }
                     BlendDraw::Mesh(job) => {
-                        if let Some(mp) = &self.model_pipes {
+                        if let Some(pipes) = see_through.models {
                             pass.set_bind_group(2, shadow_group, &[]);
-                            draw_mesh_pass(
-                                self,
-                                &mut pass,
-                                job,
-                                [&mp.blend_cull, &mp.blend_nocull],
-                                true,
-                            );
+                            draw_mesh_pass(self, &mut pass, job, pipes, true);
                         }
                     }
                     BlendDraw::Particles(job) => self.draw_particles(&mut pass, job, false),
                     BlendDraw::Splats(job) => self.draw_splats(&mut pass, job),
                     BlendDraw::Skinned(job) => {
-                        if let Some(sp) = &self.skin_pipes {
+                        if let Some(pipes) = see_through.skins {
                             pass.set_bind_group(2, shadow_group, &[]);
-                            draw_skinned_pass(
-                                self,
-                                &mut pass,
-                                job,
-                                [&sp.blend_cull, &sp.blend_nocull],
-                                true,
-                            );
+                            draw_skinned_pass(self, &mut pass, job, pipes, true);
                         }
                     }
                 }
@@ -603,11 +577,6 @@ fn pack_lights_env(
     s_res: u32,
 ) -> LightsEnvUniform3d {
     let fx = |v: fixed::Fx| v.0 as f32 / 65536.0;
-    let norm3 = |v: fixed::Vec3Fx| {
-        let [x, y, z] = [fx(v.x), fx(v.y), fx(v.z)];
-        let l = (x * x + y * y + z * z).sqrt().max(1e-6);
-        [x / l, y / l, z / l]
-    };
     let mut u = LightsEnvUniform3d::zeroed();
     let amb = fx(f3d.env.0.ambient_intensity);
     let (sky, ground) = match f3d.env.0.sky {
@@ -657,38 +626,13 @@ fn pack_lights_env(
         (u.shadow_vp, u.shadow_params) = dir_shadow_vp([dx, dy, dz], curr_3d, f3d, t_bounds, s_res);
     }
     let count = f3d.lights.0.len().min(8);
-    for (k, &(idx, pos)) in f3d.lights.0.iter().take(count).enumerate() {
-        if let DrawItem3d::Light {
-            kind,
-            color,
-            intensity,
-            ..
-        } = curr_3d.items()[idx as usize].2
-        {
-            let [r, g, b] = lin(color.rgba());
-            u.point_color[k] = [r, g, b, fx(intensity)];
-            match kind {
-                Light3dKind::Point { range, .. } => {
-                    u.point_pos[k] = [pos[0], pos[1], pos[2], fx(range)]
-                }
-                Light3dKind::Spot {
-                    direction,
-                    range,
-                    inner_cone,
-                    outer_cone,
-                    ..
-                } => {
-                    let [dx, dy, dz] = norm3(direction);
-                    let ang = |a: fixed::Angle| {
-                        ((a.bits() as f64 / 4_294_967_296.0) * std::f64::consts::TAU).cos() as f32
-                    };
-                    u.point_pos[k] = [pos[0], pos[1], pos[2], fx(range)];
-                    u.spot_dir[k] = [dx, dy, dz, ang(inner_cone)];
-                    u.spot_extra[k] = [ang(outer_cone), 1.0, 0.0, 0.0];
-                }
-                Light3dKind::Directional { .. } => {}
-            }
-        }
+    for (k, CellLight(light)) in cell_lights(curr_3d, f3d).into_iter().take(8).enumerate() {
+        [
+            u.point_pos[k],
+            u.point_color[k],
+            u.spot_dir[k],
+            u.spot_extra[k],
+        ] = light;
     }
     let has_lights = u.dir_hemi[0][3] > 0.5 || count > 0;
     u.dir_hemi[2] = if has_lights {
