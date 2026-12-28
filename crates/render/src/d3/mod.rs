@@ -168,6 +168,11 @@ impl Renderer3d {
         self.model_cache.ensure(gpu, pipes, id)
     }
 
+    /// What was wrong with models that were loaded since the last call, each thing once.
+    pub fn take_model_messages(&mut self) -> Vec<String> {
+        self.model_cache.take_messages()
+    }
+
     pub(super) fn ensure_model_pipes(&mut self, gpu: &Gpu) {
         if self.model_pipes.is_none() {
             self.model_pipes = Some(ModelPipelines::new(self, gpu));
@@ -393,6 +398,7 @@ impl Renderer3d {
         shapes.settle(&casts);
         t_jobs.settle(&casts);
         mesh_jobs.settle(&casts);
+        self.cut_shadows(&mut mesh_jobs.shadow, &draws, &casts);
         skin_jobs.settle(&casts);
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
         let (mut bb_mask, mut bb_sh) = (Vec::new(), Vec::new());

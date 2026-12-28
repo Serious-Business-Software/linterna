@@ -313,7 +313,8 @@ pub fn upload_l3d2_model(
             }
         })
         .collect();
-    let mut clusters = clusters_of(view, &meta).into_iter().peekable();
+    let (clusters, damage) = clusters_of(view, &meta);
+    let mut clusters = clusters.into_iter().peekable();
     let mut submeshes = Vec::with_capacity(meta.submeshes.len());
     for (si, sm) in meta.submeshes.iter().enumerate() {
         let v_start = sm.vertex_offset as usize;
@@ -366,6 +367,7 @@ pub fn upload_l3d2_model(
         });
     }
     Some(CachedModel3d {
+        damage,
         submeshes,
         materials,
     })

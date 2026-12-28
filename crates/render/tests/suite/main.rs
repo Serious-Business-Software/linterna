@@ -72,6 +72,8 @@ mod d3_alpha_blend;
 mod d3_billboard_25d;
 #[path = "../d3_clusters.rs"]
 mod d3_clusters;
+#[path = "../d3_clusters_in_view.rs"]
+mod d3_clusters_in_view;
 #[path = "../d3_debug_lines.rs"]
 mod d3_debug_lines;
 #[path = "../d3_detail_levels.rs"]

@@ -1,3 +1,4 @@
+use super::cuts::Detail;
 use super::models::{
     CachedMaterial3d, LodView, MeshJob, ModelKey, ModelPipelines, MorphBaseVertices,
     compact_skin_vertex_layout, encode_qtangent_render, lod_draw_range, mesh_uniform,
@@ -620,7 +621,7 @@ impl super::Renderer3d {
                 let around = bones
                     .as_ref()
                     .map_or(sm.around, |skin| sm.moves.posed(skin, active_m));
-                let shown = sight.shows(&around.placed(&mm), inst.cast_shadows && !is_blend);
+                let mut shown = sight.shows(&around.placed(&mm), inst.cast_shadows && !is_blend);
                 if is_blend && !shown.seen {
                     sight.hidden.push(inst.cam_space_z);
                 }
@@ -630,7 +631,11 @@ impl super::Renderer3d {
                 let draw_idx = draws.len() as u32;
                 draws.push(du);
                 let Some(bones) = bones else {
-                    let detail = lod_view.detail((sm, is_blend), &mm, &mut self.cuts);
+                    let cuts = &mut self.cuts;
+                    let detail = lod_view.detail((sm, is_blend), &mm, cuts, |place| {
+                        shown.seen && sight.sees(place)
+                    });
+                    shown.seen &= !detail.is_empty();
                     let mj = MeshJob {
                         draw_idx,
                         mesh: ModelKey::Packed(mesh),
@@ -689,7 +694,7 @@ impl super::Renderer3d {
         sight: &mut Sight,
         draws: &mut Vec<DrawUniform3d>,
         skins: &mut Vec<SkinUniform3d>,
-        m_jobs: &mut Vec<(u32, ModelKey, usize, bool, usize)>,
+        m_jobs: &mut Vec<(u32, ModelKey, usize, bool, Detail)>,
         s_jobs: &mut Vec<SkinnedJob>,
     ) {
         let DrawKind3d::SkinnedMesh {
@@ -740,15 +745,16 @@ impl super::Renderer3d {
                 },
                 |m| m.double_sided,
             );
-            let lod_idx = if force_lod0 {
-                0
-            } else {
-                lod_view.pick(sm, &mm, lod_bones(sm, pal))
-            };
             let draw_idx = draws.len() as u32;
             draws.push(du_base);
             let Some(bones) = bones else {
-                m_jobs.push((draw_idx, ModelKey::Packed(mesh), si, dbl, lod_idx));
+                let detail = if force_lod0 {
+                    Detail::Level(0)
+                } else {
+                    let cuts = &mut self.cuts;
+                    lod_view.detail((sm, false), &mm, cuts, |place| sight.sees(place))
+                };
+                m_jobs.push((draw_idx, ModelKey::Packed(mesh), si, dbl, detail));
                 continue;
             };
             let skin_idx = skins.len() as u32;
@@ -760,17 +766,16 @@ impl super::Renderer3d {
                 morph_key,
                 mesh,
                 submesh: si,
-                lod_idx,
+                lod_idx: if force_lod0 {
+                    0
+                } else {
+                    lod_view.pick(sm, &mm, pal)
+                },
                 mat_idx: sm.material.map(usize::from),
                 dbl,
             });
         }
     }
-}
-
-/// The pose that moves `sm`: none for a rigid part of a skinned model, which its shader draws unposed.
-fn lod_bones<'a>(sm: &super::models::CachedSubmesh3d, pal: &'a [BoneMat3x4]) -> &'a [BoneMat3x4] {
-    skin_fmt_idx(sm.vertex_format).map_or(&[], |_| pal)
 }
 
 pub(super) fn ensure_morph_vb(

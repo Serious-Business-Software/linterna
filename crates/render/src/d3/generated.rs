@@ -140,6 +140,7 @@ fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
     };
     let bytes = part.vertex_buffer.size() + part.index_buffer.size();
     let model = CachedModel3d {
+        damage: None,
         submeshes: vec![part],
         materials: Vec::new(),
     };

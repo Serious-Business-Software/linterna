@@ -1,8 +1,11 @@
 //! How much detail each part of a model is drawn with: one of its whole versions, or the clusters that a camera picked.
 
-use super::models::{CachedSubmesh3d, LodView, lod_draw_range};
+use super::models::{CachedSubmesh3d, LodView, MeshJob, lod_draw_range};
+use super::sight::CastView;
+use super::{DrawUniform3d, Renderer3d};
 use assets3d::{ClusteredPart3d, L3d2Meta, L3dView};
 use render_core::clusters3d::{Cluster, ClusterTree, DetailView};
+use render_core::view3d::PlacedBox;
 use std::ops::Range;
 
 /// Some of what the renderer holds in [`Cuts`].
@@ -12,13 +15,21 @@ type Span = [u32; 2];
 pub(super) enum Detail {
     /// One of the part's versions.
     Level(usize),
-    /// The ranges of indices that hold the picked clusters of many versions.
-    Cut { ranges: Span },
+    /// Clusters of many versions, and the ranges of indices that hold those to draw.
+    Cut { picked: Span, ranges: Span },
+}
+
+impl Detail {
+    /// Whether a camera picked clusters, but sees none of them.
+    pub fn is_empty(self) -> bool {
+        matches!(self, Detail::Cut { ranges: [from, to], .. } if from == to)
+    }
 }
 
 /// What one camera draws of the clusters of all meshes.
 #[derive(Default)]
 pub(super) struct Cuts {
+    picked: Vec<u32>,
     ranges: Vec<Range<u32>>,
     one: Vec<u32>,
 }
@@ -29,15 +40,34 @@ fn within<T>(all: &[T], [from, to]: Span) -> &[T] {
 
 impl Cuts {
     pub fn clear(&mut self) {
+        self.picked.clear();
         self.ranges.clear();
     }
 
-    fn add(&mut self, tree: &ClusterTree, camera: &DetailView, model: &[[f32; 4]; 4]) -> Detail {
+    fn add(
+        &mut self,
+        (tree, camera, model): (&ClusterTree, &DetailView, &[[f32; 4]; 4]),
+        shows: impl Fn(&PlacedBox) -> bool,
+    ) -> Detail {
         tree.pick(camera, model, &mut self.one);
+        let from = self.picked.len() as u32;
+        self.picked.append(&mut self.one);
+        let picked = [from, self.picked.len() as u32];
+        self.show(tree, picked, model, shows)
+    }
+
+    fn show(
+        &mut self,
+        tree: &ClusterTree,
+        picked: Span,
+        model: &[[f32; 4]; 4],
+        shows: impl Fn(&PlacedBox) -> bool,
+    ) -> Detail {
         let from = self.ranges.len() as u32;
-        tree.ranges(&self.one, |_| true, &mut self.ranges);
+        let all = within(&self.picked, picked);
+        tree.ranges(all, |b| shows(&b.placed(model)), &mut self.ranges);
         let ranges = [from, self.ranges.len() as u32];
-        Detail::Cut { ranges }
+        Detail::Cut { picked, ranges }
     }
 
     /// The indices to draw of a part.
@@ -48,34 +78,62 @@ impl Cuts {
     ) -> impl Iterator<Item = Range<u32>> {
         let (whole, cut) = match detail {
             Detail::Level(level) => (lod_draw_range(part, level), &[][..]),
-            Detail::Cut { ranges } => (None, within(&self.ranges, ranges)),
+            Detail::Cut { ranges, .. } => (None, within(&self.ranges, ranges)),
         };
         whole.into_iter().chain(cut.iter().cloned())
     }
 }
 
 impl LodView {
-    /// The detail of a rigid `part` for a draw with the camera-relative `model` matrix. A `see_through` one is drawn in full, since the order of its
+    /// The detail of a rigid `part` for a draw with the camera-relative `model` matrix. Of a part in clusters, `shows` tells which places to draw. A `see_through` one is drawn in full, since the order of its
     /// triangles can be seen.
     pub fn detail(
         &self,
         (part, see_through): (&CachedSubmesh3d, bool),
         model: &[[f32; 4]; 4],
         cuts: &mut Cuts,
+        shows: impl Fn(&PlacedBox) -> bool,
     ) -> Detail {
         match &part.clusters {
-            Some(tree) if !see_through => cuts.add(tree, &self.errors, model),
+            Some(tree) if !see_through => cuts.add((tree, &self.errors, model), shows),
             _ => Detail::Level(self.pick(part, model, &[])),
         }
     }
 }
 
-/// The clusters in a pack. When they are damaged there are none, which draws the full meshes.
-pub(super) fn clusters_of(view: &L3dView<'_>, meta: &L3d2Meta) -> Vec<(u32, ClusteredPart3d)> {
-    view.clusters(meta).unwrap_or_else(|e| {
-        eprintln!("a model has damaged clusters and is drawn in full at every distance: {e}");
-        Vec::new()
-    })
+impl Renderer3d {
+    /// Leaves clusters out of the shadow map that can darken nothing in view.
+    pub(super) fn cut_shadows(
+        &mut self,
+        jobs: &mut Vec<MeshJob>,
+        draws: &[DrawUniform3d],
+        view: &CastView,
+    ) {
+        let mut cuts = std::mem::take(&mut self.cuts);
+        jobs.retain_mut(|job| {
+            let Detail::Cut { picked, .. } = job.detail else {
+                return true;
+            };
+            let part = self.uploaded(job.mesh).map(|m| &m.submeshes[job.submesh]);
+            if let Some(tree) = part.and_then(|p| p.clusters.as_ref()) {
+                let model = &draws[job.draw_idx as usize].model;
+                job.detail = cuts.show(tree, picked, model, |place| view.needs(place));
+            }
+            !job.detail.is_empty()
+        });
+        self.cuts = cuts;
+    }
+}
+
+/// The clusters in a pack. When they are damaged there are none, which draws the full meshes, and the reason.
+pub(super) fn clusters_of(
+    view: &L3dView<'_>,
+    meta: &L3d2Meta,
+) -> (Vec<(u32, ClusteredPart3d)>, Option<String>) {
+    match view.clusters(meta) {
+        Ok(clusters) => (clusters, None),
+        Err(e) => (Vec::new(), Some(e.to_string())),
+    }
 }
 
 /// What picks among the clusters of a part, from its vertices, which start with their place, and the indices of the full

@@ -120,6 +120,11 @@ impl Sight {
         }
     }
 
+    /// Whether a piece of a part in view is in view.
+    pub fn sees(&self, place: &PlacedBox) -> bool {
+        self.unseen_too || self.view.sees(place)
+    }
+
     /// What can cast a shadow into this view, by the lights that will be drawn.
     pub fn casts(&self, lights: &LightsEnvUniform3d) -> CastView {
         let [on, _, bias, radius] = lights.shadow_params;

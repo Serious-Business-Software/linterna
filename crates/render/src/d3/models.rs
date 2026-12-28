@@ -323,6 +323,8 @@ pub struct CachedMaterial3d {
 }
 
 pub struct CachedModel3d {
+    /// Why its clusters are not used.
+    pub(super) damage: Option<String>,
     pub submeshes: Vec<CachedSubmesh3d>,
     pub materials: Vec<CachedMaterial3d>,
 }
@@ -343,6 +345,7 @@ pub struct ModelPipelines {
 #[derive(Default)]
 pub struct ModelCache3d {
     entries: HashMap<(usize, u16), Option<CachedModel3d>>,
+    messages: Vec<String>,
 }
 
 fn linear_to_srgb_u8(v: f32) -> u8 {
@@ -602,6 +605,10 @@ impl ModelCache3d {
         self.entries.get_mut(&key).and_then(Option::as_mut)
     }
 
+    pub(super) fn take_messages(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.messages)
+    }
+
     pub fn ensure(
         &mut self,
         gpu: &Gpu,
@@ -609,13 +616,20 @@ impl ModelCache3d {
         id: Mesh3dId,
     ) -> Option<&CachedModel3d> {
         let key = (id.pack.blobs.as_ptr() as usize, id.index);
+        let messages = &mut self.messages;
         self.entries
             .entry(key)
             .or_insert_with(|| {
                 let b = id.pack.blobs.get(usize::from(id.index))?;
                 if b.starts_with(&assets3d::L3D2_MAGIC) {
                     let view = assets3d::L3dView::parse(b).ok()?;
-                    super::upload::upload_l3d2_model(gpu, pipes, &view)
+                    let model = super::upload::upload_l3d2_model(gpu, pipes, &view);
+                    let damage = model.as_ref().and_then(|m| m.damage.as_ref());
+                    messages.extend(damage.map(|e| {
+                        let index = id.index;
+                        format!("model {index} of a pack has damaged clusters and is drawn in full at every distance: {e}")
+                    }));
+                    model
                 } else {
                     ModelAsset3d::decode_l3d(b)
                         .ok()
@@ -821,6 +835,7 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
         })
         .collect();
     CachedModel3d {
+        damage: None,
         submeshes,
         materials,
     }
@@ -1110,14 +1125,17 @@ impl super::Renderer3d {
                     ov,
                     curr_3d.linear_model_factors(),
                 );
-                let shown = sight.shows(&sm.around.placed(&mm), inst.cast_shadows && !is_blend);
+                let mut shown = sight.shows(&sm.around.placed(&mm), inst.cast_shadows && !is_blend);
                 if is_blend && !shown.seen {
                     sight.hidden.push(inst.cam_space_z);
                 }
                 if shown.nowhere() {
                     continue;
                 }
-                let detail = lod_view.detail((sm, is_blend), &mm, &mut self.cuts);
+                let detail = lod_view.detail((sm, is_blend), &mm, &mut self.cuts, |place| {
+                    shown.seen && sight.sees(place)
+                });
+                shown.seen &= !detail.is_empty();
                 let job = MeshJob {
                     draw_idx: draws.len() as u32,
                     mesh: ModelKey::Packed(mesh),

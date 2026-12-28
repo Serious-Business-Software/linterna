@@ -1,7 +1,8 @@
 //! Diagnostic 3D AOV capture types, portable WGSL shader, pipelines, and readback decoders.
 
 use super::Renderer3d;
-use super::models::{LodView, ModelKey, lod_draw_range};
+use super::cuts::Detail;
+use super::models::{LodView, ModelKey};
 use super::pipelines::{CameraUniform3d, DRAW_STRIDE, DrawUniform3d, vertex_layout_3d};
 use super::skin::{draw_skinned_pass, draw_skinned_wire};
 use super::{BlendDraw, model_and_normal, ops, set_vp};
@@ -306,6 +307,7 @@ impl Renderer3d {
                     DrawKind3d::Primitive(_) | DrawKind3d::GeneratedMesh => {}
                 }
             }
+            self.cuts.clear();
             let mut sight = self.sight_of_diagnostic(&f3d, pass_kind == P::Wireframe);
             let lod_view = LodView::new(&f3d, false);
             let force_lod0 = pass_kind == P::Wireframe;
@@ -356,13 +358,16 @@ impl Renderer3d {
                                         .and_then(|mi| cm.materials.get(usize::from(mi)))
                                         .is_some_and(|m| m.mat.double_sided),
                                 };
-                                let lod_idx = if force_lod0 {
-                                    0
+                                let detail = if force_lod0 {
+                                    Detail::Level(0)
                                 } else {
-                                    lod_view.pick(&cm.submeshes[si], &model, &[])
+                                    let (part, cuts) = (&cm.submeshes[si], &mut self.cuts);
+                                    lod_view.detail((part, false), &model, cuts, |place| {
+                                        sight.sees(place)
+                                    })
                                 };
                                 let key = ModelKey::Packed(mesh);
-                                m_jobs.push((draws.len() as u32, key, si, dbl, lod_idx));
+                                m_jobs.push((draws.len() as u32, key, si, dbl, detail));
                                 draws.push(du);
                             }
                         }
@@ -379,7 +384,7 @@ impl Renderer3d {
                             (du.model, du.normal_cols, du.emissive) =
                                 (model, normal_cols, [r, g, b, 1.0]);
                             let dbl = inst.material.double_sided;
-                            m_jobs.push((draws.len() as u32, key, 0, dbl, 0));
+                            m_jobs.push((draws.len() as u32, key, 0, dbl, Detail::Level(0)));
                             draws.push(du);
                         }
                     }
@@ -500,7 +505,7 @@ impl Renderer3d {
                     p.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
                 self.draw_ter(&mut p, &t_jobs, Some([&ap.solid_cull, &ap.solid_nocull]));
-                for &(di, key, si, dbl, lod_idx) in &m_jobs {
+                for &(di, key, si, dbl, detail) in &m_jobs {
                     if let Some(cm) = self.uploaded(key) {
                         let sm = &cm.submeshes[si];
                         let fi = sm.vertex_format as usize;
@@ -508,9 +513,9 @@ impl Renderer3d {
                             [&ap.model_cull[fi], &ap.model_nocull[fi]][usize::from(dbl)],
                         );
                         p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                        if let Some(range) = lod_draw_range(sm, lod_idx) {
-                            p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
-                            p.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
+                        p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
+                        p.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
+                        for range in self.cuts.ranges(sm, detail) {
                             p.draw_indexed(range, 0, 0..1);
                         }
                     }

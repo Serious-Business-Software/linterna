@@ -17716,3 +17716,14 @@ First failing test: `crates/render/tests/d3_clusters.rs`; `detail_differs_across
 Results: the 5 tests pass, and so do all others of `render` with `d3`. From 27 views, near and far, wide, narrow and orthographic, with and without light between surfaces, the ball in clusters looks like the full one but for its outline and the edges of shadows.
 
 Gate flags: none.
+
+### [HM-16] Clusters that no camera sees are left out
+Plan: clusters out of view are left out of the picture, and those that can darken nothing in view out of the shadow map. The depth, normal and id captures pick clusters as the picture does; the wireframe capture still shows the full mesh. Damaged clusters are now named once through the composer, with the number of the model, since a browser has no stderr, as a review found.
+
+Hypothesis: none (the measurements are in HM-18).
+
+First failing test: `crates/render/tests/d3_clusters_in_view.rs`; failed with E0599 (no `take_model_messages`) before implementation.
+
+Results: 4 of the 5 tests pass on the build server. The ball in clusters covers the same pixels as the full one but for a pixel at its outline, and leaving out clusters out of view changes no byte. The fifth, for OpenGL ES, skipped itself, because the server has no such driver.
+
+Gate flags: none.
