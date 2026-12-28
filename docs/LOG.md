@@ -17355,3 +17355,14 @@ First failing test: `crates/render/tests/d3_generated_corners.rs`; failed with E
 Results: the 4 tests pass: normals worked out by hand, triangles with almost no and no area, mirrored textures, and colours.
 
 Gate flags: none.
+
+### [GM-4] Generated meshes in the picture
+Plan: a generated mesh is uploaded as a model with one part and drawn by the pipelines of the packed models, so there is no new shader, pipeline or draw order. `MeshJob` names its model by `ModelKey`, packed or generated. The cache is keyed by the mesh's content hash and a counter; an entry is used only when the mesh is equal, so two meshes with the same hash are both drawn. Nothing is dropped during a frame and there is no limit on the count. An entry goes after two frames in a row without it, also in frames without a camera and in 2D frames. Indices are 16-bit up to 65,535 corners, because 65,535 as a 16-bit index starts a new strip in WebGL2, and 32-bit above, which OpenGL ES 3.0 and WebGL2 always have.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_generated_meshes.rs` and `crates/render/tests/d3_generated_mesh_cache.rs`; failed with E0432 (no `GeneratedStats3d` in `render::d3`) before implementation. Without that import, no mesh is drawn on the parent.
+
+Results: a generated cube is byte for byte the picture of the packed one with sun, point and spot light, shadows, fog, toon, unlit, mask and blend, and with splats, debug lines and four cameras. This Mac has no OpenGL ES, so that test was skipped here. 17 and 400 meshes are each found in their own cell. The textures of packed models, and the true reach of shadows, follow in the next step.
+
+Gate flags: none.

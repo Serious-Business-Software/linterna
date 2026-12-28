@@ -383,6 +383,10 @@ impl Composer {
     ) -> FrameReport {
         let clear = clear_color(frame.background);
         self.video = video_slots(frame.curr, frame.videos);
+        #[cfg(feature = "d3")]
+        if !frame.has_3d() {
+            self.d3.finish_generated_frame();
+        }
         if frame.is_legacy() {
             let aspect = size[0] as f32 / size[1] as f32;
             let camera = camera_for_view_in(&frame.view, aspect, self.safe);

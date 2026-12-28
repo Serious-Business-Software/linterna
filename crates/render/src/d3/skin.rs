@@ -1,5 +1,5 @@
 use super::models::{
-    CachedMaterial3d, LodView, MeshJob, ModelPipelines, MorphBaseVertices,
+    CachedMaterial3d, LodView, MeshJob, ModelKey, ModelPipelines, MorphBaseVertices,
     compact_skin_vertex_layout, encode_qtangent_render, lod_draw_range, mesh_uniform,
 };
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
@@ -558,7 +558,7 @@ impl super::Renderer3d {
                 if skin_fmt_idx(sm.vertex_format).is_none() {
                     let mj = MeshJob {
                         draw_idx,
-                        mesh,
+                        mesh: ModelKey::Packed(mesh),
                         submesh: si,
                         lod_idx,
                         mat_idx: mi,

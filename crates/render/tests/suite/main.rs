@@ -76,6 +76,10 @@ mod d3_debug_lines;
 mod d3_detail_levels;
 #[path = "../d3_generated_corners.rs"]
 mod d3_generated_corners;
+#[path = "../d3_generated_mesh_cache.rs"]
+mod d3_generated_mesh_cache;
+#[path = "../d3_generated_meshes.rs"]
+mod d3_generated_meshes;
 #[path = "../d3_glb_pbr_capture.rs"]
 mod d3_glb_pbr_capture;
 #[path = "../d3_glow_and_smoothing.rs"]

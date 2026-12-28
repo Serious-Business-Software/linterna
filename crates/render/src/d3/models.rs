@@ -924,10 +924,17 @@ pub(super) fn lod_draw_range(sm: &CachedSubmesh3d, lod_idx: usize) -> Option<std
     Some(start..start.checked_add(count)?)
 }
 
+/// Which uploaded model a draw is of.
+#[derive(Clone, Copy)]
+pub(super) enum ModelKey {
+    Packed(Mesh3dId),
+    Generated(super::generated::GeneratedKey),
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct MeshJob {
     pub draw_idx: u32,
-    pub mesh: Mesh3dId,
+    pub mesh: ModelKey,
     pub submesh: usize,
     pub lod_idx: usize,
     pub mat_idx: Option<usize>,
@@ -1029,6 +1036,13 @@ pub(super) fn mesh_uniform(
 }
 
 impl super::Renderer3d {
+    pub(super) fn uploaded(&self, key: ModelKey) -> Option<&CachedModel3d> {
+        match key {
+            ModelKey::Packed(id) => self.model_cache.get(id),
+            ModelKey::Generated(key) => self.generated.get(key),
+        }
+    }
+
     pub(super) fn pack_meshes(
         &mut self,
         gpu: &Gpu,
@@ -1076,7 +1090,7 @@ impl super::Renderer3d {
                 let lod_idx = lod_view.pick(sm, &mm, &[], reduced_quality);
                 let job = MeshJob {
                     draw_idx: draws.len() as u32,
-                    mesh,
+                    mesh: ModelKey::Packed(mesh),
                     submesh: si,
                     lod_idx,
                     mat_idx: mi,
@@ -1102,7 +1116,7 @@ pub(super) fn draw_mesh_pass(
     pipes: [&[wgpu::RenderPipeline; 4]; 2],
     with_mat: bool,
 ) {
-    let (Some(cm), Some(mp)) = (r.model_cache.get(job.mesh), r.model_pipes.as_ref()) else {
+    let (Some(cm), Some(mp)) = (r.uploaded(job.mesh), r.model_pipes.as_ref()) else {
         return;
     };
     let sm = &cm.submeshes[job.submesh];

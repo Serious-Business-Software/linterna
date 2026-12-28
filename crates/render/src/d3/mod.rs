@@ -2,6 +2,7 @@
 
 pub mod aov;
 pub mod detail;
+pub mod generated;
 pub mod generated_corners;
 pub mod lines;
 pub mod models;
@@ -15,6 +16,7 @@ pub mod terrain;
 pub mod tex_decode;
 pub mod upload;
 pub use aov::*;
+pub use generated::GeneratedStats3d;
 pub use models::*;
 pub use pipelines::*;
 pub use skin::*;
@@ -143,11 +145,20 @@ impl Renderer3d {
     }
 
     pub fn ensure_model(&mut self, gpu: &Gpu, id: game::d3::Mesh3dId) -> Option<&CachedModel3d> {
+        self.ensure_model_pipes(gpu);
+        let pipes = self.model_pipes.as_ref().expect("just initialized");
+        self.model_cache.ensure(gpu, pipes, id)
+    }
+
+    pub(super) fn ensure_model_pipes(&mut self, gpu: &Gpu) {
         if self.model_pipes.is_none() {
             self.model_pipes = Some(ModelPipelines::new(self, gpu));
         }
-        let pipes = self.model_pipes.as_ref().expect("just initialized");
-        self.model_cache.ensure(gpu, pipes, id)
+    }
+
+    /// Releases the meshes that games made and no longer draw. Called once for every frame, also those without 3D.
+    pub(crate) fn finish_generated_frame(&mut self) {
+        self.generated.finish_frame();
     }
 
     fn draw_bbs(&self, pass: &mut wgpu::RenderPass<'_>, p: usize, list: &[(u32, usize)]) {
@@ -199,6 +210,7 @@ impl Renderer3d {
         let frames = build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, small);
         self.last_tonemap_passes = 0;
         if frames.is_empty() {
+            self.finish_generated_frame();
             return;
         }
         self.begin_splat_frame();
@@ -232,6 +244,7 @@ impl Renderer3d {
         gpu.queue.submit([enc.finish()]);
         self.last_tonemap_passes += 1;
         self.terrain.finish_frame();
+        self.finish_generated_frame();
         self.finish_skin_frame();
     }
 
@@ -328,6 +341,8 @@ impl Renderer3d {
                 }
             }
         }
+        let out = (&mut draws, &mut blend_draws, &mut mesh_jobs);
+        self.pack_generated(gpu, curr_3d, f3d, out);
         let view = (f3d, camera);
         self.pack_splats(gpu, curr_3d, view, s_res, &mut draws, &mut t_bounds);
         let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
