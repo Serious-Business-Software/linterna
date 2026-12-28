@@ -17939,3 +17939,14 @@ GATE: PASS (step tier)
 ## [PR] Portable grain cache
 Plan: exchange initial state without a local GPU or runtime authoring dependency.
 grain_asset failed on missing Cloud, then passed bit-level round trip and malformed size cases. All four granular tests passed.
+
+### [SL-1] A cloud of splats can hold how its splats face and the bones that move them
+Plan: two optional chunks beside `SPLT` in a packed cloud, each with its own version and its own reader: `SPLF`, 3 bytes a splat, is the direction each splat faces, for the light of a game, and `SPLB`, 8 bytes a splat, its four bones and their weights, after the way back from rest of every joint. `SplatCloudAsset3d::encode_with` writes them. Nothing reads them yet. An older engine passes over chunks that it does not know and draws the cloud as before.
+
+Hypothesis: a cloud without them is packed to the same bytes as before.
+
+First failing test: `crates/assets3d/tests/splat_extras.rs`; failed with E0432 (no `SplatExtras3d`) before implementation.
+
+Results: the 6 tests pass. Damage of either chunk is refused by the name of what is wrong, before anything is inflated or set aside for it.
+
+Gate flags: none.

@@ -22,7 +22,7 @@ const TAG: [u8; 4] = *b"SPLT";
 const VERSION: u32 = 1;
 const BYTES: usize = 16;
 /// The bits of 2^24 and of 2^10: how far a block may be from the middle, and how coarse.
-const FARTHEST: u32 = 0x4B80_0000;
+pub(crate) const FARTHEST: u32 = 0x4B80_0000;
 const COARSEST: u32 = 0x4480_0000;
 
 /// One splat: an ellipsoid of colour that fades from its middle.
@@ -116,6 +116,11 @@ impl SplatCloudAsset3d {
 
     /// Packs the cloud into a file.
     pub fn encode(&self) -> Result<Vec<u8>, Asset3dError> {
+        self.write(&[])
+    }
+
+    /// The same with more chunks after the splats.
+    pub(crate) fn write(&self, more: &[L3d2ChunkSpec<'_>]) -> Result<Vec<u8>, Asset3dError> {
         self.check()?;
         let mut raw = Enc(Vec::new());
         for word in [VERSION, self.splats.len() as u32, 0, 0] {
@@ -129,8 +134,10 @@ impl SplatCloudAsset3d {
         for plane in 0..BYTES {
             raw.0.extend(all.iter().map(|b| b[plane]));
         }
+        let mut print = Sha256::new_with_prefix(&raw.0);
+        more.iter().for_each(|c| print.update(c.raw));
         let header = L3d2Header {
-            render_fingerprint: Sha256::digest(&raw.0).into(),
+            render_fingerprint: print.finalize().into(),
             ..L3d2Header::default()
         };
         let chunk = L3d2ChunkSpec {
@@ -140,7 +147,7 @@ impl SplatCloudAsset3d {
             flags: 0,
             raw: &raw.0,
         };
-        write_l3d2_container(&header, &[chunk])
+        write_l3d2_container(&header, &[&[chunk], more].concat())
     }
 
     /// Reads a file that [`Self::encode`] wrote. Any other bytes are an error.
