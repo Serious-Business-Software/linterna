@@ -21,6 +21,7 @@ fn intent(axis: [i8; 2], buttons: u16, aim: Option<[i16; 2]>) -> Intent {
     Intent {
         player: PlayerInput { axis, buttons },
         aim,
+        ..Intent::default()
     }
 }
 

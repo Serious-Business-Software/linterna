@@ -177,6 +177,7 @@ impl Bot<Corridor> for CorridorBot {
                 buttons: if in_range { buttons::ACTION } else { 0 },
             },
             aim: None,
+            ..Intent::default()
         }
     }
 }

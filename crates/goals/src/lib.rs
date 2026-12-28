@@ -8,6 +8,7 @@ pub mod accuracy;
 pub mod bot;
 pub mod budget;
 pub mod conformance;
+pub mod crank;
 pub mod curve;
 pub mod digest;
 pub mod error;
@@ -38,6 +39,7 @@ pub mod svg;
 pub mod tune;
 
 pub use bot::{Bot, STREAM_BOT, STREAM_GAME, STREAM_SAMPLE, bot_seed, game_seed};
+pub use crank::CrankIntent;
 pub use error::GoalsError;
 pub use file::{
     BotSlot, Budget, EventMatch, Field, GoalSpec, GoalsFile, HeatMapSpec, MetricSpec, Predicate,

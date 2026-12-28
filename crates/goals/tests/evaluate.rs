@@ -121,7 +121,10 @@ impl Bot<Corridor> for CountingBot {
         if tick >= self.wait {
             player.axis = [1, 0];
         }
-        Intent { player, aim: None }
+        Intent {
+            player,
+            ..Intent::default()
+        }
     }
 }
 

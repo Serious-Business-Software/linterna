@@ -33,7 +33,17 @@ impl Bot<StepGame> for Walker {
 }
 ```
 
-`start(config, state, slot)` makes a fresh bot for each run, given the run's config, its first state and the player slot it plays (0 to 3). `intent` returns an `Intent`: a `PlayerInput` (`axis` and `buttons`) and an optional `aim`, as a player's input would be. A bot must follow the same determinism rules as a game tick: no floats, clocks, threads or hash-map order, and randomness only from the `rng` it is given.
+`start(config, state, slot)` makes a fresh bot for each run, given the run's config, its first state and the player slot it plays (0 to 3). `intent` returns an `Intent`: a `PlayerInput` (`axis` and `buttons`) an optional `aim`, as a player's input would be, and a `crank`. A bot must follow the same determinism rules as a game tick: no floats, clocks, threads or hash-map order, and randomness only from the `rng` it is given.
+
+For a [handheld with a crank](../platforms/one-bit-handhelds.md) (`Game::CRANK`) a bot works every input such a game can read: the direction pad is `axis`, A is `buttons::ACTION`, B is `buttons::SECONDARY`, the menu button is `buttons::START`, and `intent.crank` is one of:
+
+| `CrankIntent` | What it does |
+| --- | --- |
+| `Turn(by)` | Turns by this much each tick, in hundredths of a degree, clockwise positive. `Turn(0)`, the default, leaves the handle alone. |
+| `Point { angle, speed }` | Turns the handle to an angle the shorter way, at most `speed` each tick, and keeps it there. 0 is straight up. |
+| `Dock` | Folds the handle away. Any other intent folds it out again. |
+
+The run keeps the handle, so `Inputs::crank` always has an angle and a change that belong together. There is one crank, player one's: slot 0 turns it, and the crank of any other slot is ignored. A game without `Game::CRANK` never gets one.
 
 Register the bot by name with `goals::runner::<MyGame, MyBot>("my-bot", "what it does")`. In the engine's own app the call goes beside the game's registration. For a game in its own repository, add it to the catalog your command line is built from (see [A game in its own repository](own-repository.md)):
 
@@ -106,7 +116,7 @@ A profile makes the bot human by delaying and degrading what it decides. It chan
 }
 ```
 
-The fields are `reaction_ms` (`[low, high]`, drawn once per run and applied to everything), `hesitation_ms` (extra delay before each change), `min_hold_ms` (an input stays at least this long), `aim_error_deg` (each new direction and aim is turned by up to this much), `press_miss_per_mille` (the chance a new button press is missed) and `hands` (`"both"`, or one hand, which reaches only the buttons in a mask and, with `axis`, the stick). The presets are:
+The fields are `reaction_ms` (`[low, high]`, drawn once per run and applied to everything), `hesitation_ms` (extra delay before each change), `min_hold_ms` (an input stays at least this long), `aim_error_deg` (each new direction, aim and place the crank points to is turned by up to this much), `press_miss_per_mille` (the chance a new button press is missed) and `hands` (`"both"`, or one hand, which reaches only the buttons in a mask and, with `axis`, the stick and the crank). The presets are:
 
 | Preset | Reaction (ms) | Hesitation (ms) | Hold (ms) | Aim error (deg) | Missed presses (per 1000) | Hands |
 |---|---|---|---|---|---|---|

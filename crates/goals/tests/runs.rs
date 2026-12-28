@@ -94,6 +94,7 @@ impl Bot<Corridor> for SlotBot {
                 buttons: 1 << self.0,
             },
             aim: None,
+            ..Intent::default()
         }
     }
 }

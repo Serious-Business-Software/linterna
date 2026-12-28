@@ -2,6 +2,7 @@
 //! a minimum hold, aim error, missed presses and one-handed play. Pure: its state lives with the run.
 
 use crate::accuracy;
+use crate::crank::CrankIntent;
 use crate::profile::Hands;
 use fixed::Rng;
 use game::PlayerInput;
@@ -15,6 +16,8 @@ pub struct Intent {
     pub player: PlayerInput,
     /// As `Inputs::aim`.
     pub aim: Option<[i16; 2]>,
+    /// The crank, for player one of a game with [`Game::CRANK`](game::Game::CRANK); no one else has one.
+    pub crank: CrankIntent,
 }
 
 /// A human skill level, in milliseconds and degrees (rule 6). Presets are in `presets` (DG-2b).
@@ -28,7 +31,7 @@ pub struct SkillProfile {
     pub hesitation_ms: u32,
     /// A held input stays at least this long.
     pub min_hold_ms: u32,
-    /// Aim and axis direction are turned by up to this many degrees, triangular distribution.
+    /// Aim, axis direction and where the crank points are turned by up to this many degrees, triangular distribution.
     pub aim_error_deg: u32,
     /// Each new press is missed with this probability per 1000.
     pub press_miss_per_mille: u32,
@@ -174,6 +177,9 @@ impl Skilled {
             Some(aim) if c.aim != prev.aim => self.turned.aim = self.turn_aim(aim),
             Some(_) => {}
         }
+        if c.crank != prev.crank {
+            self.turned.crank = self.turn_crank(c.crank);
+        }
         self.turned.player.buttons = c.player.buttons;
         let mut out = self.turned;
         // Missed presses, lowest newly pressed bit first.
@@ -197,13 +203,28 @@ impl Skilled {
             if !axis {
                 out.player.axis = [0, 0];
                 out.aim = None;
+                out.crank = CrankIntent::default();
             }
-            if one_at_a_time && out.player.axis != [0, 0] && out.player.buttons != 0 {
-                let axis_only =
-                    c.player.axis != prev.player.axis && c.player.buttons == prev.player.buttons;
-                match axis_only {
-                    true => out.player.buttons = 0,
-                    false => out.player.axis = [0, 0],
+            if one_at_a_time {
+                // What the hand could be on, first choice first, and whether it changed.
+                let uses = [
+                    (
+                        out.player.buttons != 0,
+                        c.player.buttons != prev.player.buttons,
+                    ),
+                    (out.crank.takes_a_hand(), c.crank != prev.crank),
+                    (out.player.axis != [0, 0], c.player.axis != prev.player.axis),
+                ];
+                let on = (uses.iter().position(|(used, changed)| *used && *changed))
+                    .or_else(|| uses.iter().position(|(used, _)| *used));
+                if on != Some(0) {
+                    out.player.buttons = 0;
+                }
+                if on != Some(1) && out.crank.takes_a_hand() {
+                    out.crank = CrankIntent::default();
+                }
+                if on != Some(2) {
+                    out.player.axis = [0, 0];
                 }
             }
         }
@@ -220,6 +241,17 @@ impl Skilled {
     fn turn_aim(&mut self, aim: [i16; 2]) -> Option<[i16; 2]> {
         let degrees = accuracy::error_angle(self.profile.aim_error_deg, &mut self.rng);
         accuracy::turn_aim(aim, degrees)
+    }
+
+    /// The crank after aim error; one angle draw when it points somewhere and the profile has an error.
+    fn turn_crank(&mut self, crank: CrankIntent) -> CrankIntent {
+        if !matches!(crank, CrankIntent::Point { .. }) {
+            return crank;
+        }
+        crank.off_by(accuracy::error_angle(
+            self.profile.aim_error_deg,
+            &mut self.rng,
+        ))
     }
 
     /// The reaction delay `R` in ticks drawn for this run.

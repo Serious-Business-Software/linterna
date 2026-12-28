@@ -1,6 +1,7 @@
 //! The run loop (rule 8): one play of the game by its bots, from `init` to the first stop, without recording.
 
 use crate::bot::{Bot, bot_seed, game_seed};
+use crate::crank::{CrankIntent, Handle};
 use crate::error::GoalsError;
 use crate::file::{EventMatch, StopSpec};
 use crate::resolve::ResolvedFile;
@@ -150,14 +151,20 @@ pub(crate) fn play_session<G: Game, B: Bot<G>>(
         .collect::<Result<Vec<_>, _>>()?;
     let conditions = stops.iter().any(|s| matches!(s, Stop::Condition(_)));
     let every = file.file.run.check_every.max(1);
+    let mut handle = Handle::default();
     let stopped_by = loop {
         let tick = session.tick_index();
         let mut inputs = Inputs::default();
+        let mut crank = CrankIntent::default();
         for (slot, _, bot, rng, skilled) in &mut players {
             let played = skilled.play(tick, bot.intent(session.state(), tick, rng));
             inputs.players[usize::from(*slot)] = played.player;
             inputs.aim[usize::from(*slot)] = played.aim;
+            if *slot == 0 {
+                crank = played.crank;
+            }
         }
+        inputs.crank = G::CRANK.then(|| handle.step(crank));
         session.step(&inputs);
         hook(&session, &inputs)?;
         let tick = session.tick_index();

@@ -47,8 +47,8 @@ pub struct ProfileSpec {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Hands {
     Both,
-    /// Only the buttons in the `buttons` mask and, with `axis`, the axis (and aim) are reachable; with
-    /// `one_at_a_time`, a tick carries the axis or buttons, never both.
+    /// Only the buttons in the `buttons` mask and, with `axis`, the axis, aim and crank are
+    /// reachable; with `one_at_a_time`, a tick carries one of the axis, the buttons and a turning crank.
     One {
         buttons: u16,
         axis: bool,

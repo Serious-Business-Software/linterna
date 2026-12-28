@@ -4,6 +4,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+- Added: goal bots turn the crank of a handheld, with `Intent::crank` and `CrankIntent`: turn, point at an angle, or fold away. An `Intent` that lists every field needs one more, or `..Intent::default()`.
 - Changed: textured 3D models packed for the web are a smaller download. A pack stores each texture at full size only, and the smaller sizes are made when the model loads. Run `cargo xtask assets <game>` to pack a game's models again. Models packed before still load, but 0.17.0 cannot load models packed by this version.
 
 ## 0.17.0 (preview)

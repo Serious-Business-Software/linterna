@@ -1,3 +1,5 @@
+#[path = "../bot_crank.rs"]
+mod bot_crank;
 #[path = "../corridor.rs"]
 mod corridor;
 #[path = "../curve_extremes.rs"]

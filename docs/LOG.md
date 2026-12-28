@@ -17155,3 +17155,14 @@ First failing test: `crates/render/tests/d3_linear_factors.rs` compares the same
 Results: The parent produced dimmer red and green than the override. Treating every cached model as linear also changed hand-built sRGB assets in the existing skinning test. Linear model factors are now explicit on DrawList3d. The test checks that both overrides match, imported factors agree with the override in linear mode, and legacy output remains distinct. The GLB PBR, skinning and factor tests pass with d3, as does clippy.
 
 Gate flags: none.
+
+### [BC-1] Goal bots turn the crank
+Plan: a goal bot could press every button of a handheld but not turn its crank. `Intent` gains `crank`, a `CrankIntent`: turn by an amount each tick, point at an angle at a speed, or fold away. It says how the handle moves rather than where it is, because the skill layer plays an intent late and holds it, and a held reading would report turning without moving. `goals::crank::Handle` keeps the angle through a run and makes the `Crank` a device would record, for player one of a game with `Game::CRANK`. Reaction, hesitation and hold apply as to any input; aim error moves where the handle points; one hand turns it, moves the stick or presses, by the profile. No goals file or report changes its format, and a bot that leaves the crank alone draws the same random numbers.
+
+Hypothesis: none.
+
+First failing test: `crates/goals/tests/bot_crank.rs` (does not compile on the parent: no `CrankIntent`).
+
+Results: the tests of `goals` and of every crate that uses it pass on an Apple Silicon Mac, and clippy is clean.
+
+Gate flags: `--allow-protected-edits crates/goals/tests/evaluate.rs --allow-protected-edits crates/goals/tests/runs.rs --allow-protected-edits crates/goals/tests/skill.rs --allow-protected-edits crates/goals/tests/skill_accuracy.rs` (each gains only the new field in an `Intent` it lists in full).

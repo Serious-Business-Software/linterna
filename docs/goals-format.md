@@ -70,9 +70,9 @@ A profile is a preset's name (`"novice"`), or an object of fields over a preset 
 | `reaction_ms` | `[low, high]` | A delay drawn once per run, uniformly from this range. The bot acts this late on everything it decides. | low at most high, high at most 2000 |
 | `hesitation_ms` | integer | Extra delay before each change, drawn per change from 0 to this. | 5000 |
 | `min_hold_ms` | integer | An input stays at least this long before it changes. | 5000 |
-| `aim_error_deg` | integer | Each new axis direction and aim is turned by up to this many degrees (triangular distribution). | 90 |
+| `aim_error_deg` | integer | Each new axis direction, aim and place the crank points to is turned by up to this many degrees (triangular distribution). | 90 |
 | `press_miss_per_mille` | integer | Each new press is missed with this chance per 1000; a missed button stays released until the bot releases and presses it again. | 1000 |
-| `hands` | `"both"` or `{ "one": { "buttons": mask, "axis": bool, "one_at_a_time": bool } }` | With one hand, only the buttons in the mask and, with `axis`, the stick (and aim) are reachable; with `one_at_a_time`, a tick carries the stick or buttons, never both. | |
+| `hands` | `"both"` or `{ "one": { "buttons": mask, "axis": bool, "one_at_a_time": bool } }` | With one hand, only the buttons in the mask and, with `axis`, the stick, aim and crank are reachable; with `one_at_a_time`, a tick carries one of the stick, the buttons and a turning crank. | |
 
 Milliseconds convert to ticks as `ceil(ms * TICK_RATE / 1000)`.
 

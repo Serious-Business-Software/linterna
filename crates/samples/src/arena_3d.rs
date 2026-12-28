@@ -1366,6 +1366,7 @@ impl linterna::goals::Bot<Arena3d> for Arena3dPathBot {
                     buttons: btn,
                 },
                 aim: Some([12_000 * ax as i16, 0]),
+                ..Default::default()
             };
         }
         let ag = SteeringAgent3d {
@@ -1422,6 +1423,7 @@ impl linterna::goals::Bot<Arena3d> for Arena3dPathBot {
                 buttons: 0,
             },
             aim: Some([aim_x, 0]),
+            ..Default::default()
         }
     }
 }

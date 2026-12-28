@@ -3,7 +3,7 @@
 
 use fixed::Rng;
 use game::PlayerInput;
-use goals::{Hands, Intent, SkillProfile, Skilled, ms_to_ticks};
+use goals::{CrankIntent, Hands, Intent, SkillProfile, Skilled, ms_to_ticks};
 
 const RATE: u32 = 1000;
 
@@ -23,6 +23,7 @@ fn intent(axis: [i8; 2], buttons: u16) -> Intent {
     Intent {
         player: PlayerInput { axis, buttons },
         aim: None,
+        crank: CrankIntent::Turn(0),
     }
 }
 
@@ -32,6 +33,7 @@ const IDLE: Intent = Intent {
         buttons: 0,
     },
     aim: None,
+    crank: CrankIntent::Turn(0),
 };
 
 fn play_all(skilled: &mut Skilled, intents: &[Intent]) -> Vec<Intent> {
@@ -77,6 +79,7 @@ fn perfect_profile_is_the_identity() {
                 buttons,
             },
             aim: aim.filter(|a| *a != [0, 0]),
+            crank: CrankIntent::Turn(0),
         };
         assert_eq!(skilled.play(t, i), i, "tick {t}");
     }
@@ -204,6 +207,7 @@ fn hands_limit_what_is_played() {
             buttons: 0b11,
         },
         aim: Some([100, 0]),
+        crank: CrankIntent::Turn(0),
     };
     assert_eq!(skilled.play(0, full), intent([0, 0], 0b01));
 

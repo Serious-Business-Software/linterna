@@ -393,7 +393,7 @@ pub mod prelude {
     };
     pub use game::{UiAction, UiState, UiTree, WidgetId};
     #[cfg(feature = "goals")]
-    pub use goals::{Bot, Intent};
+    pub use goals::{Bot, CrankIntent, Intent};
 
     #[cfg(feature = "audio")]
     pub use crate::Sounds;
