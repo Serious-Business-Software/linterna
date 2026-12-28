@@ -196,6 +196,8 @@ mod d3_tile_extrusion;
 mod d3_view_counts;
 #[path = "../d3_view_skipping.rs"]
 mod d3_view_skipping;
+#[path = "../d3_view_skipping_posed.rs"]
+mod d3_view_skipping_posed;
 #[path = "../describe_screen.rs"]
 mod describe_screen;
 #[path = "../describe_text.rs"]

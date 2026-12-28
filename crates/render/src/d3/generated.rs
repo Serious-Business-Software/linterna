@@ -134,6 +134,7 @@ fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
         bone_palette: Vec::new(),
         morph_base: None,
         morph_targets: Vec::new(),
+        moves: Default::default(),
     };
     let bytes = part.vertex_buffer.size() + part.index_buffer.size();
     let model = CachedModel3d {

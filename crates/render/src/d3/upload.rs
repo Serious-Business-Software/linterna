@@ -5,6 +5,7 @@ use super::models::{
     half_size, make_mat_group,
 };
 use super::sight::vertex_box;
+use super::skin::PartMoves;
 use super::tex_decode::{compressed_info, decode_block_mip};
 use crate::gpu::Gpu;
 use assets3d::l3d2::L3dView;
@@ -332,6 +333,7 @@ pub fn upload_l3d2_model(
                 sm.vertex_count,
             )?)
         };
+        let moves = PartMoves::new(v_slice, sm.vertex_format, &morph_targets);
         submeshes.push(CachedSubmesh3d {
             vertex_buffer: gpu_buf(dev, v_slice, Usages::VERTEX),
             index_buffer: gpu_buf(dev, i_slice, Usages::INDEX),
@@ -349,6 +351,7 @@ pub fn upload_l3d2_model(
             bone_palette: sm.bone_palette.clone(),
             morph_base,
             morph_targets,
+            moves,
         });
     }
     Some(CachedModel3d {

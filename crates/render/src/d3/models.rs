@@ -1,5 +1,6 @@
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::sight::{Jobs, Sight, vertex_box};
+use super::skin::PartMoves;
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_meta::LodRange3d;
@@ -306,6 +307,8 @@ pub struct CachedSubmesh3d {
     pub bone_palette: Vec<u16>,
     pub morph_base: Option<MorphBaseVertices>,
     pub morph_targets: Vec<SparseMorphTarget>,
+    /// How bones and morphs move the part.
+    pub moves: PartMoves,
 }
 
 pub struct CachedMaterial3d {
@@ -807,6 +810,7 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                 group: sm.group,
                 bone_palette: sm.bone_palette.clone(),
                 morph_base,
+                moves: PartMoves::new(&packed, vertex_format, &morph_targets),
                 morph_targets,
             }
         })

@@ -17584,3 +17584,14 @@ First failing test: `crates/render/tests/d3_view_skipping.rs`; failed to compile
 Results: the 5 tests pass. With sixteen kinds of thing before 15 cameras, with and without light between surfaces, in split screens and in a small picture inside a large one, no byte differs. The other 3D tests of `render` pass unchanged. The one for OpenGL ES is skipped where there is no such driver.
 
 Gate flags: none.
+
+### [HM-4] Posed parts are left out by where their bones and morphs put them
+Plan: for each bone of a skinned part, the box of the vertices that it moves is kept, and the furthest that each morph target moves any vertex. From them comes a box around the part in its pose, as the shader poses it: with the bones that a pose leaves out, the vertices without bones, and weights that do not add up to exactly 1. A part out of view costs no bone uniform and no blended vertices.
+
+Hypothesis: none (measured in a later step).
+
+First failing test: `crates/render/tests/d3_view_skipping_posed.rs`; both tests failed by assertion before implementation (nothing was left out).
+
+Results: the 2 tests pass: 756 pairs of pictures of four poses, three morph weights and 63 places of the camera do not differ in any byte.
+
+Gate flags: none.

@@ -12,7 +12,7 @@ use assets3d::morph::MorphTargetAsset3d;
 use assets3d::verts::L3dVertexWords;
 use game::d3::{DrawItem3d, DrawList3d, Mesh3dId};
 use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d};
-use render_core::view3d::Box3;
+use render_core::view3d::{Box3, PosedBounds};
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::num::NonZeroU64;
@@ -266,6 +266,68 @@ const fn skin_fmt_idx(fmt: VertexFormatId) -> Option<usize> {
         VertexFormatId::Skinned44 => Some(0),
         VertexFormatId::SkinnedUv1_52 => Some(1),
         VertexFormatId::Static32 | VertexFormatId::StaticUv1_40 => None,
+    }
+}
+
+/// How bones and morphs can move a part's vertices, from which comes a box around the part however it is posed.
+#[derive(Clone, Debug, Default)]
+pub struct PartMoves {
+    bones: PosedBounds,
+    /// How far each morph target moves any vertex along each axis at a weight of 1.
+    morphs: Vec<[f32; 3]>,
+}
+
+impl PartMoves {
+    pub(super) fn new(
+        vertices: &[u8],
+        format: VertexFormatId,
+        morphs: &[SparseMorphTarget],
+    ) -> PartMoves {
+        let joints = match format {
+            VertexFormatId::Skinned44 => 32,
+            VertexFormatId::SkinnedUv1_52 => 40,
+            VertexFormatId::Static32 | VertexFormatId::StaticUv1_40 => {
+                return PartMoves::default();
+            }
+        };
+        let vertices = vertices.chunks_exact(format.byte_stride()).map(|v| {
+            let place = [0, 4, 8].map(|o| f32::from_le_bytes([v[o], v[o + 1], v[o + 2], v[o + 3]]));
+            // The shader looks no further than the last bone it has.
+            let joint = |k: usize| v[joints + k].min(MAX_SKIN_BONES as u8 - 1);
+            let weight =
+                |k: usize| u16::from_le_bytes([v[joints + 4 + 2 * k], v[joints + 5 + 2 * k]]);
+            let weights = [0, 1, 2, 3].map(|k| f32::from(weight(k)) / 65_535.0);
+            (place, [0, 1, 2, 3].map(joint), weights)
+        });
+        let far = |m: &SparseMorphTarget| {
+            [0, 1, 2].map(|k| {
+                let most = m.entries.iter().map(|e| f32::from(e.dpos[k]).abs());
+                most.fold(0.0, f32::max) * f32::from_bits(m.pos_scale[k]).abs()
+            })
+        };
+        PartMoves {
+            bones: PosedBounds::new(vertices),
+            morphs: morphs.iter().map(far).collect(),
+        }
+    }
+
+    /// A box around the part in this pose, in the model's own space.
+    fn posed(&self, skin: &SkinUniform3d, active: &[(u16, f32)]) -> Box3 {
+        let mut far = [0.0; 3];
+        for &(target, weight) in active {
+            let Some(most) = self.morphs.get(usize::from(target)) else {
+                continue;
+            };
+            for k in 0..3 {
+                // With room for the rounding of each step.
+                far[k] += most[k] * weight.abs() * 1.0001;
+            }
+        }
+        let bone = |joint: u8| {
+            let at = usize::from(joint) * 3;
+            [skin.bones[at], skin.bones[at + 1], skin.bones[at + 2]]
+        };
+        self.bones.posed(bone, far)
     }
 }
 
@@ -553,15 +615,22 @@ impl super::Renderer3d {
                 let cmat: Option<&CachedMaterial3d> = mi.and_then(|i| cm.materials.get(i));
                 let (du, dbl, is_blend) =
                     mesh_uniform(mm, nc, cmat, ov, curr_3d.linear_model_factors());
+                let bones = skin_fmt_idx(sm.vertex_format)
+                    .map(|_| build_skin_uniform(pal, &sm.bone_palette));
+                let around = bones
+                    .as_ref()
+                    .map_or(sm.around, |skin| sm.moves.posed(skin, active_m));
+                let shown = sight.shows(&around.placed(&mm), inst.cast_shadows && !is_blend);
+                if is_blend && !shown.seen {
+                    sight.hidden.push(inst.cam_space_z);
+                }
+                if shown.nowhere() {
+                    continue;
+                }
                 let draw_idx = draws.len() as u32;
-                let shown = sight.shows(
-                    &Box3::EVERYWHERE.placed(&mm),
-                    inst.cast_shadows && !is_blend,
-                );
-                let bones = lod_bones(sm, pal);
-                let lod_idx = lod_view.pick(sm, &mm, bones, reduced_quality);
+                let lod_idx = lod_view.pick(sm, &mm, lod_bones(sm, pal), reduced_quality);
                 draws.push(du);
-                if skin_fmt_idx(sm.vertex_format).is_none() {
+                let Some(bones) = bones else {
                     let mj = MeshJob {
                         draw_idx,
                         mesh: ModelKey::Packed(mesh),
@@ -576,9 +645,9 @@ impl super::Renderer3d {
                         mesh_jobs.add(mj, shown);
                     }
                     continue;
-                }
+                };
                 let skin_idx = skins.len() as u32;
-                skins.push(build_skin_uniform(pal, &sm.bone_palette));
+                skins.push(bones);
                 let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
                 let job = SkinnedJob {
                     draw_idx,
