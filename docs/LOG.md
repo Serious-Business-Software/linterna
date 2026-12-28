@@ -17397,3 +17397,14 @@ Results: measured with a throwaway program on an Apple M4 Pro (Metal, release bu
 Queued: simpler versions of a generated mesh for the distance, drawing many copies in one call, textures made while the game runs, skeletons for generated meshes, and a scene file node.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+### [GM-8] Oversized saved meshes stop early, and a browser hears about missing textures
+Plan: from a review of GM-1 to GM-7. A saved mesh was read whole before its counts were checked, so a damaged save could fill the memory first. Each list now stops at the first item over the limit. The message about missing textures went to stderr, which a browser does not have. It now goes the way of the other messages of the composer. The page named a method that does not exist.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/game/tests/generated_mesh_damaged_save.rs`; on the parent the whole list was read and the error was about the end of the file.
+
+Results: the test passes for a list one longer than the limit.
+
+Gate flags: none.

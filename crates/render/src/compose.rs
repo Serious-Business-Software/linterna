@@ -447,6 +447,9 @@ impl Composer {
             let reduced = asked == Some(Quality::Reduced);
             self.d3
                 .render_game_frame(gpu, &scene.view, scene_size, frame, reduced);
+            for line in self.d3.take_generated_messages() {
+                self.print(line);
+            }
         }
         let mut current = scene.clone();
         let out_size = [i64::from(size[0]), i64::from(size[1]), 0, 0];

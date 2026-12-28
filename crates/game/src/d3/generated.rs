@@ -4,7 +4,9 @@
 use crate::prelude::*;
 use crate::{HashState, Rgba, StateHasher};
 use alloc::sync::Arc;
+use core::marker::PhantomData;
 use fixed::{Fx, QuatFx, StateHash, Vec2Fx, Vec3Fx, WorldPos3};
+use serde::de::{Error as _, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The plain numbers of a mesh. [`GeneratedMesh3d::new`] checks them.
@@ -208,14 +210,51 @@ impl HashState for GeneratedMesh3d {
     }
 }
 
+/// Reads a list and stops at the first item beyond `MOST`, so that a damaged or hostile save cannot fill the memory.
+struct AtMost<T, const MOST: usize>(PhantomData<T>);
+
+impl<'de, T: Deserialize<'de>, const MOST: usize> Visitor<'de> for AtMost<T, MOST> {
+    type Value = Vec<T>;
+
+    fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "a list of at most {MOST}")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Vec<T>, A::Error> {
+        let mut list = Vec::new();
+        while let Some(item) = items.next_element()? {
+            if list.len() == MOST {
+                let text = format_args!("a list of a mesh has at most {MOST}: split the mesh");
+                return Err(A::Error::custom(text));
+            }
+            list.push(item);
+        }
+        Ok(list)
+    }
+}
+
+fn at_most<'de, D: Deserializer<'de>, T: Deserialize<'de>, const MOST: usize>(
+    d: D,
+) -> Result<Vec<T>, D::Error> {
+    d.deserialize_seq(AtMost::<T, MOST>(PhantomData))
+}
+
+const POINTS: usize = GeneratedMesh3d::MAX_VERTICES;
+const CORNERS: usize = GeneratedMesh3d::MAX_INDICES;
+
 /// The numbers as they are saved, coordinates as raw values.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
+    #[serde(deserialize_with = "at_most::<_, _, POINTS>")]
     positions: Vec<[i32; 3]>,
+    #[serde(deserialize_with = "at_most::<_, _, POINTS>")]
     normals: Vec<[i32; 3]>,
+    #[serde(deserialize_with = "at_most::<_, _, POINTS>")]
     colors: Vec<[u8; 4]>,
+    #[serde(deserialize_with = "at_most::<_, _, POINTS>")]
     uvs: Vec<[i32; 2]>,
+    #[serde(deserialize_with = "at_most::<_, _, CORNERS>")]
     indices: Vec<u32>,
 }
 

@@ -66,7 +66,7 @@ For a hard edge, as on a box, give each face positions of its own. Triangles tha
 
 Do not call `GeneratedMesh3d::new` in `draw_3d` for a shape that stays the same. An equal mesh is recognised and not uploaded again, but making it and comparing it takes time.
 
-**Saves and replays.** A mesh can be saved with the state and hashed: `mesh.hash_state(h)` takes the same short time whatever its size. A saved mesh is every number in it, so when a mesh follows from something small, such as a seed or a list of dug holes, save that and make the mesh again.
+**Saves and replays.** A mesh can be saved with the state and hashed: `h.write(&state.mesh)` in `hash` takes the same short time whatever its size. A saved mesh is every number in it, so when a mesh follows from something small, such as a seed or a list of dug holes, save that and make the mesh again.
 
 ## Textures
 

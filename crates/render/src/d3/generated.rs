@@ -44,6 +44,7 @@ pub(super) struct GeneratedCache3d {
     uploads: u64,
     /// Textures that a mesh asked for and no pack has, each named once.
     missing: HashSet<(usize, u16, u16)>,
+    messages: Vec<String>,
 }
 
 impl GeneratedCache3d {
@@ -158,6 +159,11 @@ impl Renderer3d {
         }
     }
 
+    /// What went wrong with generated meshes since the last call, each thing once.
+    pub fn take_generated_messages(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.generated.messages)
+    }
+
     /// The material of a packed model whose textures a mesh looks up, or says once that there is none.
     fn packed_textures(&mut self, gpu: &Gpu, t: PackedTextures3d) -> Option<(Mesh3dId, usize)> {
         let part = usize::from(t.submesh);
@@ -167,7 +173,9 @@ impl Renderer3d {
         let key = (t.model.pack as *const _ as usize, t.model.index, t.submesh);
         if found.is_none() && self.generated.missing.insert(key) {
             let (index, part) = (t.model.index, t.submesh);
-            eprintln!("generated mesh without textures: model {index} has none in part {part}");
+            self.generated.messages.push(format!(
+                "render: generated mesh without textures: model {index} has none in part {part}"
+            ));
         }
         Some((t.model, usize::from(found?)))
     }
