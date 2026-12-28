@@ -17661,3 +17661,14 @@ First failing test: `crates/devtools/tests/models3d_cluster_error.rs`; `paint_is
 Results: the 3 tests pass. No vertex of the full mesh is further from a simpler one than its error says. A rough ball of 1,009,200 triangles goes down to 126.
 
 Gate flags: none.
+
+### [HM-11] A pack can hold clusters
+Plan: a new chunk `CLUS` in `L3D2` packs holds the groups, the clusters and the simpler triangles of the parts that have them. It has its own version, so the version of the pack stays 2: older readers skip the chunk and draw the full mesh, and packs without it are the same bytes as before. Writing and reading share one check: errors are finite, not negative and rising, a cluster is made by an earlier group than the one that uses it (so there are no cycles), the first clusters cover the full mesh exactly, the rest cover the simpler triangles exactly, and every vertex is there. A part with clusters has no other whole versions, since the simpler triangles stand where those would be; a review found that such a pack was accepted at first. Counts are compared with the bytes that are left before anything is reserved.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/assets3d/tests/l3d2_clusters.rs`; failed with E0432 (no `CLUSTER_TAG` in `assets3d`) before implementation.
+
+Results: the 5 tests pass. Every cut-off length and every changed byte of a chunk gives an error or a valid mesh, never a panic. `SIM0`, `META`, `VERT` and `INDX` do not change when clusters are added.
+
+Gate flags: none.

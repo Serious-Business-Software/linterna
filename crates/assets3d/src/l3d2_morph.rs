@@ -1,3 +1,4 @@
+use crate::clusters::{CLUSTER_TAG, ClusteredPart3d, enc_clusters};
 use crate::l3d::{Enc, enc_mat};
 use crate::l3d_dec::Dec;
 use crate::l3d2::{L3dView, write_l3d2_container};
@@ -148,6 +149,14 @@ fn enc_mrph(all: &[Vec<SparseMorphTarget>]) -> Vec<u8> {
     e.0
 }
 pub fn encode_l3d2(i: &L3d2CookedInput) -> Result<Vec<u8>, Asset3dError> {
+    encode_l3d2_with_clusters(i, &[])
+}
+
+/// As [`encode_l3d2`], with the clusters of some of the parts. Each comes with the number of its part, in rising order.
+pub fn encode_l3d2_with_clusters(
+    i: &L3d2CookedInput,
+    clusters: &[(u32, ClusteredPart3d)],
+) -> Result<Vec<u8>, Asset3dError> {
     let (vl, il, tl) = (i.vertex_bytes.len(), i.index_bytes.len(), i.tex_bytes.len());
     validate_meta(&i.meta, vl, il, tl)?;
     validate_skins(&i.meta, &i.sim.skins)?;
@@ -160,6 +169,9 @@ pub fn encode_l3d2(i: &L3d2CookedInput) -> Result<Vec<u8>, Asset3dError> {
         ensure(empty, "morph count")?;
         None
     };
+    let clus = (!clusters.is_empty())
+        .then(|| enc_clusters(&i.meta, clusters))
+        .transpose()?;
     let (sim, meta, gc) = (encode_sim0(&i.sim), enc_meta(&i.meta), i.geometry_codec);
     let spec = |tag, codec, raw| L3d2ChunkSpec {
         tag,
@@ -176,6 +188,7 @@ pub fn encode_l3d2(i: &L3d2CookedInput) -> Result<Vec<u8>, Asset3dError> {
     ];
     chunks.extend(mrph.as_deref().map(|m| spec(*b"MRPH", gc, m)));
     chunks.push(spec(*b"TEXD", i.tex_codec, &i.tex_bytes));
+    chunks.extend(clus.as_deref().map(|c| spec(CLUSTER_TAG, gc, c)));
     chunks.extend(i.debug_edges.as_deref().map(|e| spec(*b"EDGE", gc, e)));
     let h = L3d2Header {
         header_flags: u16::from(i.debug_edges.is_some()),
