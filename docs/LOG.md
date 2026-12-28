@@ -17994,3 +17994,14 @@ First failing test: none, since this only moves code.
 Results: the 41 tests of splats pass unchanged, among them those that compare whole pictures.
 
 Gate flags: `--refactor 'moves the splat pipelines into functions that two shaders can share'`.
+
+### [SL-6] A shader for clouds of splats that take light and follow bones
+Plan: `splats_live.wgsl` holds what such a cloud needs besides: its bones, the way each splat faces, and the light on it, worked out once a corner rather than once a pixel, since splats lie many deep. `splat_live_gpu.rs` puts it together with the text of `splats.wgsl` by swaps that must each fit exactly once, as `lit.rs` does, so the shader of plain clouds is not touched. Everything is read from textures in the vertex stage, for WebGL2. Nothing draws with it yet.
+
+Hypothesis: one shader for light, bones and both, chosen by two numbers in the uniform, costs less than three.
+
+First failing test: `crates/render/tests/d3_live_splats_shader.rs`; failed with E0432 (no `splat_live_gpu`) before implementation.
+
+Results: the 3 new tests pass. Every entry point translates to GLSL ES 3.00 without a graphics card.
+
+Gate flags: none.

@@ -124,6 +124,8 @@ mod d3_linear_factors;
 mod d3_lit_shaders;
 #[path = "../d3_live_splats.rs"]
 mod d3_live_splats;
+#[path = "../d3_live_splats_shader.rs"]
+mod d3_live_splats_shader;
 #[path = "../d3_lod_follows_size_on_screen.rs"]
 mod d3_lod_follows_size_on_screen;
 #[path = "../d3_many_lights.rs"]

@@ -1,0 +1,121 @@
+// What `splats.wgsl` calls when a cloud takes the light of the scene or follows bones; `splat_live_gpu.rs` puts the two
+// together. `cloud.look` is how much of its own light shows, how strong that of the scene is, then 1 for lit and for posed.
+// Texels at the places of the splats: which way each faces, its four joints, and the weights of the last three.
+@group(2) @binding(1) var extras: texture_2d<u32>;
+// Three texels to a joint: the rows of its matrix, from where the splats were captured to where they are.
+@group(2) @binding(2) var bones: texture_2d<u32>;
+@group(3) @binding(0) var shadow_tex: texture_depth_2d;
+@group(3) @binding(1) var shadow_samp: sampler_comparison;
+
+// How the splat that was read last is turned and stretched.
+var<private> turned: mat3x3<f32>;
+
+fn extra(id: u32) -> vec4<u32> {
+    return textureLoad(extras, vec2<u32>(id % 2048u, id / 2048u), 0);
+}
+fn bone_row(joint: u32, row: u32) -> vec4<f32> {
+    return bitcast<vec4<f32>>(textureLoad(bones, vec2<u32>(joint * 3u + row, 0u), 0));
+}
+// From where a splat was captured to where its bones have it.
+fn bend(id: u32) -> mat4x4<f32> {
+    var x = vec4<f32>(1.0, 0.0, 0.0, 0.0);
+    var y = vec4<f32>(0.0, 1.0, 0.0, 0.0);
+    var z = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+    if (cloud.look.w > 0.5) {
+        let word = extra(id);
+        let rest = vec3<f32>(vec3<u32>(word.z, word.z >> 10u, word.z >> 20u) & vec3<u32>(1023u)) / 1023.0;
+        let parts = vec4<f32>(1.0 - rest.x - rest.y - rest.z, rest);
+        x = vec4<f32>(0.0);
+        y = x;
+        z = x;
+        for (var i = 0u; i < 4u; i = i + 1u) {
+            if (i > 0u && parts[i] <= 0.0) { continue; }
+            let joint = (word.y >> (8u * i)) & 255u;
+            x = x + bone_row(joint, 0u) * parts[i];
+            y = y + bone_row(joint, 1u) * parts[i];
+            z = z + bone_row(joint, 2u) * parts[i];
+        }
+    }
+    return transpose(mat4x4<f32>(x, y, z, vec4<f32>(0.0, 0.0, 0.0, 1.0)));
+}
+// Across which plane a splat lies, without which side is its outside, and from 0 to 1 how sure that is.
+fn facing_of(id: u32) -> vec4<f32> {
+    let word = extra(id).x;
+    let fold = (vec2<f32>(byte(word, 0u), byte(word, 8u)) - 128.0) / 127.0;
+    let high = 1.0 - abs(fold.x) - abs(fold.y);
+    let other = (1.0 - abs(fold.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), fold >= vec2<f32>(0.0));
+    let n = vec3<f32>(select(fold, other, high < 0.0), high);
+    // Planes do not turn with what is stretched, but with the areas of its sides.
+    let m = turned;
+    let there = cross(m[1], m[2]) * n.x + cross(m[2], m[0]) * n.y + cross(m[0], m[1]) * n.z;
+    let size = length(there);
+    let known = size > 1e-30;
+    return vec4<f32>(select(vec3<f32>(0.0, 0.0, 1.0), there / max(size, 1e-30), known), select(0.0, byte(word, 16u) / 255.0, known));
+}
+// How much of the sun is not kept from a splat by something else. `n` is its side towards the sun.
+fn sun_on(s: Splat, n: vec3<f32>, l: vec3<f32>) -> f32 {
+    if (env.shadow_params.x < 0.5) { return 1.0; }
+    // It is out of its own shadow, and mostly out of that of the splats that make one surface with it.
+    let deep = 2.0 * length(vec3<f32>(dot(l, s.a), dot(l, s.b), dot(l, s.c))) + cloud.size.w;
+    let start = s.at + n * (env.shadow_params.z * 1.25) + l * deep;
+    let there = env.shadow_vp * vec4<f32>(start, 1.0);
+    let uv = vec2<f32>(there.x * 0.5 + 0.5, 0.5 - there.y * 0.5);
+    let depth = there.z / there.w;
+    if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0)) || depth <= 0.0 || depth >= 1.0) { return 1.0; }
+    let d = env.shadow_params.y * max(0.5, env.shadow_params.w * 0.7);
+    return 0.25 * (
+        textureSampleCompareLevel(shadow_tex, shadow_samp, uv + vec2<f32>(-d, -d), depth)
+        + textureSampleCompareLevel(shadow_tex, shadow_samp, uv + vec2<f32>(d, -d), depth)
+        + textureSampleCompareLevel(shadow_tex, shadow_samp, uv + vec2<f32>(-d, d), depth)
+        + textureSampleCompareLevel(shadow_tex, shadow_samp, uv + vec2<f32>(d, d), depth)
+    );
+}
+// How much of a light from `l` a splat takes that faces `n.xyz`, or the other way as far as `n.w` is less than 1. One that
+// faces no way takes what a ball does on average.
+fn takes(n: vec4<f32>, sure: f32, l: vec3<f32>) -> f32 {
+    let side = dot(n.xyz, l);
+    return mix(0.25, mix(max(-side, 0.0), max(side, 0.0), n.w), sure);
+}
+// The light on a splat, as a matt mesh takes it.
+fn light_on(id: u32, s: Splat) -> vec3<f32> {
+    if (cloud.look.z < 0.5) { return vec3<f32>(1.0); }
+    let at = s.at;
+    let facing = facing_of(id);
+    let sure = facing.w;
+    // What is seen of a surface is its outside. Where a splat is seen from its edge, it is a little of both.
+    let perspective = abs(cam.view_proj[0].w) + abs(cam.view_proj[1].w) + abs(cam.view_proj[2].w) > 0.0;
+    let eye = select(cam.cam_rot[2].xyz, -at / max(length(at), 1e-6), perspective);
+    let n = vec4<f32>(facing.xyz, smoothstep(-0.2, 0.2, dot(facing.xyz, eye)));
+    let up = n.y * (2.0 * n.w - 1.0) * sure;
+    if (env.dir_hemi[0].w < 0.5 && env.dir_hemi[3].w < 0.5) {
+        let soft = 0.25 * takes(n, sure, normalize(vec3<f32>(0.35, 0.75, 0.55)));
+        return cloud.look.x + cloud.look.y * (env.dir_hemi[2].rgb * env.dir_hemi[2].w + vec3<f32>(soft));
+    }
+    let sky = mix(env.dir_hemi[3].rgb, env.dir_hemi[2].rgb, up * 0.5 + 0.5) * env.dir_hemi[2].w;
+    var sum = vec3<f32>(0.0);
+    if (env.dir_hemi[0].w > 0.5) {
+        let l = normalize(-env.dir_hemi[0].xyz);
+        let part = takes(n, sure, l);
+        if (part > 0.0) {
+            let side = select(-n.xyz, n.xyz, dot(n.xyz, l) >= 0.0);
+            sum = env.dir_hemi[1].rgb * (env.dir_hemi[1].w * part * sun_on(s, side, l));
+        }
+    }
+    for (var i: u32 = 0u; i < 8u; i = i + 1u) {
+        if (f32(i) >= env.dir_hemi[3].w) { break; }
+        let to = env.point_pos[i].xyz - at;
+        let d = length(to);
+        let l = to / max(d, 1e-4);
+        let far = clamp(d / max(env.point_pos[i].w, 1e-3), 0.0, 1.0);
+        let win = max(1.0 - far * far * far * far, 0.0);
+        var near = win * win / (d * d + 1.0);
+        if (env.spot_extra[i].y > 0.5) {
+            let inner = env.spot_dir[i].w;
+            let outer = env.spot_extra[i].x;
+            let inside = dot(-l, normalize(env.spot_dir[i].xyz)) - outer;
+            near = near * clamp(inside / max(inner - outer, 1e-4), 0.0, 1.0);
+        }
+        sum = sum + env.point_color[i].rgb * (env.point_color[i].w * near * takes(n, sure, l));
+    }
+    return cloud.look.x + cloud.look.y * (sum / 3.14159265 + sky);
+}
