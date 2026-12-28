@@ -17474,3 +17474,14 @@ First failing test: `crates/render/tests/d3_many_lights_kinds.rs`; failed with E
 Results: the 3 tests pass. With up to eight lights the picture differs by at most 1 of 255 from the ordinary one.
 
 Gate flags: none.
+
+### [LT-7] The passes that find the light between near surfaces
+Plan: the shader for two passes over a survey of a camera's view. The first looks from each pixel along a few lines across the picture for surfaces that rise above its own: they close part of the sky and hand on the light that leaves them. The second takes the mean of one 4 by 4 pattern, within each surface. Both read whole-number textures by place, which WebGL2 can do, and neither reads anything of an earlier picture. Nothing runs them yet. The numbers of a survey are now packed with plain arithmetic: Metal's compiler gets `pack2x16snorm` and its relatives wrong when the result goes straight to a target of whole numbers, and writes 0 or another channel's value. A shader of ten lines, run by itself on an M4 Pro, shows it.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_near_light_shader.rs`; failed with E0432 (no `near_light_wgsl` in `render::d3::lit`) before implementation.
+
+Results: the 3 tests pass.
+
+Gate flags: none.

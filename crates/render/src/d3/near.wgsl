@@ -13,9 +13,19 @@ struct Near {
 fn cells_at(i: u32) -> vec4<u32> {
     return textureLoad(cells_tex, vec2<i32>(i32(i & 255u), i32(i >> 8u)), 0);
 }
-// 1: the survey's size in pixels, 1 when there is one, and the reach. 2: contact, bounce. 3: half the width and height of
-// the view, one unit ahead for a perspective camera, then 1 for perspective.
+// 1: the survey's size in pixels, 1 when there is one, and the reach. 2: contact, bounce, how many lines to look along and
+// how many places on each side of them. 3: half the width and height of the view, one unit ahead for a perspective camera,
+// then 1 for perspective.
 fn near_setting(i: u32) -> vec4<f32> { return bitcast<vec4<f32>>(cells_at(i)); }
+// Two shares from 0 to 1 in one whole number. Not `pack2x16unorm`: Metal's compiler gets the packing functions wrong when
+// the result goes straight to a target of whole numbers, and writes 0 or another channel's value.
+fn pack_two(v: vec2<f32>) -> u32 {
+    let whole = vec2<u32>(clamp(v, vec2<f32>(0.0), vec2<f32>(1.0)) * 65535.0 + 0.5);
+    return whole.x | (whole.y << 16u);
+}
+fn unpack_two(v: u32) -> vec2<f32> {
+    return vec2<f32>(f32(v & 65535u), f32(v >> 16u)) / 65535.0;
+}
 fn pack_near(it: Near) -> vec4<u32> {
     let flat_n = it.n.xy / max(abs(it.n.x) + abs(it.n.y) + abs(it.n.z), 1e-6);
     let folded = (1.0 - abs(flat_n.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), flat_n >= vec2<f32>(0.0));
@@ -23,18 +33,18 @@ fn pack_near(it: Near) -> vec4<u32> {
     let light = log2(clamp(it.light, vec3<f32>(0.0), vec3<f32>(60000.0)) + 1.0) / 16.0;
     return vec4<u32>(
         bitcast<u32>(it.depth),
-        pack2x16snorm(select(folded, flat_n, it.n.z >= 0.0)),
-        pack2x16unorm(light.xy),
-        pack2x16unorm(vec2<f32>(light.z, it.open)),
+        pack_two(select(folded, flat_n, it.n.z >= 0.0) * 0.5 + 0.5),
+        pack_two(light.xy),
+        pack_two(vec2<f32>(light.z, it.open)),
     );
 }
 fn unpack_near(t: vec4<u32>) -> Near {
-    let e = unpack2x16snorm(t.y);
+    let e = unpack_two(t.y) * 2.0 - 1.0;
     let z = 1.0 - abs(e.x) - abs(e.y);
     let folded = (1.0 - abs(e.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), e >= vec2<f32>(0.0));
-    let last = unpack2x16unorm(t.w);
+    let last = unpack_two(t.w);
     let n = normalize(vec3<f32>(select(folded, e, z >= 0.0), z));
-    let light = exp2(vec3<f32>(unpack2x16unorm(t.z), last.x) * 16.0) - 1.0;
+    let light = exp2(vec3<f32>(unpack_two(t.z), last.x) * 16.0) - 1.0;
     return Near(bitcast<f32>(t.x), n, light, last.y);
 }
 // The place of a surface seen in pixel `at` of the survey.

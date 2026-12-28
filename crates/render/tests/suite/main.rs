@@ -128,6 +128,8 @@ mod d3_model_cache_upload;
 mod d3_model_cache_wgsl;
 #[path = "../d3_morph_cache_isolation.rs"]
 mod d3_morph_cache_isolation;
+#[path = "../d3_near_light_shader.rs"]
+mod d3_near_light_shader;
 #[path = "../d3_particles.rs"]
 mod d3_particles;
 #[path = "../d3_particles_detail.rs"]

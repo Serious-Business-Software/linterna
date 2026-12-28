@@ -32,8 +32,14 @@ impl Of {
 }
 
 const CELLS_WGSL: &str = include_str!("cells.wgsl");
-pub(super) const NEAR_WGSL: &str = include_str!("near.wgsl");
+const NEAR_WGSL: &str = include_str!("near.wgsl");
+const NEAR_LIGHT_WGSL: &str = include_str!("near_light.wgsl");
 const SURFACE_WGSL: &str = include_str!("surface.wgsl");
+
+/// The shader of the passes that find the light between near surfaces, from a survey of them.
+pub fn near_light_wgsl() -> String {
+    [NEAR_WGSL, NEAR_LIGHT_WGSL].concat()
+}
 
 /// Swaps one text for another where it stands exactly once, and otherwise stops with its name. `d3_lit_shaders` in the
 /// tests derives every shader, so this does not happen in a game.
