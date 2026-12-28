@@ -75,6 +75,13 @@ impl SplatGpu {
         self.pipeline(device, ("vs_shadow", "fs_shadow"), None, bias)
     }
 
+    /// Draws splats into the diagnostic captures of `aov.rs`.
+    pub fn diagnostic(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+        let target = wgpu::TextureFormat::Rgba8Unorm.into();
+        let names = ("vs_aov", "fs_aov");
+        self.pipeline(device, names, Some(target), Default::default())
+    }
+
     fn pipeline(
         &self,
         device: &wgpu::Device,

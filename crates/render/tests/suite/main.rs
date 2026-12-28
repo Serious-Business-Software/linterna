@@ -144,6 +144,8 @@ mod d3_splat_order;
 mod d3_splats;
 #[path = "../d3_splats_between.rs"]
 mod d3_splats_between;
+#[path = "../d3_splats_diagnostic.rs"]
+mod d3_splats_diagnostic;
 #[path = "../d3_splats_shader.rs"]
 mod d3_splats_shader;
 #[path = "../d3_splats_shadow.rs"]

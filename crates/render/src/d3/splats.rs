@@ -5,7 +5,7 @@ use super::pipelines::{DRAW_STRIDE, DrawUniform3d, Renderer3d};
 use super::splat_gpu::SplatGpu;
 use super::splat_order::{SplatOrder, SplatPlaces, SplatScratch, SplatView};
 use crate::gpu::Gpu;
-use assets3d::SplatCloudAsset3d;
+use assets3d::{SPLATS_IN_BLOCK, SplatCloudAsset3d};
 use bytemuck::Zeroable;
 use game::d3::{DrawItem3d, DrawList3d, SplatCloud3dId};
 use render_core::frame3d::Frame3d;
@@ -22,6 +22,8 @@ struct Cloud {
     group: wgpu::BindGroup,
     /// The splats that cast a shadow, and how much larger they are drawn. Made when a shadow is first asked for.
     shadow: Option<(wgpu::Buffer, u32, f32)>,
+    /// All splats, in no order. Made for the first diagnostic capture.
+    all: Option<(wgpu::Buffer, u32)>,
 }
 
 impl Cloud {
@@ -116,6 +118,7 @@ pub(super) struct SplatPipes {
     gpu_side: SplatGpu,
     pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
+    diagnostic: Option<wgpu::RenderPipeline>,
     /// None for a cloud that cannot be read.
     clouds: HashMap<CloudKey, Option<Cloud>>,
     orders: HashMap<OrderKey, Sorted>,
@@ -142,6 +145,7 @@ impl SplatPipes {
         SplatPipes {
             pipeline: gpu_side.picture(&gpu.device, r.hdr_format),
             shadow_pipeline: gpu_side.shadow(&gpu.device),
+            diagnostic: None,
             gpu_side,
             clouds: HashMap::new(),
             orders: HashMap::new(),
@@ -164,12 +168,22 @@ impl SplatPipes {
                 places: SplatPlaces::new(&asset),
                 group: self.gpu_side.upload(gpu, &asset),
                 shadow: None,
+                all: None,
             }),
             Err(e) => {
                 eprintln!("splat cloud {} is not drawn: {e}", id.index);
                 None
             }
         }
+    }
+
+    fn ensure(&mut self, gpu: &Gpu, id: SplatCloud3dId) -> CloudKey {
+        let key = (std::ptr::from_ref(id.pack) as usize, id.index);
+        if !self.clouds.contains_key(&key) {
+            let made = self.load(gpu, id);
+            self.clouds.insert(key, made);
+        }
+        key
     }
 
     /// Sorts what a camera sees of a cloud, unless it did in the last frame.
@@ -259,11 +273,7 @@ impl Renderer3d {
                 continue;
             };
             let id = splats.cloud;
-            let cloud_key = (std::ptr::from_ref(id.pack) as usize, id.index);
-            if !pipes.clouds.contains_key(&cloud_key) {
-                let made = pipes.load(gpu, id);
-                pipes.clouds.insert(cloud_key, made);
-            }
+            let cloud_key = pipes.ensure(gpu, id);
             let same_id = f3d.splats[..i]
                 .iter()
                 .filter(|s| s.draw_id == splats.draw_id);
@@ -403,6 +413,73 @@ impl Renderer3d {
             if let Some(Some(cloud)) = pipes.clouds.get(cloud)
                 && let Some((buffer, count, _)) = &cloud.shadow
             {
+                pass.set_bind_group(1, &self.draw_group, &[draw * DRAW_STRIDE as u32]);
+                pass.set_bind_group(2, &cloud.group, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..4, 0..*count);
+            }
+        }
+    }
+    /// Adds a uniform for each cloud to a diagnostic capture, which draws every splat, and lists what to draw.
+    pub(super) fn pack_splats_diagnostic(
+        &mut self,
+        gpu: &Gpu,
+        list: &DrawList3d,
+        f3d: &Frame3d,
+        draws: &mut Vec<DrawUniform3d>,
+    ) -> Vec<(u32, CloudKey)> {
+        let mut jobs = Vec::new();
+        if f3d.splats.is_empty() {
+            return jobs;
+        }
+        let pipes = self.splat_pipes.take();
+        let mut pipes = pipes.unwrap_or_else(|| SplatPipes::new(self, gpu));
+        if pipes.diagnostic.is_none() {
+            pipes.diagnostic = Some(pipes.gpu_side.diagnostic(&gpu.device));
+        }
+        for splats in &f3d.splats {
+            let DrawItem3d::SplatCloud { tint, .. } = list.items()[splats.item_index as usize].2
+            else {
+                continue;
+            };
+            let key = pipes.ensure(gpu, splats.cloud);
+            let Some(Some(cloud)) = pipes.clouds.get_mut(&key) else {
+                continue;
+            };
+            if cloud.all.is_none() {
+                let ids = cloud.places.every(SPLATS_IN_BLOCK);
+                let buffer = index_buffer(gpu, ids.len());
+                gpu.queue
+                    .write_buffer(&buffer, 0, bytemuck::cast_slice(&ids));
+                cloud.all = Some((buffer, ids.len() as u32));
+            }
+            let mut uniform = DrawUniform3d::zeroed();
+            let (model, _) = super::model_and_normal(splats.cam_rel_pos, splats.rot, splats.scale);
+            let [_, _, width, height] = f3d.viewport_px.map(|v| v as f32);
+            uniform.model = model;
+            uniform.normal_cols[0] = [width, height, 1.0, 0.0];
+            uniform.normal_cols[1][3] = f32::from(tint.rgba().a) / 255.0;
+            let [r, g, b, _] = splats.item_index.to_le_bytes();
+            uniform.base_color = [r, g, b, 255].map(|v| f32::from(v) / 255.0);
+            jobs.push((draws.len() as u32, key));
+            draws.push(uniform);
+        }
+        self.splat_pipes = Some(pipes);
+        jobs
+    }
+
+    pub(super) fn draw_splats_diagnostic(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        jobs: &[(u32, CloudKey)],
+    ) {
+        for (draw, key) in jobs {
+            if let Some(pipes) = &self.splat_pipes
+                && let (Some(pipeline), Some(Some(cloud))) =
+                    (&pipes.diagnostic, pipes.clouds.get(key))
+                && let Some((buffer, count)) = &cloud.all
+            {
+                pass.set_pipeline(pipeline);
                 pass.set_bind_group(1, &self.draw_group, &[draw * DRAW_STRIDE as u32]);
                 pass.set_bind_group(2, &cloud.group, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));

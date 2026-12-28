@@ -1,8 +1,8 @@
 struct CameraUniform { view_proj: mat4x4<f32>, cam_rot: mat4x4<f32>, params: vec4<f32> }
 struct LightsEnvUniform { dir_hemi: array<vec4<f32>, 4>, points: array<vec4<f32>, 32>, fog_sky: array<vec4<f32>, 5>, shadow_vp: mat4x4<f32>, shadow_params: vec4<f32> }
 // One cloud. `size` is the picture in pixels, then how much larger than its own size a splat is drawn.
-// `shadow` is the same for the shadow map.
-struct CloudUniform { model: mat4x4<f32>, size: vec4<f32>, tint: vec4<f32>, shadow: vec4<f32> }
+// `shadow` is the same for the shadow map, and `id` the colour in the picture of ids.
+struct CloudUniform { model: mat4x4<f32>, size: vec4<f32>, tint: vec4<f32>, shadow: vec4<f32>, id: vec4<f32> }
 @group(0) @binding(0) var<uniform> cam: CameraUniform;
 @group(0) @binding(1) var<uniform> env: LightsEnvUniform;
 @group(1) @binding(0) var<uniform> cloud: CloudUniform;
@@ -160,4 +160,47 @@ fn vs_shadow(@builtin(vertex_index) vi: u32, @location(0) id: u32) -> SolidOut {
 @fragment
 fn fs_shadow(in: SolidOut) {
     if (cover(in.alpha, in.q) < 0.3) { discard; }
+}
+
+struct AovOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) q: vec2<f32>,
+    @location(1) @interpolate(flat) alpha: f32,
+    @location(2) at: vec3<f32>,
+    @location(3) @interpolate(flat) facing: vec3<f32>,
+}
+// The diagnostic passes, as in `aov.rs`: `cam.params` is the pass and the depths it spans, and there are no lights.
+@vertex
+fn vs_aov(@builtin(vertex_index) vi: u32, @location(0) id: u32) -> AovOut {
+    let s = read_splat(id);
+    let e = ellipse(s, cam.view_proj, cloud.size.xy, vi);
+    // A splat faces along its shortest axis, across the other two.
+    let long = vec3<f32>(dot(s.a, s.a), dot(s.b, s.b), dot(s.c, s.c));
+    var across = cross(s.a, s.b);
+    if (long.x < long.z && long.x <= long.y) { across = cross(s.b, s.c); }
+    if (long.y < long.x && long.y < long.z) { across = cross(s.c, s.a); }
+    // With a perspective camera `w` grows with the depth.
+    let perspective = abs(cam.view_proj[0].w) + abs(cam.view_proj[1].w) + abs(cam.view_proj[2].w) > 0.0;
+    let to_eye = select(cam.cam_rot[2].xyz, -s.at, perspective);
+    let facing = select(across, -across, dot(across, to_eye) < 0.0);
+    let size = length(facing);
+    let normal = select(cam.cam_rot[2].xyz, facing / max(size, 1e-30), size > 1e-30);
+    return AovOut(e.clip, e.q, s.color.a * cloud.tint.a, e.at, normal);
+}
+@fragment
+fn fs_aov(in: AovOut) -> @location(0) vec4<f32> {
+    let pass_kind = cam.params.x;
+    // What can hardly be seen is not there. The wireframe shows the outline of each splat.
+    let wires = pass_kind > 2.5;
+    let q = dot(in.q, in.q);
+    if (q > 1.0 || (wires && q < 0.8) || (!wires && cover(in.alpha, in.q) < 0.3)) { discard; }
+    if (pass_kind < 0.5) {
+        let depth = -dot(cam.cam_rot[2].xyz, in.at);
+        let t = clamp((depth - cam.params.y) / max(cam.params.z - cam.params.y, 1e-5), 0.0, 1.0);
+        let v = u32(floor(t * 16777215.0 + 0.5));
+        return vec4<f32>(f32((v >> 16u) & 255u) / 255.0, f32((v >> 8u) & 255u) / 255.0, f32(v & 255u) / 255.0, 1.0);
+    }
+    if (pass_kind < 1.5) { return vec4<f32>(in.facing * 0.5 + 0.5, 1.0); }
+    if (pass_kind < 2.5) { return cloud.id; }
+    return vec4<f32>(1.0);
 }

@@ -394,6 +394,7 @@ impl Renderer3d {
             let mut clouds = Vec::new();
             self.pack_particles(gpu, [list_3d; 2], &f3d, &mut draws, &mut clouds);
             self.ensure_particle_diagnostic(gpu);
+            let splats = self.pack_splats_diagnostic(gpu, list_3d, &f3d, &mut draws);
             self.ensure_draw_capacity(gpu, draws.len().max(1));
             self.sync_skin_buffers(gpu, &skins);
             let cu = CameraUniform3d {
@@ -484,6 +485,7 @@ impl Renderer3d {
                         self.draw_particles(&mut p, job, true);
                     }
                 }
+                self.draw_splats_diagnostic(&mut p, &splats);
                 if pass_kind == P::Wireframe {
                     p.set_pipeline(&ap.wire);
                     for &(di, shape, _) in &jobs {

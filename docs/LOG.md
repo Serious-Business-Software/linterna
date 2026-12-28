@@ -17298,3 +17298,14 @@ First failing test: `crates/render/tests/d3_splats_shadow.rs`, `a_cloud_behind_t
 Results: the 6 tests pass: a cloud behind the camera, the shadow in one place for two cameras, faint clouds, a cloud of 90,000 splats at all four levels of detail, no sun and no shadows, and split screen.
 
 Gate flags: none.
+
+### [SPL-11] Splat clouds in the depth, normal, id and wireframe captures
+Plan: draw every splat of each cloud into the diagnostic captures, as particles are, so that an agent sees where a cloud is, how far, which way it faces and which item it is. A splat is there where it hides at least three tenths of what is behind it. Its depth is that of the ellipsoid's middle sheet behind the pixel, and it faces along its shortest axis.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_splats_diagnostic.rs`, `splats_have_an_id_and_a_depth_whatever_their_order`; failed on its assertion before implementation, since clouds were not in the captures.
+
+Results: the 5 tests pass: ids and depths in either order of the file, slanted splats with both kinds of camera, faint splats, the wireframe, and no pipeline without splats.
+
+Gate flags: none.
