@@ -302,7 +302,7 @@ impl Renderer3d {
             (&mut draws, &mut blend_draws, &mut mesh_jobs),
         );
         self.pack_particles(gpu, lists, f3d, &mut draws, &mut blend_draws);
-        self.pack_splats(gpu, curr_3d, (f3d, camera), &mut draws, &mut blend_draws);
+        self.pack_splats(gpu, curr_3d, (f3d, camera), &mut draws);
         let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
         for &(id, ii, orig, cast) in &f3d.terrains {
             if let Some(key) = self
@@ -377,6 +377,7 @@ impl Renderer3d {
                 draws.push(du);
             }
         }
+        self.cut_splats(&mut blend_draws);
         blend_draws.sort_by(|a, b| a.0.total_cmp(&b.0));
         let vp = f3d.viewport_px;
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);

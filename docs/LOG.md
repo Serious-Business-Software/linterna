@@ -17276,3 +17276,14 @@ First failing test: `crates/render/tests/d3_splats.rs`; failed with E0599 (no `s
 Results: the tests pass on lavapipe. The OpenGL ES test is skipped on the build server, which has no such adapter.
 
 Gate flags: none.
+
+### [SPL-9] Draw see-through things between the splats of a cloud
+Plan: cut a cloud into slices at every see-through thing inside it, and at the ends and 8 even steps wherever two clouds reach into each other. The slices join the list of see-through draws, so glass, particles and billboards inside a cloud cover only the splats behind them, and debug lines still come last. The cuts are places in orders that are already sorted, so nothing is sorted again when only the glass moves. At most 32 cuts are made.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_splats_between.rs`, `glass_inside_a_cloud_covers_only_what_is_behind_it`; failed on its assertion before implementation, since the whole cloud was drawn at one depth.
+
+Results: the tests pass.
+
+Gate flags: none.

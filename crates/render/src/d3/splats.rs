@@ -39,6 +39,49 @@ pub(super) struct SplatJob {
     count: u32,
 }
 
+/// A cloud that one camera draws, and how near to the camera it starts and ends.
+struct Run {
+    job: SplatJob,
+    cloud: CloudKey,
+    /// How near the origin of the cloud's own space is.
+    base: f32,
+    far: f32,
+    near: f32,
+}
+
+/// The most places at which clouds are cut to draw something else between their splats.
+const MOST_CUTS: usize = 32;
+/// The cuts for two clouds that reach into each other.
+const SHARED_CUTS: u16 = 8;
+
+/// Where to cut the clouds, from far to near: at every see-through thing inside one, and at even steps wherever clouds
+/// reach into each other. All clouds are cut at the same places, so that whole slices are in order.
+fn cuts(runs: &[Run], others: impl Iterator<Item = f32>) -> Vec<f32> {
+    let inside = |z: &f32| runs.iter().any(|r| r.far < *z && *z < r.near);
+    // The ends of other clouds are such places too, as a flat cloud has nothing but its ends.
+    let ends = runs.iter().flat_map(|r| [r.far, r.near]);
+    let mut cuts: Vec<f32> = others.chain(ends).filter(inside).collect();
+    let starts = runs.iter().map(|r| (r.far, 1));
+    let mut ends: Vec<(f32, i32)> = starts.chain(runs.iter().map(|r| (r.near, -1))).collect();
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut open = 0;
+    for pair in ends.windows(2) {
+        open += pair[0].1;
+        let (from, to) = (pair[0].0, pair[1].0);
+        if open > 1 && to > from {
+            let step = (to - from) / f32::from(SHARED_CUTS + 1);
+            cuts.extend((1..=SHARED_CUTS).map(|k| from + step * f32::from(k)));
+        }
+    }
+    cuts.sort_by(f32::total_cmp);
+    cuts.dedup();
+    let many = cuts.len();
+    if many > MOST_CUTS {
+        cuts = (0..MOST_CUTS).map(|i| cuts[i * many / MOST_CUTS]).collect();
+    }
+    cuts
+}
+
 /// What drawing the splats of the last frame took.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SplatStats {
@@ -55,7 +98,9 @@ pub(super) struct SplatPipes {
     clouds: HashMap<CloudKey, Option<Cloud>>,
     orders: HashMap<OrderKey, Sorted>,
     scratch: SplatScratch,
-    pub(super) stats: SplatStats,
+    stats: SplatStats,
+    /// The clouds of the camera that is being drawn.
+    runs: Vec<Run>,
 }
 
 fn index_buffer(gpu: &Gpu, count: usize) -> wgpu::Buffer {
@@ -77,6 +122,7 @@ impl SplatPipes {
             orders: HashMap::new(),
             scratch: SplatScratch::default(),
             stats: SplatStats::default(),
+            runs: Vec::new(),
         }
     }
 
@@ -144,20 +190,21 @@ impl Renderer3d {
             .unwrap_or_default()
     }
 
-    /// Sorts the splats that camera number `camera` sees, and adds a uniform and a see-through draw for each cloud.
+    /// Sorts the splats that camera number `camera` sees, and adds a uniform for each cloud. [`Self::cut_splats`] adds the
+    /// draws.
     pub(super) fn pack_splats(
         &mut self,
         gpu: &Gpu,
         list: &DrawList3d,
         (f3d, camera): (&Frame3d, usize),
         draws: &mut Vec<DrawUniform3d>,
-        blend_draws: &mut Vec<(f32, BlendDraw)>,
     ) {
         if f3d.splats.is_empty() {
             return;
         }
         let pipes = self.splat_pipes.take();
         let mut pipes = pipes.unwrap_or_else(|| SplatPipes::new(self, gpu));
+        pipes.runs.clear();
         let limit = super::detail::detail_cost(self.detail).splats;
         let [bx, by, bz, _] = f3d.camera_rot[2];
         let toward = |v: [f32; 4]| bx * v[0] + by * v[1] + bz * v[2];
@@ -167,10 +214,10 @@ impl Renderer3d {
                 continue;
             };
             let id = splats.cloud;
-            let cloud = (std::ptr::from_ref(id.pack) as usize, id.index);
-            if !pipes.clouds.contains_key(&cloud) {
+            let cloud_key = (std::ptr::from_ref(id.pack) as usize, id.index);
+            if !pipes.clouds.contains_key(&cloud_key) {
                 let made = pipes.load(gpu, id);
-                pipes.clouds.insert(cloud, made);
+                pipes.clouds.insert(cloud_key, made);
             }
             let same_id = f3d.splats[..i]
                 .iter()
@@ -181,9 +228,9 @@ impl Renderer3d {
                 clip: mul(f3d.camera_view_proj, model),
                 nearer: [0, 1, 2].map(|k| toward(model[k])),
             };
-            pipes.sort(gpu, key, cloud, &view, limit);
+            pipes.sort(gpu, key, cloud_key, &view, limit);
             let (Some(Some(cloud)), Some(sorted)) =
-                (pipes.clouds.get(&cloud), pipes.orders.get(&key))
+                (pipes.clouds.get(&cloud_key), pipes.orders.get(&key))
             else {
                 continue;
             };
@@ -205,12 +252,60 @@ impl Renderer3d {
                 count: sorted.order.ids.len() as u32,
             };
             draws.push(uniform);
-            let middle = toward(model[3]) + (far + near) * 0.5;
-            blend_draws.push((middle, BlendDraw::Splats(job)));
             pipes.stats.splats += job.count;
-            pipes.stats.draws += 1;
+            let base = toward(model[3]);
+            pipes.runs.push(Run {
+                job,
+                cloud: cloud_key,
+                base,
+                far: base + far,
+                near: base + near,
+            });
         }
         self.splat_pipes = Some(pipes);
+    }
+
+    /// Adds the clouds that [`Self::pack_splats`] sorted to the see-through draws, which are not sorted yet: each cloud in
+    /// slices, with what is inside it between them.
+    pub(super) fn cut_splats(&mut self, blend_draws: &mut Vec<(f32, BlendDraw)>) {
+        let Some(pipes) = &mut self.splat_pipes else {
+            return;
+        };
+        let runs = std::mem::take(&mut pipes.runs);
+        let cuts = cuts(&runs, blend_draws.iter().map(|d| d.0));
+        let mut slices = Vec::new();
+        for run in &runs {
+            let (Some(Some(cloud)), Some(sorted)) = (
+                pipes.clouds.get(&run.cloud),
+                pipes.orders.get(&run.job.order),
+            ) else {
+                continue;
+            };
+            let mut first = 0;
+            let inside = cuts.iter().filter(|z| run.far < **z && **z < run.near);
+            // The slice behind a cut has the depth of the cut. The last one has that of the cloud's nearest splat.
+            for (z, last) in inside.map(|z| (*z, false)).chain([(run.near, true)]) {
+                let end = match last {
+                    true => run.job.count,
+                    false => sorted.order.farther(&cloud.places, z - run.base) as u32,
+                };
+                if end > first {
+                    let count = end - first;
+                    let job = SplatJob {
+                        first,
+                        count,
+                        ..run.job
+                    };
+                    slices.push((last, (z, BlendDraw::Splats(job))));
+                    first = end;
+                }
+            }
+        }
+        pipes.stats.draws += slices.len() as u32;
+        // At one depth, what is behind a cut comes before a cloud that ends there, and both before other things, since things of
+        // one depth are drawn in the order of the list.
+        slices.sort_by_key(|(last, _)| *last);
+        blend_draws.splice(0..0, slices.into_iter().map(|(_, draw)| draw));
     }
 
     /// Forgets the orders that no camera used in the last frame. Call it before the first camera of a frame.

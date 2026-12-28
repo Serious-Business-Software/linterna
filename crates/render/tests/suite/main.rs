@@ -142,6 +142,8 @@ mod d3_sky_reflections;
 mod d3_splat_order;
 #[path = "../d3_splats.rs"]
 mod d3_splats;
+#[path = "../d3_splats_between.rs"]
+mod d3_splats_between;
 #[path = "../d3_splats_shader.rs"]
 mod d3_splats_shader;
 #[path = "../d3_split_screen.rs"]
