@@ -27,3 +27,5 @@ pub mod scissor;
 pub mod sprites;
 pub mod text;
 pub mod video;
+#[cfg(feature = "d3")]
+pub mod view3d;

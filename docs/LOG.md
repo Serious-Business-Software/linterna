@@ -17551,3 +17551,14 @@ First failing test: none (documentation only).
 Results: `cargo xtask docs check` finds no problems.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+### [HM-1] Which boxes a camera can see
+Plan: the first of the steps that give huge meshes different detail in different places, and skip what no camera sees. `render_core::view3d` says whether a box can be left out of a picture: only when it is wholly behind one side of the camera's view, with room for the rounding of a graphics card. It also says which things can still cast a shadow into the view, and finds a box around a part that bones and morphs move.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render_core/tests/view3d_leaves_out_only_the_unseen.rs`; failed with E0432 (no `view3d` in `render_core`) before implementation.
+
+Results: the 7 tests pass. In 60,000 random triangles before three cameras none was left out that could be drawn.
+
+Gate flags: none.
