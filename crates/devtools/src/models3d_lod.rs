@@ -30,6 +30,8 @@ pub const AUTO_LOD_MIN_TRIS: usize = 500;
 /// Default LOD triangle-ratio ladder used when a manifest omits explicit `"lods"`.
 pub const DEFAULT_LOD_RATIOS: [f32; 3] = [1.0, 0.5, 0.25];
 const MIN_NORMAL_DOT: f64 = 0.1;
+/// The distance at which one unit is about a pixel, in a picture of 720 lines and a view of 60 degrees.
+const PIXEL_LINES: f64 = 720.0;
 
 fn normalize_ratios(ratios: &[f32]) -> Vec<f32> {
     let mut targets: Vec<f32> = ratios
@@ -277,6 +279,28 @@ pub fn generate_shared_vb_lods_with_attrs(
     attrs: &[[f32; 8]],
     ratios: &[f32],
 ) -> (Vec<u32>, Vec<LodRange3d>) {
+    shared_vb_lods(
+        positions,
+        indices,
+        locked_vertices,
+        bone_ids,
+        attrs,
+        ratios,
+        false,
+    )
+}
+
+/// As [`generate_shared_vb_lods_with_attrs`]. The third and further `automatic` versions wait until their error is about
+/// a pixel, and are left out when that is further away than a level can say.
+pub(crate) fn shared_vb_lods(
+    positions: &[[f32; 3]],
+    indices: &[u32],
+    locked_vertices: &[bool],
+    bone_ids: Option<&[[u8; 4]]>,
+    attrs: &[[f32; 8]],
+    ratios: &[f32],
+    automatic: bool,
+) -> (Vec<u32>, Vec<LodRange3d>) {
     assert_eq!(
         locked_vertices.len(),
         positions.len(),
@@ -328,7 +352,14 @@ pub fn generate_shared_vb_lods_with_attrs(
         } else {
             lod_idx
         };
-        let min_d = fx_from_f64_clamped((err_world * 16.0 * lod_idx).max(radius * 4.0 * lod_idx));
+        let mut distance = (err_world * 16.0 * lod_idx).max(radius * 4.0 * lod_idx);
+        if automatic && lods.len() > 2 {
+            distance = distance.max(err_world * PIXEL_LINES);
+            if distance >= f64::from(i16::MAX) || prev_dist.0 == i32::MAX {
+                break;
+            }
+        }
+        let min_d = fx_from_f64_clamped(distance);
         let min_distance_fx = Fx(min_d.0.max(prev_dist.0.saturating_add(1)));
         let raw: Vec<u32> = st.left().flatten().collect();
         let reordered = forsyth_reorder(&raw, vc);

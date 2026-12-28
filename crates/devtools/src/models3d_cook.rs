@@ -1,20 +1,18 @@
 //! Offline `L3D2` model cooker: orchestrates bone pre-sort, keyframe pruning,
 //! submesh optimization, portable texture mip cooking, and chunk assembly.
 
-use crate::models3d_lod::{
-    AUTO_LOD_MIN_TRIS, DEFAULT_LOD_RATIOS, generate_shared_vb_lods_with_attrs, submesh_lod_inputs,
-};
+use crate::models3d_levels::PartLevels;
+use crate::models3d_lod::DEFAULT_LOD_RATIOS;
 use crate::models3d_opt::optimize_submesh;
 use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins};
 use crate::models3d_tex::cook_textures;
-use assets3d::l3d2_meta::{L3d2Meta, L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc, LodRange3d};
+use assets3d::l3d2_meta::{L3d2Meta, L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc};
 use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2};
 use assets3d::l3d2_rows::encode_texture_rows;
 use assets3d::l3d2_sim::{L3dSimBundle, encode_sim0};
 use assets3d::l3d2_types::{ChunkCodec, IndexWidth, L3d2Profile};
 use assets3d::model::ModelAsset3d;
 use assets3d::wire::Asset3dError;
-use fixed::Fx;
 use miniz_oxide::deflate;
 use std::collections::BTreeSet;
 
@@ -143,6 +141,7 @@ fn render_fingerprint(
     model: &ModelAsset3d,
     opts: &ModelPackOptions,
     max_tex: u32,
+    more_detail: bool,
 ) -> Result<[u8; 32], Asset3dError> {
     let mut buf = Vec::with_capacity(64);
     buf.extend_from_slice(&model.fingerprint);
@@ -158,6 +157,9 @@ fn render_fingerprint(
                 buf.extend_from_slice(&r.to_bits().to_le_bytes());
             }
         }
+    }
+    if more_detail {
+        buf.push(2);
     }
     sha256_bytes(&buf)
 }
@@ -217,6 +219,7 @@ pub fn cook_model_to_l3d2(
         eb
     });
     let mut edges_set = BTreeSet::new();
+    let mut more_detail = false;
     for (sm, bone_palette) in model.submeshes.iter().zip(palettes) {
         let uses_uv1 = sm
             .material
@@ -232,41 +235,20 @@ pub fn cook_model_to_l3d2(
             index_bytes.push(0);
         }
         let index_byte_offset = index_bytes.len() as u32;
-        let ratios = match opts.lod_ratios.as_deref() {
-            Some(rs) => Some(rs),
-            None if opt.indices_u32.len() / 3 >= AUTO_LOD_MIN_TRIS => {
-                Some(DEFAULT_LOD_RATIOS.as_slice())
-            }
-            None => None,
-        };
-        let (lod_indices, lods) = match ratios {
-            Some(rs) => {
-                let inputs = submesh_lod_inputs(&opt);
-                generate_shared_vb_lods_with_attrs(
-                    &inputs.positions,
-                    &opt.indices_u32,
-                    &inputs.locked,
-                    inputs.bone_ids.as_deref(),
-                    &inputs.attrs,
-                    rs,
-                )
-            }
-            None => (
-                opt.indices_u32.clone(),
-                vec![LodRange3d {
-                    index_offset: 0,
-                    index_count: opt.indices_u32.len() as u32,
-                    max_screen_error_px: 0,
-                    min_distance_fx: Fx::ZERO,
-                }],
-            ),
-        };
+        let ratios = opts.lod_ratios.as_deref();
+        let levels = PartLevels::new(&opt, ratios);
+        more_detail |= ratios.is_none() && levels.lods.len() > DEFAULT_LOD_RATIOS.len();
         match opt.index_width {
             IndexWidth::U16 => {
-                index_bytes.extend(lod_indices.iter().flat_map(|&i| (i as u16).to_le_bytes()));
+                index_bytes.extend(
+                    levels
+                        .indices
+                        .iter()
+                        .flat_map(|&i| (i as u16).to_le_bytes()),
+                );
             }
             IndexWidth::U32 => {
-                index_bytes.extend(lod_indices.iter().flat_map(|&i| i.to_le_bytes()));
+                index_bytes.extend(levels.indices.iter().flat_map(|&i| i.to_le_bytes()));
             }
         }
         if let Some(eb) = edge_bytes.as_mut() {
@@ -297,7 +279,7 @@ pub fn cook_model_to_l3d2(
             vertex_count: opt.vertex_count,
             index_width: opt.index_width,
             index_byte_offset,
-            lods,
+            lods: levels.lods,
             morph_names,
             default_morph_weights: sm.default_morph_weights.clone(),
         });
@@ -313,7 +295,7 @@ pub fn cook_model_to_l3d2(
     };
     encode_l3d2(&L3d2CookedInput {
         profile: opts.profile,
-        render_fingerprint: render_fingerprint(model, opts, max_tex)?,
+        render_fingerprint: render_fingerprint(model, opts, max_tex, more_detail)?,
         sim: sim_bundle,
         meta: L3d2Meta {
             submeshes,

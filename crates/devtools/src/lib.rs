@@ -25,6 +25,7 @@ pub mod models3d_cluster_levels;
 pub mod models3d_clusters;
 pub mod models3d_cook;
 pub mod models3d_forsyth;
+pub mod models3d_levels;
 pub mod models3d_lod;
 mod models3d_lod_attrs;
 pub mod models3d_opt;

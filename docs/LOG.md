@@ -17672,3 +17672,14 @@ First failing test: `crates/assets3d/tests/l3d2_clusters.rs`; failed with E0432 
 Results: the 5 tests pass. Every cut-off length and every changed byte of a chunk gives an error or a valid mesh, never a panic. `SIM0`, `META`, `VERT` and `INDX` do not change when clusters are added.
 
 Gate flags: none.
+
+### [HM-12] Large parts get simpler versions for far away
+Plan: `devtools::models3d_levels` decides how each part is packed when `lods` is left out or `true`. A part now also gets a version with an eighth of its triangles from 4,000 on and one with a sixteenth from 8,000, each from the distance at which its error is about a pixel. `lods: false` and lists of ratios pack as before.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/devtools/tests/models3d_whole_levels.rs`; `the_number_of_whole_versions_grows_with_the_part` and `each_version_is_simpler_and_starts_further_away` failed by assertion before implementation (three versions at any size).
+
+Results: the 3 tests pass, and so do all others of `devtools`.
+
+Gate flags: none.
