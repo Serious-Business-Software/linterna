@@ -301,7 +301,7 @@ impl Renderer3d {
                         self.ensure_model(gpu, mesh);
                         self.ensure_skin_pipelines(gpu);
                     }
-                    DrawKind3d::Primitive(_) => {}
+                    DrawKind3d::Primitive(_) | DrawKind3d::GeneratedMesh => {}
                 }
             }
             let lod_view = LodView::new(&f3d);
@@ -356,6 +356,7 @@ impl Renderer3d {
                             }
                         }
                     }
+                    DrawKind3d::GeneratedMesh => {}
                     DrawKind3d::SkinnedMesh { .. } => {
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =

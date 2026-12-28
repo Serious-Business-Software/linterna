@@ -17333,3 +17333,14 @@ First failing test: `crates/game/tests/generated_mesh_data.rs`; failed with E043
 Results: the 6 tests pass: every refusal and its message, both limits, equality and hash of each list, the hash as a fixed number, and saves.
 
 Gate flags: none.
+
+### [GM-2] A draw item for generated meshes, smooth between ticks
+Plan: add `DrawItem3d::GeneratedMesh { pose, scale, mesh, material, textures, cast_shadows }`. `textures` names a part of a packed model whose textures the mesh's uvs look up, so that a game needs no second way to bring in textures. `render_core` interpolates it as it does packed models: the pose between ticks, the shape at once. `scene_bounds` and the framing check use the mesh's box.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render_core/tests/generated_meshes_3d.rs` and `crates/agent/tests/generated_mesh_bounds_3d.rs`; failed with E0599 (no `GeneratedMesh` in `DrawItem3d`) before implementation.
+
+Results: the tests pass. The renderer does not draw the meshes yet.
+
+Gate flags: none.

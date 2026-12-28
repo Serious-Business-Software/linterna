@@ -70,9 +70,9 @@ fn err_bad(msg: impl Into<String>, valid: Vec<String>) -> AgentError {
     }
 }
 
-/// Two opposite corners of the box around a cloud, or none when it has nothing in it.
-fn corners(cloud: Option<(WorldPos3, Vec3Fx)>) -> Vec<[f32; 3]> {
-    let Some((middle, half)) = cloud else {
+/// Two opposite corners of the box around a cloud or a mesh, or none when it has nothing in it.
+fn corners(found: Option<(WorldPos3, Vec3Fx)>) -> Vec<[f32; 3]> {
+    let Some((middle, half)) = found else {
         return Vec::new();
     };
     let middle = WorldPos3::ORIGIN.delta_raw(middle);
@@ -121,6 +121,13 @@ pub fn scene_bounds(
                 pose, scale, cloud, ..
             } => {
                 for corner in corners(cloud.box_at(pose.pos, pose.rot, *scale)) {
+                    grow(&mut lo, &mut hi, corner, 0.0);
+                }
+            }
+            DrawItem3d::GeneratedMesh {
+                pose, scale, mesh, ..
+            } => {
+                for corner in corners(mesh.box_at(pose.pos, pose.rot, *scale)) {
                     grow(&mut lo, &mut hi, corner, 0.0);
                 }
             }

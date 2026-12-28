@@ -1,4 +1,5 @@
 use crate::d3::camera::Camera3d;
+use crate::d3::generated::GeneratedMesh3d;
 use crate::d3::particles::ParticleCloud3d;
 use crate::d3::splats::SplatCloud3dId;
 use crate::draw::{Color, Rgba, SpriteId};
@@ -178,6 +179,13 @@ pub struct HeightFieldSpec {
     pub heights: Vec<Fx>,
     pub material: Material3d,
 }
+/// The textures of one part of a packed model, without its shape and its colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PackedTextures3d {
+    pub model: Mesh3dId,
+    /// The part, counted from 0 as in [`DrawItem3d::Mesh`].
+    pub submesh: u16,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DrawItem3d {
     Primitive {
@@ -224,6 +232,16 @@ pub enum DrawItem3d {
         scale: Vec3Fx,
         cloud: SplatCloud3dId,
         tint: Color,
+        cast_shadows: bool,
+    },
+    /// A mesh that the game made while it runs. Light, shadows and fog fall on it as on a packed model.
+    GeneratedMesh {
+        pose: Pose3d,
+        scale: Vec3Fx,
+        mesh: GeneratedMesh3d,
+        material: Material3d,
+        /// Where the uvs of the mesh look up colour, shape and shine, each multiplied by that of `material`.
+        textures: Option<PackedTextures3d>,
         cast_shadows: bool,
     },
     TileExtrusion {

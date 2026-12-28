@@ -50,6 +50,8 @@ mod engine_session_limit;
 mod engine_verify_seek_progress;
 #[path = "../files_unreadable.rs"]
 mod files_unreadable;
+#[path = "../generated_mesh_bounds_3d.rs"]
+mod generated_mesh_bounds_3d;
 #[path = "../goals_command.rs"]
 mod goals_command;
 #[path = "../goals_tick_cap.rs"]

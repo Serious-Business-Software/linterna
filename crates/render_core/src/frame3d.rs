@@ -21,6 +21,8 @@ pub enum DrawKind3d {
         palette_index: u32,
         morph_index: u32,
     },
+    /// The mesh is in the item at `item_index`.
+    GeneratedMesh,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Instance3d {
@@ -174,6 +176,13 @@ fn geom(it: &DrawItem3d) -> Option<(DrawKind3d, Pose3d, Vec3Fx, Material3d, bool
             material_override: o,
             cast_shadows: c,
         } => Some((K::Mesh { mesh, submesh }, p, s, o.unwrap_or(d), c)),
+        DrawItem3d::GeneratedMesh {
+            pose: p,
+            scale: s,
+            material: m,
+            cast_shadows: c,
+            ..
+        } => Some((K::GeneratedMesh, p, s, m, c)),
         DrawItem3d::SkinnedMesh {
             pose: p,
             scale: s,

@@ -95,6 +95,12 @@ fn item_bounds(d3: &DrawList3d, sp: &SpatialWorld3d) -> BTreeMap<u32, Aabb3> {
             DrawItem3d::SplatCloud {
                 pose, scale, cloud, ..
             } => cloud.box_at(pose.pos, pose.rot, scale),
+            DrawItem3d::GeneratedMesh {
+                pose,
+                scale,
+                ref mesh,
+                ..
+            } => mesh.box_at(pose.pos, pose.rot, scale),
             _ => None,
         };
         if let Some((pos, h)) = pair {
