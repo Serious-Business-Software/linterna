@@ -17430,3 +17430,14 @@ First failing test: `crates/render/tests/d3_light_cells.rs`; failed with E0432 (
 Results: the 3 tests pass. For a perspective and an orthographic camera, at three sizes of scene, no light within range of any of 20,000 points is missing from the list that the shader's arithmetic finds.
 
 Gate flags: none.
+
+### [LT-3] Shaders for scenes with more light, made from the ordinary ones
+Plan: `render::d3::lit::derive` takes the text of an ordinary shader and swaps a few named places: the loop over eight lights becomes one over the lists of LT-2, and a surface gets three ways to be drawn: with all lights, with the light between near surfaces too, and for a survey of the view (depth, direction and light that leaves the surface). The ordinary shaders stay as they are, so a scene without the setting cannot change, and a change to how a material looks reaches both. A place that is missing, or there twice, stops the tests with its name. The light in a survey is packed on a scale of doublings, because packing half floats needs an extension on WebGL2. Nothing uses the shaders yet.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_lit_shaders.rs`; failed with E0432 (no `lit` in `render::d3`) before implementation.
+
+Results: the 3 tests pass; all five shaders pass the check for GLSL ES 3.00.
+
+Gate flags: none.

@@ -108,6 +108,8 @@ mod d3_l3d2_upload_and_draw;
 mod d3_light_cells;
 #[path = "../d3_linear_factors.rs"]
 mod d3_linear_factors;
+#[path = "../d3_lit_shaders.rs"]
+mod d3_lit_shaders;
 #[path = "../d3_lod_follows_size_on_screen.rs"]
 mod d3_lod_follows_size_on_screen;
 #[path = "../d3_mesh_aov_capture.rs"]

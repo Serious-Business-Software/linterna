@@ -6,6 +6,7 @@ pub mod generated;
 pub mod generated_corners;
 pub mod light_cells;
 pub mod lines;
+pub mod lit;
 pub mod models;
 pub mod particles;
 pub mod pipelines;

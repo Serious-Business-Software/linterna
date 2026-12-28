@@ -1,0 +1,141 @@
+//! The shaders for scenes with more light (`game::d3::Lighting3d`), made from the text of the ordinary ones. So a scene
+//! without it keeps its shaders as they are, and a change to how a material looks reaches both.
+
+use super::{BILLBOARD_3D_WGSL, PBR_TEXTURED_WGSL, SHADERS_3D_WGSL, SKIN_WGSL};
+
+/// What a shader draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Of {
+    /// Primitives and terrain.
+    Shapes,
+    Models,
+    Skins,
+    Billboards,
+    Particles,
+}
+
+impl Of {
+    /// The shader for a scene without more light.
+    pub fn source(self) -> &'static str {
+        match self {
+            Of::Shapes => SHADERS_3D_WGSL,
+            Of::Models => PBR_TEXTURED_WGSL,
+            Of::Skins => SKIN_WGSL,
+            Of::Billboards => BILLBOARD_3D_WGSL,
+            Of::Particles => super::particles::PARTICLES_3D_WGSL,
+        }
+    }
+
+    fn is_surface(self) -> bool {
+        matches!(self, Of::Shapes | Of::Models | Of::Skins)
+    }
+}
+
+const CELLS_WGSL: &str = include_str!("cells.wgsl");
+pub(super) const NEAR_WGSL: &str = include_str!("near.wgsl");
+const SURFACE_WGSL: &str = include_str!("surface.wgsl");
+
+/// Swaps one text for another where it stands exactly once, and otherwise stops with its name. `d3_lit_shaders` in the
+/// tests derives every shader, so this does not happen in a game.
+fn swap(of: Of, text: &mut String, from: &str, to: &str) {
+    let found = text.matches(from).count();
+    assert!(
+        found == 1,
+        "the shader of {of:?} has {found} of the 1 places with `{from}`"
+    );
+    *text = text.replace(from, to);
+}
+
+/// The shader of `of` for a scene with more light, made from its ordinary `source`. Those of surfaces have three
+/// fragment entry points: `fs_lit` with all lights, `fs_near` with the light between surfaces too, and `fs_survey`.
+pub fn derive(of: Of, source: &str) -> String {
+    let mut text = source.to_owned();
+    let at = match of {
+        Of::Billboards => "in.wp",
+        Of::Particles => "at",
+        _ => "in.world_pos",
+    };
+    let each = format!(
+        "for (var found = first_light({at}); found.at < 128u; found = next_light(found)) {{ let one = light_at(found.at);"
+    );
+    let every = "for (var i: u32 = 0u; i < 8u; i = i + 1u) {";
+    swap(of, &mut text, every, &each);
+    let last = "if (f32(i) >= env.dir_hemi[3].w) { break; }";
+    swap(of, &mut text, last, "");
+    for field in ["point_pos", "point_color", "spot_dir", "spot_extra"] {
+        text = text.replace(&format!("env.{field}[i]"), &format!("one.{field}"));
+    }
+    if of.is_surface() {
+        see_near(of, &mut text);
+    }
+    for part in [NEAR_WGSL, CELLS_WGSL] {
+        text.push_str(part);
+    }
+    text
+}
+
+/// Lets a surface take light from near ones, and hand out its own.
+fn see_near(of: Of, text: &mut String) {
+    let (gloss_from, ambient, metal, front) = match of {
+        Of::Shapes => (
+            "albedo / 3.14159265 + spec)",
+            "env.dir_hemi[2].rgb * env.dir_hemi[2].w;",
+            "clamp(draw.params.y, 0.0, 1.0);",
+            ["", ""],
+        ),
+        _ => (
+            "(ndf * g * fres) / max(4.0 * ndv * ndl, 1e-4))",
+            "env.dir_hemi[2].rgb * env.dir_hemi[2].w * ao;",
+            "clamp(draw.params.y * metal_ch, 0.0, 1.0);",
+            [", @builtin(front_facing) front: bool", ", front"],
+        ),
+    };
+    let without = |s: &str, end: &str| s.strip_suffix(end).unwrap_or(s).to_owned();
+    let end = if of == Of::Shapes { ";" } else { " * ao;" };
+    let open = without(ambient, end);
+    let inside = without(gloss_from, ")");
+    let metal_part = without(metal, ";");
+    let [declared, passed] = front;
+    let [entry, plain] = [
+        format!("@fragment\nfn fs_main(in: VsOut{declared}) -> @location(0) vec4<f32> {{"),
+        format!(
+            "fn surface(in: VsOut{}) -> vec4<f32> {{",
+            declared.replace("@builtin(front_facing) ", "")
+        ),
+    ];
+    let swaps = [
+        (entry.as_str(), plain),
+        (
+            "let amb = hemi * env.dir_hemi[2].w * albedo",
+            "let amb = (hemi * env.dir_hemi[2].w * near.a + near.rgb) * albedo".to_owned(),
+        ),
+        (ambient, format!("({open} * near.a + near.rgb){end}")),
+        ("+ ibl +", "+ ibl * (near.a * gloss) +".to_owned()),
+        (gloss_from, format!("{inside} * gloss)")),
+        (metal, format!("{metal_part} * gloss;")),
+        (
+            "if (dens <= 0.0) { return rgb; }",
+            "if (dens <= 0.0 || survey) { return rgb; }".to_owned(),
+        ),
+    ];
+    for (from, to) in swaps {
+        swap(of, text, from, &to);
+    }
+    text.push_str(SURFACE_WGSL);
+    text.push_str(&format!(
+        "@fragment
+fn fs_lit(in: VsOut{declared}) -> @location(0) vec4<f32> {{ return surface(in{passed}); }}
+@fragment
+fn fs_near(in: VsOut{declared}) -> @location(0) vec4<f32> {{
+    near = near_at(in.world_pos, in.world_n);
+    return surface(in{passed});
+}}
+@fragment
+fn fs_survey(in: VsOut{declared}) -> @location(0) vec4<u32> {{
+    survey = true;
+    gloss = 0.0;
+    return surveyed(in.world_pos, in.world_n, surface(in{passed}).rgb);
+}}
+"
+    ));
+}
