@@ -46,6 +46,8 @@ mod ios_store_project;
 mod ios_store_upgraded;
 #[path = "../models3d_assets_pack.rs"]
 mod models3d_assets_pack;
+#[path = "../models3d_clusters.rs"]
+mod models3d_clusters;
 #[path = "../models3d_cook_fidelity.rs"]
 mod models3d_cook_fidelity;
 #[path = "../models3d_l3d2_cook.rs"]

@@ -20,6 +20,7 @@ pub mod ios;
 pub mod ios_xcode;
 pub mod model_stage;
 pub mod models3d;
+pub mod models3d_clusters;
 pub mod models3d_cook;
 pub mod models3d_forsyth;
 pub mod models3d_lod;

@@ -17617,3 +17617,14 @@ First failing test: `the_diagnostic_pictures_are_the_same_from_everywhere` in `c
 Results: it passes, and so does the same for a posed part: no byte differs from any camera in any of the four pictures.
 
 Gate flags: none.
+
+### [HM-7] A large mesh is cut into clusters, and neighbours are grouped
+Plan: `devtools::models3d_clusters` halves the triangles of a mesh along its longest side until each cluster has at most 128, then joins clusters into groups of up to 8, first those that share the most edges. Pieces that touch nothing are joined with what is near. Every choice has a total order, so the result does not depend on the machine or the number of threads.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/devtools/tests/models3d_clusters.rs`; failed with E0432 (no `models3d_clusters` in `devtools`) before implementation.
+
+Results: the 6 tests pass.
+
+Gate flags: none.
