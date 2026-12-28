@@ -4,6 +4,7 @@ pub mod aov;
 pub mod detail;
 pub mod generated;
 pub mod generated_corners;
+pub mod light_cells;
 pub mod lines;
 pub mod models;
 pub mod particles;

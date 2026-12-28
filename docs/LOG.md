@@ -17419,3 +17419,14 @@ First failing test: `crates/game/tests/lighting_setting_3d.rs`; failed with E043
 Results: the 2 tests pass.
 
 Gate flags: none.
+
+### [LT-2] Which lights reach which part of the view
+Plan: `render::d3::light_cells` cuts a camera's view into 16 by 9 by 24 cells and gives each one bit for each of up to 128 lights. A pixel then adds up only the lights near it. Resampling, which picks a light at random for each pixel, was the other way: it needs several past frames to hide its noise, and history makes captures, seeking and split screen differ. These lists give the exact sum. The processor makes them, since WebGL2 has no compute, and they go into one whole-number texture of 256 by 16 texels, since WebGL2 has no storage buffers either. Lists may be too long and never too short: a light is left out of a cell only when a slightly larger ball around it is wholly beyond a side of it. With more than 128 lights, those that the view does not reach are dropped first.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_light_cells.rs`; failed with E0432 (no `light_cells` in `render::d3`) before implementation.
+
+Results: the 3 tests pass. For a perspective and an orthographic camera, at three sizes of scene, no light within range of any of 20,000 points is missing from the list that the shader's arithmetic finds.
+
+Gate flags: none.
