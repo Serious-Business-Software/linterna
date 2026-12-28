@@ -17210,3 +17210,14 @@ First failing test: `crates/devtools/tests/splat_ply.rs`; failed with E0432 (no 
 Results: the tests pass on small files that the tests write themselves. Arbitrary changes to a file never cause a panic.
 
 Gate flags: none.
+
+### [SPL-3] Convert trained splats to engine axes, colours and sizes
+Plan: add `devtools::splat_convert::convert`. It undoes what training stores: the colour from the harmonic's first term, the alpha from its logistic, the size from its logarithm, and the turn from `w, x, y, z` of any length. It turns the file's axes to the engine's (`-y` up from COLMAP by default, or `y` or `z`), scales, leaves out splats that cannot be seen or make no sense, keeps those that fill the most when there are more than `max_splats`, and sorts neighbours into blocks along a curve. Splats far from the rest go into blocks of their own, so that one stray splat neither makes the steps of the others coarse nor the cloud's box large. The exponential and logarithm are written here, since the standard library's differ between machines and a packed file has to be the same everywhere. Colour that depends on the direction of view (`f_rest`) is left out.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/devtools/tests/splat_convert.rs`; failed with E0432 (no `devtools::splat_convert`) before implementation.
+
+Results: the tests pass, each on splats written by hand: every activation, all three up axes against a turned ellipsoid, the quaternion order, the cut to `max_splats`, stray splats and the warnings.
+
+Gate flags: none.
