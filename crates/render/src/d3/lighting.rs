@@ -1,17 +1,18 @@
 //! What scenes with more light (`game::d3::Lighting3d`) draw with. All of it is made when a game first asks for it.
 
-use super::light_cells::{CellLight, MAX_LIGHTS, TEXTURE_SIZE, light_cells};
+use super::light_cells::{MAX_LIGHTS, TEXTURE_SIZE, cell_lights, light_cells};
 use super::lit::{Of, derive};
 use super::models::{
     ALL_VERTEX_FORMATS, MeshJob, compact_model_vertex_layout, compact_skin_vertex_layout,
     draw_mesh_pass,
 };
+use super::near::{self, Near};
 use super::particles::lit_pipeline;
 use super::pipelines::make_bb_pipe;
 use super::skin::{SKIN_VERTEX_FORMATS, SkinnedJob, draw_skinned_pass};
 use super::{BlendDraw, DRAW_STRIDE, Renderer3d, make_surface_pipeline, vertex_layout_3d};
 use crate::gpu::Gpu;
-use game::d3::Primitive3d;
+use game::d3::{DrawList3d, Lighting3d, Primitive3d};
 use render_core::frame3d::Frame3d;
 use wgpu::{BindGroupLayout, RenderPipeline, ShaderStages, TextureFormat, TextureView};
 
@@ -29,6 +30,8 @@ pub struct LightingStats3d {
 pub(super) enum Look {
     Solid,
     Blend,
+    /// Into the survey that the light between surfaces is found from.
+    Survey,
 }
 
 /// Pipelines for the vertex formats of one kind of surface: those that hide the backs of triangles, then those that do not.
@@ -37,6 +40,11 @@ type Sides<const N: usize> = [[RenderPipeline; N]; 2];
 pub(super) struct LitPipes<const N: usize> {
     solid: Sides<N>,
     blend: Sides<N>,
+    /// Made when a scene first asks for light between surfaces.
+    survey: Option<Sides<N>>,
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    formats: [wgpu::VertexBufferLayout<'static>; N],
 }
 
 /// The pipelines for one look of every kind of surface. A kind has none before it is first drawn.
@@ -55,14 +63,16 @@ pub(super) struct Solids<'a> {
 }
 
 /// What is there while a scene uses the setting.
-struct Active {
-    cells: wgpu::Texture,
+pub(super) struct Active {
+    pub cells: wgpu::Texture,
+    /// The camera and lights, without light between surfaces.
     group: wgpu::BindGroup,
+    pub near: Option<Near>,
 }
 
 #[derive(Default)]
 pub(super) struct Lighting {
-    active: Option<Active>,
+    pub active: Option<Active>,
     layout: Option<BindGroupLayout>,
     shapes: Option<LitPipes<1>>,
     models: Option<LitPipes<4>>,
@@ -93,32 +103,68 @@ impl<const N: usize> LitPipes<N> {
             bind_group_layouts: layouts,
             immediate_size: 0,
         });
-        let sides = |entry: &str, blend: bool| {
-            [Some(wgpu::Face::Back), None].map(|cull| {
-                let shader = (&shader, entry);
-                formats.clone().map(|format| {
-                    let to = r.hdr_format;
-                    make_surface_pipeline(device, &layout, shader, to, cull, blend, format)
-                })
-            })
+        let make = |entry, blend| {
+            sides(
+                gpu,
+                (&layout, &shader),
+                entry,
+                r.hdr_format,
+                blend,
+                &formats,
+            )
         };
         LitPipes {
-            solid: sides("fs_near", false),
-            blend: sides("fs_lit", true),
+            solid: make("fs_near", false),
+            blend: make("fs_lit", true),
+            survey: None,
+            shader,
+            layout,
+            formats,
         }
+    }
+
+    fn add_survey(&mut self, gpu: &Gpu) {
+        let (from, to) = ((&self.layout, &self.shader), TextureFormat::Rgba32Uint);
+        let make = || sides(gpu, from, "fs_survey", to, false, &self.formats);
+        self.survey = self.survey.take().or_else(|| Some(make()));
     }
 
     fn of(&self, look: Look) -> [&[RenderPipeline; N]; 2] {
         let sides = match look {
             Look::Solid => &self.solid,
             Look::Blend => &self.blend,
+            Look::Survey => self.survey.as_ref().expect("made before it is drawn"),
         };
         sides.each_ref()
     }
+
+    fn count(&self) -> usize {
+        2 * N * (2 + usize::from(self.survey.is_some()))
+    }
+}
+
+fn sides<const N: usize>(
+    gpu: &Gpu,
+    (layout, shader): (&wgpu::PipelineLayout, &wgpu::ShaderModule),
+    entry: &str,
+    to: TextureFormat,
+    blend: bool,
+    formats: &[wgpu::VertexBufferLayout<'static>; N],
+) -> Sides<N> {
+    [Some(wgpu::Face::Back), None].map(|cull| {
+        formats.clone().map(|format| {
+            let shader = (shader, entry);
+            make_surface_pipeline(&gpu.device, layout, shader, to, cull, blend, format)
+        })
+    })
 }
 
 /// Four whole numbers a pixel, which every device can read and draw to.
-fn texture(gpu: &Gpu, [width, height]: [u32; 2], usage: wgpu::TextureUsages) -> wgpu::Texture {
+pub(super) fn texture(
+    gpu: &Gpu,
+    [width, height]: [u32; 2],
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("d3_lighting"),
         size: wgpu::Extent3d {
@@ -168,15 +214,17 @@ fn frame_layout(gpu: &Gpu) -> BindGroupLayout {
 impl Renderer3d {
     pub fn lighting_stats(&self) -> LightingStats3d {
         let l = &self.lighting;
-        let count = |made: bool, formats: usize| if made { 4 * formats } else { 0 };
-        let bytes = |t: &wgpu::Texture| u64::from(t.width() * t.height()) * 16;
         LightingStats3d {
-            pipelines: count(l.shapes.is_some(), 1)
-                + count(l.models.is_some(), 4)
-                + count(l.skins.is_some(), 2)
+            pipelines: l.shapes.as_ref().map_or(0, LitPipes::count)
+                + l.models.as_ref().map_or(0, LitPipes::count)
+                + l.skins.as_ref().map_or(0, LitPipes::count)
                 + l.billboards.as_ref().map_or(0, |b| b.len())
                 + usize::from(l.particles.is_some()),
-            texture_bytes: l.active.as_ref().map_or(0, |a| bytes(&a.cells) + 16),
+            texture_bytes: l.active.as_ref().map_or(0, |a| {
+                let near = a.near.as_ref().map_or(0, Near::bytes);
+                let cells = u64::from(a.cells.width() * a.cells.height()) * 16;
+                cells + 16 + near
+            }),
         }
     }
 
@@ -190,34 +238,41 @@ impl Renderer3d {
         self.lighting.active = None;
     }
 
-    pub(super) fn begin_lighting(&mut self, gpu: &Gpu) {
-        let layout = self.lighting.layout.take();
-        let layout = layout.unwrap_or_else(|| frame_layout(gpu));
-        if self.lighting.active.is_none() {
+    /// Makes what the setting of this scene needs for a picture of `size`.
+    pub(super) fn begin_lighting(&mut self, gpu: &Gpu, setting: Lighting3d, size: [u32; 2]) {
+        if self.lighting.layout.is_none() {
+            self.lighting.layout = Some(frame_layout(gpu));
+        }
+        let active = self.lighting.active.take();
+        let mut active = active.unwrap_or_else(|| {
             let cells = texture(gpu, TEXTURE_SIZE, wgpu::TextureUsages::COPY_DST);
             let none = texture(gpu, [1, 1], wgpu::TextureUsages::empty());
-            let group = self.lighting_group(gpu, &layout, [&cells, &none]);
-            self.lighting.active = Some(Active { cells, group });
+            let group = self.lighting_group(gpu, [&cells, &none]);
+            Active {
+                cells,
+                group,
+                near: None,
+            }
+        });
+        if near::wanted(setting) {
+            self.ensure_near(gpu, &mut active, size);
+        } else {
+            active.near = None;
         }
-        if self.lighting.shapes.is_none() {
-            let layouts = [&layout, &self.draw_layout, &self.shadow_layout].map(Some);
-            let pipes = LitPipes::new(self, gpu, Of::Shapes, &layouts, [vertex_layout_3d()]);
-            self.lighting.shapes = Some(pipes);
-        }
-        self.lighting.layout = Some(layout);
+        self.lighting.active = Some(active);
     }
 
-    fn lighting_group(
+    pub(super) fn lighting_group(
         &self,
         gpu: &Gpu,
-        layout: &BindGroupLayout,
         textures: [&wgpu::Texture; 2],
     ) -> wgpu::BindGroup {
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
         let views: [TextureView; 2] = textures.map(|t| t.create_view(&Default::default()));
+        let layout = self.lighting.layout.as_ref();
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("d3_lighting"),
-            layout,
+            layout: layout.expect("made first"),
             entries: &[
                 entry(0, self.camera_buf.as_entire_binding()),
                 entry(1, self.lights_buf.as_entire_binding()),
@@ -228,11 +283,15 @@ impl Renderer3d {
     }
 
     /// Uploads this camera's lists of lights, and makes the pipelines for the kinds of things that it draws.
-    pub(super) fn prepare_lighting(&mut self, gpu: &Gpu, f3d: &Frame3d, lights: &[CellLight]) {
-        let Some(active) = &self.lighting.active else {
+    pub(super) fn prepare_lighting(&mut self, gpu: &Gpu, f3d: &Frame3d, list: &DrawList3d) {
+        let (Some(active), Some(setting)) = (&self.lighting.active, list.lighting()) else {
             return;
         };
-        let cells = light_cells(f3d, lights);
+        let mut cells = light_cells(f3d, &cell_lights(list, f3d));
+        if active.near.is_some() {
+            let header = near::header(f3d, setting).map(|t| t.map(f32::to_bits));
+            cells.texels[1..4].copy_from_slice(&header);
+        }
         let layout = wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(16 * TEXTURE_SIZE[0]),
@@ -258,6 +317,10 @@ impl Renderer3d {
             return;
         };
         let (draw, shadow) = (&self.draw_layout, &self.shadow_layout);
+        let shapes = l.shapes.is_none().then(|| {
+            let layouts = [layout, draw, shadow].map(Some);
+            LitPipes::new(self, gpu, Of::Shapes, &layouts, [vertex_layout_3d()])
+        });
         let materials = self.model_pipes.as_ref().map(|m| &m.mat_layout);
         let models = materials.filter(|_| l.models.is_none()).map(|materials| {
             let layouts = [layout, draw, shadow, materials].map(Some);
@@ -284,11 +347,18 @@ impl Renderer3d {
         });
         let particles = self.particle_pipes.is_some() && l.particles.is_none();
         let particles = particles.then(|| lit_pipeline(self, gpu, layout));
+        let surveyed = l.active.as_ref().is_some_and(|a| a.near.is_some());
         let l = &mut self.lighting;
+        l.shapes = l.shapes.take().or(shapes);
         l.models = l.models.take().or(models);
         l.skins = l.skins.take().or(skins);
         l.billboards = l.billboards.take().or(flat);
         l.particles = l.particles.take().or(particles);
+        if surveyed {
+            l.shapes.iter_mut().for_each(|p| p.add_survey(gpu));
+            l.models.iter_mut().for_each(|p| p.add_survey(gpu));
+            l.skins.iter_mut().for_each(|p| p.add_survey(gpu));
+        }
     }
 
     /// The pipeline for billboards in this scene's picture, when it is not the ordinary one. The shadow map has only that.
@@ -314,16 +384,16 @@ impl Renderer3d {
         let lit = self.lighting.active.as_ref().map(|_| &self.lighting);
         let shapes = match (lit.and_then(|l| l.shapes.as_ref()), look) {
             (Some(p), _) => p.of(look).map(|formats| &formats[0]),
-            (None, Look::Solid) => [&self.solid_cull, &self.solid_nocull],
+            (None, Look::Solid | Look::Survey) => [&self.solid_cull, &self.solid_nocull],
             (None, Look::Blend) => [&self.blend_cull, &self.blend_nocull],
         };
         let plain = self.model_pipes.as_ref().map(|p| match look {
-            Look::Solid => [&p.solid_cull, &p.solid_nocull],
+            Look::Solid | Look::Survey => [&p.solid_cull, &p.solid_nocull],
             Look::Blend => [&p.blend_cull, &p.blend_nocull],
         });
         let models = lit.and_then(|l| l.models.as_ref()).map(|p| p.of(look));
         let plain_skins = self.skin_pipes.as_ref().map(|p| match look {
-            Look::Solid => [&p.solid_cull, &p.solid_nocull],
+            Look::Solid | Look::Survey => [&p.solid_cull, &p.solid_nocull],
             Look::Blend => [&p.blend_cull, &p.blend_nocull],
         });
         let skins = lit.and_then(|l| l.skins.as_ref()).map(|p| p.of(look));
@@ -342,7 +412,8 @@ impl Renderer3d {
     ) {
         let pipes = self.surface_pipes(look);
         let active = self.lighting.active.as_ref();
-        pass.set_bind_group(0, active.map_or(&self.frame_group, |a| &a.group), &[]);
+        let group = active.map_or(&self.frame_group, |a| &a.group);
+        pass.set_bind_group(0, group, &[]);
         for &(i, shape, dbl, _) in solids.shapes {
             let mesh = &self.primitives[&shape];
             pass.set_pipeline(pipes.shapes[usize::from(dbl)]);

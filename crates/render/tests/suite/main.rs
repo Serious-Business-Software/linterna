@@ -130,6 +130,8 @@ mod d3_model_cache_wgsl;
 mod d3_morph_cache_isolation;
 #[path = "../d3_near_light_shader.rs"]
 mod d3_near_light_shader;
+#[path = "../d3_near_survey.rs"]
+mod d3_near_survey;
 #[path = "../d3_particles.rs"]
 mod d3_particles;
 #[path = "../d3_particles_detail.rs"]

@@ -9,6 +9,7 @@ pub mod lighting;
 pub mod lines;
 pub mod lit;
 pub mod models;
+mod near;
 pub mod particles;
 pub mod pipelines;
 pub mod skin;
@@ -221,7 +222,7 @@ impl Renderer3d {
             return;
         }
         match frame.curr_3d.lighting() {
-            Some(_) => self.begin_lighting(gpu),
+            Some(setting) => self.begin_lighting(gpu, setting, small),
             None => self.release_lighting(),
         }
         self.begin_splat_frame();
@@ -424,7 +425,7 @@ impl Renderer3d {
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         self.sync_skin_buffers(gpu, &skins);
         self.upload_lines(gpu, &f3d.debug_lines);
-        self.prepare_lighting(gpu, f3d, &cell_lights(curr_3d, f3d));
+        self.prepare_lighting(gpu, f3d, curr_3d);
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));
@@ -496,6 +497,13 @@ impl Renderer3d {
                 self.draw_splat_shadows(&mut pass);
             }
         }
+        let solids = lighting::Solids {
+            shapes: &opaque_jobs,
+            terrain: &t_jobs,
+            meshes: &mesh_jobs,
+            skins: &skin_jobs,
+        };
+        self.draw_survey(&mut enc, f3d, &solids, shadow_group);
         {
             let ca = RenderPassColorAttachment {
                 view: hdr_view,
@@ -526,12 +534,6 @@ impl Renderer3d {
             pass.set_pipeline(&self.sky_pipe);
             pass.draw(0..3, 0..1);
             pass.set_bind_group(2, shadow_group, &[]);
-            let solids = lighting::Solids {
-                shapes: &opaque_jobs,
-                terrain: &t_jobs,
-                meshes: &mesh_jobs,
-                skins: &skin_jobs,
-            };
             self.draw_solids(&mut pass, &solids, Look::Solid);
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);

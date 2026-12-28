@@ -17485,3 +17485,14 @@ First failing test: `crates/render/tests/d3_near_light_shader.rs`; failed with E
 Results: the 3 tests pass.
 
 Gate flags: none.
+
+### [LT-8] A survey of the surfaces in a camera's view
+Plan: when a scene asks for contact or bounced light, each camera first draws its solid surfaces at half the size of its picture into one whole-number texture: how far away each is, which way it faces, and the light that leaves it, without highlights and fog. The next step searches it. The texture and its depth follow the size of the picture and go with the setting, and `lighting_stats` counts them and the new pipelines. No picture changes yet.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/d3_near_survey.rs`; failed by assertion (`Lighting3d::default()` made no more pipelines than `LIGHTS_ONLY`) before implementation.
+
+Results: the 2 tests pass.
+
+Gate flags: none.
