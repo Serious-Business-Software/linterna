@@ -62,6 +62,8 @@ mod game_a11y_element_and_overrides;
 mod game_overrides;
 #[path = "../games_choose_their_screen.rs"]
 mod games_choose_their_screen;
+#[path = "../generated_mesh_data.rs"]
+mod generated_mesh_data;
 #[path = "../haptic_event.rs"]
 mod haptic_event;
 #[path = "../hash_state.rs"]

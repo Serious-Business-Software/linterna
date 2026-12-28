@@ -4,6 +4,28 @@
 use core::hash::{Hash, Hasher};
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx, WorldPos3};
 
+/// The middle and half the size of the upright box around a box that is drawn at this place, turn and scale.
+pub(super) fn box_at(
+    corners: [Vec3Fx; 2],
+    pos: WorldPos3,
+    rot: QuatFx,
+    scale: Vec3Fx,
+) -> (WorldPos3, Vec3Fx) {
+    // Halved first, so that no box is too wide.
+    let half = |v: Vec3Fx| Vec3Fx::new(Fx(v.x.0 / 2), Fx(v.y.0 / 2), Fx(v.z.0 / 2));
+    let [low, high] = corners.map(half);
+    let turned = Affine3::from_trs(Vec3Fx::ZERO, rot, scale);
+    let middle = turned.apply_vector(low.add_sat(high));
+    let [x, y, z] = turned.cols;
+    let wide = high.sub_sat(low);
+    let along = |v: Vec3Fx, by: Fx| {
+        let size = |v: Fx| Fx(v.raw().saturating_abs());
+        Vec3Fx::new(size(v.x), size(v.y), size(v.z)).scale_sat(size(by))
+    };
+    let half = along(x, wide.x).add_sat(along(y, wide.y));
+    (pos.offset(middle), half.add_sat(along(z, wide.z)))
+}
+
 /// The splat clouds of a game, as `cargo xtask assets` writes them to `src/splats.rs`.
 #[derive(Debug)]
 pub struct SplatPack {
@@ -29,19 +51,9 @@ impl SplatCloud3dId {
         rot: QuatFx,
         scale: Vec3Fx,
     ) -> Option<(WorldPos3, Vec3Fx)> {
-        // Halved first, so that no box is too wide.
-        let corner = |[x, y, z]: [i32; 3]| Vec3Fx::new(Fx(x / 2), Fx(y / 2), Fx(z / 2));
-        let [low, high] = self.pack.bounds.get(usize::from(self.index))?.map(corner);
-        let turned = Affine3::from_trs(Vec3Fx::ZERO, rot, scale);
-        let middle = turned.apply_vector(low.add_sat(high));
-        let [x, y, z] = turned.cols;
-        let wide = high.sub_sat(low);
-        let along = |v: Vec3Fx, by: Fx| {
-            let size = |v: Fx| Fx(v.raw().saturating_abs());
-            Vec3Fx::new(size(v.x), size(v.y), size(v.z)).scale_sat(size(by))
-        };
-        let half = along(x, wide.x).add_sat(along(y, wide.y));
-        Some((pos.offset(middle), half.add_sat(along(z, wide.z))))
+        let corner = |[x, y, z]: [i32; 3]| Vec3Fx::new(Fx(x), Fx(y), Fx(z));
+        let corners = self.pack.bounds.get(usize::from(self.index))?.map(corner);
+        Some(box_at(corners, pos, rot, scale))
     }
 }
 
