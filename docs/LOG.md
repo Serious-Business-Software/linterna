@@ -17738,3 +17738,14 @@ First failing test: none (an example only).
 Results: Hetzner server, 20 threads, release. The ground's file grew from 14.2 to 15.7 MiB and its indices from 20.8 to 23.7 MiB, and packing fell from 10.5 to 4.3 s. The boulder's file grew from 31.0 to 34.0 MiB and its indices from 41.5 to 47.6 MiB, and packing fell from 21.6 to 8.6 s.
 
 Gate flags: `--no-test-reason "an example that measures, and no change to the engine"`.
+
+### [HM-18] The example measures what large and many models cost to draw
+Plan: the example now also draws the ground, the boulder and 2,000 small boulders, and prints triangles, draws and times for the same views before and after. "Before" is `draw_unseen(true)` with packs of three whole versions, which is what the engine did at `eb6f81f05`.
+
+Hypothesis: a camera on a ground of a million triangles draws less than a quarter of them, and no scene takes longer to draw.
+
+First failing test: none (an example only).
+
+Results: Hetzner server with llvmpipe, 1280 by 720, medians of 16 frames, other jobs may have run beside it. Ground on foot 1,036,800 triangles in 38.9 ms, now 144,480 in 141 draws and 26.3 ms; from the air 47.3 ms, now 29.5 ms. Boulder close 52.8 ms, now 25.4 ms; whole in view 81.0 ms, now 24.2 ms; far 35.4 ms, now 8.3 ms. 2,000 boulders all around 116.0 ms, now 52.5 ms; with shadows 280.7 ms, now 112.1 ms; all in view 242.3 ms, now 129.3 ms. No scene got slower. This server has no graphics card, so its processor time includes the drawing. Metal, phones and browsers are not measured; there, up to 317 draws for one model may cost more than here. The shadow map of the sun counts a packed model as large as its scale, as before this work, so a ground far from its origin casts no shadow on itself.
+
+Gate flags: `--no-test-reason "an example that measures, and no change to the engine"`.
