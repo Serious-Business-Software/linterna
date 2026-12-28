@@ -17540,3 +17540,14 @@ First failing test: `crates/render/tests/d3_lights_past_the_limit.rs` and `crate
 Results: the 4 tests pass.
 
 Gate flags: none.
+
+### [LT-13] The page about more light, and what it costs
+Plan: `docs/site/3d/lighting.md` says how to turn the setting on, what takes part, what it costs and its limits, with links from the 3D pages and the known gaps.
+
+Hypothesis: contact and bounced light cost less than 3 ms more at 1920 by 1080 on an M4 Pro. Held: 1.1 to 1.2 ms without the setting, and 2.2 to 3.8 ms with everything on, from 8 to 128 lights. Measured in release without a window, the median of 200 frames, two runs.
+
+First failing test: none (documentation only).
+
+Results: `cargo xtask docs check` finds no problems.
+
+Gate flags: `--no-test-reason "documentation only"`.

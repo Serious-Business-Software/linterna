@@ -85,7 +85,7 @@ fn pillar(id: u32, pos: WorldPos3, out: &mut DrawList3d) {
 | `base_color` | The surface's colour |
 | `metallic` | 0 (default) to 255. Metal takes its colour into its highlights, and mirrors the sky when it is smooth |
 | `roughness` | 0 (mirror sharp) to 255 (chalk). Default 180 |
-| `emissive`, `emissive_strength` | Light the surface gives off, added after lighting. It does not light other things; add a light for that. A strength of 2 or more on a light colour also gives a small glow |
+| `emissive`, `emissive_strength` | Light the surface gives off, added after lighting. It does not light other things, except near ones when the scene has [bounced light](lighting.md); add a light for that. A strength of 2 or more on a light colour also gives a small glow |
 | `alpha_mode` | `Opaque`, `Mask { cutoff }` for holes with hard edges, `Blend` for see-through |
 | `double_sided` | Draws the back of each face too |
 
@@ -125,7 +125,7 @@ fn lights(lamp: WorldPos3, out: &mut DrawList3d) {
 - One directional light works: the first one pushed. `direction` is the way the light travels, so a sun overhead points down.
 - Only that light casts shadows. One shadow map covers every item with `cast_shadows: true`, so turn it off on huge ground and far scenery to keep the rest sharp.
 - `out.set_shadow_radius_texels(4)` softens the edges of its shadows. The radius is in texels of the shadow map, up to 16, and 0, the default, keeps the edges as they were. Any other radius reads the shadow map 32 times for each pixel in place of 4. Its cost on a phone has not been measured.
-- The first eight `Point` and `Spot` lights are used. Push the ones that matter first, for instance sorted by distance to the player.
+- The first eight `Point` and `Spot` lights are used. Push the ones that matter first, for instance sorted by distance to the player. For up to 128, see [More light in 3D](lighting.md).
 - With no lights at all, the scene gets a soft default light, so shapes are never black while you start out.
 
 ## Sky, fog and tone

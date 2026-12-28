@@ -38,7 +38,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 ## 3D
 
 - 3D is new and off by default. It has been drawn on macOS, on the Linux test machines, in a desktop browser and on one iPhone 17 Pro, which held 60 frames a second in short tests. It has not been measured on an older phone, on Android, in a phone's browser or on an older graphics card.
-- One directional light works, with one shadow map for the whole scene. Point and spot lights cast no shadows, and only the first eight are used.
+- One directional light works, with one shadow map for the whole scene. Point and spot lights cast no shadows, and only the first eight are used unless the scene sets [more light](../3d/lighting.md), which has not been tried on a phone or in a browser.
 - Edges are smoothed on the finished picture, so things thinner than a pixel can still flicker as they move. Shiny materials reflect the sky and nothing else. There is no culling: every item in the draw list is drawn.
 - Glow, smoothing and reflections cannot be turned off one by one. `Tonemap3d::None` turns off glow and smoothing. See [Limits](../3d/drawing.md#limits).
 - `Scene3d::draw` leaves out nodes with a `Billboard` payload.

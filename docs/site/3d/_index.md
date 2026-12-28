@@ -9,6 +9,7 @@ Everything for a 3D or 2.5D game. A 3D game is an ordinary Linterna game with on
 
 - [Your first 3D game](first-3d-game.md): A complete 3D game in one file: the features to turn on, the state in fixed point, a camera, a sun with shadows, lit shapes, a HUD, a headless test and a picture without a window.
 - [Draw in 3D](drawing.md): The whole 3D drawing API: units and axes, cameras, shapes, materials, lights, sky, fog, tone mapping, terrain, billboards, transparency, post effects, how motion is smoothed, and the limits.
+- [More light in 3D](lighting.md): Up to 128 point and spot lights in a 3D scene, darker corners where surfaces meet, and light that bounces between near surfaces in their own colour: how to turn it on, what takes part, what it costs and its limits.
 - [Particles in 3D](particles.md): Fire, smoke, sparks, magic, dust, rain, snow and explosions in a 3D game: ready effects, how to write your own, how they are drawn, and what they cost.
 - [Gaussian splats](splats.md): Bring a real place or thing into a 3D game from photographs: pack a .ply file of Gaussian splats, draw it among everything else, and what it costs.
 - [Meshes made while the game runs](generated-meshes.md): Build a 3D shape in code from positions, triangles and colours, draw it like a packed model, change it at any time, and what it costs.
