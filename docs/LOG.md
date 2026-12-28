@@ -17760,3 +17760,14 @@ First failing test: none (an example only).
 Results: choosing among the ground's 16,887 clusters takes 0.22 ms, which is new work that a mesh in one version did not have.
 
 Gate flags: `--no-test-reason "an example that measures, and no change to the engine"`.
+
+### [HM-20] The docs of large models and of what is out of view
+Plan: a section "Large models" in `docs/site/3d/drawing.md` says what is automatic, what it costs as measured in HM-17 to HM-19 and what is not covered. The pages about models, meshes made in code and known gaps, `docs/GUIDE.md` and `CHANGELOG.md` follow. The advice to leave far items out of the list is gone.
+
+Hypothesis: none (documentation).
+
+First failing test: none (documentation only).
+
+Results: `cargo xtask docs check` finds no problems.
+
+Gate flags: `--no-test-reason "documentation only"`.

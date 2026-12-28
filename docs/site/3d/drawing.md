@@ -261,6 +261,36 @@ Ticks keep the game's own rate whatever is drawn. At 120 frames a second a game 
 
 The levels and waiting times were chosen before any phone had got hot in a test. To measure your own game, see `docs/speed-test.md` in the engine's repository.
 
+## Large models
+
+You have nothing to set for either of these:
+
+- **What a camera cannot see is not drawn.** Each item, and each part of a model, is tested against each camera's view. Something out of view that casts a shadow into it is still drawn into the shadow map. The picture is the same as without the test. It covers every kind of 3D item, meshes made while the game runs too.
+- **A large model has different detail in different places.** `cargo xtask assets` cuts each part of 20,000 triangles or more into clusters of up to 128, and makes simpler clusters for groups of them, again and again. For each camera the engine picks the simplest clusters whose surface is off by at most a pixel, or 1.7 pixels at `Quality::Reduced`. Neighbours always fit together, so there are no gaps at any distance. The choice depends only on the frame, so captures, replays and split screens always show the same picture.
+
+A ground of a million triangles can so be one model, from the grass at the player's feet to the hills. Run `cargo xtask assets <game>` to give it to a model that you packed before. Models packed before look as they did.
+
+Measured on a computer with no graphics card, where the processor draws the picture, at 1280 by 720. The first number is with every item drawn and one version of each whole part, as before %%ENGINE_VERSION%%:
+
+| Scene | Triangles | Draw calls | A frame |
+|---|---|---|---|
+| A ground of 1,036,800 triangles, on foot | 1,036,800, now 144,480 | 1, now 141 | 39 ms, now 26 ms |
+| The same from the air | 1,036,800, now 141,088 | 1, now 158 | 47 ms, now 29 ms |
+| A boulder of 2,073,600 triangles, close | 2,073,600, now 124,984 | 1, now 317 | 53 ms, now 25 ms |
+| The same, far away | 518,400, now 15,906 | 1, now 50 | 35 ms, now 8 ms |
+| 2,000 boulders all around, of 10,000 triangles each | 5,010,000, now 818,750 | 2,000, now 509 | 116 ms, now 52 ms |
+| The same, all in view | 5,000,000, now 2,500,000 | 2,000 both | 242 ms, now 129 ms |
+
+To pick the clusters of that ground took 0.2 ms of the processor for each camera. Its file is 15.7 MiB in place of 14.2, its triangles take 23.7 MiB of graphics memory in place of 20.8, and packing it took 4.3 seconds in place of 10.5. Phones, browsers and graphics cards have not been measured. More draw calls cost more there, so measure your own game.
+
+Not covered:
+
+- A part with bones, morphs or a see-through material has whole simpler versions, not clusters, and a cluster model with a see-through `material_override` is drawn in full. A [mesh made while the game runs](generated-meshes.md) has no simpler versions.
+- A model is loaded whole. It is not streamed from disk piece by piece, and its simpler clusters need graphics memory too. A model that would be too large for the format gets fewer versions, and the step says so.
+- A pack holds about 5.5 million triangles. Cut something larger into several models.
+- What is far from the camera has the same simple shape in the shadow map, so a long shadow from a far thing onto near ground can be a little plainer.
+- The shadow map of the sun takes a packed model for as large as its `scale`, not as its triangles. A ground that is one large model has shadows on it, but its own hills cast none far from its origin. Turn its `cast_shadows` off.
+
 ## Limits
 
 | | |
@@ -272,7 +302,7 @@ The levels and waiting times were chosen before any phone had got hot in a test.
 | Morph targets | The 8 strongest per mesh are drawn, of up to 256 |
 | Anti-aliasing | Edge smoothing on the finished picture (FXAA), with `Agx` and `Aces`. Things thinner than a pixel can still flicker |
 | Reflections | The sky only |
-| Culling | Things outside the view are still drawn. Leave far items out of the list yourself |
+| Things out of view | Left out for each camera by themselves. Things hidden behind others are still drawn |
 | Shapes | Round shapes have 24 sides |
 
-Every item is one draw call, or two when it casts a shadow. Build a big static thing as one model, a `HeightField` or a `TileExtrusion` in place of hundreds of boxes, and turn off `cast_shadows` where nobody would notice.
+Every item in view is one draw call, or two when it casts a shadow, and a [large model](#large-models) is several. Build a big static thing as one model, a `HeightField` or a `TileExtrusion` in place of hundreds of boxes, and turn off `cast_shadows` where nobody would notice.

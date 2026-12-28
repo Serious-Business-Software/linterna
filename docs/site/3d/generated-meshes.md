@@ -116,6 +116,6 @@ A position takes 32 bytes, and an index 2, or 4 in a mesh with more than 65,535 
 - Vertex colours are kept in 8 bits of linear light, so very dark ones show steps. Put darkness into the material's `base_color` instead.
 - A flat sheet casts a shadow only when its front faces the light, also with `double_sided`, as packed models do. For a sheet that must shade from both sides, add the triangles again the other way round.
 - A see-through mesh is sorted as one thing, by its place, and its own triangles are drawn in the order you give them.
-- There are no simpler versions for the distance and no skeleton or morphs.
+- There are no simpler versions for the distance and no skeleton or morphs. A mesh out of view costs nothing to draw, so cut a large ground into pieces.
 - Nothing in a mesh is solid. Add [colliders](physics.md) for what a player can touch.
 - A `.scene3d.json` level has no node for it. Push it in `draw_3d`.
