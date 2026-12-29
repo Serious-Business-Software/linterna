@@ -1,7 +1,7 @@
 ---
 title: "Ground that players dig"
 weight: 29
-description: "Ground made of shapes that a game can dig, fill and paint while it runs: a cave in one file, what digging gives back, colours, saves and replays, what it costs, and its limits."
+description: "Ground made of shapes that a game can dig, fill and paint while it runs: a cave in one file, what digging gives back, characters and crates that stand in it, colours, saves and replays, what it costs, and its limits."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -9,7 +9,7 @@ A `Field3` is ground that can be dug anywhere, with caves, overhangs and floatin
 
 Use a [`HeightField`](drawing.md#terrain) for ground that only has a height at each place, and a [mesh of your own](generated-meshes.md) for a shape that is not solid ground.
 
-**Nothing stops a body at this ground yet.** The [physics world](physics.md) does not know it. Ask the field itself how far the ground is, as the example does.
+To let characters and crates stand on it, [give it to the physics world](#stand-in-it). Without physics, ask the field itself how far the ground is, as the first example does.
 
 ## A cave
 
@@ -125,6 +125,76 @@ A `Shape3` is a small value made of solids. Positions are metres from the zero p
 
 Ask the ground with `distance(place)`, negative inside it, and `material_at(place)`, `None` in the air. Both are quick. A distance goes no further than two cells: more than that is only "far".
 
+## Stand in it
+
+With the `physics3d` feature, the [physics world](physics.md) can own the ground. Balls, boxes, capsules, hulls and characters then rest on it, fall when it is dug away, and are stopped by its walls and ceilings.
+
+```rust
+use linterna::geom3d::Convex3;
+use linterna::physics3d::{
+    Body3dDef, BodyKind3d, Collider3dDef, ColliderShape3d, CollisionFilter, FixedPhysics3d,
+    Physics3dBackend, Physics3dConfig, Pose3, Velocity3,
+};
+use linterna::prelude::*;
+
+let m = Fx::from_int;
+let ground = Field3::new(FieldDef3 {
+    cell: CellSize3::Quarter,
+    samples: [64, 32, 64],
+    origin: WorldPos3::from_units(m(-8), m(-6), m(-8)),
+    base: Shape3::ground(Fx::ZERO),
+    edited_chunks: 32,
+})
+.expect("within the limits");
+
+let mut world = FixedPhysics3d::new_world(Physics3dConfig::standard(60, WorldPos3::ORIGIN));
+let friction = Fx::ratio(3, 5);
+let soil = world.add_field(ground, friction).expect("close to the zero point of the world");
+
+let crate_id = world.add_body(Body3dDef {
+    kind: BodyKind3d::Dynamic { mass: m(20), ccd: false, can_sleep: true },
+    pose: Pose3 {
+        position: WorldPos3::from_units(m(0), Fx::ratio(1, 2), m(0)),
+        rotation: QuatFx::IDENTITY,
+    },
+    velocity: Velocity3::default(),
+});
+world.add_collider(Collider3dDef {
+    body: crate_id,
+    local_pos: Vec3Fx::ZERO,
+    local_rot: QuatFx::IDENTITY,
+    shape: ColliderShape3d::Convex(Convex3::Box3 { half_extents: Vec3Fx::splat(Fx::ratio(1, 2)) }),
+    filter: CollisionFilter::ALL,
+    friction,
+    restitution: Fx::ZERO,
+    is_sensor: false,
+});
+
+// Dig under the crate. It wakes and falls in.
+let hole = FieldEdit3::carve(Shape3::ball(m(2)));
+let done = world.edit_field(soil, &hole).expect("room for the hole");
+assert_eq!(done.bodies, [crate_id]);
+for _ in 0..180 {
+    world.step();
+}
+let rest = world.body_state(crate_id).expect("the crate is still there").pose.position;
+assert!(WorldPos3::ORIGIN.delta_to(rest).y < Fx::ZERO);
+```
+
+- **Keep the ground only in the physics world**, and dig with `world.edit_field(soil, &edit)`. It answers with the `Edited3` as `ground`, and with the `bodies` whose box touches what changed. Read the ground with `world.field(soil)`, for example to draw it.
+- **Hash the world** with `world.hash_into(h)`, which has the ground in it. In `snapshot_bytes` return `state.world.bytes_beside(&previous.world)`.
+- **Characters need nothing more.** `move_character_3d` walks on this ground, in tunnels and through holes.
+- **What is filled in comes out.** A body in new soil is pushed out by the shortest way at no more than about 1.5 metres a second, and rather up than down. A character rises by up to half its radius a tick. Neither is pushed through a wall of another kind. If being buried should hurt, use `bodies`.
+- **Let a fill overlap the ground by a cell or two.** Soil that only touches the ground can leave a crack between the two, too thin to see, and what is buried may be pushed into it.
+- **Set `ccd: true` for small fast things**, as anywhere else. A ball at any speed is then stopped even by a wall one cell thick.
+- **A bouncing or rolling body feels the triangles**, so a ball on a slope of quarter metre cells does not roll as evenly as on a `HeightField3`.
+
+`crates/samples/src/burrow.rs` in the engine checkout is a complete game made this way: one or two people dig into a hill and walk in it, and the crates on top fall through.
+
+```sh
+cargo run -p samples --features d3 --bin burrow
+```
+
 ## Draw it
 
 `FieldLook3d::colors` gives each material a colour by its number, and `roughness` is one number for the whole field. Light, shadows and fog fall on it as on a model.
@@ -156,6 +226,17 @@ Measured in the dig sample on an M4 Pro that was busy with other work, with 64 b
 
 On the same machine under more load, both took about twice as long. A smaller drill is quicker. No phone has been measured yet. When several players dig at once, let each dig every second or fourth tick with a longer capsule. It looks the same.
 
+In a physics world, on the same busy machine, for ground at a quarter metre:
+
+| | |
+|---|---|
+| A character that walks | about 0.08 ms a tick |
+| An awake ball or box of 1 metre | about 0.02 ms a step for its contacts |
+| An awake capsule of 1.8 metres, or a box of 2 metres | about 0.05 ms a step for its contacts |
+| A ray over 20 metres | under 0.01 ms |
+
+A body that sleeps costs nothing, so let crates sleep. The time grows with the number of triangles that a body can touch: twice as wide is about three times as much.
+
 ## Limits
 
 - At most 512 by 256 by 512 samples, each a multiple of 16. The cells are 1/8, 1/4, 1/2 or 1 metre.
@@ -164,5 +245,6 @@ On the same machine under more load, both took about twice as long. A smaller dr
 - An edit has at most 16 solids and joins, and the formula of the ground 1,024.
 - A detail smaller than about two cells is lost. Edges and corners come out slightly round.
 - It has one colour for each material, and no textures.
-- There is no collision, no path finding and no simpler version for the distance yet.
+- There is no path finding and no simpler version for the distance yet.
+- In a physics world the ground does not move or turn, is no sensor, and has its body for itself. The physics world begins within 16,384 metres of the zero point of the world.
 - A `.scene3d.json` level has no node for it. Push it in `draw_3d`.

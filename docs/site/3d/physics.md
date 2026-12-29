@@ -64,7 +64,7 @@ To draw a body, use its state's position and rotation as the item's `Pose3d`. A 
 | `Kinematic` | You move it with `set_kinematic_target`, and it pushes others: doors, lifts |
 | `Dynamic { mass, ccd, can_sleep }` | Falls and bounces. `ccd: true` keeps a small fast thing from passing through a wall |
 
-Shapes are `Convex3::Sphere { radius }`, `Box3 { half_extents }`, `CapsuleY { half_height, radius }` and `Hull { points }`, and for static ground a triangle mesh or a height field. Joints are made with `add_joint`: `Ball`, `Hinge` and `Slider` with optional limits, and `Fixed`.
+Shapes are `Convex3::Sphere { radius }`, `Box3 { half_extents }`, `CapsuleY { half_height, radius }` and `Hull { points }`, and for static ground a triangle mesh, a height field, or [ground that players dig](digging.md#stand-in-it). Joints are made with `add_joint`: `Ball`, `Hinge` and `Slider` with optional limits, and `Fixed`.
 
 `step()` returns what happened: `Contact` with its impulse, for sounds and damage, and `SensorEntered` and `SensorExited` for a collider with `is_sensor: true`, for pickups and doorways. `CollisionFilter { layers, mask }` decides which colliders meet.
 
@@ -120,7 +120,7 @@ fn walk(world: &FixedPhysics3d, me: &mut Character3dState, walk: Vec3Fx, fall: &
 }
 ```
 
-After the call, `me` says where it is (`position`, the middle of the capsule), and whether it is `grounded`, `hit_wall` or `hit_ceiling`. The capsule is `2 * (half_height + radius)` tall.
+After the call, `me` says where it is (`position`, the middle of the capsule), and whether it is `grounded`, `hit_wall` or `hit_ceiling`. The capsule is `2 * (half_height + radius)` tall. A character that is covered with new soil is lifted out of it.
 
 ## Show it to agents
 

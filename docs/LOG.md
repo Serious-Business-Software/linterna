@@ -19197,3 +19197,14 @@ First failing test: `crates/samples/tests/burrow.rs` (does not compile on the pa
 Results: the hypothesis holds. The scripted player stands in the tunnel, opens the top of the hill, and at least three of the six crates fall in beside them. The samples crate now always has `physics3d`, which needs no window and no graphics. `crates/physics3d/tests/field_pinned.rs` pins the hash of a dug scene with four bodies and a character. A Mac and WebAssembly in Node give the same one.
 
 Gate flags: `--allow-protected-edits crates/samples/Cargo.toml --refactor "field_pinned pins a scene of the steps before; the burrow sample is new"`.
+
+### [SD-31] Standing in dug ground, documented
+Plan: a section on the physics world in the page about ground that players dig, with an example that the docs check compiles and runs, the costs and the limits. The line that said that there is no collision goes.
+
+Hypothesis: the example runs as it is written.
+
+First failing test: none, docs only.
+
+Results: the hypothesis holds, `cargo xtask docs check` reports no problem.
+
+Gate flags: `--no-test-reason "docs only: standing in dug ground"`.

@@ -13,7 +13,7 @@ Everything for a 3D or 2.5D game. A 3D game is an ordinary Linterna game with on
 - [Particles in 3D](particles.md): Fire, smoke, sparks, magic, dust, rain, snow and explosions in a 3D game: ready effects, how to write your own, how they are drawn, and what they cost.
 - [Gaussian splats](splats.md): Bring a real place or thing into a 3D game from photographs: pack a .ply file of Gaussian splats, draw it among everything else, light it, bend it with a skeleton, and what it costs.
 - [Meshes made while the game runs](generated-meshes.md): Build a 3D shape in code from positions, triangles and colours, draw it like a packed model, change it at any time, and what it costs.
-- [Ground that players dig](digging.md): Ground made of shapes that a game can dig, fill and paint while it runs: a cave in one file, what digging gives back, colours, saves and replays, what it costs, and its limits.
+- [Ground that players dig](digging.md): Ground made of shapes that a game can dig, fill and paint while it runs: a cave in one file, what digging gives back, characters and crates that stand in it, colours, saves and replays, what it costs, and its limits.
 - [Models and animation](models-and-animation.md): Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use inverse kinematics, morphs, equipment and sockets.
 - [Physics and characters](physics.md): Deterministic 3D rigid bodies in your game state: bodies, colliders, joints, sensors, ray and shape casts, and a character controller for slopes, steps and moving platforms.
 - [Scenes and levels](scenes.md): Keep a level as JSON with named nodes, prefabs, landmarks and models, or block one out in code from rooms, corridors, stairs and ramps, then draw it and describe it to agents.
