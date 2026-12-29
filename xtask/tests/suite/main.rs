@@ -150,6 +150,8 @@ mod gate_env_git;
 mod gate_environment;
 #[path = "../gate_epoch_d3_sim_crates.rs"]
 mod gate_epoch_d3_sim_crates;
+#[path = "../gate_epoch_field3d.rs"]
+mod gate_epoch_field3d;
 #[path = "../gate_epoch_one_bit.rs"]
 mod gate_epoch_one_bit;
 #[path = "../gate_epoch_public.rs"]

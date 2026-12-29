@@ -18161,3 +18161,12 @@ First failing test: `crates/field3d/tests/solids.rs` (the crate does not exist o
 Results: the 9 tests, the doc test and the gate test pass. Over 48,000 random pairs of points for each solid, the distance never changed by more than the way between the points and four of the smallest steps of an `Fx`. The crate also builds without its default features and for WebAssembly.
 
 Gate flags: `--allow-new-member field3d`, `--allow-protected-edits crates/field3d/src/lib.rs`. The protected line is `extern crate alloc`, which the next step uses. This step changes the gate's list of crates without floats, so it merges into `develop` before the next one.
+
+### [SD-1b] The oldest allowed judge knows field3d
+Plan: `GATE_EPOCH` in `xtask/src/gate/remote.rs` is now `6154d9e6f90e2e7f4544774b17ecf57a06cd01f6` ([SD-1]), so no gate can be judged by older rules that skip the float scan of `field3d`.
+
+First failing test: `xtask/tests/gate_epoch_field3d.rs` fails on the parent, whose epoch is `7c12bb81865ed387a74dd39e0dbe4d03d5ba4036`.
+
+Results: the new test and the older epoch tests pass in the gate.
+
+Gate flags: none.
