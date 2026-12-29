@@ -18139,3 +18139,14 @@ Results: `cargo xtask docs check` is clean, and it compiles the new examples.
 Gate flags: `--no-test-reason 'documentation'`.
 
 Correction: the entries of SL-5 and SL-7 name `--refactor`, which the gate refuses for a step without a changed test file. Both steps only move code, change no test, and are gated with `--no-test-reason` and the same reasons.
+
+### [SD-0] The design of SDF shapes
+Plan: a design for ground that digs, blobs and props from formulas, after the useful part of pull request 22: what a game writes, how it is drawn, how the simulation uses it, what it costs, where it works, what is queued and in which steps it is built. Nothing is built.
+
+Hypothesis: distances kept in fixed point near the surface, changed chunk by chunk and turned into meshes on the processor, give digging a cost that does not grow with the number of holes, the same result on every machine, and all of today's light and passes without new shaders.
+
+First failing test: none; documentation.
+
+Results: throwaway measurements outside the engine back the design. On an M4 Pro a hole 2 m wide takes 0.2 ms and the triangles of all blocks it changes 0.25 ms, and Apple arm64, x86-64 and WebAssembly gave the same hash. They also corrected it: stepping through stored distances on the graphics card is quick on a desktop, so meshes were chosen for other reasons, which the design gives. Three rounds of adversarial review changed the collision, the joints between detail levels, the navigation cache and the limits. The time of a contact was not measured, for want of a free slot on the build server, and is the first thing to measure in the collision piece. `cargo xtask docs check` reads `docs/site` only, so it does not cover this file and was not run.
+
+Gate flags: `--no-test-reason 'documentation'`.
