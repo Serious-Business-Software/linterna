@@ -6,7 +6,7 @@ use crate::join::Sample;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use fixed::{Fx, Vec3Fx};
+use fixed::{Fx, StateHash, Vec3Fx};
 
 /// Ground made from a formula, kept as a distance and a material at each point of a grid. Cloning one is cheap: the
 /// clones share what neither has changed.
@@ -17,6 +17,8 @@ pub struct Field3 {
     pub(crate) base: Arc<Base>,
     /// The chunks that differ from the base, by their place in its list.
     pub(crate) edits: BTreeMap<u32, Slot>,
+    /// The hashes of all edits added up, kept current by each edit.
+    pub(crate) sum: StateHash,
 }
 
 /// What the formula made. It never changes.
@@ -25,6 +27,8 @@ pub(crate) struct Base {
     pub def: FieldDef3,
     pub corner: Vec3Fx,
     pub slots: Vec<Slot>,
+    /// Of the shape of the grid and of every chunk.
+    pub hash: StateHash,
 }
 
 impl core::fmt::Debug for Field3 {
@@ -79,7 +83,26 @@ fn bake(def: &FieldDef3, corner: Vec3Fx, chunk: [usize; 3], room: &mut Vec<Sampl
             }
         }
     }
-    Slot::of(Chunk { distance, material })
+    Slot::of(Chunk::new(distance, material))
+}
+
+fn base_hash(def: &FieldDef3, corner: Vec3Fx, slots: &[Slot]) -> StateHash {
+    let ([x, y, z], corner) = (
+        def.samples,
+        [corner.x, corner.y, corner.z].map(|c| c.0.cast_unsigned()),
+    );
+    let grid = [
+        def.cell.shift(),
+        x,
+        y,
+        z,
+        corner[0],
+        corner[1],
+        corner[2],
+        def.edited_chunks,
+    ];
+    let slots = (0..).zip(slots).map(|(place, slot)| slot.hash(place));
+    slots.fold(StateHash::slot(u32::MAX, &grid), StateHash::combine)
 }
 
 impl Field3 {
@@ -111,15 +134,44 @@ impl Field3 {
             }
             slots.push(slot);
         }
-        let base = Arc::new(Base { def, corner, slots });
+        let base = Arc::new(Base {
+            hash: base_hash(&def, corner, &slots),
+            def,
+            corner,
+            slots,
+        });
         let edits = BTreeMap::new();
-        Ok(Field3 { base, edits })
+        let sum = StateHash::default();
+        Ok(Field3 { base, edits, sum })
     }
 
     pub(crate) fn slot(&self, chunk: u32) -> &Slot {
         self.edits
             .get(&chunk)
             .unwrap_or(&self.base.slots[chunk as usize])
+    }
+
+    /// A hash of the ground: equal for equal fields, on every platform, whatever way they were dug. It costs the same
+    /// however large the field is, so a state can hash it every tick.
+    pub fn hash(&self) -> StateHash {
+        let StateHash { a, b } = self.base.hash;
+        StateHash::slot(self.edits.len() as u32, &[a, b, self.sum.a, self.sum.b])
+    }
+
+    /// Puts `slot` at `chunk`. One that is as the formula made it is no longer an edit.
+    pub(crate) fn put(&mut self, chunk: u32, slot: Slot) {
+        if let Some(old) = self.edits.remove(&chunk) {
+            let StateHash { a, b } = old.hash(chunk);
+            let less = StateHash {
+                a: a.wrapping_neg(),
+                b: b.wrapping_neg(),
+            };
+            self.sum = self.sum.combine(less);
+        }
+        if slot != self.base.slots[chunk as usize] {
+            self.sum = self.sum.combine(slot.hash(chunk));
+            self.edits.insert(chunk, slot);
+        }
     }
 
     /// How many chunks edits have changed, out of `edited_chunks`.

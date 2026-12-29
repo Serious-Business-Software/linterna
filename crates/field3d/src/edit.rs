@@ -192,7 +192,7 @@ impl Field3 {
                 tally.cells[usize::from(now.1)].1 += u32::from(now.0 < 0);
             }
         }
-        changed.then(|| Slot::of(Chunk { distance, material }))
+        changed.then(|| Slot::of(Chunk::new(distance, material)))
     }
 
     /// Digs, fills or paints. On an error the field is as it was.
@@ -219,7 +219,6 @@ impl Field3 {
                 changed.push((self.place_of(chunk), slot));
             }
         }
-        // A chunk that is as the formula made it again is no longer an edit.
         let more = |(chunk, slot): &(u32, Slot)| {
             let (was, is) = (
                 self.edits.contains_key(chunk),
@@ -233,11 +232,7 @@ impl Field3 {
         }
         let chunks = changed.len() as u32;
         for (chunk, slot) in changed {
-            if slot == self.base.slots[chunk as usize] {
-                self.edits.remove(&chunk);
-            } else {
-                self.edits.insert(chunk, slot);
-            }
+            self.put(chunk, slot);
         }
         let bounds = (chunks > 0).then(|| {
             // A sample moves the surface in the cells around it.

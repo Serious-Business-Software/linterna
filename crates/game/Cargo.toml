@@ -18,11 +18,12 @@ workspace = true
 [features]
 default = ["std"]
 # Bug-report and regression files on disk, and a save store shared between threads.
-std = ["content/std", "fixed/std", "schemars/std", "serde/std", "serde_json/std", "thiserror/std"]
+std = ["content/std", "field3d/std", "fixed/std", "schemars/std", "serde/std", "serde_json/std", "thiserror/std"]
 
 [dependencies]
 # Runtime content packs: a session's content set is part of its identity (mods and runtime content contract).
 content = { path = "../content", default-features = false }
+field3d = { path = "../field3d", default-features = false }
 fixed = { path = "../fixed", default-features = false }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
 # Exact decimal parsing, so a launch context reads back from a replay exactly as the live session saw it (E4).

@@ -4,6 +4,7 @@
 use crate::prelude::*;
 use alloc::collections::BTreeMap;
 
+use field3d::Field3;
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 
 use crate::StateHasher;
@@ -35,7 +36,8 @@ use crate::StateHasher;
 /// The words written: `bool` is 0 or 1, integers up to 32 bits are one word, `u64` and `i64`
 /// are the low word then the high word, and `usize` is one word (truncated, so 32-bit and 64-bit
 /// targets agree). `Fx`, `Angle` and `WorldPos` match `write_fx`, `write_u32` and `write_pos`;
-/// `Vec2Fx` is x then y. A slice, `Vec`, `str` or `BTreeMap` writes its length then its items in
+/// `Vec2Fx` is x then y. A
+/// `Field3` is the two words of its own hash, however large it is. A slice, `Vec`, `str` or `BTreeMap` writes its length then its items in
 /// order; an array writes only its items; `Option` writes 0, or 1 then the value; a tuple writes
 /// its fields in order.
 pub trait HashState {
@@ -103,6 +105,14 @@ impl HashState for Vec2Fx {
 impl HashState for WorldPos {
     fn hash(&self, h: &mut StateHasher) {
         h.write_pos(*self);
+    }
+}
+
+impl HashState for Field3 {
+    fn hash(&self, h: &mut StateHasher) {
+        let ground = Field3::hash(self);
+        h.write_u32(ground.a);
+        h.write_u32(ground.b);
     }
 }
 

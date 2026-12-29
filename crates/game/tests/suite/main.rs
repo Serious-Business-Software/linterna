@@ -52,6 +52,8 @@ mod draw_sprite_flash;
 mod event_positions_3d;
 #[path = "../face_input.rs"]
 mod face_input;
+#[path = "../field_state_hash.rs"]
+mod field_state_hash;
 #[path = "../focus_repairs_deterministically.rs"]
 mod focus_repairs_deterministically;
 #[path = "../frame_cost_is_only_for_drawing.rs"]

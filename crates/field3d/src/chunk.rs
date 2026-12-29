@@ -1,6 +1,7 @@
 //! Sixteen by sixteen by sixteen samples.
 
 use alloc::sync::Arc;
+use fixed::StateHash;
 
 pub const SIDE: usize = 16;
 pub const SAMPLES: usize = SIDE * SIDE * SIDE;
@@ -10,9 +11,29 @@ pub const FAR: i8 = 127;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chunk {
+    /// Of the two lists below, made with them. It stands first, so that comparing two different chunks ends early.
+    hash: StateHash,
     /// 64ths of a cell, below zero inside, never past [`FAR`] either way.
     pub distance: [i8; SAMPLES],
     pub material: [u8; SAMPLES],
+}
+
+impl Chunk {
+    pub fn new(distance: [i8; SAMPLES], material: [u8; SAMPLES]) -> Chunk {
+        let mut words = [0u32; SAMPLES / 2];
+        let (first, second) = words.split_at_mut(SAMPLES / 4);
+        for (word, four) in first.iter_mut().zip(distance.as_chunks().0) {
+            *word = u32::from_le_bytes(four.map(i8::cast_unsigned));
+        }
+        for (word, four) in second.iter_mut().zip(material.as_chunks().0) {
+            *word = u32::from_le_bytes(*four);
+        }
+        Chunk {
+            hash: StateHash::slot(0, &words),
+            distance,
+            material,
+        }
+    }
 }
 
 /// A chunk, or what every sample of it is.
@@ -42,6 +63,16 @@ impl Slot {
         } else {
             Slot::Stored(Arc::new(chunk))
         }
+    }
+
+    /// What the slot adds to the hash of a field when it lies at `place`.
+    pub fn hash(&self, place: u32) -> StateHash {
+        let words = match self {
+            Slot::Air => [0, 0, 0],
+            Slot::Solid(material) => [1, u32::from(*material), 0],
+            Slot::Stored(chunk) => [2, chunk.hash.a, chunk.hash.b],
+        };
+        StateHash::slot(place, &words)
     }
 
     pub fn sample(&self, index: usize) -> (i8, u8) {

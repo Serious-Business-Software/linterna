@@ -1585,6 +1585,7 @@ name = "game"
 version = "0.18.0"
 dependencies = [
  "content",
+ "field3d",
  "fixed",
  "miniz_oxide 0.8.9",
  "schemars",

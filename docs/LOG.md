@@ -18365,3 +18365,14 @@ First failing test: `crates/field3d/tests/edit_report.rs` (does not compile on t
 Results: the 4 new tests pass. A hole of 2 metres radius reports its volume within 5 percent, and a block of 2 metres exactly.
 
 Gate flags: none.
+
+### [SD-5] The hash of a field
+Plan: each chunk gets a hash when it is made, and a field keeps the sum over its edited chunks, changed by the difference at each edit. `Field3::hash` mixes that with the hash of the base, so it costs the same however large the field is. `game` now depends on `field3d` and folds a field into a state's hash as those two words.
+
+Hypothesis: equal ground has an equal hash however it was dug.
+
+First failing test: `crates/field3d/tests/field_hash.rs` (does not compile on the parent: no `hash`) and `crates/game/tests/field_state_hash.rs` (`game` does not know `field3d`).
+
+Results: the 5 new tests and the 743 others of `game` pass. The same holes in another order give the same hash, undone paint gives back the hash of the base, and 300 random edits give the pinned hash. The comparison with a hash counted afresh over the whole field needs saving, so it is in SD-6.
+
+Gate flags: none.
