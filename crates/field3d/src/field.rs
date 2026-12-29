@@ -242,7 +242,7 @@ impl Field3 {
     }
 
     /// The cell that holds `p`, and how far along it `p` lies on each axis.
-    fn cell(&self, p: Vec3Fx) -> ([i32; 3], [i64; 3]) {
+    pub(crate) fn cell(&self, p: Vec3Fx) -> ([i32; 3], [i64; 3]) {
         let (from, shift) = (p.sub_sat(self.base.corner), self.base.def.cell.shift());
         let raw = [from.x.0, from.y.0, from.z.0];
         (

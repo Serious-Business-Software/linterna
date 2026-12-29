@@ -19042,3 +19042,14 @@ First failing test: `crates/field3d/tests/triangles_in.rs` (does not compile on 
 Results: over random dug fields and boxes the triangles are exactly those of `surface()` whose own box reaches into the box, once each, across chunk borders, for boxes larger than one part, and with surfaces that lie exactly on samples. The pinned hashes of the surface did not change.
 
 Gate flags: `--allow-protected-edits crates/field3d/Cargo.toml`.
+
+### [SD-18] Rays against dug ground
+Plan: `Field3::raycast` walks the cells along a ray, passes chunks without a surface at once, and tests the squares around the twelve sides of each cell that the surface passes through. `Field3::material_near` says what the ground is made of at a point that was met.
+
+Hypothesis: none.
+
+First failing test: `crates/field3d/tests/rays.rs` (does not compile on the parent: no `raycast`).
+
+Results: 400 random rays, a quarter of them exactly along the sides of cells, meet the nearest of all triangles of a dug field, at the same distance to the bit.
+
+Gate flags: none.

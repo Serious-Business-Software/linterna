@@ -26,6 +26,7 @@ mod join;
 mod near;
 mod pack;
 mod raw;
+mod ray;
 mod save;
 mod shape;
 mod solid;

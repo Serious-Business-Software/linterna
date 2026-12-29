@@ -26,23 +26,23 @@ const MOST: i32 = 24;
 const BEFORE: i32 = 2;
 const AFTER: i32 = 3;
 
-fn vec([x, y, z]: [i32; 3]) -> Vec3Fx {
+pub(crate) fn vec([x, y, z]: [i32; 3]) -> Vec3Fx {
     Vec3Fx::new(Fx(x), Fx(y), Fx(z))
 }
 
 /// The distances in a box of samples.
-struct Patch {
+pub(crate) struct Patch {
     size: [usize; 3],
-    distance: Vec<i8>,
+    pub(crate) distance: Vec<i8>,
 }
 
 impl Patch {
-    fn at(&self, [x, y, z]: [usize; 3]) -> usize {
+    pub(crate) fn at(&self, [x, y, z]: [usize; 3]) -> usize {
         x + self.size[0] * (y + self.size[1] * z)
     }
 
     /// The point of a cell, in raw units from the lowest sample of the patch.
-    fn point(&self, cell: [usize; 3], cell_shift: u32) -> Vec3Fx {
+    pub(crate) fn point(&self, cell: [usize; 3], cell_shift: u32) -> Vec3Fx {
         let first = self.at(cell);
         let (up, back) = (self.size[0], self.size[0] * self.size[1]);
         let d = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| {
@@ -56,7 +56,7 @@ impl Patch {
 
 impl Field3 {
     /// The distances at the samples from `low` to `high`. `None` if the surface does not pass between them.
-    fn patch(&self, low: [i32; 3], high: [i32; 3]) -> Option<Patch> {
+    pub(crate) fn patch(&self, low: [i32; 3], high: [i32; 3]) -> Option<Patch> {
         let size = [0, 1, 2].map(|i| (high[i] - low[i] + 1) as usize);
         let chunks = [0, 1, 2].map(|i| low[i] as usize / SIDE..=high[i] as usize / SIDE);
         let [xs, ys, zs] = &chunks;
