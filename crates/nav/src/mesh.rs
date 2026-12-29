@@ -191,14 +191,28 @@ fn merge_neighbors(vertices: &[Point], rings: &mut Vec<Vec<u32>>) {
 fn combine(vertices: &[Point], i: &[u32], j: &[u32]) -> Option<Vec<u32>> {
     let mut best: Option<(usize, usize, usize)> = None;
     let limit = i.len().min(j.len());
-    for length in 1..limit {
-        for p in 0..i.len() {
-            for q in 0..j.len() {
-                let matches =
-                    (0..=length).all(|t| j[(q + t) % j.len()] == i[(p + length - t) % i.len()]);
-                if matches && best.is_none_or(|(old, _, _)| length > old) {
-                    best = Some((length, p, q));
+    // A shared boundary runs forward in i and backward in j. Extend
+    // each matching vertex pair once, including runs across index zero.
+    for (p, &vertex) in i.iter().enumerate() {
+        for (end, &other) in j.iter().enumerate() {
+            if vertex != other {
+                continue;
+            }
+            let mut length = 0;
+            let mut q = end;
+            while length + 1 < limit {
+                let prev = if q == 0 { j.len() - 1 } else { q - 1 };
+                if i[(p + length + 1) % i.len()] != j[prev] {
+                    break;
                 }
+                q = prev;
+                length += 1;
+            }
+            // The original search broke equal-length ties by start indices.
+            if length > 0
+                && best.is_none_or(|(old, a, b)| length > old || (length == old && (p, q) < (a, b)))
+            {
+                best = Some((length, p, q));
             }
         }
     }

@@ -85,27 +85,52 @@ fn indexed_merging_matches_greedy_ring_order() {
             let j = (i * 17 + seed as usize) % rings.len();
             rings.swap(i, j);
         }
-        let actual = merge_triangles(Triangulation {
-            vertices: vertices.clone(),
-            triangles: rings.iter().map(|r| [r[0], r[1], r[2]]).collect(),
-        })
-        .polygons
-        .into_iter()
-        .map(|p| p.vertices)
-        .collect::<Vec<_>>();
-        'merge: loop {
-            for i in 0..rings.len() {
-                for j in (i + 1)..rings.len() {
-                    if let Some(ring) = combine(&vertices, &rings[i], &rings[j]) {
-                        rings[i] = ring;
-                        rings.remove(j);
-                        continue 'merge;
-                    }
+        check_order(&vertices, rings);
+    }
+}
+
+#[test]
+fn shared_runs_across_rotated_ring_starts_match_exhaustive_search() {
+    use fixed::Fx;
+    // Adjacent strips merge along a boundary of several collinear edges.
+    let vertices: Vec<_> = (0..27)
+        .map(|i| Point::new(Fx::from_int(i % 9), Fx::from_int(i / 9)))
+        .collect();
+    for rotation in 0..3 {
+        let mut rings: Vec<_> = (0..16)
+            .flat_map(|i| {
+                let k = i + i / 8;
+                [vec![k, k + 1, k + 9], vec![k + 1, k + 10, k + 9]]
+            })
+            .collect();
+        for (i, r) in rings.iter_mut().enumerate() {
+            r.rotate_left((i + rotation) % 3);
+        }
+        check_order(&vertices, rings);
+    }
+}
+
+fn check_order(vertices: &[Point], mut rings: Vec<Vec<u32>>) {
+    let actual = merge_triangles(Triangulation {
+        vertices: vertices.to_vec(),
+        triangles: rings.iter().map(|r| [r[0], r[1], r[2]]).collect(),
+    })
+    .polygons
+    .into_iter()
+    .map(|p| p.vertices)
+    .collect::<Vec<_>>();
+    'merge: loop {
+        for i in 0..rings.len() {
+            for j in (i + 1)..rings.len() {
+                if let Some(ring) = combine(vertices, &rings[i], &rings[j]) {
+                    rings[i] = ring;
+                    rings.remove(j);
+                    continue 'merge;
                 }
             }
-            break;
         }
-
-        assert_eq!(actual, rings);
+        break;
     }
+
+    assert_eq!(actual, rings);
 }

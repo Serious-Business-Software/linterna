@@ -18824,3 +18824,11 @@ Results. The new tests failed because load opened a session despite a hash misma
 Review. A tick-zero regression exposed that the agent accepted a replay whose required content packs were unavailable. The shared replay opener now rejects those files. The guide and error and progress references now describe verified prefixes and early mismatches.
 
 Follow-up review. Replay opening uses the standard missing-pack diagnostic. The tests pin that message and cover a mismatch on the last requested step. The progress and error guides now match the prefix boundary.
+
+### [PR] Extend shared navigation boundaries from matching vertices
+
+Plan. Extend each matching vertex pair in opposite directions instead of rescanning for every length. Preserve longest-run selection and the original start-index tie order.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. The regression compares rotated strip triangulations with the exhaustive merge algorithm, including runs crossing the start of a ring.
+
+Results. Merging 800 triangles fell from 36.863 to 3.201 ms (11.5×). At 128 triangles it fell from 0.594 to 0.200 ms. The nav release suite and Clippy passed.
