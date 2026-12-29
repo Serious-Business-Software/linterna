@@ -152,6 +152,8 @@ pub fn steer_crowd_3d(
     }
     let mut desired = Vec::with_capacity(agents.len());
     let mut spans = Vec::with_capacity(agents.len());
+    let mut low = [i64::MAX; 2];
+    let mut high = [i64::MIN; 2];
     for (i, ag) in agents.iter().enumerate() {
         let des = clamp_speed(
             desired_vels.get(i).copied().unwrap_or(Vec3Fx::ZERO),
@@ -160,16 +162,27 @@ pub fn steer_crowd_3d(
         desired.push(des);
         let x = swept_span(ag.pos.x, ag.vel.x, des.x, ag.radius);
         let z = swept_span(ag.pos.z, ag.vel.z, des.z, ag.radius);
+        for (axis, [lo, hi]) in [x, z].into_iter().enumerate() {
+            low[axis] = low[axis].min(lo);
+            high[axis] = high[axis].max(hi);
+        }
         spans.push((x, z, i));
     }
-    spans.sort_unstable_by_key(|&(x, _, i)| (x[0], i));
+    // Sweep along the longer horizontal extent. In a narrow column the
+    // other axis may overlap every agent, making the sweep quadratic.
+    if high[1] - low[1] > high[0] - low[0] {
+        for (x, z, _) in &mut spans {
+            std::mem::swap(x, z);
+        }
+    }
+    spans.sort_unstable_by_key(|&(along, _, i)| (along[0], i));
     let mut pushes = vec![(0i128, 0i128); agents.len()];
-    for (k, &(x, z, i)) in spans.iter().enumerate() {
-        for &(other_x, other_z, j) in &spans[k + 1..] {
-            if other_x[0] > x[1] {
+    for (k, &(along, across, i)) in spans.iter().enumerate() {
+        for &(next, other, j) in &spans[k + 1..] {
+            if next[0] > along[1] {
                 break;
             }
-            if other_z[0] > z[1] || z[0] > other_z[1] {
+            if other[0] > across[1] || across[0] > other[1] {
                 continue;
             }
             // Direction matters. Keep original input indices for coincident

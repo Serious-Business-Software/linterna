@@ -163,3 +163,23 @@ fn incoming_neighbor_can_cross_a_large_gap_within_the_horizon() {
     assert_ne!(result[0], Vec3Fx::ZERO);
     assert_eq!(result, exhaustive(&agents, &[], Fx::ONE));
 }
+
+#[test]
+fn narrow_columns_match_exhaustive_with_crossing_and_coincident_agents() {
+    for axis in [Vec3Fx::Z, Vec3Fx::X] {
+        let mut agents: Vec<_> = (0..64)
+            .rev()
+            .map(|i| SteeringAgent3d {
+                pos: axis.scale_sat(Fx::from_int(i * 3)),
+                vel: axis.scale_sat(Fx::from_int(if i % 2 == 0 { 2 } else { -2 })),
+                radius: Fx::ratio(1, 2),
+                max_speed: Fx::from_int(3),
+            })
+            .collect();
+        agents[5].pos = agents[6].pos;
+        agents[9].pos.y = Fx::from_int(10);
+        let desired = vec![axis; 32];
+        let expected = exhaustive(&agents, &desired, Fx::ONE);
+        assert_eq!(steer_crowd_3d(&agents, &desired, Fx::ONE), expected);
+    }
+}

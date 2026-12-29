@@ -18936,3 +18936,11 @@ First failing test. `the_mcp_server_lists_and_returns_the_embedded_agent_guide` 
 Results. The stdio tests failed on the parent because the capabilities were absent and resource reads returned method-not-found. They pass with the guide and prompt available, including protocol errors for unrecognized URIs, prompt names, arguments and cursors.
 
 Review. The bundled guide now identifies the built-in examples and points custom catalogs to the connected server's game list. The stdio tests cover both the initialization handshake and 2026-07-28 discovery, including their different error codes for an unknown resource.
+
+### [PR] Choose the crowd sweep axis from horizontal bounds
+
+Plan. Sweep the longer span of the swept agent bounds and retain input indices for directional pushes.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared both axes to exhaustive steering with coincident, crossing and vertically separated agents.
+
+Results. 2048 agents along Z fell from 1005 to 42 us (24.1x). Along X took 38.3 vs 40.1 us and a 64 by 64 grid took 221 vs 231 us. The nav3d release suite and Clippy passed.
