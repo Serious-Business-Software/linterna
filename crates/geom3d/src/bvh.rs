@@ -154,29 +154,52 @@ impl TriMesh3 {
     }
 
     pub fn raycast(&self, ray: Ray3) -> Option<(u32, RayHit3)> {
-        let (mut stack, mut best): (Vec<u32>, Option<(u32, RayHit3)>) = (vec![0], None);
-        while let Some(ni) = stack.pop() {
-            let n = &self.nodes[ni as usize];
-            let Some(box_hit) = ray.intersect_aabb(n.bounds) else {
-                continue;
-            };
-            if best.is_some_and(|(_, h)| box_hit.toi > h.toi) {
+        let entry = |id: u32| {
+            ray.intersect_aabb(self.nodes[id as usize].bounds)
+                .map(|h| (id, h.toi))
+        };
+        // Median splits halve a u32 triangle range. At most one sibling
+        // per level waits while we descend into the nearer child.
+        let mut stack = [entry(0)?; u32::BITS as usize + 1];
+        let mut len = 1;
+        let mut best: Option<(u32, RayHit3, usize)> = None;
+        while len > 0 {
+            len -= 1;
+            let (ni, start) = stack[len];
+            // Boxes round to nearest while triangle hits truncate. Keep one
+            // raw unit of slack so an earlier equal-time leaf can still win.
+            if best.is_some_and(|(_, h, _)| start.0 > h.toi.0.saturating_add(1)) {
                 continue;
             }
+            let n = &self.nodes[ni as usize];
             if n.count > 0 {
-                for &ti in &self.order[n.left as usize..(n.left + n.count) as usize] {
+                for at in n.left as usize..(n.left + n.count) as usize {
+                    let ti = self.order[at];
                     let pts = self.triangles[ti as usize].map(|v| self.vertices[v as usize]);
+                    // Leaf ranges follow the original left-first traversal.
                     if let Some(h) = ray_triangle(ray, pts, self.normals[ti as usize])
-                        && best.is_none_or(|(_, b)| h.toi < b.toi)
+                        && best.is_none_or(|(_, b, i)| (h.toi, at) < (b.toi, i))
                     {
-                        best = Some((ti, h));
+                        best = Some((ti, h, at));
                     }
                 }
             } else {
-                stack.extend([n.right, n.left]);
+                match (entry(n.left), entry(n.right)) {
+                    (Some(l), Some(r)) => {
+                        let (near, far) = if l.1 <= r.1 { (l, r) } else { (r, l) };
+                        stack[len] = far;
+                        stack[len + 1] = near;
+                        len += 2;
+                    }
+                    (Some(h), None) | (None, Some(h)) => {
+                        stack[len] = h;
+                        len += 1;
+                    }
+                    _ => {}
+                }
             }
         }
-        best
+        best.map(|(id, h, _)| (id, h))
     }
 
     pub fn contacts_convex(

@@ -18886,3 +18886,11 @@ Results. The new integration tests failed on the parent because the effects API 
 Review. Effects alone no longer activate the 3D composition path, and a zero in the existing shader uniform preserves sky reflections for callers that pack it themselves. The capture tests use the agent crate's always-enabled 3D renderer and cover both static and skinned meshes. The guide describes the FXAA switch separately from the enlargement used at lower detail levels.
 
 Follow-up review. The split-screen capture checks the effect flags in both views. The mesh regression reads the tracked packed models at runtime so it complies with the new-test file rules.
+
+### [PR] Visit nearer triangle mesh bounds first
+
+Plan. Order ray traversal by child entry time, retain leaf order for ties and use bounded stack storage.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added bidirectional layer and equal-time hit tests.
+
+Results. 50 reverse rays through 2048 layers fell from 4.972 ms to 0.080 ms (62x). Forward rays took 0.040 ms versus 0.036 ms. The geom3d release suite and Clippy passed.
