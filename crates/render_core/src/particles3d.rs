@@ -60,16 +60,13 @@ impl ParticleBatch3d {
         [previous, current]: [&DrawList3d; 2],
         [from_eye, eye]: [WorldPos3; 2],
         index: usize,
+        prev_index: Option<usize>,
         blend: f32,
         depth: impl Fn([f32; 3]) -> f32,
     ) -> Option<ParticleBatch3d> {
         let now = cloud(current, index as u32).filter(|c| !c.particles.is_empty())?;
-        let (draw_id, snapped, _) = current.items()[index];
-        let same = |(id, _, item): &(u32, bool, DrawItem3d)| {
-            *id == draw_id && matches!(item, DrawItem3d::Particles { .. })
-        };
-        let found = previous.items().iter().position(same).map(|n| n as u32);
-        let found = found.filter(|_| !snapped);
+        let draw_id = current.items()[index].0;
+        let found = prev_index.map(|i| i as u32);
         let before = found.and_then(|n| cloud(previous, n));
         let before = before.filter(|c| c.stamp == now.stamp);
         let relative = |from, to| rel_lerp(from_eye, from, eye, to, blend);

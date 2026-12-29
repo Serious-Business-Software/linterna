@@ -356,9 +356,11 @@ fn build_one(
     let camera_view_proj =
         [0, 1, 2, 3].map(|c| [0, 1, 2, 3].map(|r| (0..4).map(|k| proj[k][r] * view[c][k]).sum()));
     let cz = |p: [f32; 3]| view[0][2] * p[0] + view[1][2] * p[1] + view[2][2] * p[2];
-    let mut pmap: HashMap<(u32, Discriminant<DrawItem3d>), &DrawItem3d> = HashMap::new();
-    for (id, _, it) in pl.items() {
-        pmap.entry((*id, discriminant(it))).or_insert(it);
+    let mut pmap: HashMap<(u32, Discriminant<DrawItem3d>), usize> =
+        HashMap::with_capacity(pl.items().len());
+    // Keep the first match per kind. Clouds need the index again when generating instances.
+    for (i, (id, _, it)) in pl.items().iter().enumerate() {
+        pmap.entry((*id, discriminant(it))).or_insert(i);
     }
     let (
         mut opaque_draws,
@@ -380,9 +382,10 @@ fn build_one(
     let (mut particles, mut splats, mut fields) = (Vec::new(), Vec::new(), Vec::new());
     for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
         let item_index = idx as u32;
-        let p_it = (!snap)
+        let prev_index = (!snap)
             .then(|| pmap.get(&(*id, discriminant(item))).copied())
             .flatten();
+        let p_it = prev_index.map(|i| &pl.items()[i].2);
         if let Some((mut kind, pose, sc, material, cast_shadows)) = geom(item) {
             if let DrawKind3d::SkinnedMesh {
                 ref mut palette_index,
@@ -471,7 +474,14 @@ fn build_one(
                 palette,
             });
         } else {
-            particles.extend(ParticleBatch3d::new([pl, cl], [pe, ce], idx, t, cz));
+            particles.extend(ParticleBatch3d::new(
+                [pl, cl],
+                [pe, ce],
+                idx,
+                prev_index,
+                t,
+                cz,
+            ));
         }
     }
     transparent_draws.sort_by(|a, b| a.cam_space_z.total_cmp(&b.cam_space_z));

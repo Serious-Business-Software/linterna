@@ -19296,3 +19296,11 @@ Plan. Reverse the cleaned work list once and pop owned rings. Clean split parts 
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Verified the ordering of split parts with equal canonical sort keys before and after the change.
 
 Results. 8192 independent rings fell from 12.357 to 0.527 ms (23.4x). 1024 improved 3.28x and 64 improved 1.41x. The geom release suite and Clippy passed.
+
+### [PR] Reuse previous draw indices for 3D particle clouds
+
+Plan. Reserve the previous-frame lookup for the input length and store indices so particle batches can reuse the existing match. Keep stamp checks and first-match behavior.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Tested reordered, missing, duplicate, snapped and same-ID different-kind items before and after the change.
+
+Results. Building a frame with 2048 reordered clouds fell from 1.564 to 0.116 ms (13.47x). 1024 improved 4.48x and 16 improved 1.24x. The render_core release suite and Clippy passed.

@@ -228,3 +228,32 @@ fn fewer_particles_keep_their_total_and_none_pops() {
         assert!((15.0..50.0).contains(&drawn(1000, 0.001).0));
     }
 }
+
+#[test]
+fn lookup_matches_first_cloud_of_the_right_type_and_skips_snapped_items() {
+    let make = || cloud(vec![particle(0, Vec3Fx::ZERO)]);
+    let item = || DrawItem3d::Particles { cloud: make() };
+    let mut old = list(Vec3Fx::ZERO, make());
+    old.push(
+        7,
+        DrawItem3d::Light {
+            kind: game::d3::Light3dKind::Directional {
+                direction: Vec3Fx::Y,
+            },
+            color: game::Color::White,
+            intensity: Fx::ONE,
+            shadows: false,
+        },
+    );
+    old.push(7, item());
+    old.push(8, item());
+    old.push(7, item());
+    let mut now = list(Vec3Fx::ZERO, make());
+    now.push(8, item());
+    now.push(7, item());
+    now.push_snapped(7, item());
+    now.push(9, item());
+    let frames = build_frames_3d(&old, &now, 0.5, [64, 64]);
+    let indices: Vec<_> = frames[0].particles.iter().map(|b| b.previous).collect();
+    assert_eq!(indices, [Some(0), Some(3), Some(2), None, None]);
+}
