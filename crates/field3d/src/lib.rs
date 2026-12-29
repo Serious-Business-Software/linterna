@@ -1,7 +1,7 @@
 //! Smooth 3D shapes made from formulas, and ground that can be dug while a game runs.
 //!
-//! A [`Shape3`] is a small value that answers how far a point is from its surface. A [`FieldDef3`] says how
-//! ground is made from one. Everything is in fixed point, so every platform computes the same bits. The design is `docs/superpowers/specs/2026-12-28-sdf-shapes-design.md`.
+//! A [`Shape3`] is a small value that answers how far a point is from its surface. A [`Field3`] is ground made from one,
+//! kept as distances near its surface. Everything is in fixed point, so every platform computes the same bits. The design is `docs/superpowers/specs/2026-12-28-sdf-shapes-design.md`.
 //!
 //! ```
 //! use field3d::Shape3;
@@ -17,11 +17,14 @@
 
 extern crate alloc;
 
+mod chunk;
 mod def;
+mod field;
 mod join;
 mod raw;
 mod shape;
 mod solid;
 
 pub use def::{CellSize3, FieldDef3, FieldError3};
+pub use field::Field3;
 pub use shape::Shape3;

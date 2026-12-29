@@ -18319,3 +18319,14 @@ Results: the 2 new tests and the 17 others of the crate pass.
 Design made clearer: a field and its edits use metres from the zero point of the world, and a field must lie within 16,384 metres of it.
 
 Gate flags: none.
+
+### [SD-3b] Ground from a formula
+Plan: `Field3::new` samples the formula into chunks of 16 by 16 by 16 samples: a distance in 64ths of a cell, up to just under two cells either way, and a material. A chunk that is all air, or all solid and of one material, is one value. The distance at a chunk's middle tells which chunks those are, and which parts of the formula cannot matter in a chunk, so most chunks ask only a few solids. `sample`, `distance` and `material_at` read the field.
+
+Hypothesis: leaving parts out and skipping chunks changes no stored number, because no formula claims to be farther than it is.
+
+First failing test: `crates/field3d/tests/field.rs` (does not compile on the parent: no `Field3`).
+
+Results: the 5 new tests and the 18 others of the crate pass. Four fields with hills, caves and veins from 40 random parts equal their formula, one in all of its 98,304 samples and the others in every third one each way. A base with too much surface is refused before the work starts.
+
+Gate flags: none.

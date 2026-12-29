@@ -218,6 +218,55 @@ impl Shape3 {
         open.pop().unwrap_or((Fx(i32::MAX), 0))
     }
 
+    /// What is left of the shape for points within `reach` of `p`: the same distance and material there, bit for bit,
+    /// without the parts that cannot matter so near. Also the distance at `p`.
+    pub(crate) fn near(&self, p: Vec3Fx, reach: i64) -> (Shape3, Fx) {
+        // Each side of a join can change by `reach` on the way, and by its rounding.
+        let sway = reach + 4 + self.nodes.len() as i64;
+        let mut kept: Vec<Node> = Vec::new();
+        let mut open: Vec<(Sample, usize)> = Vec::new(); // a shape's sample, and where its nodes begin
+        for node in &self.nodes {
+            let Node::Join(join) = node else {
+                if let Node::Part(part) = node {
+                    open.push((part.sample(p), kept.len()));
+                    kept.push(*node);
+                }
+                continue;
+            };
+            let (Some((second, middle)), Some((first, start))) = (open.pop(), open.pop()) else {
+                break; // cannot be: every join has its two shapes
+            };
+            let (a, b) = (i64::from(first.0.0), i64::from(second.0.0));
+            let clear = 2 * sway + i64::from(join.blend.0);
+            let (only_first, only_second) = match join.how {
+                How::Union => (b - a > clear, a - b > clear),
+                How::Subtract => (a + b > clear, false),
+                How::Intersect => (a - b > clear, false),
+                How::Inlay => (b > sway, false),
+            };
+            if only_first {
+                kept.truncate(middle);
+            } else if only_second {
+                kept.drain(start..middle);
+            } else {
+                kept.push(*node);
+            }
+            open.push((join.apply(first, second), start));
+        }
+        let d = open.pop().map_or(Fx(i32::MAX), |(sample, _)| sample.0);
+        (Shape3 { nodes: kept }, d)
+    }
+
+    /// The material, if the whole shape is made of one.
+    pub(crate) fn one_material(&self) -> Option<u8> {
+        let mut parts = self.nodes.iter().filter_map(|node| match node {
+            Node::Part(part) => Some(part.material),
+            Node::Join(_) => None,
+        });
+        let first = parts.next()?;
+        parts.all(|m| m == first).then_some(first)
+    }
+
     /// How far `p` is from the surface: below zero inside, zero on it. It is never more than the true distance, so a
     /// ball of this radius around `p` holds no surface. Rounding may add four of the smallest steps of an `Fx`, and
     /// one for each join.
