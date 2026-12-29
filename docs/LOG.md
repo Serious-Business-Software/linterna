@@ -19280,3 +19280,11 @@ Plan. Advance existing particles as before, then fill at most the available free
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Checked partial refills against surviving particles and a fresh burst with identical random streams, followed by a saturated burst.
 
 Results. 4096-particle ticks fell from 2.971 to 0.124 ms (24x). 96 particles improved 1.69x and 1024 improved 7.13x. The game release suite and Clippy passed.
+
+### [PR] Index candidate outer rings during polygon repair
+
+Plan. Sort outer intervals along the more dispersed axis and use prefix maxima to restrict exact containment checks. Preserve original input order on equal areas. Small batches retain the scan.
+
+First failing test. The first fixture expected a rotated hole. Corrected the expected canonical start vertex. The benchmark exposed repeated containment checks. Tested both axes, nested and equal-area owners, canonical winding and orphan reporting.
+
+Results. 1024 squares with holes fell from 9.540 to 1.126 ms horizontally (8.47x) and 7.932 to 0.817 ms vertically (9.71x). The geom release suite and Clippy passed.

@@ -38,3 +38,43 @@ fn repair_reports_what_it_drops() {
         RepairReport::default()
     );
 }
+
+#[test]
+fn indexed_holes_keep_smallest_owner_input_ties_and_dropped_area() {
+    for swap in [false, true] {
+        let square = |x: i32, y: i32, n: i32| {
+            let (x, y) = if swap { (y, x) } else { (x, y) };
+            ring(&[(x, y), (x + n, y), (x + n, y + n), (x, y + n)])
+        };
+        let hole = |x, y| {
+            let mut h = square(x, y, 2);
+            h[1..].reverse();
+            h
+        };
+        let mut rings = vec![
+            square(2, 2, 20),
+            square(0, 0, 20),
+            square(-1, -1, 30),
+            hole(6, 6),
+            hole(1, 1),
+            hole(-50, -50),
+        ];
+        for i in 1..20 {
+            rings.push(square(i * 40, 0, 10));
+            rings.push(hole(i * 40 + 2, 2));
+        }
+        let (out, report) = repair_with_report(rings, 0).unwrap();
+        assert_eq!(
+            report,
+            RepairReport {
+                dropped_rings: 1,
+                dropped_area2: 8
+            }
+        );
+        let owner = |outer| &out.iter().find(|p| p.outer == outer).unwrap().holes;
+        assert_eq!(owner(square(2, 2, 20)), &[hole(6, 6)]);
+        assert_eq!(owner(square(0, 0, 20)), &[hole(1, 1)]);
+        assert!(owner(square(-1, -1, 30)).is_empty());
+        assert_eq!(out.iter().map(|p| p.holes.len()).sum::<usize>(), 21);
+    }
+}

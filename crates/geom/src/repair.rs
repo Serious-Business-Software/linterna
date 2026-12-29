@@ -80,6 +80,50 @@ fn rings_meet(first: &[Vec2Fx], second: &[Vec2Fx]) -> bool {
     })
 }
 
+// Index outer intervals along the more spread-out axis. Prefix maxima
+// let a query skip every earlier interval that ends before its point.
+struct OwnerIndex {
+    axis: usize,
+    spans: Vec<(Fx, Fx, usize)>,
+}
+
+impl OwnerIndex {
+    fn new(polygons: &[Polygon]) -> Self {
+        let mut lo = [i32::MAX; 2];
+        let mut hi = [i32::MIN; 2];
+        for polygon in polygons {
+            let p = polygon.outer[0];
+            for (k, v) in [p.x.raw(), p.y.raw()].into_iter().enumerate() {
+                lo[k] = lo[k].min(v);
+                hi[k] = hi[k].max(v);
+            }
+        }
+        let axis = usize::from(hi[1].abs_diff(lo[1]) > hi[0].abs_diff(lo[0]));
+        let mut spans: Vec<_> = polygons
+            .iter()
+            .enumerate()
+            .map(|(id, poly)| {
+                let mut values = poly.outer.iter().map(|v| [v.x, v.y][axis]);
+                let first = values.next().expect("cleaned outer");
+                let (min, max) = values.fold((first, first), |(a, b), v| (a.min(v), b.max(v)));
+                (min, max, id)
+            })
+            .collect();
+        spans.sort_unstable_by_key(|span| span.0);
+        for i in 1..spans.len() {
+            spans[i].1 = spans[i].1.max(spans[i - 1].1);
+        }
+        Self { axis, spans }
+    }
+
+    fn candidates(&self, point: Vec2Fx) -> impl Iterator<Item = usize> + '_ {
+        let value = [point.x, point.y][self.axis];
+        let start = self.spans.partition_point(|s| s.1 < value);
+        let end = self.spans.partition_point(|s| s.0 <= value);
+        self.spans[start..end].iter().map(|s| s.2)
+    }
+}
+
 /// Turns rounded rings into valid polygons (rule 8): (1) drop repeated and collinear vertices;
 /// (2) split each ring at the first pair of crossing or touching non-adjacent segments, in (ring,
 /// segment, segment) order, and return to (1), at most 64 splits in all (`Degenerate` past
@@ -155,10 +199,15 @@ pub fn repair_with_report(
             holes: Vec::new(),
         })
         .collect();
+    let index = (polygons.len() >= 16 && holes.len() >= 4).then(|| OwnerIndex::new(&polygons));
     for hole in holes.into_iter().map(canonical) {
-        let owner = (0..polygons.len())
-            .filter(|&k| point_in_ring(&polygons[k].outer, hole[0]) == RingSide::Inside)
-            .min_by_key(|&k| ring_area2(&polygons[k].outer));
+        let contains = |&k: &usize| point_in_ring(&polygons[k].outer, hole[0]) == RingSide::Inside;
+        // An equal area must still favor the first outer in input order.
+        let key = |&k: &usize| (ring_area2(&polygons[k].outer), k);
+        let owner = match &index {
+            Some(index) => index.candidates(hole[0]).filter(contains).min_by_key(key),
+            None => (0..polygons.len()).filter(contains).min_by_key(key),
+        };
         match owner {
             Some(k) => polygons[k].holes.push(hole),
             None => lose(Some(&hole)),
