@@ -158,6 +158,21 @@ impl PhysicsFactory for FixedFactory {
     }
 }
 
+#[derive(Default)]
+struct QueryBounds(std::sync::OnceLock<Vec<QueryEntry>>);
+
+struct QueryEntry {
+    id: ColliderId,
+    bounds: Option<(Vec2Fx, Vec2Fx)>,
+}
+
+// Steps stage a clone and restores construct a new world. Neither may inherit old poses.
+impl Clone for QueryBounds {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
 #[derive(Clone)]
 pub struct FixedWorld {
     id: BackendId,
@@ -167,6 +182,7 @@ pub struct FixedWorld {
     joint_warm: BTreeMap<JointId, JointWarm>,
     contact_warm: BTreeMap<ContactKey, ContactImpulse>,
     stats: SolverStats,
+    queries: QueryBounds,
     /// The last solve's normal (from the lower collider ID's body toward the other) and first
     /// point per touching pair, for contact begin events. Scratch: never hashed or checkpointed.
     touched: BTreeMap<(ColliderId, ColliderId), (Vec2Fx, Vec2Fx)>,
@@ -182,6 +198,7 @@ impl FixedWorld {
             joint_warm: BTreeMap::new(),
             contact_warm: BTreeMap::new(),
             stats: SolverStats::default(),
+            queries: QueryBounds::default(),
             touched: BTreeMap::new(),
         }
     }
@@ -661,7 +678,50 @@ impl FixedWorld {
         filter: QueryFilter,
     ) -> Result<Option<FeatureHit>, PhysicsError> {
         let mut best: Option<FeatureHit> = None;
-        for (&id, def) in &self.topology.colliders {
+        let entries = self.queries.0.get_or_init(|| {
+            self.topology
+                .colliders
+                .iter()
+                .map(|(&id, def)| {
+                    let bounds = match &def.shape {
+                        ColliderShape::Convex(shape) if !self.topology.is_parked(def.body) => {
+                            self.bodies.get(&def.body).and_then(|body| {
+                                let position =
+                                    relative_vec(&self.config, body.pose.position).ok()?;
+                                Some(
+                                    place_shape(
+                                        shape,
+                                        position,
+                                        body.pose.rotation,
+                                        def.local_pose,
+                                    )
+                                    .bounds(),
+                                )
+                            })
+                        }
+                        // Leave feature queries and any errors to the original filtered walk.
+                        _ => None,
+                    };
+                    QueryEntry { id, bounds }
+                })
+                .collect()
+        });
+        let (low, high) = probe.bounds();
+        // A gap larger than the full travel distance lets conservative advancement
+        // jump to the endpoint. Keep a raw unit for length truncation and retain
+        // near misses where the cast iteration budget can yield a conservative hit.
+        let reach = i64::from(delta.length_raw()) + 1;
+        let beyond = |a: Fx, b: Fx| i64::from(a.0) - i64::from(b.0) > reach;
+        for &QueryEntry { id, bounds } in entries {
+            if let Some((min, max)) = bounds
+                && (beyond(min.x, high.x)
+                    || beyond(min.y, high.y)
+                    || beyond(low.x, max.x)
+                    || beyond(low.y, max.y))
+            {
+                continue;
+            }
+            let def = &self.topology.colliders[&id];
             let view = ColliderView {
                 id,
                 body: def.body,
@@ -3131,6 +3191,7 @@ impl PhysicsBackend for FixedWorld {
             joint_warm,
             contact_warm,
             stats: SolverStats::default(),
+            queries: QueryBounds::default(),
             touched: BTreeMap::new(),
         };
         Ok(())

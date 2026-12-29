@@ -284,3 +284,24 @@ fn fixed_queries_hit_every_collider_kind() {
     world.step(&[PhysicsCommand::Unpark(BodyId(103))]).unwrap();
     assert_eq!(up(world), seen);
 }
+
+#[test]
+fn cached_misses_do_not_hide_new_endpoint_hits_or_survive_restore() {
+    let mut w = backend();
+    let add = |id, x| {
+        [
+            body(id, BodyKind::Static, v(x, 0)),
+            collider(id, id, ColliderShape::Convex(boxed(1, 1))),
+        ]
+    };
+    w.step(&add(1, 30)).unwrap();
+    let saved = w.snapshot();
+    assert_eq!(ray(&*w, v(0, 0), v(10, 0)), None);
+    assert_eq!(saved, w.snapshot());
+    w.step(&add(2, 11)).unwrap();
+    assert_eq!(ray(&*w, v(0, 0), v(10, 0)).unwrap().hit.toi, Fx::ONE);
+    assert!(cast(&*w, v(0, 0), v(10, 0)).is_some());
+    w.restore(&saved).unwrap();
+    assert_eq!(cast(&*w, v(0, 0), v(10, 0)), None);
+    assert!(ray(&*w, v(40, 0), v(-10, 0)).is_some());
+}

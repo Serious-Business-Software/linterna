@@ -18657,3 +18657,11 @@ Plan. Collect all 2D collision candidates in one adaptive sweep.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. A tick with 4,096 vertically aligned boxes fell from 13.706 to 2.015 ms. Horizontal time was flat.
+
+### [PR 50] Cull distant convex colliders with per-step query bounds
+
+Plan. Cull distant convex colliders with per-step query bounds.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Ten short misses across 4,096 colliders fell from 5.451 to 0.041 ms. The first miss after a tick fell from 0.549 to 0.221 ms.
