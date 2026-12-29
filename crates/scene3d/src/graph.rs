@@ -1,7 +1,7 @@
 //! Hierarchical fixed-point 3D scene graph with cycle-safe reparenting and canonical hashing.
 
 use fixed::{Affine3, QuatFx, Vec3Fx, WorldPos3};
-use game::{StateHasher, serde_quat, serde_vec3};
+use game::{Atlas, SpriteId, StateHasher, serde_quat, serde_vec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -81,6 +81,17 @@ pub struct BoundModel3d {
     pub colliders: Vec<assets3d::extract::ExtractedCollider3d>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct BillboardAtlas(&'static Atlas);
+
+impl PartialEq for BillboardAtlas {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl Eq for BillboardAtlas {}
+
 /// Deterministic hierarchical 3D scene rooted at a chunked world origin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scene3d {
@@ -89,6 +100,7 @@ pub struct Scene3d {
     by_name: BTreeMap<String, Node3dId>,
     meta: BTreeMap<Node3dId, crate::format::NodeMeta>,
     bound_models: BTreeMap<Node3dId, BoundModel3d>,
+    billboard_atlas: Option<BillboardAtlas>,
     next_id: u32,
 }
 
@@ -106,8 +118,19 @@ impl Scene3d {
             by_name: BTreeMap::new(),
             meta: BTreeMap::new(),
             bound_models: BTreeMap::new(),
+            billboard_atlas: None,
             next_id: 0,
         }
+    }
+
+    /// Uses this atlas to resolve billboard sprite names at draw time. Pass `None` to clear it.
+    /// The atlas supplies presentation only and is excluded from [the scene hash](Self::hash_into).
+    pub fn set_billboard_atlas(&mut self, atlas: Option<&'static Atlas>) {
+        self.billboard_atlas = atlas.map(BillboardAtlas);
+    }
+
+    pub(crate) fn billboard_sprite(&self, name: &str) -> Option<SpriteId> {
+        self.billboard_atlas?.0.sprite(name)
     }
 
     pub fn len(&self) -> usize {

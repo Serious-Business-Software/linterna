@@ -489,6 +489,7 @@ impl Game for Arena3d {
                 field: "scene".into(),
                 problem: e.to_string(),
             })?;
+            scene.set_billboard_atlas(Some(&crate::sprites::ATLAS));
             let beacon = linterna::assets3d::L3dSimBundle::decode(crate::models::MODELS.blobs[0])
                 .map_err(|e| ConfigError::Invalid {
                 field: "models".into(),

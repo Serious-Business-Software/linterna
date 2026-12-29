@@ -7,10 +7,10 @@ use crate::{BoundModel3d, Node3dId, Scene3d, Transform3d};
 use assets3d::L3dSimBundle;
 use assets3d::extract::{ColliderTag3d, ModelSimData};
 use assets3d::model::ModelAsset3d;
-use fixed::{Aabb3, Affine3, Angle, Fx, Vec3Fx, WorldPos3};
+use fixed::{Aabb3, Affine3, Angle, Fx, Vec2Fx, Vec3Fx, WorldPos3};
 use game::d3::{
-    Camera3d, ColliderRole3d, DrawItem3d, DrawList3d, Light3dKind, Material3d, Mesh3dId, Pose3d,
-    Primitive3d, Projection3d, Shading3d, SpatialWorld3d,
+    AlphaMode3d, BillboardMode, Camera3d, ColliderRole3d, DrawItem3d, DrawList3d, Light3dKind,
+    Material3d, Mesh3dId, Pose3d, Primitive3d, Projection3d, Shading3d, SpatialWorld3d,
 };
 use game::render::Viewport;
 use game::{Color, Rgba};
@@ -185,7 +185,7 @@ impl Scene3d {
         );
     }
 
-    /// Emits primitives/lights via [`Self::draw`] and resolves `Model` nodes into [`DrawItem3d::Mesh`] items.
+    /// Emits primitives, lights and billboards via [`Self::draw`] and resolves `Model` nodes into [`DrawItem3d::Mesh`] items.
     pub fn draw_models(&self, out: &mut DrawList3d, lookup: impl Fn(&str) -> Option<Mesh3dId>) {
         self.draw(out);
         for id in self.ids() {
@@ -240,7 +240,8 @@ impl Scene3d {
         }
     }
 
-    /// Appends renderable primitive and light nodes into `out` with deterministic `Node3dId.0` draw IDs.
+    /// Appends primitive, light and billboard nodes using `Node3dId.0` as draw IDs.
+    /// A billboard draws if its sprite resolves in the atlas set by [Self::set_billboard_atlas].
     pub fn draw(&self, out: &mut DrawList3d) {
         for id in self.ids() {
             let Some((pos, rot, scale)) = self.world_pose(id) else {
@@ -259,6 +260,29 @@ impl Scene3d {
                             scale: eff_scale(scale, *size),
                             shape: to_primitive(*shape),
                             material: mat,
+                            cast_shadows: true,
+                        },
+                    );
+                }
+                Some(NodePayload::Billboard { sprite, size }) => {
+                    let Some(sprite) = self.billboard_sprite(sprite) else {
+                        continue;
+                    };
+                    let [width, height] = size.map_or([Fx::ONE; 2], |size| size.map(|v| v.0));
+                    let tint = meta
+                        .material
+                        .as_ref()
+                        .map_or(Color::White, |m| Color::Rgba(to_rgba(m.base_color)));
+                    out.push(
+                        id.0,
+                        DrawItem3d::Billboard {
+                            pos,
+                            size: Vec2Fx::new(scale.x.mul_sat(width), scale.y.mul_sat(height)),
+                            mode: BillboardMode::CylindricalY,
+                            sprite,
+                            frame: 0,
+                            tint,
+                            alpha_mode: AlphaMode3d::Mask { cutoff: 128 },
                             cast_shadows: true,
                         },
                     );

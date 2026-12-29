@@ -1,5 +1,7 @@
 #[path = "../a11y_inactive_cost_benchmark.rs"]
 mod a11y_inactive_cost_benchmark;
+#[path = "../arena_3d_billboards.rs"]
+mod arena_3d_billboards;
 #[path = "../arena_3d_glb_models.rs"]
 mod arena_3d_glb_models;
 #[path = "../arena_3d_goals_bot.rs"]

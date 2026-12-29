@@ -73,7 +73,7 @@ Numbers are whole numbers or text, such as `"0.75"`, never JSON decimals: text i
 | `Light` | `Directional`, `Point { range }` or `Spot { range, angle_deg }`, shining along the node's `-z` |
 | `CameraBookmark` | A named camera. `scene.camera_bookmarks()` returns them all |
 | `Landmark` | A named place, for spawn points, goals and agents |
-| `Billboard` | A sprite. Your game draws these itself |
+| `Billboard` | A sprite by atlas name, with an optional `size` |
 | `PrefabRef` | Another scene file at `path`, with `overrides` that change single values by JSON pointer |
 
 A node with no payload is a plain group for others to hang from. `collider` is `Static`, `Dynamic`, `Trigger` or `None`. It describes the node to the checking tools; physics bodies are yours to make (see below).
@@ -82,7 +82,9 @@ Put a `Scene3dDoc` in your `Config` and the level is in the game's JSON config, 
 
 ## Draw it
 
-`scene.draw(out)` pushes every shape and light, using the node's number as the draw id. Your own ids must stay clear of them: count from 10000, for example. `scene.draw_models(out, lookup)` does the same and the models too, where `lookup` turns a model's `id` into its constant from `models.rs`.
+`scene.draw(out)` pushes shapes, lights and resolved billboards, using the node's number as the draw id. Your own ids must stay clear of them: count from 10000, for example. `scene.draw_models(out, lookup)` does the same and the models too, where `lookup` turns a model's `id` into its constant from `models.rs`.
+
+For billboards, call `scene.set_billboard_atlas(Some(&ATLAS))` with your game's packed atlas. A billboard draws frame zero, turns around its upright axis to face the camera, and uses a cutout mask so it can cast shadows. Its width and height default to one world unit each, multiplied by the node's world X and Y scale. An optional material's base colour tints it. A sprite name absent from the atlas is skipped.
 
 Call `scene.bind_named_models(&[("beacon", &model)])` once after loading, with the decoded model. The scene then knows the model's colliders and has a node for each of its sockets, so `scene.reparent(sword, scene.socket_node(rack, "slot"))` hangs one thing on another.
 

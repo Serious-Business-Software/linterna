@@ -18178,3 +18178,11 @@ Plan. Use the current Shell phase to show video cues during play and replay. Cle
 First failing test. `shell_menus_hide_video_captions_but_keep_sound_captions` found the frozen cues in the pause menu. Review found a second issue, reproduced by `a_full_video_caption_block_does_not_hide_menu_sound_captions`, where a full video block evicted the menu sound before drawing.
 
 Results. The pause, settings, resume and full-caption-block regressions pass. The existing video playback tests and the audio suite pass. The browser player builds for `wasm32-unknown-unknown`.
+
+### [PR] Render billboards in Scene3d
+
+Plan. Let a scene resolve billboard names from its configured sprite atlas. Emit the existing billboard draw item using the node's position, scale and draw ID. Bind Arena's packed atlas when it loads its configurable scene.
+
+First failing test. `scene_draw_emits_resolved_billboards_with_world_transforms` expected two resolved draw items and got none. Review found an unbound atlas in Arena, reproduced by `arena_draws_billboards_in_its_scene_config`.
+
+Results. The Scene3d draw regression and the Arena regression pass. Arena resolves a billboard configured in its scene JSON using the sample's packed sprite atlas.
