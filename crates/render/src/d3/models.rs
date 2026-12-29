@@ -967,6 +967,7 @@ pub(super) fn lod_draw_range(sm: &CachedSubmesh3d, lod_idx: usize) -> Option<std
 pub(super) enum ModelKey {
     Packed(Mesh3dId),
     Generated(super::generated::GeneratedKey),
+    Field(super::fields::FieldKey, [u32; 3]),
 }
 
 #[derive(Clone, Copy)]
@@ -1078,6 +1079,7 @@ impl super::Renderer3d {
         match key {
             ModelKey::Packed(id) => self.model_cache.get(id),
             ModelKey::Generated(key) => self.generated.get(key),
+            ModelKey::Field(key, block) => self.fields.get(key, block),
         }
     }
 

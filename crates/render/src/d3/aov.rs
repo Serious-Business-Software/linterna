@@ -477,6 +477,10 @@ impl Renderer3d {
                             self.generated.ensure_edges(gpu, key);
                             continue;
                         }
+                        ModelKey::Field(key, block) => {
+                            self.fields.ensure_edges(gpu, key, block);
+                            continue;
+                        }
                     };
                     if let Some(blob) = id.pack.blobs.get(usize::from(id.index))
                         && let Some(sm) = self

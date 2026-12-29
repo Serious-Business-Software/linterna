@@ -78,6 +78,8 @@ mod d3_clusters_in_view;
 mod d3_debug_lines;
 #[path = "../d3_detail_levels.rs"]
 mod d3_detail_levels;
+#[path = "../d3_fields.rs"]
+mod d3_fields;
 #[path = "../d3_generated_corners.rs"]
 mod d3_generated_corners;
 #[path = "../d3_generated_mesh_cache.rs"]

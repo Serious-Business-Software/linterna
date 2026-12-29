@@ -99,7 +99,7 @@ impl GeneratedCache3d {
 }
 
 /// The mesh as a model with one part and no material, and how many bytes it takes.
-fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
+pub(super) fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
     let vertices = corners(data);
     let buffer = |bytes: &[u8], usage| gpu_buf(&gpu.device, bytes, usage);
     // The number 65,535 as a 16-bit index starts a new strip in WebGL2, which cannot be turned off there.
@@ -148,14 +148,21 @@ fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
 }
 
 /// A ball around a mesh as it is drawn, with the room that the shadow map leaves around every item.
-fn ball(mesh: &GeneratedMesh3d, model: &[[f32; 4]; 4], scale: [f32; 3]) -> Option<([f32; 3], f32)> {
-    let [low, high] = mesh.bounds()?.map(|v| [v.x, v.y, v.z].map(float));
-    let [x, y, z] = [0, 1, 2].map(|k| (low[k] + high[k]) * 0.5);
+pub(super) fn ball_around(around: Box3, model: &[[f32; 4]; 4], scale: [f32; 3]) -> ([f32; 3], f32) {
+    let [x, y, z] = around.middle;
     let middle =
         [0, 1, 2].map(|r| model[0][r] * x + model[1][r] * y + model[2][r] * z + model[3][r]);
-    let half = [0, 1, 2].map(|k| (high[k] - low[k]) * 0.5 * scale[k]);
-    let radius = half[0].hypot(half[1]).hypot(half[2]);
-    Some((middle, radius + 2.0))
+    let half = [0, 1, 2].map(|k| around.half[k] * scale[k]);
+    (middle, half[0].hypot(half[1]).hypot(half[2]) + 2.0)
+}
+
+fn ball(mesh: &GeneratedMesh3d, model: &[[f32; 4]; 4], scale: [f32; 3]) -> Option<([f32; 3], f32)> {
+    let [low, high] = mesh.bounds()?.map(|v| [v.x, v.y, v.z].map(float));
+    let around = Box3 {
+        middle: [0, 1, 2].map(|k| (low[k] + high[k]) * 0.5),
+        half: [0, 1, 2].map(|k| (high[k] - low[k]) * 0.5),
+    };
+    Some(ball_around(around, model, scale))
 }
 
 impl Renderer3d {

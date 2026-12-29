@@ -18520,3 +18520,16 @@ First failing test: `crates/render_core/tests/fields_3d.rs` and `crates/agent/te
 Results: the 3 new tests pass. The camera walks and the ground stays where it is, also when the list before had other ground at the same number.
 
 Gate flags: none.
+
+### [SD-9] Dug ground on the screen
+Plan: `render` keeps the triangles of every block with a surface, by the draw id of the field, and compares the field with the one it drew last. Only the changed blocks are made and uploaded again, all in the same picture, so no picture shows half a dig. A block is a model with one part, like a generated mesh, so light, shadows, fog and leaving out what is not in view work as they do there. The corner of the field is rounded to 1/16,384 of a metre, so the points that two blocks share stay the same after they are placed and no pixel shows between them. A field that is not drawn for two frames is released.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_fields.rs` (does not compile on the parent: no `field_stats`).
+
+Results: the 6 new tests pass on Metal. The picture equals that of one mesh with the same triangles, but for fewer than 20 of 43,200 pixels, before and after two digs. No sky shows between blocks from 12 places. A dig sends at most 8 blocks again, and an equal dig made again after going back sends none.
+
+Design changed: fields are matched by their draw id, and not by which base they came from, because two copies of one field can be drawn at the same time.
+
+Gate flags: none.

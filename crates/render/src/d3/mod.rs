@@ -3,6 +3,7 @@
 pub mod aov;
 mod cuts;
 pub mod detail;
+pub mod fields;
 pub mod generated;
 pub mod generated_corners;
 pub mod light_cells;
@@ -27,6 +28,7 @@ pub mod terrain;
 pub mod tex_decode;
 pub mod upload;
 pub use aov::*;
+pub use fields::FieldStats3d;
 pub use generated::GeneratedStats3d;
 pub use lighting::LightingStats3d;
 pub use models::*;
@@ -185,9 +187,10 @@ impl Renderer3d {
         }
     }
 
-    /// Releases the meshes that games made and no longer draw. Called once for every frame, also those without 3D.
+    /// Releases the meshes and the ground that games made and no longer draw. Called once for every frame, also those without 3D.
     pub(crate) fn finish_generated_frame(&mut self) {
         self.generated.finish_frame();
+        self.fields.finish_frame();
     }
 
     fn draw_bbs(&self, pass: &mut wgpu::RenderPass<'_>, p: usize, list: &[(u32, usize)]) {
@@ -396,6 +399,8 @@ impl Renderer3d {
         }
         let out = (&mut draws, &mut blend_draws, &mut mesh_jobs);
         self.pack_generated(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
+        let out = (&mut draws, &mut mesh_jobs);
+        self.pack_fields(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
         let view = (f3d, camera);
         self.pack_splats(gpu, curr_3d, view, s_res, &mut draws, &mut t_bounds);
         let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
