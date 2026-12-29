@@ -50,5 +50,5 @@ fn a_dug_scene_is_the_same_everywhere() {
     let mut h = game::StateHasher::new();
     w.hash_world(&mut h);
     walker.hash_into(&mut h);
-    assert_eq!(h.finish().to_hex(), "5090c6a2e3943636");
+    assert_eq!(h.finish().to_hex(), "babe2e20f3cb0c1b");
 }

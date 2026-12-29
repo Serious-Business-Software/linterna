@@ -1,4 +1,4 @@
-use crate::field_contacts::field_contacts;
+use crate::field_contacts::{field_contacts, first_contact};
 use crate::field_sets::{MoreSets, is_ball, is_ground, sides};
 use crate::types::*;
 use crate::world::{ColliderRecord, ContactPoint3, FixedPhysics3d, Manifold3};
@@ -171,6 +171,9 @@ fn pair_contacts(
     match sb {
         S::TriMesh(m) => m.contacts_convex(c, lp, lr, &mut v),
         S::HeightField(h) => h.contacts_convex(c, lp, lr, &mut v),
+        S::Field(f) if ca.def.is_sensor || cb.def.is_sensor => {
+            v.extend(first_contact(f, c, lp, lr));
+        }
         S::Field(f) => v = field_contacts(f, c, lp, lr),
         S::Convex(_) => {}
     }

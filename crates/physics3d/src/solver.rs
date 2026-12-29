@@ -21,6 +21,8 @@ struct Row {
     bias: Fx,
     friction: Fx,
     imp: [Fx; 3],
+    /// The most that it pushes in one tick.
+    limit: Fx,
 }
 
 impl FixedPhysics3d {
@@ -63,7 +65,7 @@ impl FixedPhysics3d {
                 let vr = rel_vel(&self.bodies, row);
                 let old_n = row.imp[0];
                 let dn = row.eff[0].mul_sat(row.bias.sub_sat(vr.dot(row.dirs[0])));
-                row.imp[0] = old_n.add_sat(dn).max(Fx::ZERO);
+                row.imp[0] = old_n.add_sat(dn).max(Fx::ZERO).min(row.limit);
                 imp(
                     &mut self.bodies,
                     &props,
@@ -262,6 +264,13 @@ fn build_rows(
             } else {
                 Fx::ZERO
             };
+            // A body that is held down in the ground is pushed from both sides, a little harder in every tick. Without a
+            // limit it would be shot away once one side lets go. It is stopped however fast it is, and lifted softly.
+            let limit = if ground && pt.depth > most {
+                eff[0].mul_sat(vn0.neg().max(Fx::ZERO).add_sat(Fx::from_int(8)))
+            } else {
+                Fx(i32::MAX)
+            };
             let t = pt.tangent_impulse;
             rows.push(Row {
                 bodies: [m.body_a, m.body_b],
@@ -273,7 +282,8 @@ fn build_rows(
                 eff,
                 bias: pos_bias.max(rest_bias),
                 friction: m.friction,
-                imp: [pt.normal_impulse, t[0], t[1]],
+                imp: [pt.normal_impulse.min(limit), t[0], t[1]],
+                limit,
             });
         }
     }

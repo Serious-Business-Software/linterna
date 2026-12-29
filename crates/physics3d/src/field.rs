@@ -5,7 +5,7 @@ use crate::field_sets::{is_ground, sides};
 use crate::types::*;
 use crate::world::FixedPhysics3d;
 use field3d::{Edited3, Field3, FieldEdit3, FieldError3};
-use fixed::{Fx, QuatFx, Vec3Fx, WorldPos3};
+use fixed::{Aabb3, Fx, QuatFx, Vec3Fx, WorldPos3};
 use geom3d::Convex3;
 use std::cmp::Reverse;
 
@@ -13,8 +13,8 @@ use std::cmp::Reverse;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldEdited3d {
     pub ground: Edited3,
-    /// The bodies whose box touches the changed ground, in the order of their ids. After a fill they may be buried:
-    /// they are pushed out, unless the game does something else with them.
+    /// The bodies whose box touches the changed ground, and those that slept in the ground near it, in the order of
+    /// their ids. After a fill they may be buried: they are pushed out, unless the game does something else with them.
     pub bodies: Vec<Body3dId>,
 }
 
@@ -88,13 +88,27 @@ impl FixedPhysics3d {
             return Err(FieldError3::Missing);
         };
         let ground = field.edit(edit)?;
+        // It shares what it holds with the first.
+        let field = field.clone();
         let mut bodies = Vec::new();
         if let Some(mut area) = ground.bounds {
             let grow = Vec3Fx::splat(self.cfg.contact_slop.max(Fx::ratio(1, 64)));
             area.min = area.min.sub_sat(grow).add_sat(zero);
             area.max = area.max.add_sat(grow).add_sat(zero);
             let near = self.colliders.values();
-            let near = near.filter(|c| c.def.body != body && c.world_aabb.overlaps(area));
+            // What sleeps in the ground may have a new way out, and that is looked for as far as 32 cells away.
+            let far = Vec3Fx::splat(field.def().cell.size().mul_sat(Fx::from_int(32)));
+            let wide = Aabb3 {
+                min: area.min.sub_sat(far),
+                max: area.max.add_sat(far),
+            };
+            let near = near.filter(|c| {
+                c.def.body != body
+                    && (c.world_aabb.overlaps(area)
+                        || self.bodies[&c.def.body].sleeping
+                            && c.world_aabb.overlaps(wide)
+                            && field.way_out(c.world_aabb.center().sub_sat(zero)).is_some())
+            });
             bodies.extend(near.map(|c| c.def.body));
             bodies.sort_unstable();
             bodies.dedup();

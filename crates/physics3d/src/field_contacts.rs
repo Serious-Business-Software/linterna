@@ -6,7 +6,7 @@
 
 use crate::field_cast::tip;
 use field3d::{Field3, FieldTri3};
-use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
+use fixed::{Aabb3, Affine3, Fx, QuatFx, Vec3Fx};
 use geom3d::{
     Contact3, Convex3, closest_on_triangle, convex_vs_triangle, segment_triangle_closest,
 };
@@ -41,16 +41,72 @@ pub(crate) fn field_contacts(
     pos: Vec3Fx,
     rot: QuatFx,
 ) -> Vec<Contact3> {
-    let place = Affine3::from_trs(pos, rot, Vec3Fx::ONE);
     let (mut tris, mut out) = (Vec::new(), Vec::new());
-    let bounds = shape.local_aabb().transformed_bounds(place);
+    let bounds = bounds(shape, pos, rot);
     if matches!(shape, Convex3::Hull { .. }) {
         field.triangles_in(bounds, &mut tris);
     } else {
         field.faces_in(bounds, &mut tris);
     }
+    meet(shape, pos, rot, &tris, &mut out);
+    if let Some(way) = inside(field, shape, pos, rot) {
+        // What pushes it deeper gives way.
+        out.retain(|c| c.normal.dot_wide(way.normal) >= 0);
+        out.push(way);
+    }
+    out
+}
+
+fn bounds(shape: &Convex3, pos: Vec3Fx, rot: QuatFx) -> Aabb3 {
+    let place = Affine3::from_trs(pos, rot, Vec3Fx::ONE);
+    shape.local_aabb().transformed_bounds(place)
+}
+
+/// One contact if a shape and the ground touch at all, which is what a sensor asks. The search is over with the first
+/// triangle that is met, so a large zone costs little.
+pub(crate) fn first_contact(
+    field: &Field3,
+    shape: &Convex3,
+    pos: Vec3Fx,
+    rot: QuatFx,
+) -> Option<Contact3> {
+    if let Some(way) = inside(field, shape, pos, rot) {
+        return Some(way);
+    }
+    let (all, ground) = (bounds(shape, pos, rot), field.bounds());
+    let (low, high) = (raw(all.min), raw(all.max));
+    let (start, end) = (raw(ground.min), raw(ground.max));
+    let low = [0, 1, 2].map(|i| low[i].max(start[i]));
+    let high = [0, 1, 2].map(|i| high[i].min(end[i]));
+    // Eight cells at a time.
+    let part = i64::from(field.def().cell.size().0) * 8;
+    let steps = |i: usize| (low[i]..=high[i]).step_by(part as usize);
+    let (mut tris, mut out) = (Vec::new(), Vec::new());
+    for y in steps(1) {
+        for (x, z) in steps(0).flat_map(|x| steps(2).map(move |z| (x, z))) {
+            let from = [x, y, z];
+            let to = [0, 1, 2].map(|i| (from[i] + part).min(high[i]));
+            let [min, max] = [from, to].map(|p| {
+                let [x, y, z] = p.map(|v| Fx(v as i32));
+                Vec3Fx::new(x, y, z)
+            });
+            tris.clear();
+            field.faces_in(Aabb3 { min, max }, &mut tris);
+            for tri in &tris {
+                meet(shape, pos, rot, std::slice::from_ref(tri), &mut out);
+                if !out.is_empty() {
+                    return out.pop();
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The contacts with these triangles.
+fn meet(shape: &Convex3, pos: Vec3Fx, rot: QuatFx, tris: &[FieldTri3], out: &mut Vec<Contact3>) {
     match *shape {
-        Convex3::Sphere { radius } => round([pos; 2], radius, &tris, &mut out),
+        Convex3::Sphere { radius } => round([pos; 2], radius, tris, out),
         Convex3::CapsuleY {
             half_height,
             radius,
@@ -59,21 +115,26 @@ pub(crate) fn field_contacts(
             let (low, high) = (pos.sub_sat(up), pos.add_sat(up));
             // The ends by themselves, so that a capsule lies on two points and not on the nearest alone.
             for ends in [[low, high], [low; 2], [high; 2]] {
-                round(ends, radius, &tris, &mut out);
+                round(ends, radius, tris, out);
             }
         }
-        Convex3::Box3 { half_extents } => cuboid(half_extents, pos, rot, &tris, &mut out),
+        Convex3::Box3 { half_extents } => cuboid(half_extents, pos, rot, tris, out),
         Convex3::Hull { .. } => out.extend(tris.iter().filter_map(|t| {
             convex_vs_triangle(shape, pos, rot, t.points, t.normal, t.shared)
                 .filter(|c| c.normal.dot_wide(t.normal) > 0)
         })),
     }
-    if let Some(way) = inside(field, shape, pos, rot) {
-        // What pushes it deeper gives way.
-        out.retain(|c| c.normal.dot_wide(way.normal) >= 0);
-        out.push(way);
-    }
-    out
+}
+
+/// A point that is surely in a shape, as seen from its zero point. The points of a hull can all lie to one side of that.
+pub(crate) fn middle(shape: &Convex3) -> Vec3Fx {
+    let Convex3::Hull { points } = shape else {
+        return Vec3Fx::ZERO;
+    };
+    let all = points.iter().map(|p| raw(*p));
+    let sum = all.fold([0; 3], |s, p| [s[0] + p[0], s[1] + p[1], s[2] + p[2]]);
+    let [x, y, z] = sum.map(|v| Fx((v / points.len().max(1) as i64) as i32));
+    Vec3Fx::new(x, y, z)
 }
 
 /// The contact of a shape whose centre is in the ground: the nearest way out, until all of it is out. It acts on the
@@ -84,9 +145,10 @@ pub(crate) fn inside(
     pos: Vec3Fx,
     rot: QuatFx,
 ) -> Option<Contact3> {
-    let (normal, far) = field.way_out(pos)?;
+    let centre = pos.add_sat(rot.rotate(middle(shape)));
+    let (normal, far) = field.way_out(centre)?;
     let lowest = tip(shape, pos, rot, normal.neg());
-    let depth = far.add_sat(pos.sub_sat(lowest).dot(normal));
+    let depth = far.add_sat(centre.sub_sat(lowest).dot(normal));
     let half = normal.scale_sat(Fx(depth.0 / 2));
     Some(Contact3 {
         normal,
@@ -248,7 +310,10 @@ fn cuboid(half: Vec3Fx, pos: Vec3Fx, rot: QuatFx, tris: &[FieldTri3], out: &mut 
             let foot = [0, 1, 2].map(|i| c[i] + ((n[i] * depth) >> 16));
             let under = |i: usize| {
                 let along = sub(t[(i + 1) % 3], t[i]);
-                dot(cross(along, sub(foot, t[i])), n) >= -4 * ONE * largest(along)
+                // A box can be so large that this needs more than 64 bits.
+                let side = cross(along, sub(foot, t[i]));
+                let side = (0..3).map(|k| i128::from(side[k]) * i128::from(n[k]));
+                side.sum::<i128>() >= i128::from(-4 * ONE * largest(along))
             };
             if depth > 0 && depth <= reach && (0..3).all(under) {
                 add(tri.normal, depth, foot);

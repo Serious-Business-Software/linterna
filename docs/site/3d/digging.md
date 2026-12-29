@@ -181,7 +181,7 @@ let rest = world.body_state(crate_id).expect("the crate is still there").pose.po
 assert!(WorldPos3::ORIGIN.delta_to(rest).y < Fx::ZERO);
 ```
 
-- **Keep the ground only in the physics world**, and dig with `world.edit_field(soil, &edit)`. It answers with the `Edited3` as `ground`, and with the `bodies` whose box touches what changed. Read the ground with `world.field(soil)`, for example to draw it.
+- **Keep the ground only in the physics world**, and dig with `world.edit_field(soil, &edit)`. It answers with the `Edited3` as `ground`, and with the `bodies` whose box touches what changed, and those that slept in the ground near it. Read the ground with `world.field(soil)`, for example to draw it.
 - **Hash the world** with `world.hash_into(h)`, which has the ground in it. In `snapshot_bytes` return `state.world.bytes_beside(&previous.world)`.
 - **Characters need nothing more.** `move_character_3d` walks on this ground, in tunnels and through holes.
 - **What is filled in comes out.** A body in new soil is pushed out by the shortest way at no more than about 1.5 metres a second, and rather up than down. A character rises by up to half its radius a tick. Neither is pushed through a wall of another kind. If being buried should hurt, use `bodies`.

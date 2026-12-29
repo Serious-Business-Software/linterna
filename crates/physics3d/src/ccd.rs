@@ -60,9 +60,15 @@ impl FixedPhysics3d {
                     self.sleep_ticks.insert(bid, 0);
                 }
             }
-            let pt = hit
-                .point
-                .add_sat(body_dp(&self.bodies[&hit.body_b], adv_dt));
+            let pt = if ground == [false; 2] {
+                hit.point
+                    .add_sat(body_dp(&self.bodies[&hit.body_b], adv_dt))
+            } else {
+                // The body stops a little before the hit, and the point stays under the same part of it.
+                let body = &self.bodies[if ground[0] { &hit.body_b } else { &hit.body_a }];
+                let to_hit = body_dp(body, rem_dt).scale_sat(hit.frac);
+                hit.point.sub_sat(to_hit.sub_sat(body_dp(body, adv_dt)))
+            };
             if let Some(jn) = self.resolve_ccd_impulse(props, &hit, pt) {
                 events.push(Physics3dEvent::Contact {
                     a: hit.ca,
@@ -84,6 +90,29 @@ impl FixedPhysics3d {
                 }
             }
             rem_dt = rem_dt.sub_sat(adv_dt);
+            if left.contains(&0) && self.colliders.values().any(is_ground) {
+                self.advance_the_free(props, rem_dt);
+                break;
+            }
+        }
+    }
+
+    /// After too many hits in one tick, only the fast bodies that would hit something wait for the next one.
+    fn advance_the_free(&mut self, props: &BTreeMap<Body3dId, BodyProps>, dt: Fx) {
+        let mut wait = BTreeMap::new();
+        for hit in self.ccd_hits(dt, &BTreeSet::new()) {
+            for id in [hit.body_a, hit.body_b] {
+                let body = &self.bodies[&id];
+                if is_ccd(body) {
+                    wait.insert(id, body.pose);
+                }
+            }
+        }
+        self.advance_awake(props, dt);
+        for (id, pose) in wait {
+            if let Some(body) = self.bodies.get_mut(&id) {
+                body.pose = pose;
+            }
         }
     }
 
@@ -92,7 +121,14 @@ impl FixedPhysics3d {
         dt: Fx,
         skip_zero: &BTreeSet<(Collider3dId, Collider3dId)>,
     ) -> Option<CcdHit> {
-        let mut best: Option<CcdHit> = None;
+        self.ccd_hits(dt, skip_zero)
+            .into_iter()
+            .min_by_key(|h| h.frac)
+    }
+
+    /// The first hit of each pair in this time.
+    fn ccd_hits(&self, dt: Fx, skip_zero: &BTreeSet<(Collider3dId, Collider3dId)>) -> Vec<CcdHit> {
+        let mut hits = Vec::new();
         for (&ca_id, ca) in &self.colliders {
             if ca.def.is_sensor {
                 continue;
@@ -126,20 +162,18 @@ impl FixedPhysics3d {
                 {
                     continue;
                 }
-                if best.as_ref().is_none_or(|b| frac < b.frac) {
-                    best = Some(CcdHit {
-                        frac,
-                        ca: ca_id,
-                        cb: cb_id,
-                        body_a: ca.def.body,
-                        body_b: cb.def.body,
-                        normal,
-                        point,
-                    });
-                }
+                hits.push(CcdHit {
+                    frac,
+                    ca: ca_id,
+                    cb: cb_id,
+                    body_a: ca.def.body,
+                    body_b: cb.def.body,
+                    normal,
+                    point,
+                });
             }
         }
-        best
+        hits
     }
 
     fn resolve_ccd_impulse(
@@ -246,7 +280,10 @@ fn sweep_pair(
     };
     let wn = rot_b.rotate(h.normal);
     let wp = pos_b.add_sat(rot_b.rotate(h.point));
-    if flip {
+    if flip && matches!(sb, S::Field(_)) {
+        // The ground stands still, so the point on it is where it is.
+        Some((h.fraction, wn.neg(), wp))
+    } else if flip {
         Some((
             h.fraction,
             wn.neg(),

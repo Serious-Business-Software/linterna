@@ -1,6 +1,6 @@
 //! Shapes that move against ground that can be dug.
 
-use crate::field_contacts::field_contacts;
+use crate::field_contacts::{field_contacts, middle};
 use crate::field_sets::sides;
 use field3d::{Field3, FieldTri3};
 use fixed::{Aabb3, Affine3, Fx, QuatFx, Vec3Fx};
@@ -229,8 +229,7 @@ fn core(shape: &Convex3) -> Convex3 {
             }
         }
         Convex3::Hull { points } => {
-            let bounds = shape.local_aabb();
-            let middle = bounds.min.add_sat(bounds.max).scale_sat(Fx::ratio(1, 2));
+            let middle = middle(shape);
             let inner = |p: &Vec3Fx| p.add_sat(middle).scale_sat(Fx::ratio(1, 2));
             Convex3::Hull {
                 points: points.iter().map(inner).collect(),
@@ -252,10 +251,16 @@ pub(crate) fn sweep_field(
     let mut hit = cast_field(field, &core, pos, rot, delta)?;
     let down = hit.normal.neg();
     let more = tip(shape, pos, rot, down).sub_sat(tip(&core, pos, rot, down));
-    let back = more
-        .dot(down)
-        .max(Fx::ZERO)
-        .div_sat(delta.dot(down).max(Fx(1)));
-    hit.fraction = hit.fraction.sub_sat(back).max(Fx::ZERO);
+    let more = more.dot(down).max(Fx::ZERO);
+    let back = more.div_sat(delta.dot(down).max(Fx(1)));
+    let sooner = hit.fraction.sub_sat(back).max(Fx::ZERO);
+    // The point goes back with the shape, and from the core out to the side of the whole.
+    let less = delta.scale_sat(hit.fraction.sub_sat(sooner));
+    hit.point = hit.point.sub_sat(less).add_sat(down.scale_sat(more));
+    if let Convex3::Sphere { radius } = shape {
+        let centre = pos.add_sat(delta.scale_sat(sooner));
+        hit.point = centre.add_sat(down.scale_sat(*radius));
+    }
+    hit.fraction = sooner;
     Some(hit)
 }

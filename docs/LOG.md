@@ -19208,3 +19208,15 @@ First failing test: none, docs only.
 Results: the hypothesis holds, `cargo xtask docs check` reports no problem.
 
 Gate flags: `--no-test-reason "docs only: standing in dug ground"`.
+
+### [SD-32] What a review of dug ground found
+
+Plan: fix what an adversarial review of the steps before found in the physics. A hull whose points all lie to one side of its zero point floated and could not move down, because the zero point decided whether it is in the ground: the middle of its points decides now. A fast body that hit the ground at an angle got a wrong spin and lost its bounce, because the point of the hit stayed at its core. More than 32 hits of fast bodies in one tick held up everything else for the rest of it: only the fast bodies that would hit something wait now. A sensor stops at the first triangle it meets. A box 60 kilometres wide no longer overflows. An edit wakes what sleeps in the ground up to 32 cells away, since that may be its new way out. One fault came up on the way: the push out of the ground and the push of a lid above it both grew in every tick, and the body was shot away once it got past the lid. The push on a body deep in the ground has a limit now: what stops it, and eight metres a second more, the same as the most that the solver corrects.
+
+Hypothesis: contacts of bodies at rest stay as they are, and worlds without ground keep their hashes.
+
+First failing test: `field_hulls_and_hits.rs` (all four) and `field_zones_and_wakes.rs` (all five).
+
+Results: the hypothesis holds, `plain_worlds_stay_the_same.rs` passes unchanged. The dug scene in `field_pinned.rs` has a fast ball that hits the ground at an angle, so its hash changes to `babe2e20f3cb0c1b`, the same in WebAssembly.
+
+Gate flags: `--allow-protected-edits crates/physics3d/tests/field_pinned.rs`.
