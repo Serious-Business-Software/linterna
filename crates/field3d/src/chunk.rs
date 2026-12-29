@@ -75,6 +75,16 @@ impl Slot {
         StateHash::slot(place, &words)
     }
 
+    pub fn samples(&self) -> ([i8; SAMPLES], [u8; SAMPLES]) {
+        match self {
+            Slot::Stored(chunk) => (chunk.distance, chunk.material),
+            _ => {
+                let (distance, material) = self.sample(0);
+                ([distance; SAMPLES], [material; SAMPLES])
+            }
+        }
+    }
+
     pub fn sample(&self, index: usize) -> (i8, u8) {
         match self {
             Slot::Air => (FAR, 0),

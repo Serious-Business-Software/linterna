@@ -18398,3 +18398,14 @@ First failing test: `crates/field3d/tests/surface.rs` (does not compile on the p
 Results: the 4 new tests pass. In four fields with 60 random edits each, every edge of a triangle has its partner facing the same way, except at the sides of the box, and no triangle is without area. A ball of 4 metres radius has points within a tenth of a cell and the right volume within 2 percent. The pinned hashes of 300 edits and of all triangles after 60 edits are equal on x86-64 Linux, Apple arm64 and WebAssembly in V8. On an M4 Pro busy with other work, a block with a surface takes 0.04 ms.
 
 Gate flags: none.
+
+### [SD-7b] Skip small cubes without a surface
+Plan: making ground and editing it ask the formula once for each cube of 4 by 4 by 4 samples, as they already did for each chunk, and ask for single samples only where the surface can matter. `near` also leaves out the parts of the formula that cannot matter in the cube.
+
+Hypothesis: making ground gets several times faster and no stored number changes.
+
+First failing test: none, the results are the same.
+
+Results: on an M4 Pro busy with other work, a field of 256 by 64 by 256 samples from 33 solids is made in 43 ms, before in about 390 to 670 ms, and a dig of 1 metre radius takes 0.11 ms, before 0.30 ms. All tests of `field3d` pass, among them the comparison of every sample with the formula and the pinned hashes.
+
+Gate flags: `--no-test-reason "faster, with the same results: the pinned hashes and the comparison with the formula hold them"`.

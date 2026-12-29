@@ -3,6 +3,7 @@
 use crate::chunk::{Chunk, FAR, SAMPLES, SIDE, Slot, index};
 use crate::def::{FieldDef3, FieldError3};
 use crate::join::Sample;
+use crate::shape::Shape3;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -59,28 +60,61 @@ pub(crate) fn middle(chunk: [usize; 3]) -> [usize; 3] {
     chunk.map(|c| 2 * SIDE * c + SIDE - 1)
 }
 
+/// The same for a cube of 4 by 4 by 4 samples: 1.5 cells each way is under 2.625.
+const CUBE_REACH: i64 = 84;
+
+/// How far a surface can be from the middle of a cube and still matter to a sample in it, when nothing past `margin`
+/// from a sample does.
+pub(crate) fn cube_clear(cell_shift: u32, margin: i64) -> i64 {
+    (CUBE_REACH << (cell_shift - 5)) + margin
+}
+
+/// The 64 cubes of a chunk: the middle of each, and its samples with their places in the chunk.
+pub(crate) fn cubes(
+    def: &FieldDef3,
+    corner: Vec3Fx,
+    chunk: [usize; 3],
+) -> impl Iterator<Item = (Vec3Fx, impl Iterator<Item = (usize, [usize; 3])>)> {
+    let four = |i: usize| [i % 4, i / 4 % 4, i / 16];
+    (0..64).map(move |cube| {
+        let low = [0, 1, 2].map(|k| SIDE * chunk[k] + 4 * four(cube)[k]);
+        let samples = (0..64).map(move |i| {
+            let at = [0, 1, 2].map(|k| low[k] + four(i)[k]);
+            (index(at[0], at[1], at[2]), at)
+        });
+        (place(def, corner, low.map(|v| 2 * v + 3)), samples)
+    })
+}
+
 fn bake(def: &FieldDef3, corner: Vec3Fx, chunk: [usize; 3], room: &mut Vec<Sample>) -> Slot {
     let shift = def.cell.shift();
+    // Two cells, past which every distance is stored the same, and what rounding can add.
+    let margin = (2 << shift) + 4 + def.base.node_count() as i64;
+    // What a whole region is, if it is all the same.
+    let uniform = |near: &Shape3, d: Fx, clear: i64| match i64::from(d.0) {
+        d if d > clear => Some((FAR, 0)),
+        d if d < -clear => near.one_material().map(|m| (-FAR, m)),
+        _ => None,
+    };
     let reach = REACH << (shift - 5);
     let (near, d) = def.base.near(place(def, corner, middle(chunk)), reach);
-    // Two more cells, past which every distance is stored the same, and what rounding can add.
-    let clear = reach + (2 << shift) + 4 + def.base.node_count() as i64;
-    if i64::from(d.0) > clear {
-        return Slot::Air;
-    }
-    if let (true, Some(material)) = (i64::from(d.0) < -clear, near.one_material()) {
-        return Slot::Solid(material);
+    match uniform(&near, d, reach + margin) {
+        Some((FAR, _)) => return Slot::Air,
+        Some((_, material)) => return Slot::Solid(material),
+        None => {}
     }
     let (mut distance, mut material) = ([0i8; SAMPLES], [0u8; SAMPLES]);
-    for z in 0..SIDE {
-        for y in 0..SIDE {
-            for x in 0..SIDE {
-                let [cx, cy, cz] = chunk.map(|c| c * SIDE);
-                let at = [cx + x, cy + y, cz + z].map(|v| 2 * v);
-                let sample = near.sample(place(def, corner, at), room);
-                let i = index(x, y, z);
-                (distance[i], material[i]) = stored(sample, shift);
-            }
+    for (middle, samples) in cubes(def, corner, chunk) {
+        let (nearer, d) = near.near(middle, cube_clear(shift, 0));
+        let all = uniform(&nearer, d, cube_clear(shift, margin));
+        for (i, at) in samples {
+            let one = || {
+                stored(
+                    nearer.sample(place(def, corner, at.map(|v| 2 * v)), room),
+                    shift,
+                )
+            };
+            (distance[i], material[i]) = all.unwrap_or_else(one);
         }
     }
     Slot::of(Chunk::new(distance, material))

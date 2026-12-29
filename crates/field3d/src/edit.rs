@@ -1,8 +1,8 @@
 //! Digging, filling and painting.
 
-use crate::chunk::{Chunk, FAR, SAMPLES, SIDE, Slot};
+use crate::chunk::{Chunk, FAR, SIDE, Slot};
 use crate::def::FieldError3;
-use crate::field::{Field3, REACH, middle, place, stored};
+use crate::field::{Field3, REACH, cube_clear, cubes, middle, place, stored};
 use crate::join::{How, Join};
 use crate::raw;
 use crate::shape::Shape3;
@@ -63,6 +63,11 @@ impl FieldEdit3 {
         self.blend = blend.max(Fx::ZERO);
         self
     }
+
+    /// How far from the shape a stored distance can still change: two cells, the blend, and what rounding can add.
+    fn margin(&self, cell_shift: u32) -> i64 {
+        (2 << cell_shift) + i64::from(self.blend.0) + 4 + self.shape.node_count() as i64
+    }
 }
 
 /// What an edit did. Volumes are counted in whole cells.
@@ -107,9 +112,7 @@ impl Field3 {
     fn reached(&self, edit: &FieldEdit3) -> Vec<[usize; 3]> {
         let (def, corner) = (&self.base.def, self.base.corner);
         let shift = def.cell.shift();
-        let rounding = 4 + edit.shape.node_count() as i64;
-        // Past two cells and the blend, no stored distance can change.
-        let margin = (2 << shift) + i64::from(edit.blend.0) + rounding;
+        let margin = edit.margin(shift);
         let last = def.samples.map(|n| i64::from(n) / SIDE as i64 - 1);
         let corner_raw = [corner.x, corner.y, corner.z].map(|c| i64::from(c.0));
         let (mut low, mut high) = ([0; 3], last);
@@ -159,13 +162,13 @@ impl Field3 {
         let old = self.slot(self.place_of(chunk));
         let ground = |(d, material): (i8, u8)| (Fx(i32::from(d) << (shift - 6)), material);
         let (deepest, _) = ground((-FAR, 0));
-        let (mut distance, mut material) = ([0i8; SAMPLES], [0u8; SAMPLES]);
+        let (mut distance, mut material) = old.samples();
         let (mut room, mut changed) = (Vec::new(), false);
-        for i in 0..SAMPLES {
-            let within = [i % SIDE, i / SIDE % SIDE, i / SIDE / SIDE];
-            let at = [0, 1, 2].map(|k| chunk[k] * SIDE + within[k]);
-            let was = old.sample(i);
-            (distance[i], material[i]) = was;
+        let clear = cube_clear(shift, edit.margin(shift));
+        let near = cubes(def, corner, chunk)
+            .filter(|(middle, _)| i64::from(edit.shape.distance(*middle).0) <= clear);
+        for (i, at) in near.flat_map(|(_, samples)| samples) {
+            let was = (distance[i], material[i]);
             // The outermost samples stay, so that no tunnel opens into nothing.
             if (0..3).any(|i| at[i] == 0 || at[i] + 1 == def.samples[i] as usize) {
                 continue;
