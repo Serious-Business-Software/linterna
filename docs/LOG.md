@@ -18493,3 +18493,11 @@ Plan. Reuse post-processing uniforms and bind groups across submissions.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. CPU binding preparation for ten steps fell from 314.2 to 50.0 µs on Metal.
+
+### [PR 41] Sweep projected bounds before ordering isometric draw items
+
+Plan. Sweep projected bounds before ordering isometric draw items.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Ordering 4,096 tiles fell from 5.801 to 0.994 ms.

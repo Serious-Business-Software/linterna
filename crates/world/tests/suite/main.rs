@@ -12,6 +12,8 @@ mod chunk_vault;
 mod compact_chunks;
 #[path = "../cut_never_fills.rs"]
 mod cut_never_fills;
+#[path = "../depth_pairs.rs"]
+mod depth_pairs;
 #[path = "../diagnostics.rs"]
 mod diagnostics;
 #[path = "../diff_version.rs"]

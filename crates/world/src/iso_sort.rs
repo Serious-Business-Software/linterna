@@ -89,27 +89,21 @@ impl IsoBox {
 /// one wholly behind the other on some axis (`x`, `y` or elevation) draws first. Boxes that do
 /// not constrain each other draw nearer the top of the map first, then lower first, then in
 /// input order. Boxes that intersect cannot be ordered correctly; they still get a fixed order.
-/// The cost grows with the square of the number of boxes, so pass what one view shows.
+/// The sweep can still take quadratic time when all horizontal spans overlap.
 pub fn iso_depth_order(grid: IsoGrid, boxes: &[IsoBox]) -> Vec<usize> {
     let n = boxes.len();
     let bounds: Vec<[i128; 4]> = boxes.iter().map(|b| b.draw_bounds(grid)).collect();
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut waiting = vec![0u32; n];
-    for a in 0..n {
-        for b in a + 1..n {
-            let [p, q] = [bounds[a], bounds[b]];
-            if p[0] > q[1] || q[0] > p[1] || p[2] > q[3] || q[2] > p[3] {
-                continue;
-            }
-            let (first, second) = match (boxes[a].behind(&boxes[b]), boxes[b].behind(&boxes[a])) {
-                (true, false) => (a, b),
-                (false, true) => (b, a),
-                _ => continue,
-            };
-            after[first].push(second);
-            waiting[second] += 1;
-        }
-    }
+    overlapping_pairs(&bounds, |a, b| {
+        let (first, second) = match (boxes[a].behind(&boxes[b]), boxes[b].behind(&boxes[a])) {
+            (true, false) => (a, b),
+            (false, true) => (b, a),
+            _ => return,
+        };
+        after[first].push(second);
+        waiting[second] += 1;
+    });
     let key = |i: usize| Reverse((boxes[i].key(), i));
     let mut ready: BinaryHeap<_> = (0..n).filter(|&i| waiting[i] == 0).map(key).collect();
     let mut placed = vec![false; n];
@@ -135,4 +129,23 @@ pub fn iso_depth_order(grid: IsoGrid, boxes: &[IsoBox]) -> Vec<usize> {
         }
     }
     order
+}
+
+// Sweep by left edge. A later box can never end before the current
+// box starts. A shared edge still constrains the drawing order.
+fn overlapping_pairs(bounds: &[[i128; 4]], mut visit: impl FnMut(usize, usize)) {
+    let mut indices: Vec<_> = (0..bounds.len()).collect();
+    indices.sort_unstable_by_key(|&i| (bounds[i][0], i));
+    for (i, &a) in indices.iter().enumerate() {
+        let p = bounds[a];
+        for &b in &indices[i + 1..] {
+            let q = bounds[b];
+            if q[0] > p[1] {
+                break;
+            }
+            if p[2] <= q[3] && q[2] <= p[3] {
+                visit(a, b);
+            }
+        }
+    }
 }
