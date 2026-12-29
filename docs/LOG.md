@@ -19220,3 +19220,13 @@ First failing test: `field_hulls_and_hits.rs` (all four) and `field_zones_and_wa
 Results: the hypothesis holds, `plain_worlds_stay_the_same.rs` passes unchanged. The dug scene in `field_pinned.rs` has a fast ball that hits the ground at an angle, so its hash changes to `babe2e20f3cb0c1b`, the same in WebAssembly.
 
 Gate flags: `--allow-protected-edits crates/physics3d/tests/field_pinned.rs`.
+
+### [SD-33] What stands on dug ground, told right
+
+Plan: two more findings of the review, in the tools. A physics world that is measured from a place of its own gave its bodies from there and its ground from the zero point of the world, so the picture and the checks had them apart: with ground in it, everything is measured from the zero point. The check for grounding took a crate that is sunk to just under its middle, or one in the air that touches a wall or a ceiling, for one that stands: level ground under the middle now says how deep it is, and only what faces up holds a body.
+
+Hypothesis: crates on level ground, over it and over a pit get the same answers as before.
+
+First failing test: `field_picture_far.rs` in `physics3d` and `field_grounding_3d.rs` in `agent`.
+
+Results: the hypothesis holds, `field_colliders_3d.rs` passes unchanged. On a slope the check still says only whether the box touches: how far it may go into the slope depends on the shape. A physics world without ground still gives its bodies from its own origin, as before.

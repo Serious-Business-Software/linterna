@@ -233,6 +233,8 @@ In a physics world, on the same busy machine, for ground at a quarter metre:
 | A character that walks | about 0.08 ms a tick |
 | An awake ball or box of 1 metre | about 0.02 ms a step for its contacts |
 | An awake capsule of 1.8 metres, or a box of 2 metres | about 0.05 ms a step for its contacts |
+| A body buried under 3.5 metres of soil | about 0.5 ms a step, until it is higher up |
+| A sensor 14 metres wide | 0.15 ms a step if it touches the ground, 0.5 ms if it looks through air alone |
 | A ray over 20 metres | under 0.01 ms |
 
 A body that sleeps costs nothing, so let crates sleep. The time grows with the number of triangles that a body can touch: twice as wide is about three times as much.

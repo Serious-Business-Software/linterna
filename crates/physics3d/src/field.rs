@@ -20,7 +20,7 @@ pub struct FieldEdited3d {
 
 impl FixedPhysics3d {
     /// The zero point of the world, from which ground is measured, as seen from the origin of this physics world.
-    fn zero_point(&self) -> Option<Vec3Fx> {
+    pub(crate) fn zero_point(&self) -> Option<Vec3Fx> {
         let far = self.cfg.origin.delta_raw(WorldPos3::ORIGIN);
         (far.iter().all(|v| v.abs() <= 1 << 30))
             .then(|| self.cfg.origin.delta_to(WorldPos3::ORIGIN))

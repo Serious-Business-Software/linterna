@@ -133,15 +133,25 @@ fn above_ground(fields: &[(u32, Field3)], body: Aabb3, near: Fx) -> Option<Fx> {
         if let Some((_, deep)) = field.way_out(middle) {
             return Some(deep.neg());
         }
-        // On a slope a corner of the box touches, not its middle.
+        let hit = field.raycast(Ray3::new(middle, Vec3Fx::Y.neg(), Fx::from_int(1000))?);
+        let gap = hit.map(|hit| hit.toi.sub_sat(body.half_extents().y));
+        // Level ground under the middle says how deep the body is sunk. On a slope a corner of the box touches first,
+        // and how far the box goes into it depends on the shape.
+        let level = hit.is_some_and(|hit| hit.normal.y >= Fx::ratio(31, 32));
+        if level && gap.is_some_and(|gap| gap <= Fx::ZERO) {
+            return gap;
+        }
+        // A step or a slope beside the middle can hold it too. A steep wall or a ceiling cannot.
+        let lower = Aabb3 {
+            min: Vec3Fx::new(body.min.x, body.min.y.sub_sat(near), body.min.z),
+            max: Vec3Fx::new(body.max.x, middle.y, body.max.z),
+        };
         let mut found = Vec::new();
-        let half = body.half_extents().add_sat(Vec3Fx::splat(near));
-        field.faces_in(Aabb3::from_center_half_extents(middle, half), &mut found);
-        if !found.is_empty() {
+        field.faces_in(lower, &mut found);
+        if found.iter().any(|tri| tri.normal.y >= Fx::ratio(1, 2)) {
             return Some(Fx::ZERO);
         }
-        let hit = field.raycast(Ray3::new(middle, Vec3Fx::Y.neg(), Fx::from_int(1000))?)?;
-        Some(hit.toi.sub_sat(body.half_extents().y))
+        gap
     };
     fields.iter().filter_map(|(_, field)| gap(field)).min()
 }

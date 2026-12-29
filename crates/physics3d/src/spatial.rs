@@ -1,11 +1,15 @@
+use crate::field_sets::is_ground;
 use crate::types::{BodyKind3d, ColliderShape3d};
 use crate::world::FixedPhysics3d;
-use fixed::{Fx, QuatFx, Vec3Fx};
+use fixed::{Aabb3, Fx, QuatFx, Vec3Fx};
 use game::d3::{ColliderRole3d, SpatialBody3d, SpatialShape3d, SpatialWorld3d};
 use geom3d::Convex3;
 
 impl FixedPhysics3d {
     pub fn describe_spatial(&self, out: &mut SpatialWorld3d) {
+        // Ground is measured from the zero point of the world, so what stands on it is too.
+        let ground = self.colliders.values().any(is_ground);
+        let zero = self.zero_point().filter(|_| ground).unwrap_or_default();
         for (&cid, col) in &self.colliders {
             let Some(body) = self.bodies.get(&col.def.body) else {
                 continue;
@@ -23,6 +27,7 @@ impl FixedPhysics3d {
                 }
             };
             let (center, rot) = self.collider_pose(&body.pose, &col.def);
+            let center = center.sub_sat(zero);
             let shape = match &col.def.shape {
                 ColliderShape3d::Convex(Convex3::Sphere { radius }) => SpatialShape3d::Sphere {
                     center,
@@ -44,7 +49,10 @@ impl FixedPhysics3d {
                         height: ext.mul_sat(Fx::from_int(2)),
                     }
                 }
-                _ => SpatialShape3d::Aabb(col.world_aabb),
+                _ => SpatialShape3d::Aabb(Aabb3 {
+                    min: col.world_aabb.min.sub_sat(zero),
+                    max: col.world_aabb.max.sub_sat(zero),
+                }),
             };
             out.push_body(SpatialBody3d {
                 draw_id: cid.0 as u32,
