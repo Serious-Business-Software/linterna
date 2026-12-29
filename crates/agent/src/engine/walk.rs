@@ -1,11 +1,11 @@
 //! The shared replay walker (replay-queries contract, rule 4): re-runs a replay file's inputs from tick 0 and checks
-//! every tick's hash, then its events, against the recording. `verify` and `query` both walk with it.
+//! every tick's hash, then its events, against the recording. `verify` and `query` both walk with it. `load` shares its checks.
 
 use super::{Progress, error, open_replay, run_ticks, supported};
 use crate::{AgentError, DynSession, ErrorCode, GameEntry, MAX_SEEK_TICK};
 use fixed::StateHash;
 use game::probe::ProbeLog;
-use game::replay::GameReplay;
+use game::replay::{EventRecord, GameReplay};
 
 /// Where a re-run first left its recording: the 0-based index of the input whose step differed (`verify`'s `tick`;
 /// the state it led to is tick `index + 1`), and `"hash"` or `"events"`.
@@ -62,22 +62,12 @@ fn walk(
 ) -> Result<Option<Divergence>, AgentError> {
     supported(replay)?;
     let total = replay.inputs.len();
-    if replay.hashes.len() != total || replay.events.len() != total {
-        let message = "inputs, hashes and events have different lengths".to_string();
-        return Err(error(ErrorCode::Replay, message));
-    }
+    check_lengths(replay)?;
     if total > MAX_SEEK_TICK as usize {
         let message = format!("verify of {total} ticks is over the limit of {MAX_SEEK_TICK}");
         return Err(error(ErrorCode::Limit, message));
     }
-    let hashes = (replay.hashes.iter().enumerate())
-        .map(|(t, h)| {
-            StateHash::from_hex(h).ok_or_else(|| {
-                let message = format!("hashes[{t}] is not 16 hex digits");
-                error(ErrorCode::Replay, message)
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let hashes = parse_hashes(&replay.hashes)?;
     let mut session = open_replay(entry, replay)?;
     session.stop_recording();
     if !on_tick(&*session, log)? {
@@ -90,17 +80,7 @@ fn walk(
             true => s.step_probed(&replay.inputs[i], log),
             false => s.step(&replay.inputs[i]),
         };
-        if hash != hashes[i] {
-            found = Some(Divergence {
-                index: t,
-                what: "hash",
-            });
-        } else if s.last_events() != replay.events[i] {
-            found = Some(Divergence {
-                index: t,
-                what: "events",
-            });
-        }
+        found = divergence(s, t, hash == hashes[i], &replay.events[i]);
         if found.is_some() {
             return false;
         }
@@ -116,4 +96,42 @@ fn walk(
         Some(e) => Err(e),
         None => Ok(found),
     }
+}
+
+pub(super) fn check_lengths(replay: &GameReplay) -> Result<(), AgentError> {
+    let total = replay.inputs.len();
+    if replay.hashes.len() != total || replay.events.len() != total {
+        let message = "inputs, hashes and events have different lengths".to_string();
+        return Err(error(ErrorCode::Replay, message));
+    }
+    Ok(())
+}
+
+pub(super) fn parse_hashes(hashes: &[String]) -> Result<Vec<StateHash>, AgentError> {
+    hashes
+        .iter()
+        .enumerate()
+        .map(|(t, h)| {
+            StateHash::from_hex(h).ok_or_else(|| {
+                let message = format!("hashes[{t}] is not 16 hex digits");
+                error(ErrorCode::Replay, message)
+            })
+        })
+        .collect()
+}
+
+pub(super) fn divergence(
+    session: &dyn DynSession,
+    index: u32,
+    hash_matches: bool,
+    events: &[EventRecord],
+) -> Option<Divergence> {
+    let what = if !hash_matches {
+        "hash"
+    } else if session.last_events() != events {
+        "events"
+    } else {
+        return None;
+    };
+    Some(Divergence { index, what })
 }

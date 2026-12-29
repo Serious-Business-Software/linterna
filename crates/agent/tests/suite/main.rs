@@ -40,6 +40,8 @@ mod engine_core;
 mod engine_gpu_reuse;
 #[path = "../engine_load_progress.rs"]
 mod engine_load_progress;
+#[path = "../engine_load_verification.rs"]
+mod engine_load_verification;
 #[path = "../engine_paths.rs"]
 mod engine_paths;
 #[path = "../engine_paths_hardening.rs"]

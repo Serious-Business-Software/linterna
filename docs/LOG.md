@@ -18812,3 +18812,15 @@ Review. The first reviewer found that replay history could extend beyond the rew
 Follow-up review. Custom launchers can now call `Catalog::play` to preserve all parsed play options. The legacy conversion to `GameCommand` documents that it omits the CLI recording path.
 
 Merge review. The replay file test moved from the source file to `crates/app/tests/play_record.rs`, so `write_window_replay` is public. The guide says that Cmd+Q on a Mac ends the program before the file is written.
+
+### [PR] Verify replay data when loading agent sessions
+
+Plan. Check the loaded prefix as it plays, using the same hash and event comparisons as verify. Keep the existing progress, limits, and cancellation behavior.
+
+First failing test. `load_rejects_a_divergent_hash_without_opening_a_session` expects a replay mismatch to leave the session table alone.
+
+Results. The new tests failed because load opened a session despite a hash mismatch, an event mismatch, or malformed metadata. They pass with verification in the load loop. The agent suite also covers successful loads, progress, and cancellation at a verified state tick.
+
+Review. A tick-zero regression exposed that the agent accepted a replay whose required content packs were unavailable. The shared replay opener now rejects those files. The guide and error and progress references now describe verified prefixes and early mismatches.
+
+Follow-up review. Replay opening uses the standard missing-pack diagnostic. The tests pin that message and cover a mismatch on the last requested step. The progress and error guides now match the prefix boundary.

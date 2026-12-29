@@ -82,7 +82,7 @@ pub enum Command {
     Fork { session: String },
     /// Write a session's replay to a file, optionally as compact single-line JSON with `compact: true`.
     Save { session: String, path: PathBuf },
-    /// Open a session from a replay file, at a tick or at its end.
+    /// Verify a replay up to a tick or its end and open the session.
     Load { path: PathBuf, tick: Option<u32> },
     /// Re-run a replay file and report the first tick that differs.
     Verify { path: PathBuf },

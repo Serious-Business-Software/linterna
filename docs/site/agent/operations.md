@@ -9,11 +9,11 @@ This page covers four things about running the agent interface for real: what ha
 
 ## Long calls: progress and cancellation
 
-`step`, `load`, `verify`, `query`, `branch` and `seek` report progress every 1,000 ticks and at the end, and check for a cancel before every tick. For `seek` the ticks counted are the ones it re-runs from the nearest snapshot; `verify` that finds a divergence ends its progress at the tick after it. `query` and `verify` count the replay's ticks, and a `query` with a `to` before the replay's end ends its progress at `to`; `branch` counts the ticks both runs advance together up to `until`. Over MCP, a call that carries a progress token gets `notifications/progress` with `progress` (ticks done) and `total`.
+`step`, `load`, `verify`, `query`, `branch` and `seek` report progress every 1,000 ticks and at the end, and check for a cancel before every tick. For `seek` the ticks counted are the ones it re-runs from the nearest snapshot. When `load` or `verify` finds a mismatch, its final progress report includes that step. `query` and `verify` count the replay's ticks, and a `query` with a `to` before the replay's end ends its progress at `to`; `branch` counts the ticks both runs advance together up to `until`. Over MCP, a call that carries a progress token gets `notifications/progress` with `progress` (ticks done) and `total`.
 
 - A cancelled `step` keeps the session at its last whole tick. Its recorded inputs match its hashes, so `save` then `verify` still passes. The events of the ticks that ran are not in the error; they are in the session's replay (`save` writes them).
 - A cancelled `seek` changes nothing: the session stays at the tick it was at. A cancelled `verify`, `query` or `branch` reports no result, only the cancel, and a cancelled `branch` with `keep` keeps no session. `repro` and `goals` do not report progress or check for a cancel.
-- A cancelled `load` keeps its partial session open at the whole tick it reached. The error message names its id (`...; the loaded session s4 is open there`).
+- A cancelled `load` keeps its partial session open at the last verified state tick. The error message names its id (`...; the loaded session s4 is open there`).
 - Over MCP, a cancelled call gets no result at all: the protocol forbids answering a cancelled request, so the client reports the call as cancelled, never as a result or a tool error. Send `hash` afterwards to see where the session stopped. A call cancelled while it was still waiting for another call to finish never runs.
 - In the REPL and the library, a cancelled call is an error with the code `cancelled`.
 

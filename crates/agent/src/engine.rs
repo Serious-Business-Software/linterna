@@ -16,8 +16,10 @@ mod tool;
 pub mod walk;
 
 use game::DrawList;
+use game::content::Mismatch;
 use game::render::ShaderSource;
 use game::replay::{GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay};
+use game::session::SessionError;
 use render::capture::{Capturer, describe, describe_plan};
 use render::compose::GameFrame;
 use std::path::{Path, PathBuf};
@@ -481,9 +483,8 @@ impl Engine {
         })
     }
 
-    /// Opens a session from a replay file and steps through its inputs to `tick` (the end when `None`), at most
-    /// `MAX_STEP_TICKS` of them, reporting progress as `step` does. A cancel keeps the session open at the whole tick
-    /// reached and names it in the error.
+    /// Replays up to `tick` (the end when `None`), checking hashes and events before adopting the session.
+    /// A cancel keeps the session at the last verified state tick and names it in the error.
     fn load(
         &mut self,
         path: &Path,
@@ -504,12 +505,20 @@ impl Engine {
             let message = format!("tick {target} is past the end of the replay at tick {total}");
             return Err(error(ErrorCode::Replay, message));
         }
+        walk::check_lengths(&replay)?;
+        let hashes = walk::parse_hashes(&replay.hashes[..target])?;
         let mut session = open_replay(entry, &replay)?;
-        let inputs = &replay.inputs[..target];
+        let mut found = None;
         let ran = run_ticks(session.as_mut(), target as u32, progress, |s, done| {
-            s.step(&inputs[done as usize]);
-            true
+            let i = done as usize;
+            let hash = s.step(&replay.inputs[i]);
+            found = walk::divergence(s, done, hash == hashes[i], &replay.events[i]);
+            found.is_none()
         });
+        if let Some(d) = found {
+            let message = format!("replay diverged at tick {} ({})", d.index, d.what);
+            return Err(error(ErrorCode::Replay, message));
+        }
         let response = Response::Opened {
             session: String::new(),
             tick: session.tick(),
@@ -705,6 +714,15 @@ pub(crate) fn open_replay(
     entry: &GameEntry,
     replay: &GameReplay,
 ) -> Result<Box<dyn DynSession>, AgentError> {
+    if let Some(first) = replay.content.as_ref().and_then(|c| c.packs.first()) {
+        return Err(crate::registry::session_error(SessionError::Content(
+            Mismatch::Missing {
+                id: first.id.clone(),
+                version: first.version.clone(),
+                hash: first.hash.clone(),
+            },
+        )));
+    }
     let session = (entry.open)(replay.config.clone(), replay.seed)?;
     match &replay.launch {
         Some(launch) => session.relaunch(launch),

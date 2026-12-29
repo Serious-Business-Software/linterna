@@ -172,7 +172,7 @@ Writes a session's replay (game, config, seed, and every tick's input, hash and 
 
 ## load
 
-Opens a new session from a replay file, stepped through its recorded inputs to `tick` (the end of the replay when omitted). A replay of a launched session (version 2, with a `launch` field holding the date, capabilities, entry and profile it started with) opens with that context, so it runs as it was recorded; version 1 replays have no context. It steps at most 1,000,000 ticks, so a replay longer than that loads only with a `tick` of at most 1,000,000; without one it is a `limit` error. `load` trusts the file's inputs and does not check its hashes; use `verify` for that.
+Opens a new session from a replay file, stepped through its recorded inputs to `tick` (the end of the replay when omitted). A replay of a launched session (version 2, with a `launch` field holding the date, capabilities, entry and profile it started with) opens with that context, so it runs as it was recorded; version 1 replays have no context. Replays that require content packs are refused. It steps at most 1,000,000 ticks, so a replay longer than that loads only with a `tick` of at most 1,000,000; without one it is a `limit` error. `load` checks the hash and events for each step through the requested state tick. A mismatch returns a `replay` error with the zero-based input index of the first mismatching step and opens no session. It requires equal input, hash and event counts, and parses only the hashes it needs. Use `verify` to check the whole replay without opening a session.
 
 ```json
 {"command": "load", "path": "left-up.json", "tick": 300}
