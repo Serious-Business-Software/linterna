@@ -2,6 +2,8 @@
 mod clip_polyline;
 #[path = "../closed_segments.rs"]
 mod closed_segments;
+#[path = "../convex_fan.rs"]
+mod convex_fan;
 #[path = "../merge_shared_edges.rs"]
 mod merge_shared_edges;
 #[path = "../one_sided_segments.rs"]

@@ -23,8 +23,22 @@ pub fn triangulate_simple(outer: &[Point]) -> Result<Triangulation, GeomError> {
     if polygon_area2(outer) < 0 {
         ring.reverse();
     }
-    let ring = without_collinear(&vertices, ring);
-    let triangles = clip(&vertices, ring)?;
+    // Validation already excluded collinear corners and self intersections.
+    // Only a simple, strictly convex loop can take the fan shortcut.
+    let n = ring.len();
+    let point = |i: usize| vertices[ring[i % n] as usize];
+    let triangles = if (0..n).all(|i| cross(point(i), point(i + 1), point(i + 2)) > 0) {
+        // Clipping always removes the first vertex. The last three are
+        // emitted in ring order, not rotated to start with the fan apex.
+        let mut triangles = Vec::with_capacity(n - 2);
+        for edge in ring[..n - 2].windows(2) {
+            triangles.push([ring[n - 1], edge[0], edge[1]]);
+        }
+        triangles.push([ring[n - 3], ring[n - 2], ring[n - 1]]);
+        triangles
+    } else {
+        clip(&vertices, ring)?
+    };
     Ok(Triangulation {
         vertices,
         triangles,
@@ -37,6 +51,9 @@ pub fn triangulate_simple(outer: &[Point]) -> Result<Triangulation, GeomError> {
 /// from their rightmost vertex, then ears are clipped in index order, so equal input always gives
 /// equal output.
 pub fn triangulate(outer: &[Point], holes: &[Vec<Point>]) -> Result<Triangulation, GeomError> {
+    if holes.is_empty() {
+        return triangulate_simple(outer);
+    }
     validate(outer)?;
     for (i, hole) in holes.iter().enumerate() {
         validate(hole)?;

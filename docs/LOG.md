@@ -18856,3 +18856,11 @@ Plan. Set aside descendants on the private instance copy when a patch leaves chi
 First failing test. The parent override regression failed on the base revision when a child field skipped by serde changed from 42 to 0. A second regression verifies explicit child replacement.
 
 Results. A root override with 2,048 children fell from 2.036 to 0.226 ms (9.0×). Leaf overrides remained near 0.230 ms. The scene release suite and Clippy passed.
+
+### [PR] Emit deterministic triangle fans for strictly convex loops
+
+Plan. After validation and winding normalization, use a fan for strictly convex simple loops. Preserve the final triangle rotation and keep the existing ear search for concave loops and bridged holes.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. The new tests passed before and after the change for rotated starts, both windings, triangle and concave inputs, collinearity and a self-intersecting star.
+
+Results. Triangulating 1,024 convex vertices fell from 2.804 to 0.727 ms (3.86×). The concave control measured 2.802 vs 2.822 ms. The geom release suite and Clippy passed.
