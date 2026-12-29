@@ -12,6 +12,8 @@ mod prefab_overrides;
 mod prefabs;
 #[path = "../reparent_errors.rs"]
 mod reparent_errors;
+#[path = "../scene_slots.rs"]
+mod scene_slots;
 #[path = "../transforms.rs"]
 mod transforms;
 #[path = "../world_cache.rs"]

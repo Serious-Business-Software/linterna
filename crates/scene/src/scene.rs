@@ -2,6 +2,7 @@
 
 use crate::{ComponentStore, Node, NodeId, Position, SceneError, WorldTransform};
 use serde::{Deserialize, Serialize};
+use std::{collections::BTreeSet, sync::OnceLock};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Slot {
@@ -18,6 +19,9 @@ pub struct Scene<C = ()> {
     pub(crate) components: ComponentStore<C>,
     #[serde(skip)]
     recomputes: u64,
+    // Derived from slots on first use after deserialization.
+    #[serde(skip)]
+    free: OnceLock<BTreeSet<usize>>,
 }
 
 impl<C> Default for Scene<C> {
@@ -34,12 +38,23 @@ impl<C> Scene<C> {
             roots: Vec::new(),
             components: ComponentStore::new(),
             recomputes: 0,
+            free: Default::default(),
         }
     }
 
     /// The number of live nodes, not counting removed slots.
     pub fn len(&self) -> usize {
-        self.slots.iter().filter(|s| s.value.is_some()).count()
+        self.slots.len() - self.free_indices().len()
+    }
+
+    fn free_indices(&self) -> &BTreeSet<usize> {
+        self.free.get_or_init(|| {
+            self.slots
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| s.value.is_none().then_some(i))
+                .collect()
+        })
     }
 
     /// Whether the scene has no live nodes.
@@ -71,11 +86,11 @@ impl<C> Scene<C> {
     }
 
     fn allocate(&mut self, node: Node) -> NodeId {
-        for (index, slot) in self.slots.iter_mut().enumerate() {
-            if slot.value.is_none() {
-                slot.value = Some(node);
-                return NodeId::new(index as u32, slot.generation);
-            }
+        self.free_indices();
+        if let Some(index) = self.free.get_mut().expect("initialized").pop_first() {
+            let slot = &mut self.slots[index];
+            slot.value = Some(node);
+            return NodeId::new(index as u32, slot.generation);
         }
         let index = self.slots.len() as u32;
         self.slots.push(Slot {
@@ -155,6 +170,10 @@ impl<C> Scene<C> {
             let Some(node) = self.slots[index].value.as_mut() else {
                 continue;
             };
+            // A clean descendant requires a clean ancestor chain.
+            if node.world_dirty {
+                continue;
+            }
             node.world_dirty = true;
             stack.extend(node.children.iter().map(|id| id.index() as usize));
         }
@@ -340,6 +359,9 @@ impl<C> Scene<C> {
                 && slot.generation == id.generation()
             {
                 slot.value = None;
+                if let Some(free) = self.free.get_mut() {
+                    free.insert(index);
+                }
                 slot.generation = slot.generation.wrapping_add(1).max(1);
             }
             self.components.remove(id);

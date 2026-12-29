@@ -18633,3 +18633,11 @@ Plan. Sweep triangle bounds before linking 3D navigation portals.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Building portals on 2,048 flat triangles fell from 111.993 to 1.329 ms.
+
+### [PR 47] Reuse the lowest free scene slot and skip dirty subtrees
+
+Plan. Reuse the lowest free scene slot and skip dirty subtrees.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Adding 8,000 roots fell from 17.740 to 0.084 ms. Repeated edits fell from 0.872 to 0.180 ms.
