@@ -18216,3 +18216,14 @@ First failing test. `xtask/tests/determinism_scan.rs` failed to compile before t
 Results. All 7 tests in `determinism_scan` and all 672 tests in `xtask_tests` pass. `cargo fmt --all --check`, `cargo clippy -p xtask --all-targets -- -D warnings`, `cargo xtask docs check --quick` (0 problems), and `cargo deny check` pass (with a pre-existing yanked-version warning for `serde 1.0.229` in `Cargo.lock`). `cargo xtask check-determinism` passes on all 6 game crates (`starter`, `pong`, `lantern`, `playground`, `dropline`, `teatime`) and all 19 deterministic engine crates.
 
 Gate flags: `--allow-protected-edits xtask/tests/determinism_scan.rs`. The protected line is `#[cfg(unix)]` on the call that makes a symlink, which other systems cannot compile.
+
+### [DV-1] The level of each cluster, and the clusters one by one
+Plan: `ClusterTree::levels` tells how often each cluster was made simpler: 0 for the full mesh, else one more than the highest level among the clusters that its group replaced. `ClusterTree::each` gives the picked clusters in view with their numbers and their own indices, where `ranges` joins them. Both are for the pictures of the next step, and an ordinary picture calls neither.
+
+Hypothesis: the groups are ordered so that a cluster is made by an earlier group than the one that uses it, so one walk over them is enough.
+
+First failing test: `crates/render_core/tests/clusters3d_levels.rs` (`levels` and `each` do not exist on the parent).
+
+Results: the 3 tests pass.
+
+Gate flags: none.

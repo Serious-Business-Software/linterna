@@ -127,6 +127,34 @@ impl ClusterTree {
         out.sort_unstable();
     }
 
+    /// How often each cluster was made simpler: 0 for those of the full mesh, else one more than the highest of the
+    /// clusters that its group replaced. Each time leaves about half of the triangles.
+    pub fn levels(&self) -> Vec<u32> {
+        let mut made: Vec<u32> = Vec::with_capacity(self.groups.len());
+        let level = |made: &[u32], c: &Cluster| c.made_by.map_or(0, |g| made[g as usize]);
+        for (_, _, uses) in &self.groups {
+            let used = self.uses[uses.clone()].iter();
+            let highest = used.map(|&c| level(&made, &self.clusters[c as usize]));
+            made.push(highest.max().map_or(0, |most| most + 1));
+        }
+        self.clusters.iter().map(|c| level(&made, c)).collect()
+    }
+
+    /// Those of the `picked` clusters that `shows`, one by one: the number of each and its indices.
+    pub fn each<'a>(
+        &'a self,
+        picked: &'a [u32],
+        shows: impl Fn(&Box3) -> bool + 'a,
+    ) -> impl Iterator<Item = (u32, Range<u32>)> + 'a {
+        let seen = picked
+            .iter()
+            .filter(move |&&c| shows(&self.boxes[c as usize]));
+        seen.map(|&c| {
+            let Cluster { first, count, .. } = self.clusters[c as usize];
+            (c, first..first + count)
+        })
+    }
+
     /// Joins the indices of the `picked` clusters that `shows` into as few ranges as make sense.
     pub fn ranges(&self, picked: &[u32], shows: impl Fn(&Box3) -> bool, out: &mut Vec<Range<u32>>) {
         let from = out.len();
