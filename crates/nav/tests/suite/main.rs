@@ -10,6 +10,8 @@ mod funnel_path;
 mod geom_triangulation;
 #[path = "../holes.rs"]
 mod holes;
+#[path = "../merge_order.rs"]
+mod merge_order;
 #[path = "../mesh.rs"]
 mod mesh;
 #[path = "../nav_sources_from_shapes.rs"]

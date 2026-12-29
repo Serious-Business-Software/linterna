@@ -18665,3 +18665,11 @@ Plan. Cull distant convex colliders with per-step query bounds.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Ten short misses across 4,096 colliders fell from 5.451 to 0.041 ms. The first miss after a tick fell from 0.549 to 0.221 ms.
+
+### [PR 51] Track reversed edges during greedy nav mesh merging
+
+Plan. Track reversed edges during greedy nav mesh merging.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Merging 800 triangles fell from 128.18 to 33.06 ms.

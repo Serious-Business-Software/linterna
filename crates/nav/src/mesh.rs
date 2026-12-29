@@ -1,6 +1,6 @@
 //! Convex navigation polygons, their shared edges and portals.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::{NavError, NavPolygon, Point, cross, polygon_area2};
 use crate::offset::shrink_polygons;
@@ -90,18 +90,7 @@ pub fn merge_triangles(triangulation: Triangulation) -> NavMesh {
         triangles,
     } = triangulation;
     let mut rings: Vec<Vec<u32>> = triangles.iter().map(|t| t.to_vec()).collect();
-    'merge: loop {
-        for i in 0..rings.len() {
-            for j in (i + 1)..rings.len() {
-                if let Some(ring) = combine(&vertices, &rings[i], &rings[j]) {
-                    rings[i] = ring;
-                    rings.remove(j);
-                    continue 'merge;
-                }
-            }
-        }
-        break;
-    }
+    merge_neighbors(&vertices, &mut rings);
     let mut polygons: Vec<NavPolygon> = rings
         .into_iter()
         .map(|vertices| NavPolygon {
@@ -150,6 +139,53 @@ pub fn merge_triangles(triangulation: Triangulation) -> NavMesh {
         polygons,
         portals,
     }
+}
+
+fn directed_edges(ring: &[u32]) -> impl Iterator<Item = (u32, u32)> + '_ {
+    ring.iter()
+        .copied()
+        .zip(ring.iter().cycle().skip(1).copied())
+}
+
+type Owners = BTreeMap<(u32, u32), BTreeSet<usize>>;
+
+fn index_ring(i: usize, ring: &[u32], owners: &mut Owners, pairs: &mut BTreeSet<(usize, usize)>) {
+    for (a, b) in directed_edges(ring) {
+        if let Some(others) = owners.get(&(b, a)) {
+            for &j in others {
+                if i != j {
+                    pairs.insert((i.min(j), i.max(j)));
+                }
+            }
+        }
+        owners.entry((a, b)).or_default().insert(i);
+    }
+}
+
+fn merge_neighbors(vertices: &[Point], rings: &mut Vec<Vec<u32>>) {
+    // Stable slots preserve greedy order. Only pairs with a reversed edge can
+    // merge, and a rejected pair needs another try only when one ring changes.
+    let mut owners = Owners::new();
+    let mut pairs = BTreeSet::new();
+    for (i, ring) in rings.iter().enumerate() {
+        index_ring(i, ring, &mut owners, &mut pairs);
+    }
+    while let Some((i, j)) = pairs.pop_first() {
+        if rings[i].is_empty() || rings[j].is_empty() {
+            continue;
+        }
+        if let Some(ring) = combine(vertices, &rings[i], &rings[j]) {
+            for slot in [i, j] {
+                for edge in directed_edges(&rings[slot]) {
+                    owners.get_mut(&edge).unwrap().remove(&slot);
+                }
+            }
+            rings[j].clear();
+            rings[i] = ring;
+            index_ring(i, &rings[i], &mut owners, &mut pairs);
+        }
+    }
+    rings.retain(|r| !r.is_empty());
 }
 
 fn combine(vertices: &[Point], i: &[u32], j: &[u32]) -> Option<Vec<u32>> {
