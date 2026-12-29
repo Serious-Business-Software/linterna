@@ -1,5 +1,7 @@
 #[path = "../clearance.rs"]
 mod clearance;
+#[path = "../corridor_crossings.rs"]
+mod corridor_crossings;
 #[path = "../dynamic.rs"]
 mod dynamic;
 #[path = "../funnel_path.rs"]

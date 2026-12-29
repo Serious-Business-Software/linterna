@@ -271,13 +271,7 @@ impl NavMesh {
         } else {
             closest_on_mesh_polygon(self, last, goal)
         };
-        let mut portals = Vec::with_capacity(corridor.polygons.len().saturating_sub(1) + 1);
-        for pair in corridor.polygons.windows(2) {
-            let side = self
-                .portal_side(pair[0], pair[1])
-                .unwrap_or((endpoint, endpoint));
-            portals.push(side);
-        }
+        let mut portals = self.corridor_portals(&corridor.polygons, endpoint);
         portals.push((endpoint, endpoint));
         Ok(NavPath {
             points: funnel(start, &portals),
@@ -285,26 +279,47 @@ impl NavMesh {
         })
     }
 
-    fn portal_side(&self, from: u32, to: u32) -> Option<(Point, Point)> {
-        let mut best: Option<(u128, Point, Point)> = None;
+    fn corridor_portals(&self, path: &[u32], endpoint: Point) -> Vec<(Point, Point)> {
+        if path.len() < 2 {
+            return Vec::with_capacity(1);
+        }
+        // A* predecessors form a simple path. Index each polygon once so each
+        // portal can be routed directly to its crossing in either direction.
+        let mut position = vec![usize::MAX; self.polygons.len()];
+        for (i, &polygon) in path.iter().enumerate() {
+            position[polygon as usize] = i;
+        }
+        let mut sides = Vec::with_capacity(path.len());
+        sides.resize(path.len() - 1, (endpoint, endpoint));
+        let mut lengths = vec![None; sides.len()];
         for portal in &self.portals {
-            let (left, right) = if portal.from_polygon == from && portal.to_polygon == to {
-                (portal.from, portal.to)
-            } else if portal.from_polygon == to && portal.to_polygon == from {
-                (portal.to, portal.from)
-            } else {
+            let Some(&from) = position.get(portal.from_polygon as usize) else {
                 continue;
+            };
+            let Some(&to) = position.get(portal.to_polygon as usize) else {
+                continue;
+            };
+            if from.abs_diff(to) != 1 {
+                continue;
+            }
+            let slot = from.min(to);
+            let (left, right) = if from < to {
+                (portal.from, portal.to)
+            } else {
+                (portal.to, portal.from)
             };
             let a = self.vertices[left as usize];
             let b = self.vertices[right as usize];
             let dx = i128::from(a.x.raw()) - i128::from(b.x.raw());
             let dy = i128::from(a.y.raw()) - i128::from(b.y.raw());
             let length = (dx * dx + dy * dy) as u128;
-            if best.is_none_or(|(longest, _, _)| length > longest) {
-                best = Some((length, a, b));
+            // Keep the first portal on equal lengths, including zero-length edges.
+            if lengths[slot].is_none_or(|longest| length > longest) {
+                lengths[slot] = Some(length);
+                sides[slot] = (a, b);
             }
         }
-        best.map(|(_, left, right)| (left, right))
+        sides
     }
 }
 

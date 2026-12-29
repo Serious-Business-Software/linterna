@@ -18186,3 +18186,13 @@ Plan. Let a scene resolve billboard names from its configured sprite atlas. Emit
 First failing test. `scene_draw_emits_resolved_billboards_with_world_transforms` expected two resolved draw items and got none. Review found an unbound atlas in Arena, reproduced by `arena_draws_billboards_in_its_scene_config`.
 
 Results. The Scene3d draw regression and the Arena regression pass. Arena resolves a billboard configured in its scene JSON using the sample's packed sprite atlas.
+
+### [PR] Resolve navigation corridor portals in a single pass
+
+Plan. Index the corridor by polygon and send each portal of the mesh straight to its crossing, in one pass over the portals. The old code read every portal again for every step of the path. The paths do not change: the longest crossing wins, the first of equals, and a step without a crossing heads for the end.
+
+First failing test. None: no result changes. `crates/nav/tests/corridor_crossings.rs` passes on the old code and on the new, in both directions, with crossings out of order, shorter ones and equal ones.
+
+Results. All the tests of `nav` pass. `cargo run --release -p nav --example corridor_cost`, on one Mac: a whole path through 5,000 polygons went from 17.7 to 0.5 ms, and through 1,000 from 0.77 to 0.10 ms. The review moved the test out of the source file and took the floats out of the example, as the gate asks.
+
+Gate flags: `--refactor 'same paths, one pass over the portals'`.
