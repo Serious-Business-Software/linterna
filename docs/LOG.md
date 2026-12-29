@@ -19087,3 +19087,14 @@ First failing test: `crates/physics3d/tests/field_round_bodies.rs` (on the paren
 Results: `field_contact_cost` on an M4 Pro that was busy with other work: a ball of 1 m takes 0.016 ms, a capsule of 1.8 m 0.05 ms, a box of 1 m 0.12 ms and one of 2 m 0.26 ms with the general test. The hypothesis holds, so boxes get a test of their own next. The example `field_contact_cost` comes in with [SD-21], to keep this step small.
 
 Gate flags: none.
+
+### [SD-21] Boxes stand on dug ground
+Plan: a test of a box against the triangles near it, in the frame of the box, in place of the general test. Each triangle is cut to the part inside the box. A peak or an edge of the ground that meets a side of the box takes its direction from the side, and a corner or an edge of the box that meets a slope takes it from the slope.
+
+Hypothesis: this stays within my budget of 0.05 ms for one awake body of one metre, and a box rests at the height it has on a flat `HeightField3`.
+
+First failing test: `crates/physics3d/tests/field_boxes.rs` (with the general test on the parent, a box half over an edge is pushed off, and a box on flat ground moves sideways as it lands).
+
+Results: `field_contact_cost` on an M4 Pro that was busy with other work: a box of 1 m takes 0.021 ms and one of 2 m 0.053 ms, against 0.12 and 0.26 ms before. Direction from the slope alone was tried first and pushed a box off an edge that it was half over. A box that lands turned slides about 2 cm on the height field and stays in place on the field, so the test compares heights and not places.
+
+Gate flags: none.

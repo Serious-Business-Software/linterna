@@ -43,7 +43,7 @@ pub(crate) fn field_contacts(
     let place = Affine3::from_trs(pos, rot, Vec3Fx::ONE);
     let (mut tris, mut out) = (Vec::new(), Vec::new());
     let bounds = shape.local_aabb().transformed_bounds(place);
-    if matches!(shape, Convex3::Box3 { .. } | Convex3::Hull { .. }) {
+    if matches!(shape, Convex3::Hull { .. }) {
         field.triangles_in(bounds, &mut tris);
     } else {
         field.faces_in(bounds, &mut tris);
@@ -61,7 +61,8 @@ pub(crate) fn field_contacts(
                 round(ends, radius, &tris, &mut out);
             }
         }
-        _ => out.extend(tris.iter().filter_map(|t| {
+        Convex3::Box3 { half_extents } => cuboid(half_extents, pos, rot, &tris, &mut out),
+        Convex3::Hull { .. } => out.extend(tris.iter().filter_map(|t| {
             convex_vs_triangle(shape, pos, rot, t.points, t.normal, t.shared)
                 .filter(|c| c.normal.dot_wide(t.normal) > 0)
         })),
@@ -137,6 +138,160 @@ fn round(ends: [Vec3Fx; 2], r: Fx, tris: &[FieldTri3], out: &mut Vec<Contact3>) 
             point_a,
             point_b: point_a.add_sat(normal.scale_sat(depth)),
         });
+    }
+}
+
+/// The part of a triangle in the box around the zero point with half the sides `half`: at most nine corners. Two
+/// triangles that share a side get the same points on it.
+fn clip(tri: [V; 3], half: V) -> Vec<V> {
+    let mut poly = Vec::with_capacity(9);
+    poly.extend(tri);
+    for (axis, out) in SIDES {
+        let far = |p: &V| out * p[axis] - half[axis];
+        if poly.iter().all(|p| far(p) <= 0) {
+            continue;
+        }
+        let whole = std::mem::replace(&mut poly, Vec::with_capacity(9));
+        for (i, b) in whole.iter().enumerate() {
+            let a = &whole[(i + whole.len() - 1) % whole.len()];
+            if (far(a) > 0) != (far(b) > 0) {
+                let (a, b) = if far(a) > 0 { (b, a) } else { (a, b) };
+                let (d, all) = (-far(a), far(b) - far(a));
+                poly.push([0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * d / all));
+            }
+            if far(b) <= 0 {
+                poly.push(*b);
+            }
+        }
+    }
+    poly
+}
+
+/// The sides of a box: the axis, and which way along it is out.
+const SIDES: [(usize, i64); 6] = [(0, 1), (0, -1), (1, 1), (1, -1), (2, 1), (2, -1)];
+const ONE: i64 = 1 << 16;
+
+/// The part of a triangle that is in a box.
+struct Piece {
+    normal: V,
+    /// Out of the ground, in the world.
+    out: Vec3Fx,
+    /// Corners, each with the nearest side of the box that is not turned against the triangle, and how near it is.
+    points: Vec<(V, i64, usize)>,
+    /// Whether one of its corners touches a side of the box from within, so that the rest of it does not matter.
+    done: bool,
+}
+
+/// A box touches the ground in two ways. A peak or an edge of the ground meets a side of the box, and the side gives
+/// the direction. Or a corner or an edge of the box meets a slope, and the slope gives it.
+fn cuboid(half: Vec3Fx, pos: Vec3Fx, rot: QuatFx, tris: &[FieldTri3], out: &mut Vec<Contact3>) {
+    let units = [Vec3Fx::X, Vec3Fx::Y, Vec3Fx::Z].map(|a| rot.rotate(a));
+    let (h, axes) = (raw(half), units.map(raw));
+    let turned = |v: V| axes.map(|a| dot(a, v) >> 16);
+    let world = |p: V| {
+        let at = [0, 1, 2].map(|i| (0..3).map(|k| axes[k][i] * p[k]).sum::<i64>() >> 16);
+        let [x, y, z] = at.map(|v| Fx(v as i32));
+        pos.add_sat(Vec3Fx::new(x, y, z))
+    };
+    let mut add = |normal: Vec3Fx, depth: i64, ground: V| {
+        let (depth, point_b) = (Fx(depth as i32), world(ground));
+        out.push(Contact3 {
+            normal,
+            depth,
+            point_a: point_b.sub_sat(normal.scale_sat(depth)),
+            point_b,
+        });
+    };
+    let mut pieces = Vec::new();
+    for tri in tris {
+        let t = tri.points.map(|p| turned(raw(p.sub_sat(pos))));
+        let n = turned(raw(tri.normal));
+        let reach = (0..3).map(|i| h[i] * n[i].abs()).sum::<i64>() >> 16;
+        let plane = dot(n, t[0]) >> 16;
+        if plane <= -reach || plane >= reach {
+            continue;
+        }
+        // The corners of the box that are lowest as seen from the triangle, where they are under it.
+        for corner in 0..8 {
+            let sign = [0, 1, 2].map(|i| 1 - 2 * (corner >> i & 1));
+            if (0..3).any(|i| sign[i] * n[i] > ONE / 8) {
+                continue;
+            }
+            let c = [0, 1, 2].map(|i| sign[i] * h[i]);
+            let depth = plane - (dot(n, c) >> 16);
+            let foot = [0, 1, 2].map(|i| c[i] + ((n[i] * depth) >> 16));
+            let under = |i: usize| {
+                let along = sub(t[(i + 1) % 3], t[i]);
+                dot(cross(along, sub(foot, t[i])), n) >= -4 * ONE * largest(along)
+            };
+            if depth > 0 && depth <= reach && (0..3).all(under) {
+                add(tri.normal, depth, foot);
+            }
+        }
+        let near = |p: V| {
+            let fits = |i: &usize| -SIDES[*i].1 * n[SIDES[*i].0] >= -ONE / 16;
+            let sides = (0..6)
+                .filter(fits)
+                .map(|i| (h[SIDES[i].0] - SIDES[i].1 * p[SIDES[i].0], i));
+            sides.min().map_or((p, 0, 0), |(near, i)| (p, near, i))
+        };
+        pieces.push(Piece {
+            normal: n,
+            out: tri.normal,
+            points: clip(t, h).into_iter().map(near).collect(),
+            done: false,
+        });
+    }
+    // A corner is a peak if no triangle around it goes on deeper into the box from there.
+    let mut corners: Vec<(V, usize, usize, i64, bool)> = Vec::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        let deepest = SIDES.map(|(axis, out)| {
+            let deep = piece.points.iter().map(|(p, ..)| h[axis] - out * p[axis]);
+            deep.max().unwrap_or(0)
+        });
+        let corner =
+            |&(p, near, side): &(V, i64, usize)| (p, side, i, near, deepest[side] <= near + 2);
+        corners.extend(piece.points.iter().map(corner));
+    }
+    corners.sort_unstable();
+    for around in corners.chunk_by(|a, b| a.0 == b.0) {
+        let (p, side, _, near, _) = around[0];
+        if near > 0 && around.iter().all(|c| c.1 == side && c.4) {
+            let (axis, way) = SIDES[side];
+            add(
+                if way > 0 {
+                    units[axis].neg()
+                } else {
+                    units[axis]
+                },
+                near,
+                p,
+            );
+            around.iter().for_each(|c| pieces[c.2].done = true);
+        }
+    }
+    let little = h[0].min(h[1]).min(h[2]) / 8;
+    for piece in pieces
+        .iter()
+        .filter(|piece| !piece.done && piece.points.len() > 2)
+    {
+        let (n, count) = (piece.normal, piece.points.len() as i64);
+        let reach = (0..3).map(|i| h[i] * n[i].abs()).sum::<i64>() >> 16;
+        let middle = piece
+            .points
+            .iter()
+            .fold([0; 3], |s, (p, ..)| [0, 1, 2].map(|i| s[i] + p[i]));
+        let middle = (middle.map(|v| v / count), i64::MAX / 2, 0);
+        for &(p, near, _) in piece.points.iter().chain([&middle]) {
+            // How far the box must go along the normal until this point of the ground is out of it. Much farther than
+            // to the nearest side means that the triangle is the flank of something under that side.
+            let way = |i: usize| (((h[i] + n[i].signum() * p[i]).max(0)) << 16) / n[i].abs();
+            let steep = (0..3).filter(|i| n[*i].abs() > ONE / 64);
+            let depth = steep.map(way).min().unwrap_or(0);
+            if depth > 2 && depth <= reach && depth <= little.max(2 * near) {
+                add(piece.out, depth, p);
+            }
+        }
     }
 }
 
