@@ -186,6 +186,20 @@ impl NavMesh3d {
         let h_sq = i128::from(h_lim.0).pow(2);
         let mut best: Option<(u128, u32, Vec3Fx)> = None;
         for (i, poly) in self.polys.iter().enumerate() {
+            // A projection stays inside the triangle bounds. The horizontal
+            // square encloses the accepted disk. Negative extents are unbounded.
+            if vertical_extents >= Fx::ZERO {
+                let [a, b, c] = poly.verts;
+                let outside = |v: Fx, span: Fx, x: Fx, y: Fx, z: Fx| {
+                    x.min(y).min(z) > v.add_sat(span) || x.max(y).max(z) < v.sub_sat(span)
+                };
+                if outside(p.x, h_lim, a.x, b.x, c.x)
+                    || outside(p.z, h_lim, a.z, b.z, c.z)
+                    || outside(p.y, vertical_extents, a.y, b.y, c.y)
+                {
+                    continue;
+                }
+            }
             let (cp, _) = closest_on_triangle(p, poly.verts, [false; 3]);
             if vertical_extents >= Fx::ZERO {
                 if (i128::from(cp.y.0) - i128::from(p.y.0)).abs() > i128::from(vertical_extents.0) {

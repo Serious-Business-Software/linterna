@@ -18697,3 +18697,11 @@ Plan. Avoid square roots for zero-weight steering neighbors.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Separation for 100 scans of 4,096 neighbors fell from 2.060 to 0.169 ms. Avoidance fell from 2.237 to 0.323 ms.
+
+### [PR 55] Cull triangles outside bounded 3D navigation queries
+
+Plan. Cull triangles outside bounded 3D navigation queries.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. A batch of 100 bounded queries over 2,048 triangles fell from 3.995 to 0.217 ms.
