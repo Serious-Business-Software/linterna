@@ -19008,3 +19008,15 @@ First failing test. None, documentation and version only.
 Results. `cargo xtask docs check` and the docs tests of `xtask` pass.
 
 Gate flags. `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [SEC-1] Fixed `zbus` and `zvariant`
+
+Plan: RUSTSEC-2026-0740 and RUSTSEC-2026-0741, both new today, make `cargo deny check` fail for every change, `develop` included: one D-Bus message can cut a program off or use up its memory. `zbus` 5.19.2 and `zvariant` 5.15.2 fix them, and `accesskit_unix` 0.24.2 takes them. They come in only through the Linux screen reader support.
+
+Hypothesis: 5.19.2 also has the fix for RUSTSEC-2026-0724, so the exception of [F-221] can go.
+
+First failing test: none, `cargo deny check` fails on the parent.
+
+Results: the hypothesis holds: `cargo deny check` passes without the exception, and its known gap is gone. Only `zbus`, `zbus_macros`, `zvariant` and `zvariant_utils` change in `Cargo.lock`.
+
+Gate flags: `--allow-protected-edits deny.toml --no-test-reason "dependency update for two advisories, no code"`.
