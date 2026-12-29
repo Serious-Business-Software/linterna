@@ -35,20 +35,29 @@ pub struct PolygonPath {
     pub complete: bool,
 }
 
+#[derive(Default)]
+pub(crate) struct Search {
+    cost: Vec<u64>,
+    previous: Vec<Option<u32>>,
+    open: BinaryHeap<Reverse<(u64, u64, u32)>>,
+    touched: Vec<usize>,
+}
+
 impl NavMesh {
     /// Returns the first polygon containing the point, including its boundary.
     pub fn locate(&self, point: Point) -> Option<u32> {
         (0..self.polygons.len())
-            .find(|&index| {
-                let polygon = &self.polygons[index];
-                (0..polygon.vertices.len()).all(|edge| {
-                    let a = self.vertices[polygon.vertices[edge] as usize];
-                    let b = self.vertices
-                        [polygon.vertices[(edge + 1) % polygon.vertices.len()] as usize];
-                    cross(a, b, point) >= 0
-                })
-            })
+            .find(|&index| self.contains(index, point))
             .map(|index| index as u32)
+    }
+
+    pub(crate) fn contains(&self, index: usize, point: Point) -> bool {
+        let polygon = &self.polygons[index];
+        (0..polygon.vertices.len()).all(|edge| {
+            let a = self.vertices[polygon.vertices[edge] as usize];
+            let b = self.vertices[polygon.vertices[(edge + 1) % polygon.vertices.len()] as usize];
+            cross(a, b, point) >= 0
+        })
     }
 
     /// Finds a polygon corridor with A*, settling lower totals first and breaking ties by
@@ -63,7 +72,28 @@ impl NavMesh {
         limits: NavLimits,
     ) -> Result<PolygonPath, PathError> {
         let start_polygon = self.locate(start).ok_or(PathError::StartOutside)?;
-        let goal_polygon = self.locate(goal).ok_or(PathError::GoalOutside)?;
+        let goal_polygon = if start == goal {
+            start_polygon
+        } else {
+            self.locate(goal).ok_or(PathError::GoalOutside)?
+        };
+        self.search::<false>(
+            start_polygon,
+            goal_polygon,
+            goal,
+            limits,
+            &mut Search::default(),
+        )
+    }
+
+    pub(crate) fn search<const REUSE: bool>(
+        &self,
+        start_polygon: u32,
+        goal_polygon: u32,
+        goal: Point,
+        limits: NavLimits,
+        search: &mut Search,
+    ) -> Result<PolygonPath, PathError> {
         if start_polygon == goal_polygon {
             return Ok(PolygonPath {
                 polygons: vec![start_polygon],
@@ -71,13 +101,25 @@ impl NavMesh {
             });
         }
         let count = self.polygons.len();
-        let mut cost = vec![u64::MAX; count];
-        let mut previous: Vec<Option<u32>> = vec![None; count];
-        let mut open = BinaryHeap::from([Reverse((
-            estimate(self, start_polygon, goal),
-            estimate(self, start_polygon, goal),
-            start_polygon,
-        ))]);
+        let Search {
+            cost,
+            previous,
+            open,
+            touched,
+        } = search;
+        cost.resize(count, u64::MAX);
+        previous.resize(count, None);
+        open.clear();
+        // Reset discovered nodes, including those still queued on early exit.
+        for i in touched.drain(..) {
+            cost[i] = u64::MAX;
+            previous[i] = None;
+        }
+        let h = estimate(self, start_polygon, goal);
+        open.push(Reverse((h, h, start_polygon)));
+        if REUSE {
+            touched.push(start_polygon as usize);
+        }
         cost[start_polygon as usize] = 0;
         let mut remaining = limits.max_nodes;
         let mut best: Option<(u128, u32)> = None;
@@ -89,7 +131,7 @@ impl NavMesh {
             if remaining == 0 {
                 let (_, end) = best.unwrap_or((0, start_polygon));
                 return Ok(PolygonPath {
-                    polygons: corridor(&previous, start_polygon, end),
+                    polygons: corridor(previous, start_polygon, end),
                     complete: false,
                 });
             }
@@ -100,7 +142,7 @@ impl NavMesh {
             }
             if at == goal_polygon {
                 return Ok(PolygonPath {
-                    polygons: corridor(&previous, start_polygon, at),
+                    polygons: corridor(previous, start_polygon, at),
                     complete: true,
                 });
             }
@@ -109,6 +151,9 @@ impl NavMesh {
                 let step = distance(self, at, next);
                 let candidate = known.saturating_add(step);
                 if candidate < cost[next as usize] {
+                    if REUSE && cost[next as usize] == u64::MAX {
+                        touched.push(next as usize);
+                    }
                     cost[next as usize] = candidate;
                     previous[next as usize] = Some(at);
                     let heuristic = estimate(self, next, goal);
@@ -265,6 +310,15 @@ impl NavMesh {
         limits: NavLimits,
     ) -> Result<NavPath, PathError> {
         let corridor = self.polygon_path(start, goal, limits)?;
+        self.string_pull(start, goal, corridor)
+    }
+
+    pub(crate) fn string_pull(
+        &self,
+        start: Point,
+        goal: Point,
+        corridor: PolygonPath,
+    ) -> Result<NavPath, PathError> {
         let last = *corridor.polygons.last().unwrap_or(&0);
         let endpoint = if corridor.complete {
             goal

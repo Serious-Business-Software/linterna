@@ -3,6 +3,8 @@
 
 pub mod dynamic;
 pub mod geom;
+mod index;
+pub use index::NavQueries;
 pub mod mesh;
 pub mod offset;
 pub mod path;

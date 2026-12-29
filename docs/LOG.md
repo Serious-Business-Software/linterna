@@ -18477,3 +18477,11 @@ Plan. Share 3D broadphase pairs between waking and contact generation.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Ticks with 4,096 static boxes crossing cell boundaries fell from 7.663 to 0.359 ms.
+
+### [PR 38] Reuse spatial lookup and A* storage across navigation queries
+
+Plan. Reuse spatial lookup and A* storage across navigation queries.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Local path searches across 5,000 polygons fell from 32.88 to 0.318 µs after 258 µs setup.

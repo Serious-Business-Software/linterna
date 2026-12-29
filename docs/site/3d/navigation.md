@@ -82,3 +82,7 @@ fn velocity(steer: &mut NavSteer3d, me: &SteeringAgent3d, path: &NavPath3d, othe
 `steer_crowd_3d` does the avoiding for a whole crowd in one call. Hand the velocity, times the length of a tick, to `move_character_3d` from [Physics and characters](physics.md#a-character), so agents still climb steps and stop at walls.
 
 Plan again a few times a second, not every tick, and not all agents in the same tick. The bot in `crates/samples/src/arena_3d.rs` is a complete example, with a way out when it gets stuck.
+
+## Repeated searches on a 2D mesh
+
+For several point lookups or paths on the same 2D `nav::NavMesh`, keep `let mut queries = mesh.queries();` across calls to reuse the polygon index and search storage. Drop `queries` before editing the mesh.

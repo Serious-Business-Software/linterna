@@ -96,3 +96,41 @@ fn the_same_search_on_two_runs_has_the_same_result() {
     let b = mesh.polygon_path(p(1, 1), p(1, 6), limits);
     assert_eq!(a, b);
 }
+
+#[test]
+fn reused_queries_match_one_shot_paths_after_limits_and_errors() {
+    for mesh in [l_mesh(), split_mesh()] {
+        let mut queries = mesh.queries();
+        for max_nodes in [0, 1, 8, 1, 8] {
+            let limits = NavLimits { max_nodes };
+            for (a, b) in [
+                (p(1, 1), p(1, 6)),
+                (p(1, 6), p(1, 1)),
+                (p(1, 1), p(12, 1)),
+                (p(1, 1), p(1, 1)),
+                (p(-1, 1), p(1, 1)),
+            ] {
+                assert_eq!(
+                    queries.polygon_path(a, b, limits),
+                    mesh.polygon_path(a, b, limits)
+                );
+                assert_eq!(
+                    queries.find_path(a, b, limits),
+                    mesh.find_path(a, b, limits)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn indexed_boundary_ties_keep_the_first_polygon_across_partitions() {
+    let mut mesh = split_mesh();
+    mesh.polygons = vec![mesh.polygons[0].clone(); 32];
+    let queries = mesh.queries();
+    assert_eq!(queries.locate(p(0, 2)), Some(0));
+    assert_eq!(queries.locate(p(4, 4)), Some(0));
+    assert_eq!(queries.locate(p(5, 4)), None);
+    mesh.polygons.clear();
+    assert_eq!(mesh.queries().locate(p(0, 0)), None);
+}
