@@ -52,6 +52,8 @@ pub enum GameCommand {
     },
 }
 
+/// Converts the game command options without the CLI recording path. Use
+/// [`crate::Catalog::play`] to run all the parsed options.
 impl From<PlayArgs> for GameCommand {
     fn from(a: PlayArgs) -> GameCommand {
         GameCommand::Play {
@@ -175,6 +177,15 @@ pub fn execute_with_audio<G: Game>(
     cmd: GameCommand,
     default_audio: Option<DefaultAudioBuilder>,
 ) -> anyhow::Result<Option<serde_json::Value>> {
+    execute_with_audio_and_recording::<G>(default_json, cmd, default_audio, None)
+}
+
+pub(crate) fn execute_with_audio_and_recording<G: Game>(
+    default_json: &str,
+    cmd: GameCommand,
+    default_audio: Option<DefaultAudioBuilder>,
+    record: Option<&Path>,
+) -> anyhow::Result<Option<serde_json::Value>> {
     let summary = |s: &Session<G>| serde_json::json!({"game": G::NAME, "tick": s.tick_index(), "hash": s.hash().to_hex()});
     Ok(Some(match cmd {
         GameCommand::Play {
@@ -188,6 +199,10 @@ pub fn execute_with_audio<G: Game>(
             speed,
             exit_after_frames,
         } => {
+            anyhow::ensure!(
+                record.is_none() || (!shell && replay.is_none()),
+                "--record requires live play without --shell or --replay"
+            );
             let play_options = |settings| -> anyhow::Result<PlayOptions> {
                 let map = match &bindings {
                     Some(p) => ActionMap::from_file(p)
@@ -265,7 +280,10 @@ pub fn execute_with_audio<G: Game>(
                     default_json,
                     common.clone(),
                 ));
-                crate::game_runner::play_with(session, opts)?;
+                let session = crate::game_runner::play_to_end(session, opts)?;
+                if let Some(path) = record {
+                    write_window_replay(path, &session)?;
+                }
             }
             return Ok(None);
         }
@@ -354,4 +372,11 @@ pub fn replay_playback<G: Game>(
         speed,
     };
     Ok((session, inputs))
+}
+
+/// Writes `session`'s replay, up to the tick it is at, as `play --record` does when the window closes. A session that
+/// has no replay from its first tick is an error, and leaves the file at `path` as it was.
+pub fn write_window_replay<G: Game>(path: &Path, session: &Session<G>) -> anyhow::Result<()> {
+    let bundle = game::repro::BugBundle::of(session, None).context("recording window replay")?;
+    crate::file_output::write_atomic(path, &serde_json::to_vec(&bundle.replay)?)
 }

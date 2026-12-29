@@ -118,7 +118,8 @@ Options:
       --mute                   Disable audio output and use the silent backend
       --shell                  Open the title and pause menus. Escape pauses play
       --save-slot <SAVE_SLOT>  Load this shell save slot if present and save to it on close
-      --replay <REPLAY>        Watch a recorded replay (from `game-run --record`) instead of playing
+      --record <RECORD>        Save the live game's replay to this path when the window closes
+      --replay <REPLAY>        Watch a recorded replay instead of playing
       --speed <SPEED>          Replay speed: ticks of the recording per real-time tick [default: 1]
   -h, --help                   Print help
 ```

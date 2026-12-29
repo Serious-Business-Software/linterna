@@ -180,6 +180,8 @@ mod physics_fixture_game;
 mod play_audio_lazy_open;
 #[path = "../play_cli_options.rs"]
 mod play_cli_options;
+#[path = "../play_record.rs"]
+mod play_record;
 #[path = "../play_replay.rs"]
 mod play_replay;
 #[path = "../play_shell_audio.rs"]

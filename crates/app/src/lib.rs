@@ -9,6 +9,7 @@ pub use agent;
 pub use registry::Catalog;
 pub mod capture;
 pub mod cli;
+mod file_output;
 pub mod game_cmd;
 pub mod goals_cmd;
 pub mod goals_overlay;
@@ -66,7 +67,7 @@ fn run_tool(catalog: &Catalog, tool: cli::Tool) -> anyhow::Result<()> {
         cli::Subcommands::SkelBench(args) => skel_bench::run(args),
         cli::Subcommands::GameRun(a) => catalog.dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameState(a) => catalog.dispatch(&a.game.clone(), a.into()),
-        cli::Subcommands::Play(a) => catalog.dispatch(&a.game.clone(), a.into()),
+        cli::Subcommands::Play(a) => catalog.play(a),
         cli::Subcommands::GameCapture(a) => catalog.dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameVerify(a) => catalog.verify_command(&a.replay),
         cli::Subcommands::GameBranch(a) => branch_cmd::run(catalog, a),

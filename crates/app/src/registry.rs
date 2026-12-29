@@ -2,6 +2,7 @@
 //! same table as a value, so a game in its own repository can run the engine's CLI and MCP server
 //! ([`crate::tool::main`]) with its own games; [`Catalog::builtin`] is the engine's.
 
+use crate::cli::PlayArgs;
 use crate::game_cmd::{self, DefaultAudioBuilder, GameCommand};
 use anyhow::bail;
 use game::Game;
@@ -20,11 +21,7 @@ struct Registered {
     /// Previews are listed by [`agent_registry_with_previews`] only.
     preview: bool,
     audio: Option<DefaultAudioBuilder>,
-    run: fn(
-        &str,
-        GameCommand,
-        Option<DefaultAudioBuilder>,
-    ) -> anyhow::Result<Option<serde_json::Value>>,
+    run: RunFn,
     verify: fn(&GameReplay) -> anyhow::Result<Option<GameDivergence>>,
     agent: fn(&'static str, &'static str) -> agent::GameEntry,
     /// The game's goal bots (design by goals).
@@ -32,6 +29,14 @@ struct Registered {
     /// The game at tick 0 of a config and seed, captured, and its view (for heat maps over captures).
     still: StillFn,
 }
+
+/// Runs a catalog command with its optional audio setup and recording path.
+type RunFn = fn(
+    &str,
+    GameCommand,
+    Option<DefaultAudioBuilder>,
+    Option<&Path>,
+) -> anyhow::Result<Option<serde_json::Value>>;
 
 /// Captures a game at tick 0 of a config and seed, at a size, and gives its view there.
 type StillFn = fn(serde_json::Value, u32, [u32; 2]) -> anyhow::Result<(RgbaImage, game::View)>;
@@ -47,7 +52,7 @@ where
         about,
         preview: false,
         audio: None,
-        run: game_cmd::execute_with_audio::<G>,
+        run: game_cmd::execute_with_audio_and_recording::<G>,
         verify: verify_as::<G>,
         agent: agent::entry::<G>,
         bots: &[],
@@ -316,8 +321,25 @@ impl Catalog {
         name: &str,
         cmd: GameCommand,
     ) -> anyhow::Result<Option<serde_json::Value>> {
+        self.run_command_with_recording(name, cmd, None)
+    }
+
+    /// Plays a catalog game with all the parsed options, including a replay output path.
+    pub fn play(&self, mut args: PlayArgs) -> anyhow::Result<()> {
+        let game = args.game.clone();
+        let record = args.record.take();
+        self.run_command_with_recording(&game, args.into(), record.as_deref())?;
+        Ok(())
+    }
+
+    fn run_command_with_recording(
+        &self,
+        name: &str,
+        cmd: GameCommand,
+        record: Option<&Path>,
+    ) -> anyhow::Result<Option<serde_json::Value>> {
         let g = self.find(name).ok_or_else(|| self.unknown(name))?;
-        (g.run)(g.config, cmd, g.audio)
+        (g.run)(g.config, cmd, g.audio, record)
     }
 
     /// Runs a command for the named game and prints its JSON.

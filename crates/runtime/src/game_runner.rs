@@ -2100,7 +2100,12 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
 /// Opens a window and plays `session` with custom bindings, optional audio, and frame limit. Escape quits
 /// unless the game owns it ([`Game::ESCAPE`]).
 pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<()> {
-    play_configured(session, opts, None).map(|_| ())
+    play_to_end(session, opts).map(|_| ())
+}
+
+/// Like [`play_with`], returning the final session after the window closes normally.
+pub fn play_to_end<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<Session<G>> {
+    play_configured(session, opts, None)
 }
 
 /// Whether Escape closes the window for `G`: true unless the game sets [`Game::ESCAPE`] to

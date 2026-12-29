@@ -18798,3 +18798,17 @@ Results. The new integration tests failed on the parent because the aligned cons
 Review. The first reviewer found a checkpoint tag that older readers could silently reinterpret, reduced face-normal precision in steep casts, and missing traversal and CCD tests. The positive-Z variant now has its own checkpoint tag and uses wide edge arithmetic for cast face normals. The tests cover both checkpoint tags, rays crossing rows in both directions, and the CCD path.
 
 Follow-up review. The guide now specifies an unrotated collider and the exact row-major sample count. Casts reuse the height field's triangle traversal while retaining their existing narrow-phase path.
+
+### [PR] Save a window replay when linterna play closes
+
+Plan. Add a recording option for live CLI play and write the final session as a replay after the window closes.
+
+First failing test. `live_play_accepts_a_recording_path` expects the live play command to accept `--record`.
+
+Results. The command-line tests failed on the parent because `--record` was unknown. They pass with live recording enabled and with playback and Shell conflicts enforced. The file test checks verification and preservation of an existing replay if the current session cannot be recorded. A native window run saved a replay that passed `game-verify` and played back in a second window.
+
+Review. The first reviewer found that replay history could extend beyond the rewind cursor and that the new field broke construction of the public game command. The writer now uses the bug-report replay logic to save through the current tick. The CLI carries its file path separately so the public command keeps its existing shape. Regressions cover closing after a backward seek and constructing the public command with its existing fields.
+
+Follow-up review. Custom launchers can now call `Catalog::play` to preserve all parsed play options. The legacy conversion to `GameCommand` documents that it omits the CLI recording path.
+
+Merge review. The replay file test moved from the source file to `crates/app/tests/play_record.rs`, so `write_window_replay` is public. The guide says that Cmd+Q on a Mac ends the program before the file is written.

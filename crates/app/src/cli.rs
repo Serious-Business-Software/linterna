@@ -254,7 +254,10 @@ pub struct PlayArgs {
     /// Load this shell save slot if present and save to it on close.
     #[arg(long, requires = "shell")]
     pub save_slot: Option<String>,
-    /// Watch a recorded replay (from `game-run --record`) instead of playing.
+    /// Save the live game's replay to this path when the window closes.
+    #[arg(long, conflicts_with_all = ["shell", "replay"])]
+    pub record: Option<PathBuf>,
+    /// Watch a recorded replay instead of playing.
     #[arg(long, conflicts_with = "shell")]
     pub replay: Option<PathBuf>,
     /// Replay speed: ticks of the recording per real-time tick.

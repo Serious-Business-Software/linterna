@@ -78,7 +78,6 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - `cargo xtask new` makes a single standalone crate. There is no generator and no public example for the web, iOS or agent-catalog layout.
 - `physics`, `scene`, `locale` and `nav` have no guide page at this version.
 - Sound captions are off by default. A caption is localized only when its event names a `caption_key`.
-- Nothing records a whole window session to a file except the F9 bug report.
 - `cargo xtask check-determinism <path>...` (and the engine's own gate for its deterministic crates) scans Rust source syntactically for floats, `HashMap`, and `HashSet`, skipping comments, literals, `target/`, and top-level `tests/`. It does not expand macros, follow type aliases, inspect dependencies outside the scanned paths, or detect clocks and threads.
 - Screenshots and clips need a GPU, and their pixels are not byte-stable across GPUs.
 - A session made with `Session::resume` cannot produce a replay.
