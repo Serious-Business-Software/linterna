@@ -19264,3 +19264,11 @@ First failing test. `a_level_accepts_and_round_trips_a_splat_cloud_node` expects
 Results. The JSON tests failed on the parent because the node kind was unknown. The draw test needed the new append method. The scene suite now passes with round-trip parsing, stable hashing, inherited transforms, and resolved draw items. An unknown asset is skipped.
 
 Review. Removed the obsolete limit from the splat guide. The new section shows how to place a packed cloud in a level and links to drawing lit and posed clouds in code.
+
+### [PR] Sweep overlapping edges when validating large polygon rings
+
+Plan. Check the first edge directly before sorting the remaining closed X intervals. Keep exact intersection and fold checks, with a direct scan below 64 vertices.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared rotated rings, crossings, touches and duplicate vertices against all pairs on either side of the cutoff.
+
+Results. 4096 vertices fell from 12.752 ms to 65 us (196x). Rotated rings improved 180x and 1024 vertices improved 51x. The geom release suite and Clippy passed.

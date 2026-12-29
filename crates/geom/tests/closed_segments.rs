@@ -26,3 +26,35 @@ fn closed_segment_bounds_match_exact_predicate() {
         }
     }
 }
+
+#[test]
+fn ring_sweep_matches_all_pairs_across_the_cutoff() {
+    use fixed::Fx;
+    fn reference(r: &[Vec2Fx]) -> bool {
+        let n = r.len();
+        (0..n).all(|i| {
+            let (a, b, c) = (r[i], r[(i + 1) % n], r[(i + 2) % n]);
+            a != b
+                && (orient(a, b, c) != 0 || on_segment(a, c, b))
+                && (i + 2..n)
+                    .all(|j| (j + 1) % n == i || !segments_meet(a, b, r[j], r[(j + 1) % n]))
+        })
+    }
+    for n in [63, 64, 65, 257] {
+        let mut ring: Vec<_> = (0..n).map(|i| Vec2Fx::new(Fx(i * i), Fx(i))).collect();
+        for _ in 0..4 {
+            let mut cases = vec![ring.clone(); 5];
+            cases[1].swap(1, 2);
+            cases[2].swap(26, 27);
+            cases[3][32] = ring[8];
+            cases[4][21] = ring[20];
+            for r in cases {
+                assert_eq!(geom::ring_is_simple(&r), reference(&r));
+            }
+            ring.rotate_left(17);
+            for p in &mut ring {
+                std::mem::swap(&mut p.x, &mut p.y);
+            }
+        }
+    }
+}
