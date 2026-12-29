@@ -81,8 +81,8 @@ pub struct BoundModel3d {
     pub colliders: Vec<assets3d::extract::ExtractedCollider3d>,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct BillboardAtlas(&'static Atlas);
+#[derive(Clone, Debug)]
+struct BillboardAtlas(&'static Atlas, std::sync::Arc<game::draw::AtlasIndex>);
 
 impl PartialEq for BillboardAtlas {
     fn eq(&self, other: &Self) -> bool {
@@ -142,11 +142,12 @@ impl Scene3d {
     /// Uses this atlas to resolve billboard sprite names at draw time. Pass `None` to clear it.
     /// The atlas supplies presentation only and is excluded from [the scene hash](Self::hash_into).
     pub fn set_billboard_atlas(&mut self, atlas: Option<&'static Atlas>) {
-        self.billboard_atlas = atlas.map(BillboardAtlas);
+        self.billboard_atlas =
+            atlas.map(|a| BillboardAtlas(a, std::sync::Arc::new(game::draw::AtlasIndex::new(a))));
     }
 
     pub(crate) fn billboard_sprite(&self, name: &str) -> Option<SpriteId> {
-        self.billboard_atlas?.0.sprite(name)
+        self.billboard_atlas.as_ref()?.1.sprite(name)
     }
 
     pub fn len(&self) -> usize {

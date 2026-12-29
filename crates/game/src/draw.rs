@@ -544,6 +544,56 @@ pub struct Atlas {
     pub sprites: &'static [AtlasSprite],
 }
 
+/// Reusable sprite lookups for an immutable atlas. Build once when binding
+/// the atlas to a scene or uploading it to a renderer.
+#[derive(Debug)]
+pub struct AtlasIndex {
+    atlas: &'static Atlas,
+    names: BTreeMap<&'static str, u16>,
+    normals: Vec<Option<u16>>,
+}
+impl AtlasIndex {
+    pub fn new(atlas: &'static Atlas) -> Self {
+        let mut names = BTreeMap::new();
+        for (i, s) in atlas.sprites.iter().enumerate() {
+            names.entry(s.name).or_insert(i as u16);
+        }
+        let mut by_base = BTreeMap::new();
+        for (i, s) in atlas.sprites.iter().enumerate() {
+            if let Some(base) = s.name.strip_suffix("#normal") {
+                by_base.entry(base).or_insert(i as u16);
+            }
+        }
+        let normals = atlas
+            .sprites
+            .iter()
+            .map(|s| by_base.get(s.name).copied())
+            .collect();
+        Self {
+            atlas,
+            names,
+            normals,
+        }
+    }
+    pub fn sprite(&self, name: &str) -> Option<SpriteId> {
+        if name.contains('#') {
+            return None;
+        }
+        Some(SpriteId::new(self.atlas, *self.names.get(name)?))
+    }
+    pub fn normal_of(&self, sprite: SpriteId) -> Option<SpriteId> {
+        if !core::ptr::eq(self.atlas, sprite.atlas()) {
+            return None;
+        }
+        let i = usize::from(sprite.index);
+        if i >= self.normals.len() {
+            return self.atlas.normal_of(sprite);
+        }
+        let normal = SpriteId::new(self.atlas, self.normals.get(i).copied().flatten()?);
+        (sprite.frames() == normal.frames()).then_some(normal)
+    }
+}
+
 impl Atlas {
     /// The image called `name` in the manifest. Names with `#` are the engine's own (a normal map is packed as
     /// `<name>#normal`), so they find nothing, and a game never draws a normal map by accident.

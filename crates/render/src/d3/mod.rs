@@ -430,7 +430,9 @@ impl Renderer3d {
             let (atlas, p) = (sp.atlas(), bb.cam_rel_pos);
             let [w, h] = self.ensure_atlas(gpu, atlas).map(|v| v as f32);
             let r = sp.rect(fr).unwrap_or(Ar::new(0, 0, 0, 1, 1));
-            let ns = atlas.normal_of(sp);
+            let ns = self.atlases[&(atlas as *const game::Atlas as usize)]
+                .2
+                .normal_of(sp);
             let nr = ns.and_then(|s| s.rect(fr)).unwrap_or(r);
             let u = |q: Ar| [0, 1, 2, 3].map(|i| [q.x, q.y, q.w, q.h][i] as f32 / [w, h, w, h][i]);
             let cut = if let AlphaMode3d::Mask { cutoff } = am {

@@ -18641,3 +18641,11 @@ Plan. Reuse the lowest free scene slot and skip dirty subtrees.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Adding 8,000 roots fell from 17.740 to 0.084 ms. Repeated edits fell from 0.872 to 0.180 ms.
+
+### [PR 48] Index sprite names and normal maps for repeated billboard lookups
+
+Plan. Index sprite names and normal maps for repeated billboard lookups.
+
+First failing test. The portability check rejected thread-local storage. The replacement uses an alloc-only index.
+
+Results. Looking up 1,024 names and normals fell from 4.56 to 0.064 ms after 0.290 ms setup.

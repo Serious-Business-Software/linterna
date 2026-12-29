@@ -87,7 +87,7 @@ pub struct Renderer3d {
     pub(super) tonemap_views: Vec<(TonemapView, BindGroup)>,
     pub(super) shadow: Option<(u32, Texture, TextureView, BindGroup)>,
     pub(super) primitives: HashMap<Primitive3d, GpuMesh3d>,
-    pub(super) atlases: HashMap<usize, (BindGroup, [u32; 2])>,
+    pub(super) atlases: HashMap<usize, (BindGroup, [u32; 2], game::draw::AtlasIndex)>,
     pub terrain: super::terrain::TerrainCache3d,
     pub model_cache: super::models::ModelCache3d,
     pub(super) generated: super::generated::GeneratedCache3d,
@@ -369,7 +369,7 @@ impl Renderer3d {
     pub fn ensure_atlas(&mut self, gpu: &Gpu, atlas: &'static game::Atlas) -> [u32; 2] {
         use wgpu::BindingResource as Br;
         let key = atlas as *const game::Atlas as usize;
-        if let Some((_, sz)) = self.atlases.get(&key) {
+        if let Some((_, sz, _)) = self.atlases.get(&key) {
             return *sz;
         }
         let pages = crate::atlas::decode_pages(atlas)
@@ -398,7 +398,8 @@ impl Renderer3d {
             layout: &self.atlas_layout,
             entries: &e,
         });
-        self.atlases.insert(key, (bg, sz));
+        self.atlases
+            .insert(key, (bg, sz, game::draw::AtlasIndex::new(atlas)));
         sz
     }
 
