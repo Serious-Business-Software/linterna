@@ -2,7 +2,6 @@ use crate::gjk::{cross, norm_q30, raw, sub, vec3_q30};
 use crate::shapes::{Contact3, Convex3};
 use crate::tri::{Geom3dError, convex_vs_triangle, ray_triangle};
 use fixed::{Aabb3, Affine3, QuatFx, Ray3, RayHit3, Vec3Fx};
-use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct BvhNode {
@@ -32,7 +31,7 @@ impl TriMesh3 {
             Vec::with_capacity(triangles.len()),
             Vec::with_capacity(triangles.len()),
         );
-        let mut edges: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
+        let mut edges = Vec::with_capacity(3 * triangles.len());
         for (ti, &t) in triangles.iter().enumerate() {
             if t.iter().any(|&i| i as usize >= vertices.len()) {
                 return Err(Geom3dError::IndexOutOfBounds);
@@ -42,21 +41,25 @@ impl TriMesh3 {
             let n_q30 = norm_q30(cr).ok_or(Geom3dError::DegenerateTriangle)?;
             normals.push(vec3_q30(n_q30));
             tri_aabbs.push(Aabb3::from_points(&pts).unwrap_or_default());
-            for (u, v) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                edges.entry((u.min(v), u.max(v))).or_default().push(ti);
+            for (side, (u, v)) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
+                .into_iter()
+                .enumerate()
+            {
+                edges.push(((u.min(v), u.max(v)), ti, side));
             }
         }
-        let shared = triangles
-            .iter()
-            .enumerate()
-            .map(|(ti, t)| {
-                [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])].map(|(u, v)| {
-                    edges[&(u.min(v), u.max(v))]
-                        .iter()
-                        .any(|&o| o != ti && normals[ti].dot_wide(normals[o]) > 0)
-                })
-            })
-            .collect();
+        // Group all incident faces together, including non-manifold edges.
+        // Keep a separate orientation check for each face in the group.
+        edges.sort_unstable_by_key(|e| e.0);
+        let mut shared = vec![[false; 3]; triangles.len()];
+        for group in edges.chunk_by(|a, b| a.0 == b.0) {
+            for &(_, ti, side) in group {
+                shared[ti][side] = group
+                    .iter()
+                    .any(|&(_, other, _)| other != ti && normals[ti].dot_wide(normals[other]) > 0);
+            }
+        }
+        drop(edges);
         let mut order: Vec<u32> = (0..triangles.len() as u32).collect();
         let mut nodes = Vec::new();
         Self::build_node(&tri_aabbs, &mut order, 0, triangles.len(), &mut nodes);

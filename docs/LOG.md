@@ -18713,3 +18713,11 @@ Plan. Reuse contact islands throughout the fixed solver tick.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Ticks with 4,096 isolated bodies fell from 4.049 to 2.682 ms.
+
+### [PR 57] Group shared triangle edges in a flat sorted buffer
+
+Plan. Group shared triangle edges in a flat sorted buffer.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Building 32,768 triangles fell from 22.017 to 13.872 ms.
