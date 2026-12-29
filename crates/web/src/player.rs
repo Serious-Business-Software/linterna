@@ -247,6 +247,8 @@ struct Player<G: Game> {
     /// Debug overlay (F3), profiler view (F4), and developer console (Backquote), plus overlay meter and draw list.
     dev: WebDevTools,
     meter: OverlayMeter,
+    /// What frames cost, for a game that asks. The browser's graphics time is not measured.
+    cost: Option<runtime::frame_cost::CostMeter>,
     overlay: DrawList,
     /// Sound captions, kept while `crate::captions_on()` (QW-4); none without audio.
     captions: Option<audio::captions::Captions>,
@@ -461,6 +463,7 @@ impl<G: Game> Player<G> {
                 self.place.view(),
                 self.live.service_text(),
                 self.controls.desk.controls(),
+                runtime::frame_cost::lent(&self.cost, &self.rewind),
             ),
         );
         let tick = self.live.session().tick_index();
@@ -537,6 +540,7 @@ impl<G: Game> Player<G> {
                 self.place.view(),
                 self.live.service_text(),
                 self.controls.desk.controls(),
+                runtime::frame_cost::lent(&self.cost, &self.rewind),
             ),
         );
         let state = self.live.session().state();
@@ -941,6 +945,7 @@ impl<G: Game> Player<G> {
                 self.place.view(),
                 self.live.service_text(),
                 touch,
+                runtime::frame_cost::lent(&self.cost, &self.rewind),
             );
             let tick = self.live.session().tick_index();
             self.curr.with_profiler(&mut self.dev.recorder, |out| {
@@ -1079,6 +1084,9 @@ impl<G: Game> Player<G> {
                 Ok(_) if ns > 0 => {
                     self.meter.draw(nanos_since(started));
                     self.meter.frame(ns);
+                    if let Some(cost) = self.cost.as_mut() {
+                        cost.frame(ns, true, |_| {});
+                    }
                 }
                 Ok(_) => self.meter.skip_frame(),
                 Err(e) => {
@@ -1526,7 +1534,7 @@ fn run_with<G: Game + 'static>(
     let layouts = PageTouchLayout::new(LocalStorage, G::NAME);
     let controls = WebTouchControls::for_game::<G>(!moment.is_playback(), Some(Box::new(layouts)));
     let (service_text, spots) = (live.service_text(), controls.desk.controls());
-    let on = (Platform::default(), None, service_text, spots);
+    let on = (Platform::default(), None, service_text, spots, None);
     let tick = session.tick_index();
     draw::<G>(session.state(), progress.progress(), on, tick, &mut prev);
     draw::<G>(session.state(), progress.progress(), on, tick, &mut curr);
@@ -1640,6 +1648,7 @@ fn run_with<G: Game + 'static>(
         plans,
         dev: WebDevTools::for_game::<G>(),
         meter: OverlayMeter::default(),
+        cost: runtime::frame_cost::CostMeter::for_game::<G>(moment.is_playback(), false),
         overlay: DrawList::default(),
         progress,
         toasts: Toasts::default(),
@@ -1679,19 +1688,20 @@ fn web_driver<G: Game>() -> Option<LaunchDriver<WebProfile<LocalStorage>, Browse
 }
 
 /// What a picture needs from the page: the platform, the window in the game's pixels, and what the game's
-/// services know, and where the touch controls are.
+/// services know, where the touch controls are, and what frames cost.
 type OnPage<'a> = (
     Platform,
     Option<game::WindowView>,
     Option<&'a dyn game::signal::ServiceText>,
     Option<TouchControls>,
+    Option<&'a game::FrameCost>,
 );
 
 /// Draws `state` as the browser shows it: with no safe view, the device's saved `record`, and what [`OnPage`] holds.
 fn draw<G: Game>(
     state: &G::State,
     record: &dyn Record,
-    (platform, window, services, touch): OnPage,
+    (platform, window, services, touch, cost): OnPage,
     tick: u32,
     out: &mut DrawList,
 ) {
@@ -1703,6 +1713,7 @@ fn draw<G: Game>(
         services,
         tick,
         touch,
+        cost,
         ..DrawCtx::plain()
     };
     G::draw_with(state, &ctx, out);
@@ -1711,7 +1722,7 @@ fn draw<G: Game>(
 fn draw_3d<G: Game>(
     state: &G::State,
     record: &dyn Record,
-    (platform, window, services, touch): OnPage,
+    (platform, window, services, touch, cost): OnPage,
     tick: u32,
     out: &mut DrawList3d,
 ) {
@@ -1723,6 +1734,7 @@ fn draw_3d<G: Game>(
         services,
         tick,
         touch,
+        cost,
         ..DrawCtx::plain()
     };
     G::draw_3d_with(state, &ctx, out);

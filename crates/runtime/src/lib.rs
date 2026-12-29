@@ -16,6 +16,7 @@ pub mod config;
 pub mod console;
 pub mod devices;
 pub mod drawing;
+pub mod frame_cost;
 pub mod game_keys;
 pub mod game_runner;
 pub mod game_saves;

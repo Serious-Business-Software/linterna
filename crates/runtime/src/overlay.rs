@@ -342,6 +342,25 @@ pub const TIMES_DRAW_ID: u32 = DRAW_ID + 16;
 /// Pixels between the stats panel and the frame times panel under it.
 const PANEL_GAP: i32 = 4;
 
+/// The first draw id of the panel with the graphics card's time, clear of the other two.
+const GPU_DRAW_ID: u32 = TIMES_DRAW_ID + 16;
+
+/// Appends one more panel, under the frame times ([`FrameTimes::draw`]), with the time the graphics card worked on a
+/// frame. Nothing where no time is known.
+pub fn draw_gpu_time(gpu_ns: Option<u64>, out: &mut DrawList) {
+    let Some(ns) = gpu_ns else {
+        return;
+    };
+    let top = MARGIN + panel_height(4) + PANEL_GAP + panel_height(1) + PANEL_GAP;
+    draw_panel(
+        out,
+        &[format!("gpu {} ms a frame", ms(ns))],
+        MARGIN,
+        top,
+        GPU_DRAW_ID,
+    );
+}
+
 /// Frames drawn per second and where a frame's time goes: the median sim, draw and audio wall time of a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameTimes {

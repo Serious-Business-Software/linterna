@@ -18271,3 +18271,14 @@ First failing test: `crates/game/tests/frame_cost_is_only_for_drawing.rs` (`Fram
 Results: the 4 tests pass.
 
 Gate flags: none.
+
+### [DV-6] The window and the web player measure what frames cost
+Plan: `runtime::frame_cost::CostMeter` starts from the middle of the first 15 frames and then moves a sixteenth of the way to each new one, with none counted as more than four times the average. The graphics card's times are forgotten after 30 frames without one, such as in a plain 2D menu, which is not timed. There is a meter only for a game with `Game::FRAME_COST`, and none for a replay, a speed test or a one-bit game. `lent` hands its answer to the drawing functions in both runners, and nothing while the bar of rewind is open. The window asks its device for timestamps only when there is a meter or a speed test. The web player measures the time of frames only. F3 has a third line with the graphics card's time while there is one.
+
+Hypothesis: a game that draws less as the time rises settles with a running average, although the times come some frames late.
+
+First failing test: `crates/runtime/tests/frame_cost_meter.rs` (the module does not exist on the parent).
+
+Results: the 9 tests pass. In the simulated game the detail settles for scenes of 6 to 40 ms, with the times three frames late. Timestamps cost 0.06 ms of the processor for each frame (median 0.35 ms in place of 0.29, 5,500 frames of a small scene with software drawing). A device that has them and does not use them costs nothing that can be measured.
+
+Gate flags: none.

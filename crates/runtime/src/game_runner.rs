@@ -5,6 +5,7 @@ use crate::clock::TickClock;
 use crate::console::DevConsole;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::console::{ConsoleTarget, DevKeyEvent, route_dev_key};
+use crate::frame_cost::CostMeter;
 use crate::game_saves::{QuickKey, SaveAction, SaveHook, SaveWriter, save_actions, toast_lines};
 use crate::gfx::Gfx;
 #[cfg(not(target_arch = "wasm32"))]
@@ -348,6 +349,8 @@ struct GameRunner<G: Game> {
     #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
     a11y_proxy: Option<winit::event_loop::EventLoopProxy<RunnerEvent>>,
     speed: Option<speed::Speed>,
+    /// What frames cost, for a game that asks ([`Game::FRAME_COST`]).
+    cost: Option<CostMeter>,
     limits: limits::Limits,
     error: Option<anyhow::Error>,
 }
@@ -650,6 +653,12 @@ impl<G: Game> GameRunner<G> {
         self.limit_drawing(elapsed_ns);
         let drawn = self.draw(frac);
         self.speed_frame(now, elapsed_ns, matches!(drawn, Ok(true)));
+        if let (Some(cost), Some(g)) = (self.cost.as_mut(), self.gfx.as_mut()) {
+            let shown = matches!(drawn, Ok(true));
+            cost.frame(elapsed_ns, shown, |times| {
+                g.composer.take_gpu_times(&g.gpu, times);
+            });
+        }
         match drawn {
             Ok(true) => {
                 self.meter.draw(nanos_since(started));
@@ -891,6 +900,8 @@ impl<G: Game> GameRunner<G> {
                     let stats = self.meter.stats(tick, self.live.session().hash(), items);
                     stats.draw(&mut self.overlay);
                     self.meter.times().draw(&mut self.overlay);
+                    let gpu = self.cost.as_ref().and_then(CostMeter::gpu_ns);
+                    crate::overlay::draw_gpu_time(gpu, &mut self.overlay);
                 }
             }
             if self.console.is_open() {
@@ -1310,7 +1321,7 @@ impl<G: Game> GameRunner<G> {
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
-            cost: None,
+            cost: crate::frame_cost::lent(&self.cost, &self.rewind),
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         std::mem::swap(&mut self.prev_3d, &mut self.curr_3d);
@@ -1332,7 +1343,7 @@ impl<G: Game> GameRunner<G> {
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
-            cost: None,
+            cost: crate::frame_cost::lent(&self.cost, &self.rewind),
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         self.prev.clone_from(&self.curr);
@@ -1354,7 +1365,7 @@ impl<G: Game> GameRunner<G> {
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
-            cost: None,
+            cost: crate::frame_cost::lent(&self.cost, &self.rewind),
         };
         let state = self.live.session().state();
         self.curr
@@ -1826,9 +1837,10 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                     w.set_visible(true);
                     w.focus_window();
                 }
-                match self.speed {
-                    Some(_) => Gfx::timed(w, G::shaders(), self.quality),
-                    None => Gfx::with_shaders(w, false, G::shaders(), self.quality),
+                if self.speed.is_some() || self.cost.is_some() {
+                    Gfx::timed(w, G::shaders(), self.quality)
+                } else {
+                    Gfx::with_shaders(w, false, G::shaders(), self.quality)
                 }
             });
         match made {
@@ -2414,6 +2426,7 @@ fn play_configured<G: Game>(
         exit_after_frames: opts.exit_after_frames,
         // A phone has no Escape to quit on; a game that owns Escape never quits on it (`Game::ESCAPE`).
         escape_quits: !mobile && escape_quits::<G>(),
+        cost: CostMeter::for_game::<G>(opts.replay.is_some(), opts.speed_test.is_some()),
         replay: opts.replay,
         rewind: crate::rewind::AVAILABLE.then(crate::rewind::Rewind::new),
         watch_config: opts.watch_config,
