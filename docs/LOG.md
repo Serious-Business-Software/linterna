@@ -18745,3 +18745,11 @@ Plan. Shrink navigation ray bounds as closer hits arrive.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Short rays through 16,384 polygons fell from 0.199 to 0.088 ms.
+
+### [PR 61] Fast-path ordered component inserts and dense replacements
+
+Plan. Fast-path ordered component inserts and dense replacements.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Ordered insertion of 65,536 components fell from 2.287 to 0.107 ms.

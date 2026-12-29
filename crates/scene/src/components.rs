@@ -63,6 +63,19 @@ impl<C> ComponentStore<C> {
 
     /// Inserts a component, returning the one it replaced.
     pub fn insert(&mut self, id: NodeId, component: C) -> Option<C> {
+        // Fresh scene slots usually arrive in ascending order. Reused slots
+        // and replacements still need the normal ordered lookup.
+        if self.entries.last().is_none_or(|(owner, _)| *owner < id) {
+            self.entries.push((id, component));
+            return None;
+        }
+        // In a dense store the slot index also gives the row directly.
+        // Check the complete ID because gaps and generations can differ.
+        if let Some((owner, value)) = self.entries.get_mut(id.index() as usize)
+            && *owner == id
+        {
+            return Some(std::mem::replace(value, component));
+        }
         match self.position(id) {
             Ok(index) => Some(std::mem::replace(&mut self.entries[index].1, component)),
             Err(index) => {

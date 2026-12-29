@@ -2,6 +2,8 @@
 mod batch_removal;
 #[path = "../component_remap.rs"]
 mod component_remap;
+#[path = "../component_updates.rs"]
+mod component_updates;
 #[path = "../components_hash.rs"]
 mod components_hash;
 #[path = "../hierarchy.rs"]
