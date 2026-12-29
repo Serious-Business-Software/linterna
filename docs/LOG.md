@@ -19288,3 +19288,11 @@ Plan. Sort outer intervals along the more dispersed axis and use prefix maxima t
 First failing test. The first fixture expected a rotated hole. Corrected the expected canonical start vertex. The benchmark exposed repeated containment checks. Tested both axes, nested and equal-area owners, canonical winding and orphan reporting.
 
 Results. 1024 squares with holes fell from 9.540 to 1.126 ms horizontally (8.47x) and 7.932 to 0.817 ms vertically (9.71x). The geom release suite and Clippy passed.
+
+### [PR] Consume pending polygon rings without cloning or shifting
+
+Plan. Reverse the cleaned work list once and pop owned rings. Clean split parts in input order and push them in reverse so both precede later work.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Verified the ordering of split parts with equal canonical sort keys before and after the change.
+
+Results. 8192 independent rings fell from 12.357 to 0.527 ms (23.4x). 1024 improved 3.28x and 64 improved 1.41x. The geom release suite and Clippy passed.

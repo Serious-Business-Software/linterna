@@ -166,8 +166,10 @@ pub fn repair_with_report(
     let mut pending: Vec<Vec<Vec2Fx>> = rings.into_iter().filter_map(&mut kept).collect();
     let mut done = Vec::new();
     let mut splits = 0;
-    while let Some(ring) = pending.first().cloned() {
-        pending.remove(0);
+    // Keep the next ring at the end so processing takes ownership
+    // without cloning the vertices or shifting all remaining rings.
+    pending.reverse();
+    while let Some(ring) = pending.pop() {
         let Some((i, j)) = first_meeting(&ring) else {
             done.push(ring);
             continue;
@@ -184,8 +186,9 @@ pub fn repair_with_report(
         let second = std::iter::once(at)
             .chain(ring[j + 1..].iter().chain(&ring[..=i]).copied())
             .collect();
-        let parts: Vec<_> = [first, second].into_iter().filter_map(&mut kept).collect();
-        pending.splice(0..0, parts);
+        // Clean in input order and process both parts before later rings.
+        let parts = [first, second].map(&mut kept);
+        pending.extend(parts.into_iter().rev().flatten());
     }
     let (big, small): (Vec<_>, Vec<_>) = done
         .into_iter()

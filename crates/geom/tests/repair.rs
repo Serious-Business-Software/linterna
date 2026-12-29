@@ -137,3 +137,19 @@ fn repair_resolves_snapping_or_fails_cleanly() {
         Ok(vec![])
     );
 }
+
+#[test]
+fn split_parts_precede_pending_rings_even_when_sort_keys_tie() {
+    // All three triangles start at the same vertex, so the final stable
+    // sort makes the order of processing visible in the public result.
+    let touching = ring(&[(0, 0), (6, 0), (6, 2), (0, 0), (2, 6), (0, 6)]);
+    let later = ring(&[(0, 0), (4, 3), (3, 4)]);
+    assert_eq!(
+        repair(vec![touching, later.clone()], 0).unwrap(),
+        vec![
+            solid(ring(&[(0, 0), (6, 0), (6, 2)])),
+            solid(ring(&[(0, 0), (2, 6), (0, 6)])),
+            solid(later),
+        ]
+    );
+}
