@@ -19175,3 +19175,14 @@ First failing test: `crates/physics3d/tests/field_character.rs` (on the parent t
 Results: the hypothesis holds for heaps of 0.25, 0.5 and 2.5 m. A character under a fixed block is not pushed into it.
 
 Gate flags: none.
+
+### [SD-29] Dug ground in the collider picture
+Plan: the list of colliders that tools see (`SpatialWorld3d`) also has the fields, and the physics world puts its ground there. The collider picture draws it. The check that finds bodies in the air knows it too: a body stands on ground that its box touches, and otherwise the gap is measured straight down.
+
+Hypothesis: a crate over a dug pit is reported, and one on the ground beside it is not.
+
+First failing test: `crates/agent/tests/field_colliders_3d.rs` (does not compile on the parent, and neither does `crates/physics3d/tests/field_picture.rs`).
+
+Results: the hypothesis holds. The picture shows the whole field, not only what a body touches, since a clone of it shares everything.
+
+Gate flags: none.

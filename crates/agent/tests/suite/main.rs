@@ -58,6 +58,8 @@ mod engine_session_limit;
 mod engine_verify_seek_progress;
 #[path = "../field_bounds_3d.rs"]
 mod field_bounds_3d;
+#[path = "../field_colliders_3d.rs"]
+mod field_colliders_3d;
 #[path = "../files_unreadable.rs"]
 mod files_unreadable;
 #[path = "../generated_mesh_bounds_3d.rs"]

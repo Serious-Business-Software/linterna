@@ -123,6 +123,14 @@ pub(crate) fn debug_scene(cam: Camera3d, spatial: &SpatialWorld3d, navmesh: bool
             (236, 92, 212),
         );
     }
+    for (i, (_, field)) in spatial.fields.iter().enumerate() {
+        let item = DrawItem3d::Field {
+            field: field.clone(),
+            look: FieldLook3d::colors(&[Color::Rgba(Rgba::new(96, 158, 224, 255))]),
+            cast_shadows: false,
+        };
+        out.push(9_000 + i as u32, item);
+    }
     out
 }
 

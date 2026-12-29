@@ -1,3 +1,4 @@
+use crate::d3::field::Field3;
 use crate::prelude::*;
 use fixed::{Aabb3, Affine3, Fx, QuatFx, Vec3Fx, WorldPos3};
 
@@ -77,6 +78,8 @@ pub struct SpatialWorld3d {
     pub bodies: Vec<SpatialBody3d>,
     pub landmarks: Vec<Landmark3d>,
     pub nav_tris: Vec<NavTri3d>,
+    /// Ground that can be dug, each with its draw id.
+    pub fields: Vec<(u32, Field3)>,
 }
 
 impl SpatialWorld3d {
@@ -88,10 +91,14 @@ impl SpatialWorld3d {
         self.bodies.clear();
         self.landmarks.clear();
         self.nav_tris.clear();
+        self.fields.clear();
     }
 
     pub fn is_empty(&self) -> bool {
-        self.bodies.is_empty() && self.landmarks.is_empty() && self.nav_tris.is_empty()
+        self.bodies.is_empty()
+            && self.landmarks.is_empty()
+            && self.nav_tris.is_empty()
+            && self.fields.is_empty()
     }
 
     pub fn push_body(&mut self, body: SpatialBody3d) {
@@ -104,6 +111,11 @@ impl SpatialWorld3d {
             role,
             shape: SpatialShape3d::Aabb(aabb),
         });
+    }
+
+    /// Ground that can be dug. A clone shares it, so this is quick.
+    pub fn push_field(&mut self, draw_id: u32, field: Field3) {
+        self.fields.push((draw_id, field));
     }
 
     pub fn push_landmark(&mut self, name: impl Into<String>, pos: WorldPos3, rot: QuatFx) {

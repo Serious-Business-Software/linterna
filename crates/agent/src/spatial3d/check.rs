@@ -2,8 +2,8 @@
 
 use super::{CaptureCamera3d, err_bad, resolve_camera, to_fx};
 use crate::{AgentError, registry::DynSession};
-use fixed::{Aabb3, Angle, Frustum3, Fx, Sat, Vec3Fx, WorldPos3};
-use game::d3::{ColliderRole3d, DrawItem3d, DrawList3d, Projection3d, SpatialWorld3d};
+use fixed::{Aabb3, Angle, Frustum3, Fx, Ray3, Sat, Vec3Fx, WorldPos3};
+use game::d3::{ColliderRole3d, DrawItem3d, DrawList3d, Field3, Projection3d, SpatialWorld3d};
 use nav3d::{Nav3dError, NavAgent3d, NavMesh3d};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -126,8 +126,29 @@ fn item_bounds(d3: &DrawList3d, sp: &SpatialWorld3d) -> BTreeMap<u32, Aabb3> {
     out
 }
 
+/// How far above dug ground a body is, below zero if it is in it. `None` if there is no ground under it.
+fn above_ground(fields: &[(u32, Field3)], body: Aabb3, near: Fx) -> Option<Fx> {
+    let gap = |field: &Field3| {
+        let middle = body.center();
+        if let Some((_, deep)) = field.way_out(middle) {
+            return Some(deep.neg());
+        }
+        // On a slope a corner of the box touches, not its middle.
+        let mut found = Vec::new();
+        let half = body.half_extents().add_sat(Vec3Fx::splat(near));
+        field.faces_in(Aabb3::from_center_half_extents(middle, half), &mut found);
+        if !found.is_empty() {
+            return Some(Fx::ZERO);
+        }
+        let hit = field.raycast(Ray3::new(middle, Vec3Fx::Y.neg(), Fx::from_int(1000))?)?;
+        Some(hit.toi.sub_sat(body.half_extents().y))
+    };
+    fields.iter().filter_map(|(_, field)| gap(field)).min()
+}
+
 fn check_grounding(
     bounds: &[BodyBounds],
+    fields: &[(u32, Field3)],
     ids: &[u32],
     lo: Fx,
     hi: Fx,
@@ -152,14 +173,16 @@ fn check_grounding(
                     && sb.min.z < bb.max.z
                     && sb.max.y <= cy
             })
-            .max_by_key(|&(_, &(_, _, sb))| sb.max.y);
-        match sup {
+            .map(|(_, &(_, _, sb))| (sb.max.y, bb.signed_clearance(sb, 1)))
+            .max_by_key(|&(top, _)| top)
+            .map(|(_, gap)| gap);
+        let ground = above_ground(fields, bb, hi.max(Fx::ZERO));
+        match sup.into_iter().chain(ground).min() {
             None => {
                 let msg = format!("body {id} unsupported");
                 out.push(fnd("grounding", vec![id], "unsupported".into(), msg));
             }
-            Some((_, &(_, _, sb))) => {
-                let gap = bb.signed_clearance(sb, 1);
+            Some(gap) => {
                 if gap < lo || gap > hi {
                     let (m, msg) = (fmt4(gap), format!("body {id} gap {}", fmt4(gap)));
                     out.push(fnd("grounding", vec![id], m, msg));
@@ -381,7 +404,14 @@ pub fn check_session_3d(
             .map(|b| (b.draw_id, b.role, b.shape.bounds()))
             .collect();
         if checks.is_empty() {
-            check_grounding(&bounds, &[], to_fx(-0.02), to_fx(0.05), &mut out);
+            check_grounding(
+                &bounds,
+                &sp.fields,
+                &[],
+                to_fx(-0.02),
+                to_fx(0.05),
+                &mut out,
+            );
             check_intersections(&bounds, &[], to_fx(0.01), &mut out);
         }
         for rule in checks {
@@ -392,7 +422,7 @@ pub fn check_session_3d(
                     max_clearance: hi,
                 } => {
                     let (lo, hi) = (to_fx(lo.unwrap_or(-0.02)), to_fx(hi.unwrap_or(0.05)));
-                    check_grounding(&bounds, ids, lo, hi, &mut out);
+                    check_grounding(&bounds, &sp.fields, ids, lo, hi, &mut out);
                 }
                 SpatialRule3d::Intersections { ids, tolerance } => {
                     check_intersections(&bounds, ids, to_fx(tolerance.unwrap_or(0.01)), &mut out)
