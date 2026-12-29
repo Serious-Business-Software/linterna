@@ -1,5 +1,6 @@
 //! What a field is made from, and why one can be refused.
 
+use crate::edit::FieldEdit3;
 use crate::raw;
 use crate::shape::Shape3;
 use core::fmt;
@@ -109,6 +110,14 @@ pub enum FieldError3 {
     BaseChunks,
     /// The field reaches farther than 16,384 metres from the zero point of the world.
     TooFar,
+    /// The shape of an edit has more than [`FieldEdit3::MOST_NODES`](crate::FieldEdit3::MOST_NODES) solids and joins.
+    EditNodes(usize),
+    /// The blend of an edit is wider than one and a half cells, more than the stored distances can answer for.
+    Blend,
+    /// The edit reaches into more than [`FieldEdit3::MOST_CHUNKS`](crate::FieldEdit3::MOST_CHUNKS) chunks. Split it.
+    TooLarge(usize),
+    /// The edit needs more chunks than are left of `edited_chunks`.
+    Full,
 }
 
 impl fmt::Display for FieldError3 {
@@ -135,6 +144,24 @@ impl fmt::Display for FieldError3 {
                 f,
                 "the base of the field has more than {} chunks with a surface: use larger cells or fewer samples",
                 FieldDef3::MOST_BASE_CHUNKS
+            ),
+            FieldError3::EditNodes(got) => write!(
+                f,
+                "the shape of an edit can have at most {} solids and joins, not {got}",
+                FieldEdit3::MOST_NODES
+            ),
+            FieldError3::Blend => write!(
+                f,
+                "the blend of an edit can be at most one and a half cells"
+            ),
+            FieldError3::TooLarge(got) => write!(
+                f,
+                "an edit can reach into at most {} chunks, not {got}: split it",
+                FieldEdit3::MOST_CHUNKS
+            ),
+            FieldError3::Full => write!(
+                f,
+                "no chunks are left that edits may change: see edited_chunks"
             ),
             FieldError3::TooFar => {
                 write!(

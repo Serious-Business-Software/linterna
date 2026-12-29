@@ -103,7 +103,7 @@ fn init(cfg: &Config) -> State {
 // In tick, while the player holds the drill:
 let hole = Shape3::capsule(state.drill_was, drill_now, Fx::ratio(4, 5));
 match state.physics.edit_field(state.ground, FieldEdit3::carve(hole)) {
-    Ok(done) => state.ore += done.volume(ORE),   // cubic metres taken out
+    Ok(done) => state.ore += done.taken(ORE),   // cubic metres taken out
     Err(FieldError3::Full) => state.message = Message::RockTooHard,
     Err(e) => state.message = Message::Bug(e),
 }
@@ -118,7 +118,7 @@ out.push(GROUND, DrawItem3d::Field {
 
 The formula, the edits and all questions to a field use metres from the zero point of the world, and a field must lie within 16,384 metres of it, so that every place in it is one plain vector.
 
-`FieldEdit3` is `carve`, `fill(material)` or `paint(material)`, with a shape of at most 16 nodes and an optional `blend`. A plain edit made twice changes nothing the second time. A blended one eats a little more each time, because blending is not a yes or no: a drill of 3.2 cells held still with a blend of one cell reached 3.75 after 5 ticks and 4.03 after 30 (worked out by the reviewer of this design). So the drill above does not blend, and the docs keep `blend` for single edits such as an explosion. A blend must be smaller than the reach of the stored distances, just under two cells, or it is refused: past that the stored numbers cannot give the right answer. The edit answers with the chunks changed, the box that changed and the volume gained and lost by material. A game counts ore, spawns rubble or refuses to dig stone from those numbers. `paint` changes materials only.
+`FieldEdit3` is `carve`, `fill` or `paint`, with a shape of at most 16 nodes and an optional `blend`. The shape brings the material. Filling where ground is deep already changes nothing there. A plain edit made twice changes nothing the second time. A blended one eats a little more each time, because blending is not a yes or no: a drill of 3.2 cells held still with a blend of one cell reached 3.75 after 5 ticks and 4.03 after 30 (worked out by the reviewer of this design). So the drill above does not blend, and the docs keep `blend` for single edits such as an explosion. A blend is at most one and a half cells, or it is refused: the stored distances end just below two cells, and the last half cell keeps the numbers around the surface right. The edit answers with the chunks changed, the box that changed and the volume gained and lost by material. A game counts ore, spawns rubble or refuses to dig stone from those numbers. `paint` changes materials only.
 
 A game without physics keeps the `Field3` in its own state and calls `field.edit(..)`, `field.raycast(..)`, `field.distance(..)` and `field.material_at(..)`. With physics there is one owner, the physics world. Two copies that could drift apart are not offered.
 
@@ -368,7 +368,7 @@ For scale, a courtyard scene takes 7.9 ms of graphics time and 2.9 ms of process
 | Chunks with a surface in the base | 4,096 (32 MB). Hilly ground needs about two for each column of 16 by 16 cells, so 2,048 for the largest field. Making that takes about 0.3 s on an M4 Pro, 0.5 s in a browser and 1 s on a slower phone (E, four times the measured world) | `Field3::new` returns an error |
 | Distance from the zero point of the world | 16,384 metres | Error `TooFar` |
 | Edited chunks | The game sets it, at most 2,048 (16 MB) | The edit changes nothing and returns `Full` |
-| Blend of an edit | Under two cells | Error |
+| Blend of an edit | One and a half cells | Error |
 | Nodes in a base formula | 1,024 | Error |
 | Nodes in an edit | 16 | Error |
 | Chunks one edit may touch | 64 (a radius of about 5 m at a quarter metre) | Error `TooLarge`. The game splits it |

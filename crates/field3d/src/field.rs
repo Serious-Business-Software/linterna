@@ -2,6 +2,8 @@
 
 use crate::chunk::{Chunk, FAR, SAMPLES, SIDE, Slot, index};
 use crate::def::{FieldDef3, FieldError3};
+use crate::join::Sample;
+use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use fixed::{Fx, Vec3Fx};
@@ -12,15 +14,17 @@ use fixed::{Fx, Vec3Fx};
 /// All positions are metres from the zero point of the world. Outside the box of its samples a field is empty.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Field3 {
-    base: Arc<Base>,
+    pub(crate) base: Arc<Base>,
+    /// The chunks that differ from the base, by their place in its list.
+    pub(crate) edits: BTreeMap<u32, Slot>,
 }
 
 /// What the formula made. It never changes.
 #[derive(PartialEq, Eq)]
-struct Base {
-    def: FieldDef3,
-    corner: Vec3Fx,
-    slots: Vec<Slot>,
+pub(crate) struct Base {
+    pub def: FieldDef3,
+    pub corner: Vec3Fx,
+    pub slots: Vec<Slot>,
 }
 
 impl core::fmt::Debug for Field3 {
@@ -30,27 +34,28 @@ impl core::fmt::Debug for Field3 {
     }
 }
 
-/// A distance in 64ths of a cell, as far as one is kept.
-fn stored(d: Fx, cell_shift: u32) -> i8 {
+/// A sample as it is kept: 64ths of a cell, and no material far out in the air, where none can matter.
+pub(crate) fn stored((d, material): Sample, cell_shift: u32) -> (i8, u8) {
     let step = cell_shift - 6;
     let rounded = (i64::from(d.0) + (1 << (step - 1))) >> step;
-    rounded.clamp(-i64::from(FAR), i64::from(FAR)) as i8
+    let d = rounded.clamp(-i64::from(FAR), i64::from(FAR)) as i8;
+    (d, if d == FAR { 0 } else { material })
 }
 
 /// How far the samples of a chunk are from its middle, in 32nds of a cell: 7.5 cells each way is under 13.
-const REACH: i64 = 13 * 32;
+pub(crate) const REACH: i64 = 13 * 32;
 
 /// The place of a sample, counted in half cells so that the middle of a chunk has one too.
-fn place(def: &FieldDef3, corner: Vec3Fx, half_cells: [usize; 3]) -> Vec3Fx {
+pub(crate) fn place(def: &FieldDef3, corner: Vec3Fx, half_cells: [usize; 3]) -> Vec3Fx {
     let at = |i: usize, c: Fx| Fx(c.0 + ((half_cells[i] as i32) << (def.cell.shift() - 1)));
     Vec3Fx::new(at(0, corner.x), at(1, corner.y), at(2, corner.z))
 }
 
-fn middle(chunk: [usize; 3]) -> [usize; 3] {
+pub(crate) fn middle(chunk: [usize; 3]) -> [usize; 3] {
     chunk.map(|c| 2 * SIDE * c + SIDE - 1)
 }
 
-fn bake(def: &FieldDef3, corner: Vec3Fx, chunk: [usize; 3], room: &mut Vec<(Fx, u8)>) -> Slot {
+fn bake(def: &FieldDef3, corner: Vec3Fx, chunk: [usize; 3], room: &mut Vec<Sample>) -> Slot {
     let shift = def.cell.shift();
     let reach = REACH << (shift - 5);
     let (near, d) = def.base.near(place(def, corner, middle(chunk)), reach);
@@ -68,9 +73,9 @@ fn bake(def: &FieldDef3, corner: Vec3Fx, chunk: [usize; 3], room: &mut Vec<(Fx, 
             for x in 0..SIDE {
                 let [cx, cy, cz] = chunk.map(|c| c * SIDE);
                 let at = [cx + x, cy + y, cz + z].map(|v| 2 * v);
-                let (d, m) = near.sample(place(def, corner, at), room);
+                let sample = near.sample(place(def, corner, at), room);
                 let i = index(x, y, z);
-                (distance[i], material[i]) = (stored(d, shift), m);
+                (distance[i], material[i]) = stored(sample, shift);
             }
         }
     }
@@ -107,7 +112,19 @@ impl Field3 {
             slots.push(slot);
         }
         let base = Arc::new(Base { def, corner, slots });
-        Ok(Field3 { base })
+        let edits = BTreeMap::new();
+        Ok(Field3 { base, edits })
+    }
+
+    pub(crate) fn slot(&self, chunk: u32) -> &Slot {
+        self.edits
+            .get(&chunk)
+            .unwrap_or(&self.base.slots[chunk as usize])
+    }
+
+    /// How many chunks edits have changed, out of `edited_chunks`.
+    pub fn edited_chunks(&self) -> u32 {
+        self.edits.len() as u32
     }
 
     /// What the field was made from.
@@ -124,8 +141,8 @@ impl Field3 {
         }
         let [x, y, z] = at.map(|v| v as usize);
         let [nx, ny, _] = samples.map(|n| n as usize / SIDE);
-        let slot = &self.base.slots[x / SIDE + nx * (y / SIDE + ny * (z / SIDE))];
-        Some(slot.sample(index(x, y, z)))
+        let chunk = x / SIDE + nx * (y / SIDE + ny * (z / SIDE));
+        Some(self.slot(chunk as u32).sample(index(x, y, z)))
     }
 
     /// The cell that holds `p`, and how far along it `p` lies on each axis.

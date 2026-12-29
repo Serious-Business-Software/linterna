@@ -19,6 +19,7 @@ extern crate alloc;
 
 mod chunk;
 mod def;
+mod edit;
 mod field;
 mod join;
 mod raw;
@@ -26,5 +27,6 @@ mod shape;
 mod solid;
 
 pub use def::{CellSize3, FieldDef3, FieldError3};
+pub use edit::{Edited3, FieldEdit3};
 pub use field::Field3;
 pub use shape::Shape3;

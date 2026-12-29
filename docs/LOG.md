@@ -18341,3 +18341,16 @@ First failing test: `crates/field3d/tests/bounds.rs` (does not compile on the pa
 Results: the 3 new tests pass. In 400 random shapes, no solid point lies outside the box.
 
 Gate flags: none.
+
+### [SD-4b] Digging, filling and painting
+Plan: `Field3::edit` takes a `FieldEdit3`: a shape to carve out, to fill in or to paint with. It copies only the chunks it changes, so a clone of the field keeps its ground and shares the rest. A chunk that becomes as the formula made it is no longer an edit. An edit that is refused changes nothing.
+
+Hypothesis: near the surface, an edited field is the formula with the edits joined in.
+
+First failing test: `crates/field3d/tests/edits.rs` (does not compile on the parent: no `FieldEdit3`).
+
+Results: the 9 new tests pass. After 24 random edits every stored distance equals the one of the combined formula, and so does the material wherever a distance is not at its limit. A blended edit equals the blended formula within one 64th of a cell for half a cell around the surface.
+
+Design changed: the blend of an edit is at most one and a half cells, not two, because the stored distances end just below two cells and the last half cell keeps the surface right. An addition does not claim to be deeper than the field can store, so filling into deep ground leaves its material alone. Samples far out in the air keep no material, so that equal ground is stored equally.
+
+Gate flags: none.
