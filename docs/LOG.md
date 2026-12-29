@@ -19131,3 +19131,14 @@ First failing test: `crates/physics3d/tests/field_rough.rs` (on the parent two b
 Results: the hypothesis holds. Of 36 bodies in a trial, 9 were awake after 30 seconds before, and 2 now: a small ball that is wedged under a capsule. The present rule has the same fault in worlds without dug ground, which stays as it is.
 
 Gate flags: none.
+
+### [SD-25] Sweeps against dug ground
+Plan: a swept shape is not held by sides of the ground that it only touches, unless it moves into them, so a character can walk on the floor that it stands on. A long way is taken in parts of two metres. Triangles are tested in the order in which the shape can be at them, and the rest is left out after a hit. A fast body is swept with the inner half of its shape, which touches nothing while the body rests or rolls, and stops where the whole shape meets the ground. If it touches a side and still moves into it, that part of its motion ends for the tick.
+
+Hypothesis: a ball at up to 400 m a second never passes a wall of one cell, in the air or while it rolls on the same field, and a walking character takes less than 0.1 ms a tick.
+
+First failing test: `crates/physics3d/tests/field_sweeps.rs` (on the parent sweeps find no dug ground and fast balls pass the wall).
+
+Results: the hypothesis holds. `field_sweep_cost` on an M4 Pro that was busy with other work: a character takes 0.081 ms a tick, a capsule 0.1 m along the ground 0.017 ms, a ball over 20 m 0.011 ms and a ray over 20 m 0.004 ms. With the general sweep against every triangle a character took 0.64 ms. The plan had a list of directions already met in a tick. The inner shape replaces it: no hit without an advance is left to skip while a body only rests or rolls. The example `field_sweep_cost` comes in with [SD-26], to keep this step small.
+
+Gate flags: none.

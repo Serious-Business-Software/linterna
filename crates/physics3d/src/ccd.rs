@@ -1,3 +1,5 @@
+use crate::field_cast::sweep_field;
+use crate::field_sets::is_ground;
 use crate::queries::cast_hf;
 use crate::solver::{BodyProps, inv_i_mul, pv};
 use crate::types::*;
@@ -32,20 +34,21 @@ impl FixedPhysics3d {
     ) {
         let mut rem_dt = dt;
         let mut skip_zero: BTreeSet<(Collider3dId, Collider3dId)> = BTreeSet::new();
-        for _ in 0..4 {
-            if rem_dt <= Fx::ZERO {
-                break;
-            }
+        // Hits on ground that can be dug have a number of their own: each one ends the motion of a body into one side.
+        let mut left = [4, 32];
+        while rem_dt > Fx::ZERO && left.iter().all(|n| *n > 0) {
             let Some(hit) = self.earliest_ccd_hit(rem_dt, &skip_zero) else {
                 self.advance_awake(props, rem_dt);
                 break;
             };
+            let ground = [hit.ca, hit.cb].map(|id| is_ground(&self.colliders[&id]));
+            left[usize::from(ground[0] || ground[1])] -= 1;
             let adv_dt = rem_dt.mul_sat(hit.frac.sub_sat(Fx(16)).max(Fx::ZERO));
             if adv_dt > Fx::ZERO {
                 self.advance_awake(props, adv_dt);
                 self.refresh_aabbs();
                 skip_zero.clear();
-            } else {
+            } else if ground == [false; 2] {
                 skip_zero.insert((hit.ca, hit.cb));
             }
             for bid in [hit.body_a, hit.body_b] {
@@ -67,6 +70,18 @@ impl FixedPhysics3d {
                     normal: hit.normal,
                     impulse: jn,
                 });
+            }
+            if adv_dt == Fx::ZERO && ground != [false; 2] {
+                // It touches this side, and a turning body can still move into it. That part of its motion ends here.
+                let (body, out) = if ground[0] {
+                    (hit.body_b, hit.normal.neg())
+                } else {
+                    (hit.body_a, hit.normal)
+                };
+                if let Some(b) = self.bodies.get_mut(&body) {
+                    let into = b.velocity.linear.dot(out).min(Fx::ZERO);
+                    b.velocity.linear = b.velocity.linear.sub_sat(out.scale_sat(into));
+                }
             }
             rem_dt = rem_dt.sub_sat(adv_dt);
         }
@@ -204,7 +219,10 @@ fn sweep_pair(
     use ColliderShape3d as S;
     let flip = matches!(
         (&ca.def.shape, &cb.def.shape),
-        (S::TriMesh(_) | S::HeightField(_), S::Convex(_))
+        (
+            S::TriMesh(_) | S::HeightField(_) | S::Field(_),
+            S::Convex(_)
+        )
     );
     let ((sa, pos_a, rot_a, da), (sb, pos_b, rot_b, db)) = if flip {
         ((&cb.def.shape, pb, rb, dp_b), (&ca.def.shape, pa, ra, dp_a))
@@ -224,7 +242,7 @@ fn sweep_pair(
         S::Convex(t) => cast_convex3(moving, lp, lr, ld, t, Vec3Fx::ZERO, QuatFx::IDENTITY)?,
         S::TriMesh(m) => cast_against_trimesh3(moving, lp, lr, ld, m)?,
         S::HeightField(hf) => cast_hf(moving, lp, lr, ld, hf)?,
-        S::Field(_) => return None,
+        S::Field(f) => sweep_field(f, moving, lp, lr, ld)?,
     };
     let wn = rot_b.rotate(h.normal);
     let wp = pos_b.add_sat(rot_b.rotate(h.point));

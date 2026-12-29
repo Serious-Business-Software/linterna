@@ -1,5 +1,6 @@
 use crate::backend::Physics3dBackend;
 use crate::field::FieldEdited3d;
+use crate::field_cast::cast_field;
 use crate::types::*;
 use crate::world::FixedPhysics3d;
 use field3d::{Field3, FieldEdit3, FieldError3};
@@ -171,7 +172,7 @@ impl Physics3dBackend for FixedPhysics3d {
                 }
                 ColliderShape3d::TriMesh(m) => cast_against_trimesh3(shape, lp, lr, ld, m),
                 ColliderShape3d::HeightField(hf) => cast_hf(shape, lp, lr, ld, hf),
-                ColliderShape3d::Field(_) => None,
+                ColliderShape3d::Field(f) => cast_field(f, shape, lp, lr, ld),
             };
             if let Some(h) = hit
                 && best.is_none_or(|b| h.fraction < b.fraction)
