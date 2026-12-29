@@ -211,20 +211,19 @@ impl<C: Component> Prefab<C> {
         parent: Option<NodeId>,
         overrides: &[PrefabOverride],
     ) -> Result<PrefabIds, SceneError> {
-        let mut root = self.root.clone();
-        apply_overrides(&mut root, overrides)?;
-        self.instantiate_root(scene, parent, root)
-    }
-
-    fn instantiate_root(
-        &self,
-        scene: &mut Scene<C>,
-        parent: Option<NodeId>,
-        root: PrefabNode<C>,
-    ) -> Result<PrefabIds, SceneError> {
+        // Allocation copies the node data it owns. Only overrides need an
+        // editable tree, especially when instances nest other prefabs.
+        let mut patched;
+        let root = if overrides.is_empty() {
+            &self.root
+        } else {
+            patched = self.root.clone();
+            apply_overrides(&mut patched, overrides)?;
+            &patched
+        };
         let mut nodes = NodeMap::new();
         let mut pending = Vec::new();
-        let root_id = allocate(&root, scene, parent, &mut nodes, &mut pending)?;
+        let root_id = allocate(root, scene, parent, &mut nodes, &mut pending)?;
         for (id, mut component) in pending {
             component.remap_node_ids(&nodes);
             scene.set_component(id, component)?;

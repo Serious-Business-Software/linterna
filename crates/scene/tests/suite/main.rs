@@ -8,6 +8,8 @@ mod components_hash;
 mod hierarchy;
 #[path = "../ids.rs"]
 mod ids;
+#[path = "../instance_ownership.rs"]
+mod instance_ownership;
 #[path = "../prefab_overrides.rs"]
 mod prefab_overrides;
 #[path = "../prefabs.rs"]

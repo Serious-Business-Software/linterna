@@ -18729,3 +18729,11 @@ Plan. Reject disjoint segment bounds before exact orientation tests.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Simplicity checks on 1,024 points fell from 3.30 to 0.766 ms.
+
+### [PR 59] Borrow unchanged prefab trees during scene instantiation
+
+Plan. Borrow unchanged prefab trees during scene instantiation.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Instantiating 32 nested levels 100 times fell from 6.294 to 0.572 ms.
