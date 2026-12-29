@@ -19076,3 +19076,14 @@ First failing test: `crates/field3d/tests/faces_in.rs`.
 Results: the hypothesis holds.
 
 Gate flags: none.
+
+### [SD-20] Balls and capsules stand on dug ground
+Plan: a pair with a field takes the triangles near the shape and tests each kind of shape in its own way. Balls and capsules look at the nearest triangle first, and a triangle that is touched only at a corner or side of one that was looked at before is left out, so a body does not catch on sides between triangles that are not there, and keeps the true direction on a real edge. Of all contacts, those that face about the same way as the deepest are kept, four at most, chosen far apart. Boxes use the general test for now.
+
+Hypothesis: the general test of a shape against a triangle is too slow for boxes. My budget for one awake body of one metre is 0.05 ms.
+
+First failing test: `crates/physics3d/tests/field_round_bodies.rs` (on the parent the bodies fall through the ground).
+
+Results: `field_contact_cost` on an M4 Pro that was busy with other work: a ball of 1 m takes 0.016 ms, a capsule of 1.8 m 0.05 ms, a box of 1 m 0.12 ms and one of 2 m 0.26 ms with the general test. The hypothesis holds, so boxes get a test of their own next. The example `field_contact_cost` comes in with [SD-21], to keep this step small.
+
+Gate flags: none.

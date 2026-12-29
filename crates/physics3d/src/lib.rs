@@ -5,6 +5,7 @@ pub mod ccd;
 pub mod character;
 pub mod conformance;
 mod field;
+mod field_contacts;
 pub mod joints;
 pub mod narrowphase;
 pub mod queries;

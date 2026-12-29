@@ -1,3 +1,4 @@
+use crate::field_contacts::{field_contacts, one_side};
 use crate::types::*;
 use crate::world::{ColliderRecord, ContactPoint3, FixedPhysics3d, Manifold3};
 use fixed::{Fx, QuatFx, Vec3Fx};
@@ -126,7 +127,10 @@ fn pair_contacts(
     let (pb, rb) = b_tr;
     let flip = matches!(
         (&ca.def.shape, &cb.def.shape),
-        (S::TriMesh(_) | S::HeightField(_), S::Convex(_))
+        (
+            S::TriMesh(_) | S::HeightField(_) | S::Field(_),
+            S::Convex(_)
+        )
     );
     let ((sa, pa, ra), (sb, pb, rb)) = if flip {
         ((&cb.def.shape, pb, rb), (&ca.def.shape, pa, ra))
@@ -145,7 +149,8 @@ fn pair_contacts(
     match sb {
         S::TriMesh(m) => m.contacts_convex(c, lp, lr, &mut v),
         S::HeightField(h) => h.contacts_convex(c, lp, lr, &mut v),
-        S::Convex(_) | S::Field(_) => {}
+        S::Field(f) => v = one_side(field_contacts(f, c, lp, lr)),
+        S::Convex(_) => {}
     }
     for c in &mut v {
         c.normal = rb.rotate(c.normal);
