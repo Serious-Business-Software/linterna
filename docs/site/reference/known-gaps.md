@@ -44,7 +44,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
 - There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter: make it in `init`.
 - 3D particles have a hard edge where they meet anything but their own flat floor, and neither cast nor take shadows. Their look on a phone has not been checked, and Safari has not been tried. See [Limits](../3d/particles.md#limits).
-- `spatial_check` sees boxes around things, not their exact shapes, and its reachability check uses one fixed character size.
+- `spatial_check` approximates collider geometry with bounding boxes.
 
 ## Online play, packs and mods
 

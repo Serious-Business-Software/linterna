@@ -16,16 +16,36 @@ impl NavMesh3d {
         goal: Vec3Fx,
         max_nodes: usize,
     ) -> Result<NavPath3d, Nav3dError> {
+        let ext = self.agent().height.max(Fx::ONE);
+        self.find_path_projected(start, goal, max_nodes, |p| self.closest_poly(p, ext))
+    }
+
+    /// Finds a path with endpoint projection bounded independently of agent size.
+    pub fn find_path_with_endpoint_extents(
+        &self,
+        start: Vec3Fx,
+        goal: Vec3Fx,
+        horizontal: Fx,
+        vertical: Fx,
+        max_nodes: usize,
+    ) -> Result<NavPath3d, Nav3dError> {
+        self.find_path_projected(start, goal, max_nodes, |p| {
+            self.closest_poly_with_extents(p, horizontal, vertical)
+        })
+    }
+
+    fn find_path_projected(
+        &self,
+        start: Vec3Fx,
+        goal: Vec3Fx,
+        max_nodes: usize,
+        project: impl Fn(Vec3Fx) -> Option<(u32, Vec3Fx)>,
+    ) -> Result<NavPath3d, Nav3dError> {
         if max_nodes == 0 {
             return Err(Nav3dError::NodeBudgetExceeded);
         }
-        let ext = self.agent().height.max(Fx::ONE);
-        let Some((sp, s_pt)) = self.closest_poly(start, ext) else {
-            return Err(Nav3dError::PolyNotFound);
-        };
-        let Some((gp, g_pt)) = self.closest_poly(goal, ext) else {
-            return Err(Nav3dError::PolyNotFound);
-        };
+        let (sp, s_pt) = project(start).ok_or(Nav3dError::PolyNotFound)?;
+        let (gp, g_pt) = project(goal).ok_or(Nav3dError::PolyNotFound)?;
         if sp == gp {
             let wps = if s_pt == g_pt {
                 vec![g_pt]

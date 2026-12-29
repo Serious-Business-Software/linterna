@@ -230,6 +230,8 @@ mod skel_bench_runs;
 mod skel_demo_agent;
 #[path = "../spatial_check_reachability.rs"]
 mod spatial_check_reachability;
+#[path = "../spatial_reachability_size.rs"]
+mod spatial_reachability_size;
 #[path = "../stats.rs"]
 mod stats;
 #[path = "../tactics_preview_ui.rs"]

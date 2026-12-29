@@ -1,6 +1,6 @@
-//! Automated 3D spatial sanity checks (`grounding`, `intersections`, `framing`, `reachability`).
+//! Automated 3D spatial sanity checks (grounding, intersections, framing, and reachability).
 
-use super::{CaptureCamera3d, resolve_camera, to_fx};
+use super::{CaptureCamera3d, err_bad, resolve_camera, to_fx};
 use crate::{AgentError, registry::DynSession};
 use fixed::{Aabb3, Angle, Frustum3, Fx, Sat, Vec3Fx, WorldPos3};
 use game::d3::{ColliderRole3d, DrawItem3d, DrawList3d, Projection3d, SpatialWorld3d};
@@ -31,6 +31,13 @@ pub enum SpatialRule3d {
     Reachability {
         from_landmark: String,
         to_landmark: String,
+    },
+    /// Landmark reachability for a character of the supplied size in world units.
+    ReachabilityWithSize {
+        from_landmark: String,
+        to_landmark: String,
+        height: f32,
+        radius: f32,
     },
 }
 
@@ -232,8 +239,7 @@ fn check_framing(
 }
 
 fn nearest_reachable(mesh: &NavMesh3d, from: Vec3Fx, to: Vec3Fx) -> Option<Vec3Fx> {
-    let ext = mesh.agent().height.max(Fx::ONE);
-    let (sp, s_pt) = mesh.closest_poly(from, ext)?;
+    let (sp, s_pt) = mesh.closest_poly_with_extents(from, LANDMARK_EXTENT, LANDMARK_EXTENT)?;
     let polys = mesh.polys();
     let mut seen = vec![false; polys.len()];
     let mut q = VecDeque::from([sp]);
@@ -261,13 +267,50 @@ fn nearest_reachable(mesh: &NavMesh3d, from: Vec3Fx, to: Vec3Fx) -> Option<Vec3F
     Some(best)
 }
 
+const DEFAULT_REACHABILITY_AGENT: NavAgent3d = NavAgent3d {
+    radius: Fx::ratio(2, 5),
+    height: Fx::ratio(18, 10),
+    max_slope: Angle::from_degrees(45),
+    max_step: Fx::ratio(35, 100),
+};
+
+const LANDMARK_EXTENT: Fx = DEFAULT_REACHABILITY_AGENT.height;
+
+type ReachabilityMesh = Option<(NavAgent3d, Result<NavMesh3d, Nav3dError>)>;
+
+fn reachability_dimension(field: &str, value: f32) -> Result<Fx, AgentError> {
+    let fixed = to_fx(value);
+    if (0.0..=32767.0).contains(&value) && fixed > Fx::ZERO {
+        Ok(fixed)
+    } else {
+        Err(err_bad(
+            format!(
+                "reachability_with_size {field} must round to a positive fixed-point size at most 32767"
+            ),
+            Vec::new(),
+        ))
+    }
+}
+
 fn check_reachability(
     sp: &SpatialWorld3d,
-    nav: &mut Option<Result<NavMesh3d, Nav3dError>>,
+    nav: &mut ReachabilityMesh,
+    agent: NavAgent3d,
+    size: Option<(f32, f32)>,
     from_landmark: &str,
     to_landmark: &str,
     out: &mut Vec<SpatialFinding3d>,
 ) {
+    let finding = |measure: &str, message: String| {
+        let (kind, message) = match size {
+            Some((height, radius)) => (
+                "reachability_with_size",
+                format!("{message} (height {height}, radius {radius})"),
+            ),
+            None => ("reachability", message),
+        };
+        fnd(kind, Vec::new(), measure.into(), message)
+    };
     let find_lm = |name: &str| {
         sp.landmarks
             .iter()
@@ -278,33 +321,32 @@ fn check_reachability(
     for (name, hit) in [(from_landmark, a), (to_landmark, b)] {
         if hit.is_none() {
             let msg = format!("unknown landmark {name:?}");
-            out.push(fnd(
-                "reachability",
-                Vec::new(),
-                "missing_landmark".into(),
-                msg,
-            ));
+            out.push(finding("missing_landmark", msg));
         }
     }
     let (Some(from_pos), Some(to_pos)) = (a, b) else {
         return;
     };
-    let agent = NavAgent3d {
-        radius: Fx::ratio(2, 5),
-        height: Fx::ratio(18, 10),
-        max_slope: Angle::from_degrees(45),
-        max_step: Fx::ratio(35, 100),
-    };
-    let mesh = match nav.get_or_insert_with(|| NavMesh3d::from_spatial(sp, &agent)) {
+    if nav.as_ref().is_some_and(|(previous, _)| *previous != agent) {
+        *nav = None;
+    }
+    let (_, result) = nav.get_or_insert_with(|| (agent, NavMesh3d::from_spatial(sp, &agent)));
+    let mesh = match result {
         Ok(m) => m,
         Err(e) => {
             let msg = format!("{from_landmark} -> {to_landmark}: {e}");
-            out.push(fnd("reachability", Vec::new(), "no_navmesh".into(), msg));
+            out.push(finding("no_navmesh", msg));
             return;
         }
     };
     let max_nodes = mesh.polys().len().saturating_mul(2).max(512);
-    if let Err(err) = mesh.find_path(from_pos, to_pos, max_nodes) {
+    if let Err(err) = mesh.find_path_with_endpoint_extents(
+        from_pos,
+        to_pos,
+        LANDMARK_EXTENT,
+        LANDMARK_EXTENT,
+        max_nodes,
+    ) {
         let witness = nearest_reachable(mesh, from_pos, to_pos);
         let msg = match witness {
             Some(w) => format!(
@@ -315,7 +357,7 @@ fn check_reachability(
             ),
             None => format!("{from_landmark} -> {to_landmark}: {err}"),
         };
-        out.push(fnd("reachability", Vec::new(), "unreachable".into(), msg));
+        out.push(finding("unreachable", msg));
     }
 }
 
@@ -361,7 +403,36 @@ pub fn check_session_3d(
                 SpatialRule3d::Reachability {
                     from_landmark,
                     to_landmark,
-                } => check_reachability(&sp, &mut nav, from_landmark, to_landmark, &mut out),
+                } => check_reachability(
+                    &sp,
+                    &mut nav,
+                    DEFAULT_REACHABILITY_AGENT,
+                    None,
+                    from_landmark,
+                    to_landmark,
+                    &mut out,
+                ),
+                SpatialRule3d::ReachabilityWithSize {
+                    from_landmark,
+                    to_landmark,
+                    height,
+                    radius,
+                } => {
+                    let agent = NavAgent3d {
+                        height: reachability_dimension("height", *height)?,
+                        radius: reachability_dimension("radius", *radius)?,
+                        ..DEFAULT_REACHABILITY_AGENT
+                    };
+                    check_reachability(
+                        &sp,
+                        &mut nav,
+                        agent,
+                        Some((*height, *radius)),
+                        from_landmark,
+                        to_landmark,
+                        &mut out,
+                    );
+                }
             }
         }
     }

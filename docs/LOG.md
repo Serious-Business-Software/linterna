@@ -18864,3 +18864,13 @@ Plan. After validation and winding normalization, use a fan for strictly convex 
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. The new tests passed before and after the change for rotated starts, both windings, triangle and concave inputs, collinearity and a self-intersecting star.
 
 Results. Triangulating 1,024 convex vertices fell from 2.804 to 0.727 ms (3.86×). The concave control measured 2.802 vs 2.822 ms. The geom release suite and Clippy passed.
+
+### [PR] Check spatial reachability for custom character sizes
+
+Plan. Allow spatial checks to use a supplied character height and radius. Preserve the existing rule and keep repeated checks from rebuilding the same navigation mesh unnecessarily.
+
+First failing test. `reachability_checks_each_character_size_against_the_same_doorway` compares short, tall, narrow and wide profiles in a single request.
+
+Results. The new tests failed because spatial checks did not recognize the custom-size rule. They pass with custom profiles, including a tall character blocked by the lintel and a wide character blocked by the doorway in the same request.
+
+Review. A large profile exposed that landmark projections could snap far away and report a blocked route as reachable. The checks now use fixed landmark projection limits for every profile. Custom findings include the dimensions so repeated checks on the same route can be distinguished.

@@ -127,7 +127,7 @@ Queries exact pixel picks (`draw_id`, `world_pos`, `depth`, `normal`) and per-ta
 
 ### spatial_check
 
-Evaluates automated 3D spatial rules (`"grounding"`, `"intersections"`, `"framing"`, `"reachability"`; defaults to grounding and intersections when `checks` is empty or omitted). Like `verify`, `spatial_check` keeps its own `ok` field in REPL JSON answers so a failing check answers `{"ok": false, "response": "spatial_checked", ...}` with no `error`. When called on a pure-2D session with no 3D content, it returns `has_3d: false`, `ok: true`, and `findings: []`.
+Evaluates automated 3D spatial rules (`"grounding"`, `"intersections"`, `"framing"`, `"reachability"`, `"reachability_with_size"`; defaults to grounding and intersections when `checks` is empty or omitted). Like `verify`, `spatial_check` keeps its own `ok` field in REPL JSON answers so a failing check answers `{"ok": false, "response": "spatial_checked", ...}` with no `error`. Use `reachability_with_size` with `from_landmark`, `to_landmark`, `height` and `radius` to check the route for a custom character size. When called on a pure-2D session with no 3D content, it returns `has_3d: false`, `ok: true`, and `findings: []`.
 
 ```json
 {"command": "spatial_check", "session": "s1"}

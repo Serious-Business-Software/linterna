@@ -138,7 +138,7 @@ Players see these lines too, so draw them only while a setting of your own is on
 
 A `visible_fraction` near zero for the player, with a wall first in `blockers`, is a camera problem you can now name. One call takes up to 64 pixels and 32 targets.
 
-`spatial_check` looks for four kinds of mistake:
+`spatial_check` checks placement, framing and landmark reachability:
 
 ```json
 {"command": "spatial_check", "session": "s1", "checks": [{"kind": "grounding"}, {"kind": "intersections"}, {"kind": "framing", "ids": [3]}, {"kind": "reachability", "from_landmark": "spawn", "to_landmark": "exit"}]}
@@ -150,8 +150,15 @@ A `visible_fraction` near zero for the player, with a wall first in `blockers`, 
 | `intersections` | Bodies that overlap |
 | `framing` | Draw ids that are outside the view, for a 16:9 picture whatever the game's shape |
 | `reachability` | A landmark that cannot be walked to from another, by a character 1.8 tall and 0.4 in radius that climbs steps of 0.35 |
+| `reachability_with_size` | Landmark reachability for a character with the given `height` and `radius`, in world units |
 
-The answer has `ok` and a list of `findings`, each naming the ids and the distance. A bare `spatial_check` runs grounding and intersections. All the fields are in [MCP tools](../agent/mcp-tools.md#spatial_check).
+Both reachability rules take `from_landmark` and `to_landmark`. The custom-size rule takes two positive numbers up to 32767 that remain positive when rounded to the engine's fixed-point precision. Both use a maximum step height of 0.35 and maximum slope of 45 degrees. You can mix sizes in one request. Landmarks project to a polygon within 1.8 world units horizontally and vertically for every size. In a 3D scene, invalid sizes return `bad_inputs`. When the game supplies walkable triangles, their geometry sets the corridor width. The check uses radius to cut clearance around obstacles when it builds the mesh from collider boxes.
+
+```json
+{"command": "spatial_check", "session": "s1", "checks": [{"kind": "reachability_with_size", "from_landmark": "spawn", "to_landmark": "exit", "height": 2.4, "radius": 0.7}]}
+```
+
+The answer has `ok` and a list of `findings` with the rule kind, a measure and a message. Findings include draw IDs where relevant. Custom reachability findings name the requested dimensions. A bare `spatial_check` runs grounding and intersections. See the [MCP tool reference](../agent/mcp-tools.md#spatial_check) for command parameters.
 
 ## When nothing shows
 

@@ -182,7 +182,30 @@ impl NavMesh3d {
     }
 
     pub fn closest_poly(&self, p: Vec3Fx, vertical_extents: Fx) -> Option<(u32, Vec3Fx)> {
-        let h_lim = vertical_extents.max(self.agent.radius.mul_sat(Fx::from_int(2)));
+        let horizontal = vertical_extents.max(self.agent.radius.mul_sat(Fx::from_int(2)));
+        self.closest_poly_inside(p, horizontal, vertical_extents)
+    }
+
+    /// Projects a point within the given horizontal radius and vertical distance.
+    /// Both distances must be nonnegative and are independent of the mesh's agent size.
+    pub fn closest_poly_with_extents(
+        &self,
+        p: Vec3Fx,
+        horizontal: Fx,
+        vertical: Fx,
+    ) -> Option<(u32, Vec3Fx)> {
+        if horizontal < Fx::ZERO || vertical < Fx::ZERO {
+            return None;
+        }
+        self.closest_poly_inside(p, horizontal, vertical)
+    }
+
+    fn closest_poly_inside(
+        &self,
+        p: Vec3Fx,
+        h_lim: Fx,
+        vertical_extents: Fx,
+    ) -> Option<(u32, Vec3Fx)> {
         let h_sq = i128::from(h_lim.0).pow(2);
         let mut best: Option<(u128, u32, Vec3Fx)> = None;
         for (i, poly) in self.polys.iter().enumerate() {
