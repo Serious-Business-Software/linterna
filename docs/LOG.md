@@ -18249,3 +18249,14 @@ First failing test: `crates/agent/tests/capture_3d_detail.rs` (`capture` refuses
 Results: the 2 tests pass. Which level gets which colour is tested in `render`, since the agent's tests have no model with more than one version.
 
 Gate flags: none.
+
+### [DV-4] The example of large models draws its picture with the passes
+Plan: `detail_levels` with a path coloured the clusters itself, by making a second mesh. It draws the ground, its clusters and its levels with the capture passes in place of that, one above the other.
+
+Hypothesis: the levels look like the picture that the example made by hand.
+
+First failing test: none; it is an example.
+
+Results: the picture of a ground of 1,036,800 triangles shows its clusters as a mosaic, and its levels from red at the feet through orange and yellow to light green at the horizon.
+
+Gate flags: `--no-test-reason 'an example that draws a picture'`.

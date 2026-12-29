@@ -3,8 +3,8 @@
 //! It needs `--features d3` and does not compile without it.
 //!
 //! `cargo run --release -p render --features d3 --example detail_levels` prints a table. With a path for a PNG behind it,
-//! it draws a picture instead: a ground as a game shows it, and the clusters it was drawn with, coloured by how coarse
-//! they are.
+//! it draws a picture instead, one above the other: a ground as a game shows it, the clusters it is drawn with, and how much
+//! detail each of them has.
 //!
 //! "before" draws everything that a camera was given, with three versions of each whole part. "after" leaves out what is
 //! out of view and cuts large parts into clusters.
@@ -23,7 +23,7 @@ use game::render::{Quality, RenderPlan};
 use game::{Color, DrawList, View};
 use render::capture::Capturer;
 use render::compose::{Composer, GameFrame};
-use render::d3::ViewStats3d;
+use render::d3::{CapturePass3d, ViewStats3d};
 use render::gpu::Gpu;
 use render_core::clusters3d::{Cluster, ClusterTree, DetailView};
 use render_core::frame3d::build_frames_3d;
@@ -381,9 +381,7 @@ fn table() -> Result<()> {
 
 /// What picks among the clusters of a pack with one part.
 struct Hierarchy {
-    vertices: Vec<L3dVertexWords>,
     cut: ClusteredPart3d,
-    indices: Vec<u32>,
     tree: ClusterTree,
 }
 
@@ -402,12 +400,7 @@ fn hierarchy(bytes: &[u8]) -> Result<Hierarchy> {
     });
     let position = |v: u32| part.vertices[v as usize].pos.map(f32::from_bits);
     let tree = ClusterTree::new(&errors, all.collect(), &indices, position).context("clusters")?;
-    Ok(Hierarchy {
-        vertices: part.vertices,
-        cut,
-        indices,
-        tree,
-    })
+    Ok(Hierarchy { cut, tree })
 }
 
 fn moved([x, y, z]: [f32; 3]) -> [[f32; 4]; 4] {
@@ -450,84 +443,26 @@ fn time_choice(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// The colour of a cluster by how coarse it is, from red for the full mesh to violet, with a shade of its own.
-fn step_color(step: u32, number: u32) -> [u8; 3] {
-    let shade = 0.65 + 0.35 * (number.wrapping_mul(2_654_435_761) >> 24) as f32 / 255.0;
-    let hue = (step as f32 * 0.62).min(4.7);
-    let channel = |offset: f32| {
-        let h = (hue + offset) % 6.0;
-        ((h - 3.0).abs() - 1.0).clamp(0.08, 1.0) * shade * 255.0
-    };
-    [channel(0.0), channel(4.0), channel(2.0)].map(|v| v as u8)
-}
-
+/// The ground as a game shows it, its clusters, and how much detail each of them has.
 fn picture(path: &str) -> Result<()> {
     let size = [960, 640];
-    let mesh = ground(720);
     let (bytes, _) = pack(ground(720), None)?;
-    let (eye, to) = ([-60.0, 38.0, 190.0], [20.0, -30.0, 0.0]);
-    let Hierarchy {
-        vertices,
-        cut,
-        indices,
-        tree,
-    } = hierarchy(&bytes)?;
-    // One more than the coarsest cluster that each group was made from.
-    let mut steps = vec![0u32; cut.groups.len()];
-    let step = |made_by: Option<u32>, steps: &[u32]| made_by.map_or(0, |g| steps[g as usize]);
-    for g in 0..cut.groups.len() {
-        let uses = cut.clusters.iter().filter(|c| c.used_by == Some(g as u32));
-        steps[g] = uses.map(|c| step(c.made_by, &steps)).max().unwrap_or(0) + 1;
-    }
-    let mut shown = scene(eye, to, true);
-    place(&mut shown, id(bytes.clone()), [0.0; 3], 1.0);
-    let frame = build_frames_3d(&shown, &shown, 1.0, size);
-    let frame = frame.first().context("no camera")?;
-    let model = moved(frame.opaque_draws[0].cam_rel_pos);
-    let camera = DetailView::new(&frame.camera_view_proj, size.map(|v| v as f32), 1.0);
-    let mut picked = Vec::new();
-    tree.pick(&camera, &model, &mut picked);
-    let mut colored = Mesh {
-        vertices: Vec::new(),
-        indices: Vec::new(),
-    };
-    for &c in &picked {
-        let cluster = cut.clusters[c as usize];
-        let color = step_color(step(cluster.made_by, &steps), c);
-        for &v in &indices[cluster.first as usize..(cluster.first + cluster.count) as usize] {
-            colored.indices.push(colored.vertices.len() as u32);
-            let vertex = &vertices[v as usize];
-            colored.vertices.push(L3dVertexWords {
-                color_rgba8: u32::from_le_bytes([color[0], color[1], color[2], 255]),
-                ..*vertex
-            });
-        }
-    }
-    println!(
-        "{} triangles of {} in {} clusters",
-        colored.indices.len() / 3,
-        mesh.indices.len() / 3,
-        picked.len()
-    );
-    let mut colors = scene(eye, to, false);
-    place(
-        &mut colors,
-        id(pack(colored, Some(vec![1.0]))?.0),
-        [0.0; 3],
-        1.0,
-    );
+    let mut shown = scene([-60.0, 38.0, 190.0], [20.0, -30.0, 0.0], true);
+    place(&mut shown, id(bytes), [0.0; 3], 1.0);
     let mut capturer = Capturer::new()?;
-    let mut draw = |list: &DrawList3d| capturer.capture_3d(list, &DrawList::default(), size);
-    let [left, right] = [draw(&shown)?, draw(&colors)?];
-    let width = size[0] as usize * 4;
-    let rows = left
-        .pixels
-        .chunks_exact(width)
-        .zip(right.pixels.chunks_exact(width));
-    let pixels: Vec<u8> = rows.flat_map(|(a, b)| [a, b].concat()).collect();
+    let passes = [
+        CapturePass3d::Color,
+        CapturePass3d::Clusters,
+        CapturePass3d::DetailLevels,
+    ];
     let file = std::fs::File::create(path)?;
-    let mut encoder = png::Encoder::new(file, size[0] * 2, size[1]);
+    let mut encoder = png::Encoder::new(file, size[0], size[1] * passes.len() as u32);
     encoder.set_color(png::ColorType::Rgba);
+    let mut pixels = Vec::new();
+    for pass in passes {
+        let drawn = capturer.capture_pass_3d(&shown, &DrawList::default(), size, pass)?;
+        pixels.extend(drawn.pixels);
+    }
     encoder.write_header()?.write_image_data(&pixels)?;
     Ok(())
 }
