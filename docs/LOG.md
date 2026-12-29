@@ -18673,3 +18673,11 @@ Plan. Track reversed edges during greedy nav mesh merging.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Merging 800 triangles fell from 128.18 to 33.06 ms.
+
+### [PR 52] Compact scene components once per large subtree removal
+
+Plan. Compact scene components once per large subtree removal.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Removing 4,096 children with components fell from 17.73 to 0.063 ms.

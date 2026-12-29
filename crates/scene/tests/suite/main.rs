@@ -1,3 +1,5 @@
+#[path = "../batch_removal.rs"]
+mod batch_removal;
 #[path = "../component_remap.rs"]
 mod component_remap;
 #[path = "../components_hash.rs"]

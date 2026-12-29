@@ -353,6 +353,7 @@ impl<C> Scene<C> {
                 stack.extend(node.children.iter().rev().copied());
             }
         }
+        self.components.remove_many(&mut subtree);
         for id in subtree {
             let index = id.index() as usize;
             if let Some(slot) = self.slots.get_mut(index)
@@ -364,7 +365,6 @@ impl<C> Scene<C> {
                 }
                 slot.generation = slot.generation.wrapping_add(1).max(1);
             }
-            self.components.remove(id);
         }
         Ok(())
     }

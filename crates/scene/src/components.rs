@@ -91,6 +91,28 @@ impl<C> ComponentStore<C> {
             .map(|index| self.entries.remove(index).1)
     }
 
+    // Keep small removals logarithmic in sparse stores. For large subtrees,
+    // walk both sorted sequences once instead of shifting every suffix.
+    pub(crate) fn remove_many(&mut self, ids: &mut [NodeId]) {
+        if self.entries.is_empty() {
+            return;
+        }
+        if ids.len() <= 4 {
+            for &id in ids.iter() {
+                self.remove(id);
+            }
+            return;
+        }
+        ids.sort_unstable();
+        let mut pending = ids.iter().peekable();
+        self.entries.retain(|(owner, _)| {
+            while pending.peek().is_some_and(|id| *id < owner) {
+                pending.next();
+            }
+            pending.peek() != Some(&owner)
+        });
+    }
+
     /// Iterates in ascending node-id order.
     pub fn iter(&self) -> impl Iterator<Item = (NodeId, &C)> {
         self.entries.iter().map(|(id, component)| (*id, component))
