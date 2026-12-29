@@ -19230,3 +19230,15 @@ Hypothesis: crates on level ground, over it and over a pit get the same answers 
 First failing test: `field_picture_far.rs` in `physics3d` and `field_grounding_3d.rs` in `agent`.
 
 Results: the hypothesis holds, `field_colliders_3d.rs` passes unchanged. On a slope the check still says only whether the box touches: how far it may go into the slope depends on the shape. A physics world without ground still gives its bodies from its own origin, as before.
+
+### [SD-34] Dug ground is solid, in the known gaps
+
+Plan: the known gaps still say that ground that players dig has no collision, and the changelog does not name what came with SD-16 to SD-33.
+
+Hypothesis: `cargo xtask docs check` passes.
+
+First failing test: none, only words change.
+
+Results: the hypothesis holds.
+
+Gate flags: `--no-test-reason "docs only: known gaps and changelog"`.

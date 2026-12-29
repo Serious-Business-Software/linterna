@@ -5,6 +5,9 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 ## Unreleased
 
 - Security: Linux builds with screen reader support use `zbus` 5.19.2 and `zvariant` 5.15.2, which fix RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741.
+- Added: collision with ground that players dig. `FixedPhysics3d::add_field` gives a `Field3` to the physics world and `edit_field` digs in it. Balls, boxes, capsules, hulls and characters rest on it, fall when it is dug away, are stopped by its walls and ceilings, and come out of new soil.
+- Added: `Field3::raycast`, `triangles_in`, `way_out` and `material_near`.
+- Added: the `burrow` sample, a hill to dig in and walk through, for one or two players.
 
 ## 0.19.1 (preview)
 
