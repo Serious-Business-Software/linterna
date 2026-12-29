@@ -214,7 +214,7 @@ Digging, saves and replays work on every platform. The picture needs the `d3` fe
 |---|---|
 | Room in the state | About 8 KB for each chunk of 16 by 16 by 16 cells with a surface in it, and as much for each one that was dug. A clone shares them |
 | A save | The formula and what was dug, packed. The untouched ground takes no room |
-| Going back in time | A session keeps up to 64 states. Write `snapshot_bytes` as in the example, and it keeps fewer when the ground makes them heavy |
+| Going back in time | A session keeps up to 64 automatic snapshots. Write `snapshot_bytes` as in the example, and it keeps fewer when the ground makes them heavy |
 
 Measured in the dig sample on an M4 Pro that was busy with other work, with 64 by 24 by 64 metres of ground at a quarter metre and a drill 2.5 metres wide that reaches 4 metres ahead, working every tick. The numbers are medians:
 

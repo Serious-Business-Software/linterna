@@ -30,11 +30,11 @@ A `Session<G>` (in the prelude) is everything a test needs:
 
 | Method | What it does |
 |---|---|
-| `Session::new(config: G::Config, seed: u32, snapshot_every: u32) -> Result<Session<G>, ConfigError>` | Starts at tick 0, keeping a snapshot every `snapshot_every` ticks (at least 1) for `seek`; 60 is a good default. It keeps at most 64 snapshots: past that it drops every other one and doubles the interval, so a long `seek` back replays more ticks. |
+| `Session::new(config: G::Config, seed: u32, snapshot_every: u32) -> Result<Session<G>, ConfigError>` | Starts at tick 0, keeping a snapshot every `snapshot_every` ticks (at least 1) for `seek`; 60 is a good default. It keeps up to 64 automatic snapshots. As they fill, it drops every other automatic snapshot and doubles the interval, so a long `seek` back replays more ticks. |
 | `Session::from_json(config: serde_json::Value, seed, snapshot_every) -> Result<Session<G>, SessionError>` | The same from config JSON, such as a config file's text parsed. |
 | `step(&mut self, inputs: &Inputs) -> StateHash` | Runs one tick and returns the new hash. Each axis is clamped to `-1..=1` first, and the clamped inputs are what is recorded. |
 | `state(&self) -> &G::State` | The state now. `state_json()` gives it as JSON. |
-| `with_state<R>(&mut self, edit: impl FnOnce(&mut G::State) -> R) -> R` | Changes the state directly to set up a situation, and returns what `edit` returns. |
+| `with_state<R>(&mut self, edit: impl FnOnce(&mut G::State) -> R) -> R` | Changes the state directly to set up a situation, and returns what `edit` returns. A recorded session keeps one checkpoint in memory per edited tick, and those checkpoints survive snapshot thinning. Replacing the recorded future discards any edits in it. |
 | `edited_at(&self) -> Option<u32>` | The first tick `with_state` changed, if any. |
 | `tick_index(&self) -> u32` | Ticks run so far. |
 | `hash(&self) -> StateHash` | The hash of the state now. |

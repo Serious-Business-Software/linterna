@@ -19304,3 +19304,15 @@ Plan. Reserve the previous-frame lookup for the input length and store indices s
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Tested reordered, missing, duplicate, snapped and same-ID different-kind items before and after the change.
 
 Results. Building a frame with 2048 reordered clouds fell from 1.564 to 0.116 ms (13.47x). 1024 improved 4.48x and 16 improved 1.24x. The render_core release suite and Clippy passed.
+
+### [PR] Keep session state edits through snapshot thinning
+
+Plan. Keep explicit state edits as rewind checkpoints and thin only automatic snapshots. Keep the count and memory heuristics for automatic snapshots and discard edits with the rest of the future when a session branches.
+
+First failing test. `seeking_through_automatic_snapshot_thinning_keeps_an_edit` sets up a state at tick one, runs long enough to thin its snapshots, and seeks back across the edit.
+
+Results. Both regressions failed on the parent when a seek restored an unedited state. The game suite now passes, including seeks across many edits, a branch that discards later edits, and the existing snapshot count and byte-budget tests.
+
+Adversarial review. A new regression failed when an edit at the starting tick left an automatic snapshot above the byte budget. Thinning now lets the edit anchor the history and drops that automatic snapshot. The game suite passes with that regression and a branch test that checks byte totals after saturation. The API docs and guide clarify that edits become checkpoints in recorded sessions.
+
+Follow-up review. A mixed history left a 128 MiB automatic snapshot where the previous byte thinning kept only a 1 MiB snapshot. Byte thinning now keeps chronological spacing where that removes an automatic snapshot and falls back to alternating automatic snapshots where edits occupy those slots. The guide describes one checkpoint per edited tick.

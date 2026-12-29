@@ -246,6 +246,8 @@ mod session_clone;
 mod session_drops_actions_the_tree_rejects;
 #[path = "../session_edit.rs"]
 mod session_edit;
+#[path = "../session_edit_snapshots.rs"]
+mod session_edit_snapshots;
 #[path = "../session_heavy_snapshots.rs"]
 mod session_heavy_snapshots;
 #[path = "../session_resume.rs"]

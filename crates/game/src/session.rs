@@ -495,11 +495,10 @@ impl<G: Game> Session<G> {
     }
 
     /// Changes the current state, for tests that set up a situation directly. A game's state should only change by
-    /// ticking, so an edit breaks the link between the recorded inputs and the state: the recorded future past the
-    /// current tick is dropped, the edited state becomes the snapshot at this tick (so seeking back here keeps the
-    /// edit, and seeking before it does not), and `edited_at` remembers the first edited tick
-    /// (until stepping on from before it replaces the edit). A replay recorded from
-    /// an edited session verifies only up to that tick, because replays start from the config.
+    /// ticking, so an edit breaks the link between the recorded inputs and the state. In a recorded session,
+    /// the future past the current tick is dropped and the edited state becomes a checkpoint that survives
+    /// snapshot thinning. `edited_at` remembers the first edited tick until a branch replaces it. A replay
+    /// recorded from an edited session verifies only up to that tick, because replays start from the config.
     pub fn with_state<R>(&mut self, edit: impl FnOnce(&mut G::State) -> R) -> R {
         self.truncate_future();
         let out = edit(&mut self.state);
@@ -578,13 +577,14 @@ impl<G: Game> Session<G> {
         &self.inputs
     }
 
-    /// How many snapshots are held (at most 64).
+    /// How many snapshots are held, including up to 64 automatic snapshots and the explicit
+    /// checkpoints made with [`Session::with_state`].
     pub fn snapshot_count(&self) -> usize {
         self.snapshots.len()
     }
 
-    /// What the snapshots hold together besides the first, by [`Game::snapshot_bytes`]. Past 64 MiB the session drops
-    /// every other one, unless that frees too little.
+    /// What the snapshots hold together besides the first, by [`Game::snapshot_bytes`]. Past the byte budget the
+    /// session thins automatic snapshots, while explicit edit checkpoints remain part of the history.
     pub fn snapshot_bytes(&self) -> u64 {
         self.snapshots.bytes()
     }

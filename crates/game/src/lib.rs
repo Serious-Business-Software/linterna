@@ -287,8 +287,9 @@ pub trait Game: Sized {
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);
     /// How many bytes `state` keeps in shared memory that `previous`, an earlier state of the same session, does not
-    /// hold, for a state with parts that clones share, such as [`d3::Field3`] (its `bytes_beside` answers this). A
-    /// session keeps up to 64 states to go back to, and keeps fewer when these numbers add up to more than 64 MiB.
+    /// hold, for a state with parts that clones share, such as [`d3::Field3`] (its `bytes_beside` answers this).
+    /// A recorded session keeps up to 64 automatic snapshots and thins them when these numbers add up to
+    /// more than the 64 MiB budget. Explicit edit checkpoints stay alongside them.
     /// Zero by default. Hashing and replays never read it.
     fn snapshot_bytes(_state: &Self::State, _previous: &Self::State) -> u64 {
         0
