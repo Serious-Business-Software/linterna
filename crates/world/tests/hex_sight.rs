@@ -167,3 +167,12 @@ fn distant_targets_stop_at_the_first_wall_on_each_side() {
     ));
     assert_eq!(calls.get(), 2);
 }
+
+#[test]
+fn visibility_handles_wide_interpolation_near_coordinate_limits() {
+    let map = TileMap::new(0, 0, |_, _| Chunk::filled(WALL));
+    let a = hex(i32::MIN, 0);
+    let b = hex(i32::MAX, 0);
+    assert!(!hex_line_of_sight(&map, grid(), a, b, &opaque));
+    assert!(!hex_line_of_sight(&map, grid(), b, a, &opaque));
+}

@@ -18952,3 +18952,11 @@ Plan. Stream interior cells in both nudge directions and use native integer divi
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added tests for skipped endpoints and distant blockers. The full signed coordinate range is tested in the next step, because the previous code would allocate a line of 4 billion cells there.
 
 Results. At radius 48, fully obstructed visibility fell from 14.592 ms to 0.504 ms (29x). Open visibility fell from 11.435 to 6.756 ms (1.69x). The world release suite and Clippy passed.
+
+### [PR] Test hex sight across the full coordinate range
+
+Plan. Check sight between the lowest and highest coordinates, where the line's arithmetic no longer fits 64 bits.
+
+First failing test. None: the behavior arrived with the previous step. The test is separate because the code before that step built the whole line first, about 34 GB.
+
+Results. The world test suite passed.
