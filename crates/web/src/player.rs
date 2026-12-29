@@ -6,6 +6,7 @@ use crate::input::{
     WebGamepads, WebInput, cursor_event, key, key_event, mouse_button_event, wheel_event,
 };
 use crate::launch::{BrowserClock, WebProfile};
+use crate::lifecycle::{TabLifecycle, VisibilityListener};
 use crate::playing::{self, Playing};
 use crate::progress::WebProgress;
 use crate::services::EntryServices;
@@ -19,7 +20,7 @@ use game::platform::{InputKind, Platform, TouchMode};
 use game::progress::{DrawCtx, Record};
 use game::render::Detail;
 use game::touch_controls::{ADJUST_TOUCH, TouchControls};
-use game::{DrawList, Game};
+use game::{DrawList, Game, Inputs};
 use render::plan::{listener_camera_in, pointer_camera};
 use runtime::bindings::ActionMap;
 use runtime::clock::TickClock;
@@ -207,6 +208,8 @@ struct Player<G: Game> {
     live: Live<G>,
     /// When the page lost focus or was hidden, for E4's restart after a long background.
     background_since: Option<Instant>,
+    tab: TabLifecycle,
+    _visibility: VisibilityListener,
     gfx: Rc<RefCell<Option<Gfx>>>,
     started: bool,
     /// See `crate::attended`.
@@ -442,6 +445,7 @@ impl<G: Game> Player<G> {
             .and_then(|config| Ok(self.live.replace_config(config)?));
         match replaced {
             Ok(()) => {
+                self.tab.discard_resume();
                 self.live.take_cycled();
                 self.reset_session_state();
             }
@@ -571,6 +575,7 @@ impl<G: Game> Player<G> {
     fn wants_pointer_lock(&self) -> bool {
         let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
         !self.moment.is_playback()
+            && !self.tab.hidden()
             && self.focused
             && !self.dev.console.is_open()
             && !scrubbing
@@ -683,11 +688,48 @@ impl<G: Game> Player<G> {
             self.controls.leave();
             self.live.backgrounded();
             self.background_since.get_or_insert_with(Instant::now);
-        } else if let Some(since) = self.background_since.take() {
+        } else if !self.tab.hidden()
+            && let Some(since) = self.background_since.take()
+        {
             if let Some(sensor) = self.motion_sensor.as_ref() {
                 sensor.rest();
             }
             self.live.foregrounded(since.elapsed().as_secs());
+        }
+    }
+
+    fn visibility_changed(&mut self, hidden: bool) {
+        // The Shell treats BACKGROUNDED like Back, so sending it over a menu can resume play.
+        let shell_playing = !self.use_shell_bindings || G::in_play(self.live.session().state());
+        let record = shell_playing
+            && !self.moment.is_playback()
+            && !crate::paused()
+            && !self.rewind.as_ref().is_some_and(|r| r.is_scrubbing())
+            && self.gfx.borrow().is_some()
+            && self.live.session().tick_index() > 0;
+        let Some(inputs) = self.tab.visibility_changed(hidden, record) else {
+            return;
+        };
+        self.last_frame = Instant::now();
+        self.clock = TickClock::new(G::TICK_RATE);
+        self.background(hidden);
+        if hidden {
+            self.host.focus(false);
+            self.look_touch = None;
+            self.motion.drop_turning();
+            self.sync_pointer_lock();
+            for input in inputs.into_iter().flatten() {
+                self.frame(Some(input));
+            }
+        } else {
+            // The active DOM element can retain focus across a visibility change.
+            self.host.focus(self.has_focus());
+            if let Some(gamepads) = self.gamepads.as_mut() {
+                gamepads.resync_pads();
+            }
+            if let Some(g) = self.gfx.borrow().as_ref() {
+                g.window.request_redraw();
+            }
         }
     }
 
@@ -707,6 +749,7 @@ impl<G: Game> Player<G> {
             let [title, line] = runtime::game_saves::toast_lines(action, outcome.as_ref());
             self.toasts.push_message(title, line);
             if loaded {
+                self.tab.discard_resume();
                 self.live.take_cycled();
                 self.reset_session_state();
                 let tick = self.live.session().tick_index();
@@ -722,8 +765,13 @@ impl<G: Game> Player<G> {
     }
 
     /// Runs the ticks that are due, draws one interpolated frame, and asks for the next animation frame.
-    fn frame(&mut self) {
-        if let Some(sets) = take_restart() {
+    fn frame(&mut self, transition: Option<Inputs>) {
+        if transition.is_none() && self.tab.hidden() {
+            return;
+        }
+        if transition.is_none()
+            && let Some(sets) = take_restart()
+        {
             self.restart(sets);
         }
         BINDINGS.with(|b| {
@@ -741,7 +789,7 @@ impl<G: Game> Player<G> {
                 self.bindings_rev = slot.0;
             }
         });
-        if crate::take_link_request() {
+        if transition.is_none() && crate::take_link_request() {
             crate::offer_moment_link(self.moment.link(self.live.session()));
         }
         let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
@@ -750,11 +798,13 @@ impl<G: Game> Player<G> {
         self.last_frame = now;
         let wall_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
         self.follow_window();
-        self.follow_editing();
+        if transition.is_none() {
+            self.follow_editing();
+        }
         let size = self.place.size().unwrap_or([1280, 720]);
         self.controls.desk.advance(wall_ns);
         let adjusting = self.controls.desk.holds_off();
-        let suppress = self.dev.take_clear_keys() || scrubbing;
+        let suppress = self.dev.take_clear_keys() || scrubbing || transition.is_some();
         let clear_inputs = suppress || adjusting;
         let touched = self.collect_devices(clear_inputs, adjusting && !suppress);
         self.sync_pointer_lock();
@@ -794,7 +844,10 @@ impl<G: Game> Player<G> {
         self.announcer
             .advance(u32::try_from(wall_ns / 1_000_000).unwrap_or(u32::MAX));
         self.caption_buf.advance(wall_ns);
-        let ns = if crate::runs(self.attended, self.has_focus()) && !crate::paused() {
+        let ns = if !self.tab.hidden()
+            && crate::runs(self.attended, self.has_focus())
+            && !crate::paused()
+        {
             wall_ns
         } else {
             0
@@ -818,7 +871,12 @@ impl<G: Game> Player<G> {
         // Nothing ticks while the player adjusts the touch controls.
         let (ticks, frac) = if adjusting { (0, 1.0) } else { (ticks, frac) };
         let mut ran = 0u32;
-        for _ in 0..frame_tick_budget(ticks, scale) {
+        let budget = if transition.is_some() {
+            1
+        } else {
+            frame_tick_budget(ticks, scale)
+        };
+        for _ in 0..budget {
             self.begin_tick();
             self.sync_pointer_lock();
             let state = self.live.session().state();
@@ -832,14 +890,20 @@ impl<G: Game> Player<G> {
                 .cameras()
                 .last()
                 .map(|c| (c.eye, c.orientation));
-            let mut inputs = self
-                .input
-                .sample(&DefaultResolver, &camera, G::mouse_space(state));
-            inputs.motion = self.motion.take();
-            let cues = self.ui.tick_live(&mut self.live, &mut inputs);
-            if let Some(touch) = self.touch.as_ref() {
-                inputs.fingers = touch.fingers(&self.ui);
-            }
+            let (inputs, cues) = if let Some(inputs) = transition {
+                (inputs, Vec::new())
+            } else {
+                let mut inputs =
+                    self.input
+                        .sample(&DefaultResolver, &camera, G::mouse_space(state));
+                inputs.motion = self.motion.take();
+                let cues = self.ui.tick_live(&mut self.live, &mut inputs);
+                if let Some(touch) = self.touch.as_ref() {
+                    inputs.fingers = touch.fingers(&self.ui);
+                }
+                self.tab.resume_on_tick(&mut inputs);
+                (inputs, cues)
+            };
             let tick = self.live.session().tick_index();
             let Some(inputs) = self.moment.input(tick, inputs) else {
                 break;
@@ -854,6 +918,11 @@ impl<G: Game> Player<G> {
             self.dev.recorder.reset();
             let started = Instant::now();
             let tick_tok = self.dev.recorder.enter("tick");
+            if transition.is_some()
+                && inputs.lifecycle() == Some(game::platform::Lifecycle::Backgrounded)
+            {
+                self.tab.background_recorded();
+            }
             self.live.step_profiled(&inputs, &mut self.dev.recorder);
             if let Some(rewind) = self.rewind.as_mut() {
                 rewind.after_step();
@@ -978,8 +1047,10 @@ impl<G: Game> Player<G> {
                 break;
             }
         }
-        let quick = self.saves.as_mut().and_then(|s| s.take_quick());
-        self.run_saves(&[], quick);
+        if transition.is_none() {
+            let quick = self.saves.as_mut().and_then(|s| s.take_quick());
+            self.run_saves(&[], quick);
+        }
         if ran > 0 {
             let (tick, hash) = (
                 self.live.session().tick_index(),
@@ -993,6 +1064,9 @@ impl<G: Game> Player<G> {
                 s.ended = self.ends.ended();
                 s.sleeping = sleeping;
             });
+        }
+        if transition.is_some() {
+            return;
         }
         let now = self.playing(!crate::runs(self.attended, self.has_focus()));
         let mut slot = self.gfx.borrow_mut();
@@ -1222,7 +1296,11 @@ fn nanos_since(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX)
 }
 
-impl<G: Game> ApplicationHandler for Player<G> {
+impl<G: Game> ApplicationHandler<bool> for Player<G> {
+    fn user_event(&mut self, _el: &ActiveEventLoop, hidden: bool) {
+        self.visibility_changed(hidden);
+    }
+
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.started {
             return;
@@ -1263,7 +1341,7 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 self.host.viewport([s.width, s.height]);
                 self.settling = SETTLING;
             }
-            WindowEvent::RedrawRequested => self.frame(),
+            WindowEvent::RedrawRequested => self.frame(None),
             WindowEvent::Occluded(hidden) => self.background(hidden),
             // The text field took the focus, so the game still has it.
             WindowEvent::Focused(false) if self.text.as_ref().is_some_and(|t| t.is_focused()) => {
@@ -1603,6 +1681,13 @@ fn run_with<G: Game + 'static>(
     let motion_sensor = (G::MOTION && !moment.is_playback())
         .then(crate::motion::MotionSensor::start)
         .flatten();
+    let document = canvas
+        .owner_document()
+        .ok_or_else(|| anyhow::anyhow!("canvas has no document"))?;
+    let el = EventLoop::<bool>::with_user_event().build()?;
+    let tab = TabLifecycle::new(document.hidden());
+    let visibility = VisibilityListener::attach(document, el.create_proxy())
+        .map_err(|error| anyhow::anyhow!("could not watch tab visibility: {error:?}"))?;
     let player = Player {
         captions,
         caption_buf: runtime::captions::CaptionBuffer::default(),
@@ -1613,6 +1698,8 @@ fn run_with<G: Game + 'static>(
         canvas,
         live,
         background_since: None,
+        tab,
+        _visibility: visibility,
         gfx: Rc::new(RefCell::new(None)),
         started: false,
         attended,
@@ -1665,7 +1752,6 @@ fn run_with<G: Game + 'static>(
         platform: Platform::default(),
         saves,
     };
-    let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);
     el.spawn_app(player);
     Ok(())

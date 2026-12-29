@@ -70,6 +70,8 @@ mod rewind_web;
 mod shell_video_captions;
 #[path = "../status.rs"]
 mod status;
+#[path = "../tab_lifecycle.rs"]
+mod tab_lifecycle;
 #[path = "../teatime_web.rs"]
 mod teatime_web;
 #[path = "../touch_capture.rs"]

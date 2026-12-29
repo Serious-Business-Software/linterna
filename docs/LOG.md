@@ -18422,3 +18422,13 @@ Results: the 3 new tests pass. After each of 25 random edits, the named blocks a
 Design changed: this lives in `field3d`, not in `render_core`, because it needs the chunks. The draw item is SD-8b.
 
 Gate flags: none.
+
+### [PR] Record browser tab background and foreground inputs
+
+Plan. Listen to document visibility directly so a tab switching away is distinct from canvas focus changes and scrolling. Record a background tick before the browser stops drawing and carry the resume input on the next live tick. Keep the lifecycle edges ordered when the tab is hidden again before a frame runs. Moment playback keeps its recorded inputs.
+
+First failing test. `tab_edges_record_once_with_neutral_background_input_and_resume_on_the_next_tick` expects one background input and one resume input in a verified run. The native test lacked a lifecycle adapter. A real Chromium tab switch also stopped drawing and ticking without reporting `BACKGROUNDED`.
+
+Review found that a focused canvas could lose input after a visibility change and that a restart queued while hidden could inherit the old run's resume bit. Chromium reproduced both issues. A browser check also reproduced a paused Shell resuming on tab hide. The player now restores DOM focus, discards pending resume on explicit load or restart, and only sends Shell lifecycle ticks while it is playing.
+
+Results. The web suite passes. Chromium switched to another tab and back and recorded exactly one background and one resume input, with no extra ticks while hidden. In the same browser, visibility changes without canvas blur kept keyboard input working, a paused Shell stayed paused, and a restart queued while hidden received no resume from the old run.

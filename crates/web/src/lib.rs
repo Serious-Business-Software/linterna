@@ -11,6 +11,7 @@ mod gfx;
 pub mod haptics;
 pub mod input;
 pub mod launch;
+pub mod lifecycle;
 pub mod moment;
 pub mod motion;
 pub mod online;
