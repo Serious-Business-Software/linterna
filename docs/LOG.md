@@ -18753,3 +18753,13 @@ Plan. Fast-path ordered component inserts and dense replacements.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Ordered insertion of 65,536 components fell from 2.287 to 0.107 ms.
+### [REL-19] Version 0.19.0
+Plan: set the workspace version to 0.19.0 (minor: splat clouds, ground that players dig, generated meshes, more light, clusters, frame cost and `play_shell`), and write the changelog and the release notes.
+
+Hypothesis: none.
+
+First failing test: none, documentation and version only.
+
+Results: `cargo xtask docs check` and the docs tests of `xtask` pass. DV-3 needed `--allow-protected-edits crates/agent/tests/capture_3d_detail.rs`, where its entry says none: the new test includes a packed `.l3d` model that is already in the repository, and the gate's list of data files does not have that ending.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

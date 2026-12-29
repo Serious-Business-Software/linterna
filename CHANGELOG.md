@@ -4,16 +4,30 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+- Changed: 2D collisions and contact solving, 3D crowds, navigation mesh building and searches in 2D and 3D, sprite lookups for billboards, and adding, removing and copying parts of a scene take less time, with the same results.
+
+## 0.19.0 (preview)
+
 - Added: clouds of Gaussian splats in 3D, real places and things made from photographs. `splats` in `assets.json` packs the `.ply` files that training tools write, and `DrawItem3d::SplatCloud` draws them among everything else, with shadows from the sun. No light in the game falls on a `SplatCloud`, and colour that changes with the direction of view is left out. Not tried on a phone or in a browser yet, and only with files made by code, not with a real scan.
 - Added: light and skeletons for clouds of Gaussian splats, with `DrawItem3d::LiveSplatCloud`. The sun with its shadows, the sky, and point and spot lights fall on a cloud packed with `lit`, and one packed with `skin`, the name of a skinned model, bends with that model's skeleton. The light of the photographs stays in the colours. `turn` and `move` place a cloud while it is packed. A `SplatCloud` is drawn as before. Not tried on a phone or in a browser yet, nor with a real scan.
 - Added: 3D meshes made while the game runs, `GeneratedMesh3d` and `DrawItem3d::GeneratedMesh`. Give positions and triangles, and normals, colours or texture coordinates if you like. They are drawn like packed models and can change at any time. Not tried on a phone or in a browser yet.
 - Added: more light in 3D, `DrawList3d::set_lighting` and `Lighting3d`. Up to 128 point and spot lights shine in each camera's view in place of 8, corners where surfaces meet get darker, and light bounces between near surfaces in their own colour. It is off unless you set it, and a scene without it is drawn as before. Only surfaces in the picture take part, and see-through things, billboards and particles get the lights alone. Not tried on a phone or in a browser yet.
 - Added: large 3D models are drawn with the detail that each place needs. `cargo xtask assets <game>` cuts a still part of 20,000 triangles or more into clusters, so a ground of a million triangles can be one model. Other parts get up to four simpler versions in place of two. Models packed before look as they did; run the step again to get this. Large models become larger files. 0.18.0 can still load them, and draws them in full. Not tried on a phone or in a browser yet.
+- Added: ground that players dig, `Field3` and `DrawItem3d::Field`. It starts from a formula of `Shape3`s, and a game carves, fills and paints it while it runs. It is part of the state, so it hashes, saves, replays and rewinds. The `dig` sample shows it. Nothing in the physics or navigation knows it yet. Not tried on a phone or in a browser yet.
+- Added: `Game::snapshot_bytes` tells a session how heavy a state is, so that it keeps fewer to go back to, and `DrawCtx::shapes_3d` tells a game whether ground that can be dug shows on this device.
 - Added: two diagnostic pictures of 3D detail, `"clusters"` and `"detail_levels"` for an agent's `capture` and `CapturePass3d::Clusters` and `DetailLevels` in Rust. One colours the pieces that a large model is drawn from, the other how much detail each thing is drawn with. A `match` on `CapturePass3d` or `CapturePassArg` that lists every kind needs two more arms.
-- Added: a game can draw less on a slow device. With `Game::FRAME_COST`, `DrawCtx::cost` has the smoothed time of recent frames and of the graphics card, and F3 shows the latter. Only drawing gets it, never a tick, a save or a replay. The graphics card's time is not measured in a browser. Not tried on a phone or with a real graphics card yet. A `DrawCtx` that lists every field needs one more, or `..DrawCtx::plain()`.
+- Added: a game can draw less on a slow device. With `Game::FRAME_COST`, `DrawCtx::cost` has the smoothed time of recent frames and of the graphics card, and F3 shows the latter. Only drawing gets it, never a tick, a save or a replay. The graphics card's time is not measured in a browser. Not tried on a phone or with a real graphics card yet. A `DrawCtx` that lists every field needs two more, `cost` and `shapes_3d`, or `..DrawCtx::plain()`.
 - Added: 3D things out of a camera's view are no longer drawn. The picture is the same.
-- Changed: `DrawItem3d` has three new kinds, `SplatCloud`, `LiveSplatCloud` and `GeneratedMesh`, so a `match` on it that lists every kind needs three more arms.
+- Added: `linterna::play_shell` opens a game with the built-in title, pause and settings menus.
+- Added: `cargo xtask check-determinism <path>` looks for floats, `HashMap` and `HashSet` in a game's own code.
+- Added: the offline browser player tells a game when its tab is hidden and shown again, with `buttons::BACKGROUNDED` and `RESUMED`, and waits while it is hidden. A recording made in the browser has those ticks.
+- Added: `NavMesh::queries` keeps an index for many searches on one 2D mesh.
+- Changed: `DrawItem3d` has four new kinds, `SplatCloud`, `LiveSplatCloud`, `GeneratedMesh` and `Field`, so a `match` on it that lists every kind needs four more arms.
 - Changed: a 3D scene with more things than the device can draw for one camera, 1,048,576 on most, stops with a message that has both numbers.
+- Changed: ray and shape casts in 3D, sleeping bodies in 2D and 3D, long paths, repeated 2D path searches, isometric draw order, 3D scene transforms and post-processing take less time, with the same results.
+- Fixed: `Billboard` nodes of a 3D scene are drawn, once the scene has an atlas.
+- Fixed: an agent's `capture` draws with the game's own shaders.
+- Fixed: the captions of a video no longer show over the shell's menus.
 
 ## 0.18.0 (preview)
 
