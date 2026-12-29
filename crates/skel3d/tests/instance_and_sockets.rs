@@ -112,3 +112,26 @@ fn skeleton3d_socket_world_pose_and_draw_emission() {
     decoded.hash_into(&mut h2);
     assert_eq!(h1.finish(), h2.finish());
 }
+
+#[test]
+fn morph_selection_matches_stable_ranking_including_padding_and_extremes() {
+    let mut weights = vec![Fx::ZERO; 12];
+    weights.extend([Fx(i32::MIN), Fx(i32::MAX), Fx(-123), Fx(123)]);
+    weights.extend((16..256).map(|i| Fx(i * 739 % 127 - 63)));
+    for n in 0..=weights.len() {
+        let mut ranked: Vec<_> = weights[..n].iter().copied().enumerate().collect();
+        ranked.sort_by_key(|&(_, w)| std::cmp::Reverse(w.0.unsigned_abs()));
+        let expected = std::array::from_fn(|i| {
+            ranked
+                .get(i)
+                .map_or((0, Fx::ZERO), |&(id, w)| (id as u16, w))
+        });
+        assert_eq!(select_top_8_morphs(&weights[..n]), expected, "length {n}");
+    }
+    let mut capped = vec![Fx::ZERO; usize::from(u16::MAX) + 1];
+    capped[usize::from(u16::MAX)] = Fx::ONE;
+    assert_eq!(
+        select_top_8_morphs(&capped),
+        select_top_8_morphs(&capped[..8])
+    );
+}

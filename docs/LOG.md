@@ -18972,3 +18972,11 @@ Results. On the parent the CLI rejected Dig as unknown. The new tests pass with 
 Review. The custom catalog regression now writes a checkpoint in an isolated data folder and checks the launch context before a window opens. Replacing the save-enabled registration with an ordinary one made the test fail. The test also checks that replay recording skips the listing. The Dig guide now opens the save-enabled CLI entry.
 
 Follow-up review. The launch probe caps both modes at one frame so a missing launch driver cannot leave the test waiting on a window.
+
+### [PR] Select eight morph weights without allocating or sorting the full input
+
+Plan. Rank the first eight weights in place and scan later candidates in reverse with an explicit index tie break.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared every length through 256 with stable sorting and checked padding, signed extremes and the index cap.
+
+Results. 1000 selections from 256 mixed weights fell from 2.522 to 0.367 ms (6.86x). All-zero and ascending weights improved 1.52x and 1.50x. The skel3d release suite and Clippy passed.

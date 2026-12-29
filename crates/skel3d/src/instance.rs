@@ -9,16 +9,33 @@ use std::collections::BTreeMap;
 
 pub fn select_top_8_morphs(weights: &[Fx]) -> [(u16, Fx); 8] {
     let cap = weights.len().min(usize::from(u16::MAX));
-    let mut ranked: Vec<(u16, Fx)> = (0..cap).map(|i| (i as u16, weights[i])).collect();
-    ranked.sort_by(|a, b| {
-        b.1.0
-            .unsigned_abs()
-            .cmp(&a.1.0.unsigned_abs())
-            .then_with(|| a.0.cmp(&b.0))
-    });
     let mut out = [(0u16, Fx::ZERO); 8];
-    for (dst, src) in out.iter_mut().zip(ranked) {
-        *dst = src;
+    // Seed from the earliest indices, then visit later candidates from
+    // the end so ascending magnitudes also establish a high cutoff early.
+    let seed = cap.min(out.len());
+    for (i, &weight) in weights[..seed].iter().enumerate() {
+        let mut slot = i;
+        while slot > 0 && weight.0.unsigned_abs() > out[slot - 1].1.0.unsigned_abs() {
+            out[slot] = out[slot - 1];
+            slot -= 1;
+        }
+        out[slot] = (i as u16, weight);
+    }
+    for i in (seed..cap).rev() {
+        let magnitude = weights[i].0.unsigned_abs();
+        let beats = |(id, w): (u16, Fx)| {
+            magnitude > w.0.unsigned_abs()
+                || (magnitude == w.0.unsigned_abs() && i < usize::from(id))
+        };
+        if !beats(out[7]) {
+            continue;
+        }
+        let mut slot = 7;
+        while slot > 0 && beats(out[slot - 1]) {
+            out[slot] = out[slot - 1];
+            slot -= 1;
+        }
+        out[slot] = (i as u16, weights[i]);
     }
     out
 }
