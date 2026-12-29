@@ -83,6 +83,37 @@ out.set_environment(Environment3d { tonemap: Tonemap3d::None, ..Environment3d::d
 
 **Checking it.** `inspect_3d`, the framing and visibility checks and the depth, normal, id and wireframe [captures](checking.md) include clouds. Splats that hide less than three tenths of what is behind them are not in those captures.
 
+### Put a cloud in a level
+
+A `SplatCloud` payload places a packed cloud on a [scene node](scenes.md).
+
+```json
+{
+  "nodes": {
+    "sculpture": {
+      "pos": ["2", "0", "-3"],
+      "payload": { "kind": "SplatCloud", "id": "statue" }
+    }
+  }
+}
+```
+
+The node inherits its parent's transform. Set `tint` in the payload to four RGBA bytes to multiply the cloud's colours, or use the default white. Set `cast_shadows` to `true` to cast shadows.
+
+Call `draw_splats` alongside your usual scene drawing. Resolve each payload's `id` to the corresponding packed cloud. The example below takes the generated `splats::STATUE` constant as `statue`.
+
+```rust
+use linterna::prelude::*;
+use linterna::scene3d::Scene3d;
+
+fn draw_level(scene: &Scene3d, statue: SplatCloud3dId, out: &mut DrawList3d) {
+    scene.draw(out);
+    scene.draw_splats(out, |id| (id == "statue").then_some(statue));
+}
+```
+
+The lookup returns `None` for an unknown asset, and the scene skips that cloud. For a cloud that takes scene lights or follows bones, use the [lighting](#light-on-a-cloud) or [skinning](#a-cloud-that-follows-a-skeleton) API.
+
 ## Light on a cloud
 
 Set `"lit": true` for it in `assets.json`, pack again, and draw it with `DrawItem3d::LiveSplatCloud`:
@@ -208,4 +239,3 @@ A cloud takes 16 bytes a splat in graphics memory and about as much again in the
 - Splats are sorted by their middles, so large ones that cross each other can swap places as the camera turns.
 - A cloud is cut at 32 places at most for the see-through things inside it. With more, some show in front of splats they are behind.
 - The `.ply` can be up to 1 GB, and its splats up to 16,384 units from the origin after `scale`.
-- A `.scene3d.json` level has no node for a cloud. Push it in `draw_3d`.

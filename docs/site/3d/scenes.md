@@ -70,6 +70,7 @@ Numbers are whole numbers or text, such as `"0.75"`, never JSON decimals: text i
 |---|---|
 | `Primitive` | A [shape](drawing.md#shapes), with an optional `size` |
 | `Model` | A packed model by `id`. Draw with `draw_models` |
+| `SplatCloud` | A packed [Gaussian splat cloud](splats.md#put-a-cloud-in-a-level) by `id`. Draw with `draw_splats` |
 | `Light` | `Directional`, `Point { range }` or `Spot { range, angle_deg }`, shining along the node's `-z` |
 | `CameraBookmark` | A named camera. `scene.camera_bookmarks()` returns them all |
 | `Landmark` | A named place, for spawn points, goals and agents |
@@ -83,6 +84,8 @@ Put a `Scene3dDoc` in your `Config` and the level is in the game's JSON config, 
 ## Draw it
 
 `scene.draw(out)` pushes shapes, lights and resolved billboards, using the node's number as the draw id. Your own ids must stay clear of them: count from 10000, for example. `scene.draw_models(out, lookup)` does the same and the models too, where `lookup` turns a model's `id` into its constant from `models.rs`.
+
+To add packed splat clouds, call `scene.draw_splats(out, lookup)` after `draw` or `draw_models`. It appends the resolved clouds with the same node IDs and world transforms used by other draw methods.
 
 For billboards, call `scene.set_billboard_atlas(Some(&ATLAS))` with your game's packed atlas. A billboard draws frame zero, turns around its upright axis to face the camera, and uses a cutout mask so it can cast shadows. Its width and height default to one world unit each, multiplied by the node's world X and Y scale. An optional material's base colour tints it. A sprite name absent from the atlas is skipped.
 

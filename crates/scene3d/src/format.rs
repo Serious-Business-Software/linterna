@@ -104,6 +104,13 @@ pub enum NodePayload {
     Model {
         id: String,
     },
+    SplatCloud {
+        id: String,
+        #[serde(default)]
+        tint: Option<[u8; 4]>,
+        #[serde(default)]
+        cast_shadows: bool,
+    },
     Light {
         light: LightKindDoc,
         color: [u8; 4],

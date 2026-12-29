@@ -11,6 +11,7 @@ use fixed::{Aabb3, Affine3, Angle, Fx, Vec2Fx, Vec3Fx, WorldPos3};
 use game::d3::{
     AlphaMode3d, BillboardMode, Camera3d, ColliderRole3d, DrawItem3d, DrawList3d, Light3dKind,
     Material3d, Mesh3dId, Pose3d, Primitive3d, Projection3d, Shading3d, SpatialWorld3d,
+    SplatCloud3dId,
 };
 use game::render::Viewport;
 use game::{Color, Rgba};
@@ -237,6 +238,42 @@ impl Scene3d {
                     }
                 }
             }
+        }
+    }
+
+    /// Appends only packed splat clouds, using the node IDs and world poses.
+    /// Call alongside [`Self::draw`] or [`Self::draw_models`] to include the rest of the scene.
+    /// Nodes whose asset IDs do not resolve are skipped.
+    pub fn draw_splats(
+        &self,
+        out: &mut DrawList3d,
+        lookup: impl Fn(&str) -> Option<SplatCloud3dId>,
+    ) {
+        for id in self.ids() {
+            let Some(NodePayload::SplatCloud {
+                id: asset,
+                tint,
+                cast_shadows,
+            }) = self.meta(id).and_then(|meta| meta.payload.as_ref())
+            else {
+                continue;
+            };
+            let Some(cloud) = lookup(asset) else {
+                continue;
+            };
+            let Some((pos, rot, scale)) = self.world_pose(id) else {
+                continue;
+            };
+            out.push(
+                id.0,
+                DrawItem3d::SplatCloud {
+                    pose: Pose3d { pos, rot },
+                    scale,
+                    cloud,
+                    tint: tint.map_or(Color::White, |rgba| Color::Rgba(to_rgba(rgba))),
+                    cast_shadows: *cast_shadows,
+                },
+            );
         }
     }
 

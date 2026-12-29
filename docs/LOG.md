@@ -19254,3 +19254,13 @@ First failing test: `field_bounce.rs` in `physics3d` and `field_grounding_slopes
 Results: the hypothesis holds. `field_pinned.rs`, `field_zones_and_wakes.rs` and `field_grounding_3d.rs` pass unchanged. SD-32 says that fast bodies bounce off without a wrong spin: that is true of balls. A fast box with `ccd` that hits flat can still start to spin, as on a floor of any other kind, and the known gaps say so.
 
 Gate flags: none.
+
+### [PR] Draw packed splat clouds from 3D level files
+
+Plan. Add a SplatCloud node for a packed asset ID, optional tint and shadow setting. Let games resolve the asset when appending the scene's splats to the draw list.
+
+First failing test. `a_level_accepts_and_round_trips_a_splat_cloud_node` expects a JSON level to load a packed splat cloud.
+
+Results. The JSON tests failed on the parent because the node kind was unknown. The draw test needed the new append method. The scene suite now passes with round-trip parsing, stable hashing, inherited transforms, and resolved draw items. An unknown asset is skipped.
+
+Review. Removed the obsolete limit from the splat guide. The new section shows how to place a packed cloud in a level and links to drawing lit and posed clouds in code.

@@ -571,6 +571,20 @@ fn hash_meta(
                 ws(h, &v.to_string());
             }
         }
+        Some(P::SplatCloud {
+            id,
+            tint,
+            cast_shadows,
+        }) => {
+            h.write_u32(8);
+            ws(h, id);
+            h.write_u32(u32::from(tint.is_some()));
+            if let Some(tint) = tint {
+                tint.iter()
+                    .for_each(|&channel| h.write_u32(u32::from(channel)));
+            }
+            h.write_u32(u32::from(*cast_shadows));
+        }
     }
     match &m.material {
         None => h.write_u32(0),

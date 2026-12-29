@@ -42,7 +42,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Meshes made while the game runs have no simpler versions for the distance, no skeleton and no morphs. See [Limits](../3d/generated-meshes.md#limits).
 - Splats, ground that players dig, meshes made while the game runs and debug lines have not been tried on a phone or in a browser.
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
-- There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter, a splat cloud, ground that players dig or a mesh made while the game runs. Make the emitter in `init`, and push the others in `draw_3d`.
+- There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter, ground that players dig or a mesh made while the game runs. Make the emitter in `init`, and push the others in `draw_3d`.
 - 3D particles have a hard edge where they meet anything but their own flat floor, and neither cast nor take shadows. Their look on a phone has not been checked, and Safari has not been tried. See [Limits](../3d/particles.md#limits).
 - `spatial_check` uses bounding boxes, not exact shapes. Its reachability rules take a height and a radius of your own, but the step height and the slope are fixed at 0.35 and 45 degrees.
 
