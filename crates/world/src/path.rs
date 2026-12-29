@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 use std::ops::Deref;
 
 use fixed::{Fx, Vec2Fx, WorldPos};
@@ -132,7 +132,9 @@ pub fn find_path_with(
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PathFollower {
-    tiles: Vec<TileCoord>,
+    // Constructed in order and only popped from the front. Never append
+    // or rotate here: Deref relies on the remaining tiles being contiguous.
+    tiles: VecDeque<TileCoord>,
 }
 
 /// One tick of walking a path.
@@ -148,28 +150,27 @@ pub struct PathStep {
 
 impl PathFollower {
     /// Follows a path from `find_path`, skipping its first tile, which is the start.
-    pub fn new(mut path: Vec<TileCoord>) -> Self {
-        if !path.is_empty() {
-            path.remove(0);
-        }
-        Self { tiles: path }
+    pub fn new(path: Vec<TileCoord>) -> Self {
+        let mut tiles = VecDeque::from(path);
+        tiles.pop_front();
+        Self { tiles }
     }
 
     /// The last tile of the path, or `None` when nothing is left to walk.
     pub fn goal(&self) -> Option<TileCoord> {
-        self.tiles.last().copied()
+        self.tiles.back().copied()
     }
 
     /// Moves `pos` up to `speed` toward the centre of the next tile, landing on the centre
     /// and dropping the tile once it is within `speed`. A negative speed counts as zero.
     /// Returns `None` when the path is finished.
     pub fn step(&mut self, pos: WorldPos, speed: Fx) -> Option<PathStep> {
-        let next = *self.tiles.first()?;
+        let next = *self.tiles.front()?;
         let speed = speed.max(Fx::ZERO);
         let heading = next.center() - pos;
         let reached = heading.length_raw() <= speed.raw() as u32;
         let pos = if reached {
-            self.tiles.remove(0);
+            self.tiles.pop_front();
             next.center()
         } else {
             pos + heading.normalize_or_zero() * speed
@@ -186,7 +187,9 @@ impl Deref for PathFollower {
     type Target = [TileCoord];
 
     fn deref(&self) -> &[TileCoord] {
-        &self.tiles
+        let (remaining, wrapped) = self.tiles.as_slices();
+        debug_assert!(wrapped.is_empty());
+        remaining
     }
 }
 

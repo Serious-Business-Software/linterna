@@ -18832,3 +18832,11 @@ Plan. Extend each matching vertex pair in opposite directions instead of rescann
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. The regression compares rotated strip triangulations with the exhaustive merge algorithm, including runs crossing the start of a ring.
 
 Results. Merging 800 triangles fell from 36.863 to 3.201 ms (11.5×). At 128 triangles it fell from 0.594 to 0.200 ms. The nav release suite and Clippy passed.
+
+### [PR] Consume tile paths without shifting remaining waypoints
+
+Plan. Use a queue populated in order and only popped from the front. Keep the slice view, goal and plain sequence save format.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. A 1,025-tile walk checks each remaining suffix and a mid-walk clone and JSON round trip.
+
+Results. Walking 8,192 tiles fell from 3.319 to 0.0815 ms (40.7×). At 512 tiles it fell from 0.0233 to 0.0052 ms. The world release suite and Clippy passed.

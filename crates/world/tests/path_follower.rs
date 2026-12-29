@@ -67,3 +67,27 @@ fn a_follower_is_the_same_walk_every_time() {
     assert_eq!(walk(), walk());
     assert_eq!(walk().last(), Some(&tile(3, 2).center()));
 }
+
+#[test]
+fn long_walk_exposes_only_unvisited_tiles_through_clone_and_save() {
+    let path: Vec<_> = (0..1025).map(|x| tile(x, 0)).collect();
+    let mut follower = PathFollower::new(path.clone());
+    let mut pos = path[0].center();
+    for i in 1..path.len() {
+        if i == 513 {
+            let bytes = serde_json::to_vec(&follower).unwrap();
+            assert_eq!(bytes, serde_json::to_vec(&path[i..]).unwrap());
+            let restored: PathFollower = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(restored, follower.clone());
+            assert_eq!(&restored[..], &path[i..]);
+            follower = restored;
+        }
+        let step = follower.step(pos, Fx::ONE).unwrap();
+        pos = step.pos;
+        assert!(step.reached);
+        assert_eq!(pos, path[i].center());
+        assert_eq!(&follower[..], &path[i + 1..]);
+    }
+    assert_eq!(follower.goal(), None);
+    assert_eq!(serde_json::to_string(&follower).unwrap(), "[]");
+}
