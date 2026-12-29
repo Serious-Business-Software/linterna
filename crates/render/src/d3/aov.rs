@@ -437,6 +437,19 @@ impl Renderer3d {
                     }
                 }
             }
+            for inst in &f3d.fields {
+                let [r, g, b] = id_col(inst.item_index);
+                for (key, model, around) in self.field_parts(gpu, list_3d, inst) {
+                    if !sight.shows(&around.placed(&model), false).seen {
+                        continue;
+                    }
+                    let mut du = DrawUniform3d::zeroed();
+                    (du.model, du.emissive) = (model, [r, g, b, 1.0]);
+                    du.normal_cols = model_and_normal([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3]).1;
+                    m_jobs.push((draws.len() as u32, key, 0, false, Detail::Level(0)));
+                    draws.push(du);
+                }
+            }
             if pass_kind.shows_pieces() {
                 self.color_pieces(pass_kind, &sight, &mut draws, &mut m_jobs, &s_jobs);
             }

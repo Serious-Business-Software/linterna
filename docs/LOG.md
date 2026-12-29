@@ -18533,3 +18533,14 @@ Results: the 6 new tests pass on Metal. The picture equals that of one mesh with
 Design changed: fields are matched by their draw id, and not by which base they came from, because two copies of one field can be drawn at the same time.
 
 Gate flags: none.
+
+### [SD-10] Dug ground in the diagnostic pictures
+Plan: the depth, normal, id and wireframe pictures and those of clusters and detail levels draw the blocks of a field too, all under the draw id of the field. A field has one version, so the last two show it gray. The same picture comes out on OpenGL ES, the way to WebGL2.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_fields_diagnostic.rs` (fails on the parent: the field is missing from the pictures).
+
+Results: the 2 new tests pass on Metal: every diagnostic picture is that of one mesh with the same triangles. The OpenGL ES test skips itself where there is none, as on the Mac.
+
+Gate flags: none.
