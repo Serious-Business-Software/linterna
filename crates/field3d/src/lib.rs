@@ -22,6 +22,7 @@ mod chunk;
 mod def;
 mod edit;
 mod field;
+mod inside;
 mod join;
 mod near;
 mod pack;

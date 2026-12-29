@@ -19142,3 +19142,14 @@ First failing test: `crates/physics3d/tests/field_sweeps.rs` (on the parent swee
 Results: the hypothesis holds. `field_sweep_cost` on an M4 Pro that was busy with other work: a character takes 0.081 ms a tick, a capsule 0.1 m along the ground 0.017 ms, a ball over 20 m 0.011 ms and a ray over 20 m 0.004 ms. With the general sweep against every triangle a character took 0.64 ms. The plan had a list of directions already met in a tick. The inner shape replaces it: no hit without an advance is left to skip while a body only rests or rolls. The example `field_sweep_cost` comes in with [SD-26], to keep this step small.
 
 Gate flags: none.
+
+### [SD-26] The way out of the ground
+Plan: `Field3::way_out` gives the shortest way from a point in the ground to its surface. Close to the surface the nearest triangle decides what is inside, and elsewhere the stored distance does. A way to a level floor counts as a quarter shorter, so what lies half way between a cave and the sky goes up.
+
+Hypothesis: the answer agrees with the triangles for every point, also between thin sheets and above sharp ridges.
+
+First failing test: `crates/field3d/tests/way_out.rs` (does not compile on the parent).
+
+Results: the hypothesis holds for 6,000 random points on a ridge with 12 holes, against the first triangle above each. The way ended in the air each time, give or take 0.2 mm. Without the rule for points that two or more triangles share, points between thin sheets got the wrong side.
+
+Gate flags: none.
