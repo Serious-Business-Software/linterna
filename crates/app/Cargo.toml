@@ -21,6 +21,8 @@ workspace = true
 [features]
 default = ["fixtures"]
 fixtures = ["dep:pong", "dep:lantern", "dep:samples"]
+# Enable F6 rewind and branch in release builds.
+rewind = ["runtime/rewind"]
 
 [lib]
 path = "src/lib.rs"

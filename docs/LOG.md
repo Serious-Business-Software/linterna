@@ -18763,3 +18763,13 @@ First failing test: none, documentation and version only.
 Results: `cargo xtask docs check` and the docs tests of `xtask` pass. DV-3 needed `--allow-protected-edits crates/agent/tests/capture_3d_detail.rs`, where its entry says none: the new test includes a packed `.l3d` model that is already in the repository, and the gate's list of data files does not have that ending.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [PR] Expose rewind in native release builds
+
+Plan. Give the CLI and windowed facade the existing runtime rewind feature as a Cargo opt-in.
+
+First failing test. `native_entry_points_can_opt_into_rewind` checks that Cargo forwards the feature to the runtime from either entry point.
+
+Results. The feature test fails on the parent and passes with the new Cargo features. Cargo resolves rewind for the CLI and the windowed facade when requested, and a simulation-only facade with rewind enabled still omits the runtime.
+
+Review. The reviewer reproduced an offline failure in the original feature test when app dependencies were absent from the Cargo cache. The regression now reads Cargo metadata without resolving dependencies and passes with an empty cache. The follow-up review found no remaining issues.

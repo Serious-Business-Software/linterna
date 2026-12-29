@@ -324,7 +324,7 @@ struct GameRunner<G: Game> {
     exit_after_frames: Option<u32>,
     escape_quits: bool,
     replay: Option<ReplayInputs>,
-    /// F6 rewind and branch, in development builds only (`rewind::AVAILABLE`).
+    /// F6 rewind and branch, in debug builds or with the `rewind` feature.
     rewind: Option<crate::rewind::Rewind<G>>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     tools: Option<tools::Tools<G>>,

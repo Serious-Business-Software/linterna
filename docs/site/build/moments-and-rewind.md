@@ -88,14 +88,18 @@ A session resumed from a save, or edited with `with_state`, has no run that repl
 
 ## Rewind and branch
 
-In a debug build, and in a web build made with the `web` crate's `rewind` feature, press F6 while playing:
+In a debug build or a release build with rewind enabled, press F6 while playing:
 
 - F6 pauses the game and opens a scrub bar over the last 30 seconds of play.
 - Left and Right move one tick; with Shift held they move a second. Each move is a `seek`, so a long session whose 64 snapshots have spread apart re-runs more ticks per move.
 - F6 or Enter plays on from the cursor. The input from then on replaces the old future: a new branch, exactly as a fresh run with the same inputs would play, hash for hash. Resuming at the end of the window changes nothing.
 - A session replaced behind the bar's back (a new session, a loaded save, a config reload) closes it and drops the ghost.
 
-Release builds create no rewind at all: the key does nothing and nothing is recorded. A web page can ask `rewind_available()` whether its build has it.
+Release builds leave rewind off by default. To enable it:
+
+- Build the CLI with `cargo build -p app --release --features rewind`.
+- Add `rewind` to the features on your game's `linterna` dependency for a windowed build. If you turn off default features, enable `window` as well.
+- Enable the `web` crate's `rewind` feature for a browser build. A web page can ask `rewind_available()` whether its build has it.
 
 The old future goes on as a ghost, a clone of the session before the branch, stepped with its own recorded inputs beside the new one until the old run ends. A game shows the ghost by saying where it is: return one world position (the player, the ball) from `Game::ghost`, and the runner draws a translucent marker there. The default returns `None`, which draws no ghost.
 

@@ -314,6 +314,8 @@ mod ios_frame_rate;
 mod ios_privacy_manifest;
 #[path = "../ios_videos.rs"]
 mod ios_videos;
+#[path = "../native_rewind_features.rs"]
+mod native_rewind_features;
 #[path = "../new_game.rs"]
 mod new_game;
 #[path = "../new_game_agnostic_tests.rs"]
