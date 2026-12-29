@@ -136,7 +136,7 @@ pub(crate) fn capture_view(
     size: [u32; 2],
     pass: Option<CapturePassArg>,
     spatial: &SpatialWorld3d,
-) -> Result<RgbaImage, AgentError> {
+) -> Result<(RgbaImage, Vec<String>), AgentError> {
     let mut active_list = list_3d.clone();
     let cam = if let Some(c) = active_list.cameras().first().copied() {
         c
@@ -158,7 +158,8 @@ pub(crate) fn capture_view(
                 s.tick(),
                 s.tick_rate(),
             );
-            return Ok(capturer.capture_frame(&f, size).map_err(cap_err)?.0);
+            let (image, report) = capturer.capture_frame(&f, size).map_err(cap_err)?;
+            return Ok((image, report.fallbacks));
         }
         CapturePassArg::Depth => CapturePass3d::Depth,
         CapturePassArg::Normal => CapturePass3d::WorldNormal,
@@ -168,12 +169,21 @@ pub(crate) fn capture_view(
             let dbg = debug_scene(cam, spatial, p == CapturePassArg::Navmesh);
             return capturer
                 .capture_3d(&dbg, &DrawList::default(), size)
+                .map(|image| (image, Vec::new()))
                 .map_err(cap_err);
         }
     };
     capturer
         .capture_pass_3d(&active_list, list_2d, size, aov)
+        .map(|image| (image, Vec::new()))
         .map_err(cap_err)
+}
+
+pub(super) fn describe_fallbacks(desc: &mut String, fallbacks: impl IntoIterator<Item = String>) {
+    for fallback in fallbacks {
+        desc.push_str("; fallback: ");
+        desc.push_str(&fallback);
+    }
 }
 
 pub fn render_capture_3d(
@@ -204,13 +214,15 @@ pub fn render_capture_3d(
     if let Some(cam_spec) = camera_3d {
         draw_3d.set_camera(resolve_camera(&draw_3d, &spatial, cam_spec)?);
     }
-    let img = capture_view(capturer, &draw_3d, &draw_2d, &plan, s, size, pass, &spatial)?;
-    let desc = format!(
+    let (img, fallbacks) =
+        capture_view(capturer, &draw_3d, &draw_2d, &plan, s, size, pass, &spatial)?;
+    let mut desc = format!(
         "3d capture: items={}, bodies={}, landmarks={}, pass={:?}",
         draw_3d.items().len(),
         spatial.bodies.len(),
         spatial.landmarks.len(),
         pass.unwrap_or(CapturePassArg::Color)
     );
+    describe_fallbacks(&mut desc, fallbacks);
     Ok((img, desc))
 }

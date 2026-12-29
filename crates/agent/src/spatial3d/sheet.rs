@@ -1,5 +1,6 @@
 //! 2x2 multi-view contact sheet (`active`, `top_ortho`, `side_ortho`, `three_quarter`).
 
+use super::debug::describe_fallbacks;
 use super::{CaptureCamera3d, CapturePassArg, capture_view, resolve_camera, scene_bounds, to_fx};
 use crate::AgentError;
 use crate::registry::DynSession;
@@ -8,6 +9,7 @@ use game::d3::{Camera3d, DrawList3d, Projection3d, SpatialWorld3d};
 use game::{DrawList, RenderPlan};
 use render::capture::Capturer;
 use render::readback::RgbaImage;
+use std::collections::BTreeSet;
 
 fn blit(dst: &mut RgbaImage, src: &RgbaImage, ox: u32, oy: u32) {
     if ox >= dst.width || oy >= dst.height {
@@ -84,12 +86,16 @@ pub(crate) fn render_sheet_4up(
         (0, qh, side_cam, &empty_2d),
         (qw, qh, tq_cam, &empty_2d),
     ];
+    let mut fallbacks = BTreeSet::new();
     for (ox, oy, cam, d2) in slots {
         let mut l3 = base_3d.clone();
         l3.set_camera(cam);
-        let q = capture_view(capturer, &l3, d2, plan, s, [qw, qh], pass, spatial)?;
+        let (q, tile_fallbacks) =
+            capture_view(capturer, &l3, d2, plan, s, [qw, qh], pass, spatial)?;
+        fallbacks.extend(tile_fallbacks);
         blit(&mut out, &q, ox, oy);
     }
-    let desc = "3d capture sheet_4up: active, top_ortho, side_ortho, three_quarter".to_string();
+    let mut desc = "3d capture sheet_4up: active, top_ortho, side_ortho, three_quarter".to_string();
+    describe_fallbacks(&mut desc, fallbacks);
     Ok((out, desc))
 }

@@ -64,6 +64,15 @@ impl ShaderSet {
         }
     }
 
+    /// Replaces every registered source, discarding any hot reloads. Advances the generation so
+    /// a composer using this set rebuilds its pipelines, even when names are reused.
+    pub fn replace_sources(&mut self, sources: &[ShaderSource]) {
+        *self = Self {
+            generation: self.generation.wrapping_add(1),
+            ..Self::new(sources)
+        };
+    }
+
     /// Replaces a registered shader's source when the new one passes `check`; on an error the previous version
     /// keeps running and nothing changes.
     pub fn replace(&mut self, name: &str, wgsl: String) -> Result<(), ShaderError> {

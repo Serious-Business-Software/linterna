@@ -18196,3 +18196,13 @@ First failing test. None: no result changes. `crates/nav/tests/corridor_crossing
 Results. All the tests of `nav` pass. `cargo run --release -p nav --example corridor_cost`, on one Mac: a whole path through 5,000 polygons went from 17.7 to 0.5 ms, and through 1,000 from 0.77 to 0.10 ms. The review moved the test out of the source file and took the floats out of the example, as the gate asks.
 
 Gate flags: `--refactor 'same paths, one pass over the portals'`.
+
+### [PR] Draw game shaders in agent captures
+
+Plan. Apply the active session's shader sources to the shared headless GPU. Invalidate the shader pipelines when the sources change so games can use the same shader name independently.
+
+First failing test. `captures_use_the_session_shaders_even_when_games_share_shader_names` expects the game's custom pass in a 2D and a 3D colour capture, an identity fallback for a game with an unregistered pass, and the first game's shader again after switching back.
+
+Review found missing fallback messages in 3D colour captures. `three_dimensional_colour_captures_report_shader_fallbacks_once` reproduced the missing report. Single views now report their shader fallback, and a contact sheet reports each fallback once. Raw diagnostic passes do not switch the shader set.
+
+Results. Both capture regressions and the full agent suite pass. The GPU test alternates between two games that share a shader name, a game with no registered sources, and the first game again. The 3D regression checks both an active view and a contact sheet.

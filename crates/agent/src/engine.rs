@@ -16,6 +16,7 @@ mod tool;
 pub mod walk;
 
 use game::DrawList;
+use game::render::ShaderSource;
 use game::replay::{GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay};
 use render::capture::{Capturer, describe, describe_plan};
 use render::compose::GameFrame;
@@ -69,6 +70,8 @@ pub struct Engine {
     next_id: u64,
     /// The headless GPU, opened by the first capture and kept for the rest.
     capturer: Option<Capturer>,
+    /// The sources installed in the shared capturer. A new capturer starts with none.
+    capture_shaders: &'static [ShaderSource],
     /// Where command paths may point; `None` for an engine whose caller is trusted.
     files: Option<FileRoot>,
     /// The provenance of the goals reports it writes, from the game's type path and the root.
@@ -84,6 +87,7 @@ impl Engine {
             sessions: Vec::new(),
             next_id: 1,
             capturer: None,
+            capture_shaders: &[],
             files: None,
             goals_source: goals::unknown_source,
             unix_time: Box::new(tool::unix_time),
@@ -368,13 +372,19 @@ impl Engine {
                 .capturer
                 .insert(Capturer::new().map_err(capture_error)?),
         };
+        if wants_3d && size.contains(&0) {
+            return Err(error(
+                ErrorCode::Capture,
+                "capture size must be non-zero".into(),
+            ));
+        }
+        let shaders = s.shaders();
+        if pass.is_none_or(|p| p == CapturePassArg::Color) && self.capture_shaders != shaders {
+            capturer.check_capture_size(size).map_err(capture_error)?;
+            capturer.composer().shaders_mut().replace_sources(shaders);
+            self.capture_shaders = shaders;
+        }
         let (image, description) = if wants_3d {
-            if size[0] == 0 || size[1] == 0 {
-                return Err(error(
-                    ErrorCode::Capture,
-                    "capture size must be non-zero".into(),
-                ));
-            }
             render_capture_3d(capturer, s, size, camera_3d.as_ref(), pass)?
         } else {
             let mut draw = DrawList::default();

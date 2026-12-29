@@ -83,7 +83,7 @@ The session's tick and hash, without changing anything.
 
 ## capture
 
-Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file. In a 3D game, the optional `camera_3d` looks from another place and `pass` draws depth, normals, ids, colliders or the navigation mesh: see [Pictures from anywhere](../3d/checking.md#pictures-from-anywhere).
+Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). Colour captures apply the game's render plan and registered shaders. The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file. In a 3D game, the optional `camera_3d` looks from another place and `pass` draws depth, normals, ids, colliders or the navigation mesh: see [Pictures from anywhere](../3d/checking.md#pictures-from-anywhere).
 
 Capture needs a GPU (any Metal, Vulkan or DirectX device, or a software one); without one the command fails with the `capture` error. Only games registered with the program can be opened here; any other game takes the same screenshot from its own tests or examples with `linterna::screenshot` (see [Screenshots without a window](../build/screenshots.md)).
 
