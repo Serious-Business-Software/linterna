@@ -1,8 +1,10 @@
+use super::aov::CapturePass3d;
 use super::cuts::Detail;
 use super::models::{
     CachedMaterial3d, LodView, MeshJob, ModelKey, ModelPipelines, MorphBaseVertices,
     compact_skin_vertex_layout, encode_qtangent_render, lod_draw_range, mesh_uniform,
 };
+use super::pieces::{PartJob, is_blended};
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::sight::{Jobs, Sight};
 use super::{BlendDraw, model_and_normal};
@@ -690,11 +692,11 @@ impl super::Renderer3d {
         f3d: &Frame3d,
         inst: &render_core::frame3d::Instance3d,
         du_base: DrawUniform3d,
-        force_lod0: bool,
+        pass: CapturePass3d,
         sight: &mut Sight,
         draws: &mut Vec<DrawUniform3d>,
         skins: &mut Vec<SkinUniform3d>,
-        m_jobs: &mut Vec<(u32, ModelKey, usize, bool, Detail)>,
+        m_jobs: &mut Vec<PartJob>,
         s_jobs: &mut Vec<SkinnedJob>,
     ) {
         let DrawKind3d::SkinnedMesh {
@@ -716,6 +718,7 @@ impl super::Renderer3d {
             _ => None,
         };
         let lod_view = LodView::new(f3d, false);
+        let force_lod0 = pass == CapturePass3d::Wireframe;
         let (mm, _) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
         let pal = f3d
             .skin_palettes
@@ -752,7 +755,8 @@ impl super::Renderer3d {
                     Detail::Level(0)
                 } else {
                     let cuts = &mut self.cuts;
-                    lod_view.detail((sm, false), &mm, cuts, |place| sight.sees(place))
+                    let whole = pass.shows_pieces() && is_blended(cm, si, ov);
+                    lod_view.detail((sm, whole), &mm, cuts, |place| sight.sees(place))
                 };
                 m_jobs.push((draw_idx, ModelKey::Packed(mesh), si, dbl, detail));
                 continue;

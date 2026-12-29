@@ -168,6 +168,8 @@ mod d3_particles_flame;
 mod d3_particles_light;
 #[path = "../d3_pbr_and_toon.rs"]
 mod d3_pbr_and_toon;
+#[path = "../d3_pictures_of_detail.rs"]
+mod d3_pictures_of_detail;
 #[path = "../d3_pipeline_init.rs"]
 mod d3_pipeline_init;
 #[path = "../d3_posed_splats.rs"]

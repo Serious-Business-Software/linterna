@@ -18227,3 +18227,14 @@ First failing test: `crates/render_core/tests/clusters3d_levels.rs` (`levels` an
 Results: the 3 tests pass.
 
 Gate flags: none.
+
+### [DV-2] Pictures of the clusters and of the levels of detail
+Plan: two members for the family of diagnostic passes. `CapturePass3d::Clusters` gives each cluster a colour of its own, and `CapturePass3d::DetailLevels` the colour of its level, from red for the full mesh through orange and yellow to pink. A part with whole simpler versions gets the colour of the version drawn in the second and grey in the first. What has one version is grey in both. They draw what the other passes draw, with the pipelines of the pass for ids, which writes a flat colour from the uniform. The clusters of a part that share a colour share a uniform and a draw job, so a part needs at most 64 uniforms, or 10. A see-through part is drawn in full, as in the ordinary picture; the older passes keep their cut, so that their pictures stay the same.
+
+Hypothesis: no shader and no pipeline is needed, and the ordinary picture does not change by a byte.
+
+First failing test: `crates/render/tests/d3_pictures_of_detail.rs` (the passes do not exist on the parent).
+
+Results: the 9 tests pass, one of them with OpenGL ES. From near to far, the average level of a ball of 21,168 triangles rises from 0 to 8, and two or three levels meet in one picture between.
+
+Gate flags: none.

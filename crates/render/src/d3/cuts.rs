@@ -70,6 +70,30 @@ impl Cuts {
         Detail::Cut { picked, ranges }
     }
 
+    /// Splits a cut into one for each `kind` of cluster, with those in it that `shows`.
+    pub fn split(
+        &mut self,
+        tree: &ClusterTree,
+        cut: Detail,
+        (model, kind): (&[[f32; 4]; 4], impl Fn(u32) -> u32),
+        shows: impl Fn(&PlacedBox) -> bool,
+    ) -> Vec<(u32, Detail)> {
+        let Detail::Cut { picked, .. } = cut else {
+            return Vec::new();
+        };
+        let all = within(&self.picked, picked);
+        let seen = tree.each(all, |b| shows(&b.placed(model)));
+        let mut seen: Vec<_> = seen.map(|(c, indices)| (kind(c), indices)).collect();
+        seen.sort_by_key(|(kind, _)| *kind);
+        let of_a_kind = seen.chunk_by(|a, b| a.0 == b.0).map(|same| {
+            let from = self.ranges.len() as u32;
+            self.ranges.extend(same.iter().map(|(_, r)| r.clone()));
+            let ranges = [from, self.ranges.len() as u32];
+            (same[0].0, Detail::Cut { picked, ranges })
+        });
+        of_a_kind.collect()
+    }
+
     /// The indices to draw of a part.
     pub fn ranges(
         &self,

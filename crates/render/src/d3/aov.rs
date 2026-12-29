@@ -3,6 +3,7 @@
 use super::Renderer3d;
 use super::cuts::Detail;
 use super::models::{LodView, ModelKey};
+use super::pieces::{PartJob, is_blended};
 use super::pipelines::{CameraUniform3d, DRAW_STRIDE, DrawUniform3d, vertex_layout_3d};
 use super::skin::{draw_skinned_pass, draw_skinned_wire};
 use super::{BlendDraw, model_and_normal, ops, set_vp};
@@ -92,6 +93,11 @@ pub enum CapturePass3d {
     WorldNormal,
     ObjectId,
     Wireframe,
+    /// Each cluster of a large mesh in a color of its own, [`super::cluster_rgb`]. What is not in clusters is gray.
+    Clusters,
+    /// How much detail each part and each cluster is drawn with, in the colors of [`super::detail_level_rgb`]. What has
+    /// only one version is gray.
+    DetailLevels,
 }
 
 pub struct DepthReadback {
@@ -286,7 +292,7 @@ impl Renderer3d {
         let (mode, cc) = match pass_kind {
             P::Depth => (0.0, [1.0, 1.0, 1.0, 0.0]),
             P::WorldNormal => (1.0, [0.0; 4]),
-            P::ObjectId => (2.0, [0.0; 4]),
+            P::ObjectId | P::Clusters | P::DetailLevels => (2.0, [0.0; 4]),
             P::Wireframe => (3.0, [0.0, 0.0, 0.0, 1.0]),
             P::Color => return,
         };
@@ -314,7 +320,7 @@ impl Renderer3d {
             let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs, mut skins) = (
                 Vec::new(),
                 Vec::new(),
-                Vec::new(),
+                Vec::<PartJob>::new(),
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -348,21 +354,25 @@ impl Renderer3d {
                                 let mut du = DrawUniform3d::zeroed();
                                 (du.model, du.normal_cols, du.emissive) =
                                     (model, normal_cols, [r, g, b, 1.0]);
-                                let dbl = match list_3d.items()[inst.item_index as usize].2 {
+                                let own = match list_3d.items()[inst.item_index as usize].2 {
                                     game::d3::DrawItem3d::Mesh {
-                                        material_override: Some(m),
-                                        ..
-                                    } => m.double_sided,
-                                    _ => cm.submeshes[si]
-                                        .material
-                                        .and_then(|mi| cm.materials.get(usize::from(mi)))
-                                        .is_some_and(|m| m.mat.double_sided),
+                                        material_override, ..
+                                    } => material_override,
+                                    _ => None,
                                 };
+                                let packed = || {
+                                    let material = cm.submeshes[si].material;
+                                    material
+                                        .and_then(|mi| cm.materials.get(usize::from(mi)))
+                                        .is_some_and(|m| m.mat.double_sided)
+                                };
+                                let dbl = own.map_or_else(packed, |m| m.double_sided);
                                 let detail = if force_lod0 {
                                     Detail::Level(0)
                                 } else {
                                     let (part, cuts) = (&cm.submeshes[si], &mut self.cuts);
-                                    lod_view.detail((part, false), &model, cuts, |place| {
+                                    let whole = pass_kind.shows_pieces() && is_blended(cm, si, own);
+                                    lod_view.detail((part, whole), &model, cuts, |place| {
                                         sight.sees(place)
                                     })
                                 };
@@ -398,7 +408,7 @@ impl Renderer3d {
                             &f3d,
                             inst,
                             du,
-                            force_lod0,
+                            pass_kind,
                             &mut sight,
                             &mut draws,
                             &mut skins,
@@ -427,12 +437,19 @@ impl Renderer3d {
                     }
                 }
             }
+            if pass_kind.shows_pieces() {
+                self.color_pieces(pass_kind, &sight, &mut draws, &mut m_jobs, &s_jobs);
+            }
+            let meshes = draws.len();
             let mut clouds = Vec::new();
             let out = (&mut draws, &mut clouds);
             self.pack_particles(gpu, [list_3d; 2], &f3d, &mut sight, out);
             self.tally_diagnostic(&sight);
             self.ensure_particle_diagnostic(gpu);
             let splats = self.pack_splats_diagnostic(gpu, list_3d, &f3d, &mut draws);
+            if pass_kind.shows_pieces() {
+                super::pieces::clouds_in_gray(&mut draws[meshes..], clouds.len());
+            }
             self.ensure_draw_capacity(gpu, draws.len().max(1));
             self.sync_skin_buffers(gpu, &skins);
             let cu = CameraUniform3d {
