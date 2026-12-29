@@ -134,3 +134,49 @@ fn indexed_boundary_ties_keep_the_first_polygon_across_partitions() {
     mesh.polygons.clear();
     assert_eq!(mesh.queries().locate(p(0, 0)), None);
 }
+
+#[test]
+fn partial_results_use_only_current_settled_nodes_and_break_distance_ties_by_id() {
+    // Start in the right square. The goal lies above the shared corner,
+    // equally far from both lower squares, accessible via the left square.
+    let mesh = NavMesh {
+        vertices: vec![
+            p(0, 0),
+            p(4, 0),
+            p(8, 0),
+            p(0, 4),
+            p(4, 4),
+            p(8, 4),
+            p(0, 8),
+            p(4, 8),
+        ],
+        polygons: vec![
+            NavPolygon {
+                vertices: vec![0, 1, 4, 3],
+                neighbors: vec![None, Some(1), Some(2), None],
+            },
+            NavPolygon {
+                vertices: vec![1, 2, 5, 4],
+                neighbors: vec![None, None, None, Some(0)],
+            },
+            NavPolygon {
+                vertices: vec![3, 4, 7, 6],
+                neighbors: vec![Some(0), None, None, None],
+            },
+        ],
+        portals: vec![],
+    };
+    let mut q = mesh.queries();
+    for (max_nodes, expected) in [
+        (3, vec![1, 0, 2]),
+        (0, vec![1]),
+        (2, vec![1, 0]),
+        (1, vec![1]),
+    ] {
+        let limits = NavLimits { max_nodes };
+        let path = q.polygon_path(p(6, 2), p(4, 6), limits).unwrap();
+        assert_eq!(path, mesh.polygon_path(p(6, 2), p(4, 6), limits).unwrap());
+        assert_eq!(path.complete, max_nodes == 3);
+        assert_eq!(path.polygons, expected);
+    }
+}

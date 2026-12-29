@@ -41,6 +41,7 @@ pub(crate) struct Search {
     previous: Vec<Option<u32>>,
     open: BinaryHeap<Reverse<(u64, u64, u32)>>,
     touched: Vec<usize>,
+    settled: Vec<u32>,
 }
 
 impl NavMesh {
@@ -106,6 +107,7 @@ impl NavMesh {
             previous,
             open,
             touched,
+            settled,
         } = search;
         cost.resize(count, u64::MAX);
         previous.resize(count, None);
@@ -122,30 +124,32 @@ impl NavMesh {
         }
         cost[start_polygon as usize] = 0;
         let mut remaining = limits.max_nodes;
-        let mut best: Option<(u128, u32)> = None;
+        settled.clear();
         while let Some(Reverse((total, heuristic, at))) = open.pop() {
             let known = total - heuristic;
             if known != cost[at as usize] {
                 continue;
             }
             if remaining == 0 {
-                let (_, end) = best.unwrap_or((0, start_polygon));
+                // Only a truncated search needs exact polygon boundary distances.
+                let end = settled
+                    .iter()
+                    .copied()
+                    .min_by_key(|&id| (closest_distance_sq(self, id, goal), id))
+                    .unwrap_or(start_polygon);
                 return Ok(PolygonPath {
                     polygons: corridor(previous, start_polygon, end),
                     complete: false,
                 });
             }
             remaining -= 1;
-            let goal_distance = closest_distance_sq(self, at, goal);
-            if best.is_none_or(|(d, _)| (goal_distance, at) < (d, end_of(best))) {
-                best = Some((goal_distance, at));
-            }
             if at == goal_polygon {
                 return Ok(PolygonPath {
                     polygons: corridor(previous, start_polygon, at),
                     complete: true,
                 });
             }
+            settled.push(at);
             for next in &self.polygons[at as usize].neighbors {
                 let Some(next) = *next else { continue };
                 let step = distance(self, at, next);
@@ -167,10 +171,6 @@ impl NavMesh {
         }
         Err(PathError::Unreachable)
     }
-}
-
-fn end_of(best: Option<(u128, u32)>) -> u32 {
-    best.map(|(_, end)| end).unwrap_or(0)
 }
 
 fn corridor(previous: &[Option<u32>], start: u32, end: u32) -> Vec<u32> {

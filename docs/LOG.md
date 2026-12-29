@@ -18910,3 +18910,11 @@ Plan. Keep a FIFO alongside the chunk map and use a single lookup on hits. Trim 
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added bidirectional sliding-window generation counts and capacity-one coverage.
 
 Results. Leftward pans generated 303 instead of 22338 chunks and fell from 9.378 to 3.239 ms (2.9x). Rightward pans stayed at 303 chunks and fell from 8.425 to 5.316 ms (1.58x). The world release suite and Clippy passed.
+
+### [PR] Defer boundary distances until navigation runs out of budget
+
+Plan. Track settled IDs and calculate exact distances only for incomplete corridors. Preserve the lower-ID tie rule.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Tested zero budget, equal distances and repeated searches after completion against explicit corridors.
+
+Results. 5000 polygon searches fell from 370 to 202 us (1.83x). A 2500-node budget took 185 vs 193 us. The nav release suite and Clippy passed.
