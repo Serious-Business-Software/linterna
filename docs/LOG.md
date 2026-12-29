@@ -18944,3 +18944,11 @@ Plan. Sweep the longer span of the swept agent bounds and retain input indices f
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared both axes to exhaustive steering with coincident, crossing and vertically separated agents.
 
 Results. 2048 agents along Z fell from 1005 to 42 us (24.1x). Along X took 38.3 vs 40.1 us and a 64 by 64 grid took 221 vs 231 us. The nav3d release suite and Clippy passed.
+
+### [PR] Stop hex visibility rays at the first obstruction
+
+Plan. Stream interior cells in both nudge directions and use native integer division when the numerator fits, retaining wide arithmetic for extreme coordinates.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added tests for skipped endpoints and distant blockers. The full signed coordinate range is tested in the next step, because the previous code would allocate a line of 4 billion cells there.
+
+Results. At radius 48, fully obstructed visibility fell from 14.592 ms to 0.504 ms (29x). Open visibility fell from 11.435 to 6.756 ms (1.69x). The world release suite and Clippy passed.

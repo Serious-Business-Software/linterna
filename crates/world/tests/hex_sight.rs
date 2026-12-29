@@ -144,3 +144,26 @@ fn a_wall_hides_the_cells_straight_behind_it() {
     assert_eq!(hidden, vec![hex(2, 0), hex(2, 1), hex(3, -1), hex(3, 0)]);
     assert_eq!(hex_visible(&map(&[]), grid(), eye, 0, &opaque), vec![eye]);
 }
+
+#[test]
+fn distant_targets_stop_at_the_first_wall_on_each_side() {
+    let eye = hex(0, 0);
+    let map = map(&[hex(1, 0), hex(1, -1)]);
+    let calls = std::cell::Cell::new(0);
+    let check = |tile: Tile| {
+        calls.set(calls.get() + 1);
+        tile.opaque
+    };
+    for target in [eye, hex(1, 0)] {
+        assert!(hex_line_of_sight(&map, grid(), eye, target, &check));
+    }
+    assert_eq!(calls.get(), 0);
+    assert!(!hex_line_of_sight(
+        &map,
+        grid(),
+        eye,
+        hex(100_000, -50_000),
+        &check
+    ));
+    assert_eq!(calls.get(), 2);
+}

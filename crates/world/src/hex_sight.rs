@@ -8,24 +8,26 @@ impl Hex {
     /// a neighbour of the last. Where the line runs exactly along an edge it takes the cell a
     /// fixed tiny nudge favours, so the line from `other` back to `self` is this one reversed.
     pub fn line_to(self, other: Hex) -> Vec<Hex> {
-        self.nudged_line(other, 1)
-    }
-
-    /// The line with the cube nudge `sign * (1, 2, -3)` times an infinitesimal.
-    fn nudged_line(self, other: Hex, sign: i128) -> Vec<Hex> {
-        let n = i128::from(self.distance(other));
-        if n == 0 {
+        if self == other {
             return vec![self];
         }
+        std::iter::once(self)
+            .chain(self.nudged_interior(other, 1))
+            .chain(std::iter::once(other))
+            .collect()
+    }
+
+    /// Exclude both endpoints so visibility can stop at the first opaque
+    /// interior cell. The range is empty for equal or adjacent endpoints.
+    fn nudged_interior(self, other: Hex, sign: i128) -> impl Iterator<Item = Hex> {
+        let n = i128::from(self.distance(other));
         let start = cube(self);
         let delta = [0, 1, 2].map(|axis| cube(other)[axis] - start[axis]);
         let nudge = [sign, 2 * sign, -3 * sign];
-        (0..=n)
-            .map(|i| {
-                let at = [0, 1, 2].map(|axis| start[axis] * n + delta[axis] * i);
-                round_nudged(at, n, nudge)
-            })
-            .collect()
+        (1..n).map(move |i| {
+            let at = [0, 1, 2].map(|axis| start[axis] * n + delta[axis] * i);
+            round_nudged(at, n, nudge)
+        })
     }
 }
 
@@ -42,8 +44,15 @@ fn round_nudged(at: [i128; 3], n: i128, nudge: [i128; 3]) -> Hex {
     let mut moved = [(0i128, 0i128); 3];
     for axis in 0..3 {
         let twice = 2 * at[axis] + n;
-        let mut k = twice.div_euclid(2 * n);
-        if twice.rem_euclid(2 * n) == 0 && nudge[axis] < 0 {
+        // n is a u32 distance. Ordinary lines fit native division, but
+        // interpolating between extreme coordinates can exceed i64.
+        let (mut k, tie) = if let Ok(value) = i64::try_from(twice) {
+            let divisor = (2 * n) as i64;
+            (i128::from(value.div_euclid(divisor)), value % divisor == 0)
+        } else {
+            (twice.div_euclid(2 * n), twice % (2 * n) == 0)
+        };
+        if tie && nudge[axis] < 0 {
             k -= 1;
         }
         let v = at[axis] - k * n;
@@ -80,11 +89,8 @@ pub fn hex_line_of_sight(
     opaque: &impl Fn(Tile) -> bool,
 ) -> bool {
     [1, -1].into_iter().any(|sign| {
-        let line = from.nudged_line(to, sign);
-        let inner = line.get(1..line.len().saturating_sub(1)).unwrap_or(&[]);
-        inner
-            .iter()
-            .all(|&hex| !opaque(map.get(grid.to_offset(hex))))
+        from.nudged_interior(to, sign)
+            .all(|hex| !opaque(map.get(grid.to_offset(hex))))
     })
 }
 
