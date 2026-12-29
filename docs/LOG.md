@@ -18988,3 +18988,11 @@ Plan. Lazily sort polygon bounds on the wider horizontal axis for meshes with at
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Tested both orientations, reversed ID ties, negative extents, equality and serialization before and after index creation.
 
 Results. 100 warm queries on 8192 polygons fell from 976 to 180 us (5.41x). Shuffled geometry improved 4.24x. Small meshes took 91 vs 93 us. The nav3d release suite and Clippy passed.
+
+### [PR] Sweep the wider horizontal axis when building 3D portals
+
+Plan. Choose the axis from triangle bounds and keep inclusive gap and step tests, pair orientation and sorted neighbor IDs.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Checked ordered adjacency across two rotated 128-triangle corridors.
+
+Results. Building 4096 triangles along Z fell from 6.500 to 1.219 ms (5.33x). Along X took 1.211 vs 1.196 ms. Both square grids stayed within 1%. The nav3d release suite and Clippy passed.

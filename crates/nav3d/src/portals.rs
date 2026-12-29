@@ -40,6 +40,8 @@ pub(crate) fn push_oriented_edge(
 pub(crate) fn link_poly_portals(polys: &mut [NavPoly3d], max_step: Fx) {
     let tolerance = i64::from(Fx::ratio(1, 16).0);
     let step = i64::from(max_step.0);
+    let mut low = [i64::MAX; 2];
+    let mut high = [i64::MIN; 2];
     let mut bounds: Vec<_> = polys
         .iter()
         .enumerate()
@@ -48,19 +50,32 @@ pub(crate) fn link_poly_portals(polys: &mut [NavPoly3d], max_step: Fx) {
                 let [a, b, c] = poly.verts.map(|v| i64::from(axis(v).0));
                 [a.min(b).min(c), a.max(b).max(c)]
             };
-            (span(|v| v.x), span(|v| v.z), span(|v| v.y), id)
+            let x = span(|v| v.x);
+            let z = span(|v| v.z);
+            for (axis, [lo, hi]) in [x, z].into_iter().enumerate() {
+                low[axis] = low[axis].min(lo);
+                high[axis] = high[axis].max(hi);
+            }
+            (x, z, span(|v| v.y), id)
         })
         .collect();
-    bounds.sort_unstable_by_key(|&(x, _, _, id)| (x[0], id));
+    // Sweep the longer horizontal extent so a narrow corridor along Z
+    // can stop at the next gap just like a corridor along X.
+    if !bounds.is_empty() && high[1] - low[1] > high[0] - low[0] {
+        for (x, z, _, _) in &mut bounds {
+            std::mem::swap(x, z);
+        }
+    }
+    bounds.sort_unstable_by_key(|&(along, _, _, id)| (along[0], id));
     // The exact edge test accepts small horizontal gaps and vertical
     // steps. Keep both intervals inclusive, widening before addition.
-    for (k, &(x, z, y, a)) in bounds.iter().enumerate() {
-        for &(bx, bz, by, b) in &bounds[k + 1..] {
-            if bx[0] > x[1] + tolerance {
+    for (k, &(along, across, y, a)) in bounds.iter().enumerate() {
+        for &(next, other, by, b) in &bounds[k + 1..] {
+            if next[0] > along[1] + tolerance {
                 break;
             }
-            if bz[0] > z[1] + tolerance
-                || z[0] > bz[1] + tolerance
+            if other[0] > across[1] + tolerance
+                || across[0] > other[1] + tolerance
                 || by[0] > y[1] + step
                 || y[0] > by[1] + step
             {

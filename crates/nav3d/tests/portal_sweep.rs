@@ -52,3 +52,32 @@ fn partial_edge_at_exact_tolerance_and_step_is_kept() {
         [vec![1], vec![0]]
     );
 }
+
+#[test]
+fn rotated_corridors_have_the_same_ordered_neighbors() {
+    let n = 64u32;
+    let faces: Vec<_> = (0..n)
+        .flat_map(|i| {
+            let k = 2 * i;
+            [[k, k + 2, k + 1], [k + 1, k + 2, k + 3]]
+        })
+        .collect();
+    let expected: Vec<Vec<u32>> = (0..2 * n)
+        .map(|id| {
+            [id.checked_sub(1), (id + 1 < 2 * n).then_some(id + 1)]
+                .into_iter()
+                .flatten()
+                .collect()
+        })
+        .collect();
+    for rotate in [false, true] {
+        let verts = (0..2 * (n + 1))
+            .map(|i| {
+                let (x, z) = ((i % 2) as i32, (i / 2) as i32);
+                let (x, z) = if rotate { (-z, x) } else { (x, z) };
+                Vec3Fx::new(Fx::from_int(x), Fx::ZERO, Fx::from_int(z))
+            })
+            .collect();
+        assert_eq!(adjacency(verts, faces.clone()), expected);
+    }
+}
