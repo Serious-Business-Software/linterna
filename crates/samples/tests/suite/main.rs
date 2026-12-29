@@ -18,6 +18,8 @@ mod arena_3d_skinned_actor;
 mod bug_dodge_t120;
 #[path = "../bug_reports_reproduce_the_menu.rs"]
 mod bug_reports_reproduce_the_menu;
+#[path = "../burrow.rs"]
+mod burrow;
 #[path = "../default_configs.rs"]
 mod default_configs;
 #[path = "../dig.rs"]

@@ -19186,3 +19186,14 @@ First failing test: `crates/agent/tests/field_colliders_3d.rs` (does not compile
 Results: the hypothesis holds. The picture shows the whole field, not only what a body touches, since a clone of it shares everything.
 
 Gate flags: none.
+
+### [SD-30] The burrow sample
+Plan: a hill that one or two people dig into and walk in, with crates on top of it. The ground is part of the physics world, which is the state. Each player digs every fourth tick, and fills in front of or under their feet. The camera looks over a shoulder and comes closer where the ground is in the way, with a sweep against the same ground.
+
+Hypothesis: a dug scene with a character and falling crates replays, rewinds and saves with equal hashes, and two peers that lose one packet in twenty agree with each other and with a session without a network.
+
+First failing test: `crates/samples/tests/burrow.rs` (does not compile on the parent).
+
+Results: the hypothesis holds. The scripted player stands in the tunnel, opens the top of the hill, and at least three of the six crates fall in beside them. The samples crate now always has `physics3d`, which needs no window and no graphics. `crates/physics3d/tests/field_pinned.rs` pins the hash of a dug scene with four bodies and a character. A Mac and WebAssembly in Node give the same one.
+
+Gate flags: `--allow-protected-edits crates/samples/Cargo.toml --refactor "field_pinned pins a scene of the steps before; the burrow sample is new"`.
