@@ -18409,3 +18409,16 @@ First failing test: none, the results are the same.
 Results: on an M4 Pro busy with other work, a field of 256 by 64 by 256 samples from 33 solids is made in 43 ms, before in about 390 to 670 ms, and a dig of 1 metre radius takes 0.11 ms, before 0.30 ms. All tests of `field3d` pass, among them the comparison of every sample with the formula and the pinned hashes.
 
 Gate flags: `--no-test-reason "faster, with the same results: the pinned hashes and the comparison with the formula hold them"`.
+
+### [SD-8] Which blocks an edit changes
+Plan: `Field3::changed_blocks` compares a field with an earlier state of it and names the blocks whose triangles can differ, for a renderer that keeps the triangles of the last picture. A block reads one layer of samples past its own, so a changed sample at the side of a chunk also names the block beside it. Chunks behind different pointers are compared by what they hold, because a rollback makes equal chunks again.
+
+Hypothesis: none.
+
+First failing test: `crates/field3d/tests/changed_blocks.rs` (does not compile on the parent: no `changed_blocks`).
+
+Results: the 3 new tests pass. After each of 25 random edits, the named blocks are exactly those that read a changed sample, and every block with other triangles is among them.
+
+Design changed: this lives in `field3d`, not in `render_core`, because it needs the chunks. The draw item is SD-8b.
+
+Gate flags: none.

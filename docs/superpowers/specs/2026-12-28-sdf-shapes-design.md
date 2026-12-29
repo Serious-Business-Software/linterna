@@ -396,7 +396,7 @@ Steps follow `docs/PROCESS.md`: a failing test first, at most 300 lines, one gat
 | SD-5 | The running hash, with `HashState` for it in `game` (`game` depends on `field3d`, never the other way) | Equals a full recount after thousands of random edits; edits that end in uniform chunks count too |
 | SD-6 | Saving: packed chunks, the base's hash | Round trip; bad and cut-off input is refused without a panic; a wrong base is refused |
 | SD-7 | Surface nets for a block, with pinned hashes | Every edge used an even number of times over random fields and across every block joint, except at the box's end; no triangle without area; triangles face outward; the pinned hash also on arm64 and WebAssembly, run by the lane |
-| SD-8 | `DrawItem3d::Field` in `game`, and finding the changed blocks in `render_core` | A dig marks exactly the blocks that read a changed sample; equal chunks behind new pointers mark none |
+| SD-8 | `DrawItem3d::Field` in `game`, and finding the changed blocks in `field3d` | A dig marks exactly the blocks that read a changed sample; equal chunks behind new pointers mark none |
 | SD-9 | Drawing in `render`: blocks at level 0, all changed ones built at once, shadows | A capture of a dug field with its shadow; only changed blocks upload |
 | SD-10 | Depth, normal, id and wireframe pictures, and WebGL2 | A picture test for each |
 | SD-11 | `Game::snapshot_bytes` and the weighing in `Session` | Sums after thinning equal a fresh count; a round that frees little is not repeated at the next snapshot; games without it keep today's behaviour |
