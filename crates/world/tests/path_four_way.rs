@@ -101,3 +101,22 @@ fn a_diagonal_gap_is_closed_to_four_way_moves() {
         Err(PathError::Unreachable)
     );
 }
+
+#[test]
+fn four_way_skips_diagonal_chunk_generation_at_a_corner() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static CORNER: AtomicBool = AtomicBool::new(false);
+    fn track(seed: u32, c: ChunkCoord) -> Chunk {
+        if c.x == -1 && c.y == -1 {
+            CORNER.store(true, Ordering::Relaxed);
+        }
+        empty(seed, c)
+    }
+    for moves in [PathMoves::Four, PathMoves::Eight] {
+        CORNER.store(false, Ordering::Relaxed);
+        let map = TileMap::new(0, 0, track);
+        let path = find_path_with(&map, at(0, 0), at(1, 0), ROOMY, moves).unwrap();
+        assert_eq!(path, [at(0, 0), at(1, 0)]);
+        assert_eq!(CORNER.load(Ordering::Relaxed), moves == PathMoves::Eight);
+    }
+}

@@ -112,10 +112,9 @@ pub fn find_path_with(
             return Ok(path);
         }
 
-        let allowed = |next: &(TileCoord, u32)| {
-            moves == PathMoves::Eight || next.0.x == at.x || next.0.y == at.y
-        };
-        for (next, step_cost) in open_neighbors(map, at, |_| true).filter(allowed) {
+        let allowed =
+            |next: TileCoord| moves == PathMoves::Eight || next.x == at.x || next.y == at.y;
+        for (next, step_cost) in open_neighbors(map, at, allowed) {
             let cost = cost + u64::from(step_cost);
             if tiles.get(&next).is_none_or(|tile| cost < tile.cost) {
                 tiles.insert(next, SearchTile { cost, previous: at });

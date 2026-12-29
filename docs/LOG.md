@@ -18918,3 +18918,11 @@ Plan. Track settled IDs and calculate exact distances only for incomplete corrid
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Tested zero budget, equal distances and repeated searches after completion against explicit corridors.
 
 Results. 5000 polygon searches fell from 370 to 202 us (1.83x). A 2500-node budget took 185 vs 193 us. The nav release suite and Clippy passed.
+
+### [PR] Skip diagonal tile reads in four-way A star
+
+Plan. Apply the move predicate before fetching destination and corner tiles.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added a chunk-generation probe at a diagonal corner with both movement modes.
+
+Results. Four-way searches fell from 53 to 30 us at 128 steps and 943 to 515 us at 1024 steps (1.83x). The world release suite and Clippy passed.
