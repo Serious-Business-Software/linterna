@@ -45,3 +45,26 @@ pub mod quat {
             .ok_or_else(|| D::Error::custom("a turn must be a unit quaternion"))
     }
 }
+
+/// A `WorldPos3` as `{ "chunk": [x, y, z], "local": [x, y, z] }`.
+pub mod pos3 {
+    use fixed::{Fx, WorldPos3};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Pos {
+        chunk: [i32; 3],
+        local: [i32; 3],
+    }
+
+    pub fn serialize<S: Serializer>(v: &WorldPos3, s: S) -> Result<S::Ok, S::Error> {
+        let (chunk, local) = (v.chunk, v.local.map(Fx::raw));
+        Pos { chunk, local }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<WorldPos3, D::Error> {
+        let Pos { chunk, local } = Pos::deserialize(d)?;
+        let local = local.map(Fx);
+        Ok(WorldPos3 { chunk, local }.rebase())
+    }
+}

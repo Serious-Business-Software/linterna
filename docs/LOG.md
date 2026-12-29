@@ -18306,3 +18306,16 @@ Results: the 7 new tests and the 9 of SD-1 pass. In 18,000 random moves through 
 Design changed: `inlay` is new. The design put ore into the ground with a union, where a point takes the material of the nearer part. Deep in the ground that is always the ground, so the ore could never be found.
 
 Gate flags: none.
+
+### [SD-3] What a field is made from
+Plan: `FieldDef3` holds the size of a cell, the number of samples each way, the lowest corner, the formula of the ground and how many chunks may be dug. `check` compares it with the limits of the design, and each limit has its own error with a sentence that names the number. SD-3 of the design grew past 300 lines, so the field itself follows in SD-3b.
+
+Hypothesis: none.
+
+First failing test: `crates/field3d/tests/field_def.rs` (does not compile on the parent: no `FieldDef3`).
+
+Results: the 2 new tests and the 17 others of the crate pass.
+
+Design made clearer: a field and its edits use metres from the zero point of the world, and a field must lie within 16,384 metres of it.
+
+Gate flags: none.
