@@ -24,6 +24,8 @@ mod nearest_bounds;
 mod path_search;
 #[path = "../queries.rs"]
 mod queries;
+#[path = "../ray_window.rs"]
+mod ray_window;
 #[path = "../steering.rs"]
 mod steering;
 #[path = "../steering_distance.rs"]

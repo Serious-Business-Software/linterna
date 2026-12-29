@@ -18737,3 +18737,11 @@ Plan. Borrow unchanged prefab trees during scene instantiation.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Instantiating 32 nested levels 100 times fell from 6.294 to 0.572 ms.
+
+### [PR 60] Shrink navigation ray bounds as closer hits arrive
+
+Plan. Shrink navigation ray bounds as closer hits arrive.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Short rays through 16,384 polygons fell from 0.199 to 0.088 ms.

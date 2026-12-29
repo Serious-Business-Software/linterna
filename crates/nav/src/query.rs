@@ -64,6 +64,15 @@ impl NavMesh {
     /// the mesh, or `None` when it touches no boundary.
     pub fn raycast(&self, start: Point, end: Point) -> Option<NavRayHit> {
         let mut best: Option<(i128, i128, u32, u32, Point)> = None;
+        let bounds = |to: Point| {
+            (
+                start.x.min(to.x),
+                start.x.max(to.x),
+                start.y.min(to.y),
+                start.y.max(to.y),
+            )
+        };
+        let mut window = bounds(end);
         for (p, polygon) in self.polygons.iter().enumerate() {
             for edge in 0..polygon.vertices.len() {
                 if polygon.neighbors[edge].is_some() {
@@ -72,6 +81,13 @@ impl NavMesh {
                 let a = self.vertices[polygon.vertices[edge] as usize];
                 let b =
                     self.vertices[polygon.vertices[(edge + 1) % polygon.vertices.len()] as usize];
+                if a.x.max(b.x) < window.0
+                    || a.x.min(b.x) > window.1
+                    || a.y.max(b.y) < window.2
+                    || a.y.min(b.y) > window.3
+                {
+                    continue;
+                }
                 let Some((numerator, denominator, point)) = intersection(start, end, a, b) else {
                     continue;
                 };
@@ -84,6 +100,10 @@ impl NavMesh {
                     }
                 };
                 if replace {
+                    // Truncation toward the start is monotone on each axis.
+                    // An earlier hit rounds inside this closed window and
+                    // inside its edge bounds (all endpoints are integral).
+                    window = bounds(point);
                     best = Some((numerator, denominator, p as u32, edge as u32, point));
                 }
             }
