@@ -61,3 +61,62 @@ fn bounded_projection_matches_exhaustive_stacked_floors() {
         }
     }
 }
+
+#[test]
+fn indexed_ranges_preserve_projection_ties_and_serialization() {
+    let agent = NavAgent3d {
+        radius: Fx::ratio(1, 4),
+        height: Fx::ONE,
+        max_step: Fx::ZERO,
+        max_slope: Angle::from_degrees(45),
+    };
+    for reversed in [false, true] {
+        let point = |x: i32, z: i32| {
+            let (x, z) = if reversed { (-z, x) } else { (x, z) };
+            Vec3Fx::new(Fx::from_int(x), Fx::ZERO, Fx::from_int(z))
+        };
+        let mut verts = vec![];
+        let mut tris = vec![];
+        for i in 0..259u32 {
+            let x = if reversed {
+                128 - i as i32
+            } else {
+                i as i32 - 130
+            };
+
+            verts.extend([point(x, 0), point(x, 1), point(x + 1, 0)]);
+            let k = 3 * i;
+            tris.push([k, k + 1, k + 2]);
+        }
+        let tri = geom3d::TriMesh3::build(verts, tris).unwrap();
+        let mesh = nav3d::NavMesh3d::from_trimesh(&tri, &agent, &[]).unwrap();
+        let saved = serde_json::to_vec(&mesh).unwrap();
+        let restored: nav3d::NavMesh3d = serde_json::from_slice(&saved).unwrap();
+        for x in [-130, -114, -98, 0, 126, 129] {
+            let p = point(x, 0);
+            let id = if reversed { 128 - x } else { x + 129 };
+            let expected = Some((id.max(0) as u32, p));
+            assert_eq!(mesh.closest_poly(p, Fx::ZERO), expected);
+            assert_eq!(mesh.closest_poly(p, Fx(-1)), expected);
+            assert_eq!(
+                mesh.closest_poly_with_extents(p, Fx::ZERO, Fx::ZERO),
+                expected
+            );
+            let above = p.add_sat(Vec3Fx::Y);
+            assert_eq!(
+                mesh.closest_poly_with_extents(above, Fx::ZERO, Fx::ONE),
+                expected
+            );
+            assert_eq!(
+                mesh.closest_poly_with_extents(above, Fx::ONE, Fx::ZERO),
+                None
+            );
+        }
+        assert_eq!(mesh, restored);
+        assert_eq!(serde_json::to_vec(&mesh).unwrap(), saved);
+        assert_eq!(
+            restored.closest_poly(Vec3Fx::ZERO, Fx::ONE),
+            mesh.closest_poly(Vec3Fx::ZERO, Fx::ONE)
+        );
+    }
+}

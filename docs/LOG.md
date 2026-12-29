@@ -18980,3 +18980,11 @@ Plan. Rank the first eight weights in place and scan later candidates in reverse
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared every length through 256 with stable sorting and checked padding, signed extremes and the index cap.
 
 Results. 1000 selections from 256 mixed weights fell from 2.522 to 0.367 ms (6.86x). All-zero and ascending weights improved 1.52x and 1.50x. The skel3d release suite and Clippy passed.
+
+### [PR] Index bounded nearest-polygon queries on large 3D meshes
+
+Plan. Lazily sort polygon bounds on the wider horizontal axis for meshes with at least 256 polygons. Retain exact projection and original polygon IDs. Small and unbounded queries still scan.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Tested both orientations, reversed ID ties, negative extents, equality and serialization before and after index creation.
+
+Results. 100 warm queries on 8192 polygons fell from 976 to 180 us (5.41x). Shuffled geometry improved 4.24x. Small meshes took 91 vs 93 us. The nav3d release suite and Clippy passed.

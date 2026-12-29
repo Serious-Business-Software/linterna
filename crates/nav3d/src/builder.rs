@@ -67,11 +67,67 @@ pub struct NavPoly3d {
     pub neighbors: Vec<NavEdge3d>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NavMesh3d {
     agent: NavAgent3d,
     polys: Vec<NavPoly3d>,
     links: Vec<OffMeshLink3d>,
+    // Geometry is immutable after construction. Links change only adjacency.
+    #[serde(skip)]
+    index: std::sync::OnceLock<PolyIndex>,
+}
+
+impl PartialEq for NavMesh3d {
+    fn eq(&self, other: &Self) -> bool {
+        self.agent == other.agent && self.polys == other.polys && self.links == other.links
+    }
+}
+impl Eq for NavMesh3d {}
+
+// Sort lower bounds along the longer horizontal axis. The largest
+// triangle span bounds how far back a candidate can start.
+#[derive(Clone, Debug)]
+struct PolyIndex {
+    along_x: bool,
+    max_span: i64,
+    starts: Vec<(Fx, u32)>,
+}
+
+impl PolyIndex {
+    fn new(polys: &[NavPoly3d]) -> Self {
+        let mut lo = [i32::MAX; 2];
+        let mut hi = [i32::MIN; 2];
+        for poly in polys {
+            for (axis, f) in [poly.center.x, poly.center.z].iter().enumerate() {
+                lo[axis] = lo[axis].min(f.0);
+                hi[axis] = hi[axis].max(f.0);
+            }
+        }
+        let along_x = hi[0].abs_diff(lo[0]) > hi[1].abs_diff(lo[1]);
+        let mut max_span = 0;
+        let mut starts = Vec::with_capacity(polys.len());
+        for (id, poly) in polys.iter().enumerate() {
+            let [a, b, c] = poly.verts.map(|v| if along_x { v.x } else { v.z });
+            let min = a.min(b).min(c);
+            let max = a.max(b).max(c);
+            max_span = max_span.max(i64::from(max.0) - i64::from(min.0));
+            starts.push((min, id as u32));
+        }
+        starts.sort_unstable_by_key(|&(start, _)| start);
+        Self {
+            along_x,
+            max_span,
+            starts,
+        }
+    }
+    fn candidates(&self, p: Vec3Fx, limit: Fx) -> &[(Fx, u32)] {
+        let center = if self.along_x { p.x } else { p.z };
+        let low = i64::from(center.sub_sat(limit).0) - self.max_span;
+        let high = center.add_sat(limit);
+        let first = self.starts.partition_point(|&(v, _)| i64::from(v.0) < low);
+        let end = self.starts.partition_point(|&(v, _)| v <= high);
+        &self.starts[first..end]
+    }
 }
 
 impl NavMesh3d {
@@ -135,6 +191,7 @@ impl NavMesh3d {
             agent: *agent,
             polys,
             links: Vec::new(),
+            index: Default::default(),
         }
         .with_off_mesh_links(links))
     }
@@ -181,6 +238,8 @@ impl NavMesh3d {
         self
     }
 
+    /// Large meshes cache a horizontal index on the first bounded query.
+    /// Negative extents request an unbounded scan.
     pub fn closest_poly(&self, p: Vec3Fx, vertical_extents: Fx) -> Option<(u32, Vec3Fx)> {
         let horizontal = vertical_extents.max(self.agent.radius.mul_sat(Fx::from_int(2)));
         self.closest_poly_inside(p, horizontal, vertical_extents)
@@ -206,9 +265,26 @@ impl NavMesh3d {
         h_lim: Fx,
         vertical_extents: Fx,
     ) -> Option<(u32, Vec3Fx)> {
+        if vertical_extents < Fx::ZERO || self.polys.len() < 256 {
+            return Self::closest_in(p, vertical_extents, h_lim, self.polys.iter().enumerate());
+        }
+        let index = self.index.get_or_init(|| PolyIndex::new(&self.polys));
+        let candidates = index
+            .candidates(p, h_lim)
+            .iter()
+            .map(|&(_, id)| (id as usize, &self.polys[id as usize]));
+        Self::closest_in(p, vertical_extents, h_lim, candidates)
+    }
+
+    fn closest_in<'a>(
+        p: Vec3Fx,
+        vertical_extents: Fx,
+        h_lim: Fx,
+        candidates: impl Iterator<Item = (usize, &'a NavPoly3d)>,
+    ) -> Option<(u32, Vec3Fx)> {
         let h_sq = i128::from(h_lim.0).pow(2);
         let mut best: Option<(u128, u32, Vec3Fx)> = None;
-        for (i, poly) in self.polys.iter().enumerate() {
+        for (i, poly) in candidates {
             // A projection stays inside the triangle bounds. The horizontal
             // square encloses the accepted disk. Negative extents are unbounded.
             if vertical_extents >= Fx::ZERO {
