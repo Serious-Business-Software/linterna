@@ -18501,3 +18501,11 @@ Plan. Sweep projected bounds before ordering isometric draw items.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Ordering 4,096 tiles fell from 5.801 to 0.994 ms.
+
+### [PR 43] Cache relative scene transforms and invalidate edited subtrees
+
+Plan. Cache relative scene transforms and invalidate edited subtrees.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Stationary traversal of 1,024 visible nodes at depth 64 fell from 3.520 to 0.0257 ms.

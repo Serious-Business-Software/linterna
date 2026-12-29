@@ -189,9 +189,6 @@ impl Scene3d {
     pub fn draw_models(&self, out: &mut DrawList3d, lookup: impl Fn(&str) -> Option<Mesh3dId>) {
         self.draw(out);
         for id in self.ids() {
-            let Some((pos, rot, scale)) = self.world_pose(id) else {
-                continue;
-            };
             let Some(meta) = self.meta(id) else {
                 continue;
             };
@@ -199,6 +196,9 @@ impl Scene3d {
                 continue;
             };
             let Some(mesh) = lookup(model_id) else {
+                continue;
+            };
+            let Some((pos, rot, scale)) = self.world_pose(id) else {
                 continue;
             };
             let material_override = meta.material.as_ref().map(|m| to_material(Some(m)));
@@ -244,10 +244,20 @@ impl Scene3d {
     /// A billboard draws if its sprite resolves in the atlas set by [Self::set_billboard_atlas].
     pub fn draw(&self, out: &mut DrawList3d) {
         for id in self.ids() {
-            let Some((pos, rot, scale)) = self.world_pose(id) else {
+            let Some(meta) = self.meta(id) else {
                 continue;
             };
-            let Some(meta) = self.meta(id) else {
+            if !matches!(
+                meta.payload,
+                Some(
+                    NodePayload::Primitive { .. }
+                        | NodePayload::Light { .. }
+                        | NodePayload::Billboard { .. }
+                )
+            ) {
+                continue;
+            }
+            let Some((pos, rot, scale)) = self.world_pose(id) else {
                 continue;
             };
             let mat = to_material(meta.material.as_ref());
@@ -329,13 +339,13 @@ impl Scene3d {
     /// Populates `out` with colliders (`Aabb3`) and named `Landmark3d`s for agent `spatial_check`.
     pub fn describe_spatial(&self, out: &mut SpatialWorld3d) {
         for id in self.ids() {
-            let Some((pos, rot, scale)) = self.world_pose(id) else {
-                continue;
-            };
             let Some(node) = self.node(id) else {
                 continue;
             };
             let Some(meta) = self.meta(id) else {
+                continue;
+            };
+            let Some((pos, rot, scale)) = self.world_pose(id) else {
                 continue;
             };
             if matches!(meta.payload, Some(NodePayload::Landmark)) {
@@ -381,9 +391,10 @@ impl Scene3d {
     pub fn camera_bookmarks(&self) -> Vec<(String, Camera3d)> {
         let mut out = Vec::new();
         for id in self.ids() {
-            if let (Some(n), Some(meta), Some((eye, orientation, _))) =
-                (self.node(id), self.meta(id), self.world_pose(id))
-                && let Some(NodePayload::CameraBookmark { fov_deg }) = meta.payload
+            if let Some(NodePayload::CameraBookmark { fov_deg }) =
+                self.meta(id).and_then(|m| m.payload.as_ref())
+                && let Some(n) = self.node(id)
+                && let Some((eye, orientation, _)) = self.world_pose(id)
             {
                 let fov = fov_deg.map_or(60, |d| (d.0.raw() >> 16).clamp(15, 130));
                 let cam = Camera3d {

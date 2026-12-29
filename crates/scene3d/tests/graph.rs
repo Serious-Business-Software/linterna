@@ -94,3 +94,31 @@ fn hash_into_is_deterministic_across_equivalent_constructions() {
     };
     assert_eq!(hash_scene(&s_a), hash_scene(&s_b));
 }
+
+#[test]
+fn cached_descendants_follow_edits_reparenting_and_origin_changes() {
+    let mut scene = Scene3d::default();
+    let shift = |x| Transform3d {
+        pos: Vec3Fx::new(Fx::from_int(x), Fx::ZERO, Fx::ZERO),
+        ..Transform3d::IDENTITY
+    };
+    let a = scene.spawn("a", shift(1)).unwrap();
+    let b = scene.spawn_child(a, "b", shift(2)).unwrap();
+    let c = scene.spawn_child(b, "c", shift(3)).unwrap();
+    let later = scene.spawn("later", shift(8)).unwrap();
+    let cold = scene.clone();
+    assert_eq!(scene.world_affine(c).unwrap().translation, shift(6).pos);
+    assert_eq!(scene, cold);
+    scene.set_transform(a, shift(5)).unwrap();
+    scene.set_transform(a, shift(6)).unwrap();
+    assert_eq!(scene.world_affine(c).unwrap().translation, shift(11).pos);
+    scene.reparent(b, Some(later)).unwrap();
+    assert_eq!(scene.world_affine(c).unwrap().translation, shift(13).pos);
+    scene.origin = WorldPos3::ORIGIN.offset(shift(9).pos);
+    assert_eq!(
+        scene.world_pose(c).unwrap().0,
+        WorldPos3::ORIGIN.offset(shift(22).pos)
+    );
+    scene.despawn_subtree(later).unwrap();
+    assert!(scene.world_pose(c).is_none());
+}

@@ -92,11 +92,27 @@ impl PartialEq for BillboardAtlas {
 
 impl Eq for BillboardAtlas {}
 
+type WorldTrs = (Affine3, QuatFx, Vec3Fx);
+
+#[derive(Clone, Debug)]
+struct NodeRecord {
+    node: Node3d,
+    // Relative to the public origin, which can change independently.
+    world: std::sync::OnceLock<WorldTrs>,
+}
+
+impl PartialEq for NodeRecord {
+    fn eq(&self, other: &Self) -> bool {
+        self.node == other.node
+    }
+}
+impl Eq for NodeRecord {}
+
 /// Deterministic hierarchical 3D scene rooted at a chunked world origin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scene3d {
     pub origin: WorldPos3,
-    nodes: BTreeMap<Node3dId, Node3d>,
+    nodes: BTreeMap<Node3dId, NodeRecord>,
     by_name: BTreeMap<String, Node3dId>,
     meta: BTreeMap<Node3dId, crate::format::NodeMeta>,
     bound_models: BTreeMap<Node3dId, BoundModel3d>,
@@ -140,7 +156,7 @@ impl Scene3d {
         self.nodes.is_empty()
     }
     pub fn node(&self, id: Node3dId) -> Option<&Node3d> {
-        self.nodes.get(&id)
+        self.nodes.get(&id).map(|r| &r.node)
     }
     pub fn node_by_name(&self, name: &str) -> Option<Node3dId> {
         self.by_name.get(name).copied()
@@ -193,7 +209,7 @@ impl Scene3d {
         true
     }
     pub fn socket_node(&self, model_node: Node3dId, socket_name: &str) -> Option<Node3dId> {
-        let node = self.nodes.get(&model_node)?;
+        let node = self.node(model_node)?;
         let clean: String = socket_name
             .chars()
             .map(|c| if c == '/' || c == '~' { '_' } else { c })
@@ -257,27 +273,33 @@ impl Scene3d {
             children: Vec::new(),
             transform,
         };
-        self.nodes.insert(id, node);
+        self.nodes.insert(
+            id,
+            NodeRecord {
+                node,
+                world: Default::default(),
+            },
+        );
         if let Some(p) = parent.and_then(|p| self.nodes.get_mut(&p)) {
-            p.children.push(id);
+            p.node.children.push(id);
         }
         Ok(id)
     }
 
     pub fn set_transform(&mut self, id: Node3dId, t: Transform3d) -> Result<(), Scene3dError> {
-        self.nodes
+        let record = self
+            .nodes
             .get_mut(&id)
-            .ok_or(Scene3dError::UnknownNode(id))?
-            .transform = t;
+            .ok_or(Scene3dError::UnknownNode(id))?;
+        if record.node.transform != t {
+            record.node.transform = t;
+            self.invalidate(id);
+        }
         Ok(())
     }
 
     pub fn reparent(&mut self, id: Node3dId, parent: Option<Node3dId>) -> Result<(), Scene3dError> {
-        let old_parent = self
-            .nodes
-            .get(&id)
-            .ok_or(Scene3dError::UnknownNode(id))?
-            .parent;
+        let old_parent = self.node(id).ok_or(Scene3dError::UnknownNode(id))?.parent;
         if let Some(new_p) = parent {
             if !self.nodes.contains_key(&new_p) {
                 return Err(Scene3dError::UnknownNode(new_p));
@@ -290,36 +312,33 @@ impl Scene3d {
                         parent: new_p,
                     });
                 }
-                cur = self.nodes.get(&c).and_then(|n| n.parent);
+                cur = self.node(c).and_then(|n| n.parent);
             }
         }
         if old_parent == parent {
             return Ok(());
         }
         if let Some(p) = old_parent.and_then(|p| self.nodes.get_mut(&p)) {
-            p.children.retain(|&c| c != id);
+            p.node.children.retain(|&c| c != id);
         }
         if let Some(p) = parent.and_then(|p| self.nodes.get_mut(&p)) {
-            p.children.push(id);
+            p.node.children.push(id);
         }
         if let Some(node) = self.nodes.get_mut(&id) {
-            node.parent = parent;
+            node.node.parent = parent;
+            self.invalidate(id);
         }
         Ok(())
     }
 
     pub fn despawn_subtree(&mut self, id: Node3dId) -> Result<usize, Scene3dError> {
-        let parent = self
-            .nodes
-            .get(&id)
-            .ok_or(Scene3dError::UnknownNode(id))?
-            .parent;
+        let parent = self.node(id).ok_or(Scene3dError::UnknownNode(id))?.parent;
         if let Some(p_node) = parent.and_then(|p| self.nodes.get_mut(&p)) {
-            p_node.children.retain(|&c| c != id);
+            p_node.node.children.retain(|&c| c != id);
         }
         let (mut stack, mut removed) = (vec![id], 0usize);
         while let Some(cur) = stack.pop() {
-            if let Some(node) = self.nodes.remove(&cur) {
+            if let Some(NodeRecord { node, .. }) = self.nodes.remove(&cur) {
                 self.by_name.remove(&node.name);
                 self.meta.remove(&cur);
                 self.bound_models.remove(&cur);
@@ -330,20 +349,34 @@ impl Scene3d {
         Ok(removed)
     }
 
-    fn chain_to_root(&self, id: Node3dId) -> Option<Vec<&Node3d>> {
-        let (mut chain, mut cur) = (Vec::new(), Some(id));
-        while let Some(nid) = cur {
-            let n = self.nodes.get(&nid)?;
-            chain.push(n);
-            cur = n.parent;
+    // Ancestors are always cached before descendants. Stop at a cold
+    // subtree so repeated edits before the next draw do not walk it again.
+    fn invalidate(&mut self, id: Node3dId) {
+        let mut pending = vec![id];
+        while let Some(cur) = pending.pop() {
+            if let Some(record) = self.nodes.get_mut(&cur)
+                && record.world.take().is_some()
+            {
+                pending.extend(record.node.children.iter().copied());
+            }
         }
-        chain.reverse();
-        Some(chain)
     }
 
-    fn world_trs(&self, id: Node3dId) -> Option<(Affine3, QuatFx, Vec3Fx)> {
+    fn world_trs(&self, id: Node3dId) -> Option<WorldTrs> {
+        let mut pending = Vec::new();
+        let mut current = Some(id);
         let mut acc = (Affine3::IDENTITY, QuatFx::IDENTITY, Vec3Fx::ONE);
-        for n in self.chain_to_root(id)? {
+        while let Some(cur) = current {
+            let record = self.nodes.get(&cur)?;
+            if let Some(&cached) = record.world.get() {
+                acc = cached;
+                break;
+            }
+            pending.push(record);
+            current = record.node.parent;
+        }
+        for record in pending.into_iter().rev() {
+            let n = &record.node;
             acc.0 = acc.0.then(n.transform.to_affine());
             acc.1 *= n.transform.rot;
             acc.2 = Vec3Fx::new(
@@ -351,6 +384,7 @@ impl Scene3d {
                 acc.2.y.mul_sat(n.transform.scale.y),
                 acc.2.z.mul_sat(n.transform.scale.z),
             );
+            record.world.get_or_init(|| acc);
         }
         Some(acc)
     }
@@ -395,7 +429,7 @@ impl Scene3d {
             fixed::Fx(raw[1].clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32),
             fixed::Fx(raw[2].clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32),
         );
-        let scale = self.nodes[&child].transform.scale;
+        let scale = self.nodes[&child].node.transform.scale;
         self.set_transform(
             child,
             Transform3d {
@@ -421,8 +455,8 @@ impl Scene3d {
         h.write_u32(self.by_name.len() as u32);
         for (name, &id) in &self.by_name {
             ws(h, name);
-            let node = &self.nodes[&id];
-            let p = node.parent.and_then(|p| self.nodes.get(&p));
+            let node = &self.nodes[&id].node;
+            let p = node.parent.and_then(|p| self.node(p));
             ws(h, p.map_or("", |n| n.name.as_str()));
             wv(h, node.transform.pos);
             node.transform
