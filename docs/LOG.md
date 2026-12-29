@@ -18617,3 +18617,11 @@ Shared normals at every point were tried too: about four times truer on a ball, 
 Two existing tests are edited. `surface.rs` has the new pinned hash and nothing else. In `changed_blocks.rs` the helper `readers` mirrors how far a block reads, now two samples. Its assertions are the same, and with the old reach in the source the exact comparison fails, as it should.
 
 Gate flags: `--allow-protected-edits crates/field3d/tests/surface.rs --allow-protected-edits crates/field3d/tests/changed_blocks.rs`.
+
+### [PR 44] Prune 3D crowd avoidance pairs with swept motion bounds
+
+Plan. Prune 3D crowd avoidance pairs with swept motion bounds.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Updating 1,024 separated agents fell from 13.7665 to 0.0370 ms.

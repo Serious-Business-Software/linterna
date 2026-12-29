@@ -123,7 +123,73 @@ pub fn avoid_neighbors_with_window(
     avoid_inner(agent, desired_vel, neighbors, Some(vertical_window), 0)
 }
 
+// A neighbor contributes its actual velocity, while the steering agent
+// contributes its clamped desired velocity. Cover both paths over the full
+// horizon so the same bounds work for either direction of an encounter.
+fn swept_span(pos: Fx, actual: Fx, desired: Fx, radius: Fx) -> [i64; 2] {
+    let travel = |v: Fx| ((i128::from(v.0) * HORIZON_Q16) >> 16) as i64;
+    let (a, b) = (travel(actual), travel(desired));
+    // Round each share of the 5/4 safety radius up, including half the
+    // minimum clearance, and allow one raw unit for fixed-point rounding.
+    let pad = ((5 * i64::from(radius.0.max(0)) + 3) / 4).max(8192) + 1;
+    let p = i64::from(pos.0);
+    [p + a.min(b).min(0) - pad, p + a.max(b).max(0) + pad]
+}
+
 pub fn steer_crowd_3d(
+    agents: &[SteeringAgent3d],
+    desired_vels: &[Vec3Fx],
+    vertical_window: Fx,
+) -> Vec<Vec3Fx> {
+    // Tiny groups and crowds stacked at one XZ location cannot repay
+    // the cost of a sweep. The latter also includes stacked floors.
+    if agents.len() <= 8
+        || agents
+            .iter()
+            .all(|a| a.pos.x == agents[0].pos.x && a.pos.z == agents[0].pos.z)
+    {
+        return exhaustive(agents, desired_vels, vertical_window);
+    }
+    let mut desired = Vec::with_capacity(agents.len());
+    let mut spans = Vec::with_capacity(agents.len());
+    for (i, ag) in agents.iter().enumerate() {
+        let des = clamp_speed(
+            desired_vels.get(i).copied().unwrap_or(Vec3Fx::ZERO),
+            ag.max_speed,
+        );
+        desired.push(des);
+        let x = swept_span(ag.pos.x, ag.vel.x, des.x, ag.radius);
+        let z = swept_span(ag.pos.z, ag.vel.z, des.z, ag.radius);
+        spans.push((x, z, i));
+    }
+    spans.sort_unstable_by_key(|&(x, _, i)| (x[0], i));
+    let mut pushes = vec![(0i128, 0i128); agents.len()];
+    for (k, &(x, z, i)) in spans.iter().enumerate() {
+        for &(other_x, other_z, j) in &spans[k + 1..] {
+            if other_x[0] > x[1] {
+                break;
+            }
+            if other_z[0] > z[1] || z[0] > other_z[1] {
+                continue;
+            }
+            // Direction matters. Keep original input indices for coincident
+            // agents and accumulate wide integers before clamping once.
+            for (a, b) in [(i, j), (j, i)] {
+                let sign = if a < b { 1 } else { -1 };
+                let (px, pz) =
+                    avoid_pair(&agents[a], desired[a], &agents[b], vertical_window, sign);
+                pushes[a].0 += px;
+                pushes[a].1 += pz;
+            }
+        }
+    }
+    for ((vel, agent), (x, z)) in desired.iter_mut().zip(agents).zip(pushes) {
+        *vel = apply_avoid(*vel, x, z, agent.max_speed);
+    }
+    desired
+}
+
+fn exhaustive(
     agents: &[SteeringAgent3d],
     desired_vels: &[Vec3Fx],
     vertical_window: Fx,
