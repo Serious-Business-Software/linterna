@@ -18625,3 +18625,11 @@ Plan. Prune 3D crowd avoidance pairs with swept motion bounds.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Updating 1,024 separated agents fell from 13.7665 to 0.0370 ms.
+
+### [PR 45] Sweep triangle bounds before linking 3D navigation portals
+
+Plan. Sweep triangle bounds before linking 3D navigation portals.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Building portals on 2,048 flat triangles fell from 111.993 to 1.329 ms.

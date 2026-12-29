@@ -1,6 +1,5 @@
 use crate::builder::{NavEdge3d, NavPoly3d};
 use fixed::{Fx, Vec3Fx};
-use std::collections::BTreeSet;
 
 pub(crate) fn push_oriented_edge(
     polys: &mut [NavPoly3d],
@@ -39,18 +38,49 @@ pub(crate) fn push_oriented_edge(
 }
 
 pub(crate) fn link_poly_portals(polys: &mut [NavPoly3d], max_step: Fx) {
-    let (n, tol, mut linked) = (polys.len(), i128::from(Fx::ratio(1, 16).0), BTreeSet::new());
-    for i in 0..n {
-        for j in (i + 1)..n {
-            if let Some((pa, pb)) =
-                shared_edge_or_step(&polys[i].verts, &polys[j].verts, max_step, tol)
-                && linked.insert((i, j))
-            {
-                let cost = i64::from(polys[i].center.sub_sat(polys[j].center).length().0).max(1);
-                push_oriented_edge(polys, i, j, pa, pb, cost, None);
-                push_oriented_edge(polys, j, i, pa, pb, cost, None);
+    let tolerance = i64::from(Fx::ratio(1, 16).0);
+    let step = i64::from(max_step.0);
+    let mut bounds: Vec<_> = polys
+        .iter()
+        .enumerate()
+        .map(|(id, poly)| {
+            let span = |axis: fn(Vec3Fx) -> Fx| {
+                let [a, b, c] = poly.verts.map(|v| i64::from(axis(v).0));
+                [a.min(b).min(c), a.max(b).max(c)]
+            };
+            (span(|v| v.x), span(|v| v.z), span(|v| v.y), id)
+        })
+        .collect();
+    bounds.sort_unstable_by_key(|&(x, _, _, id)| (x[0], id));
+    // The exact edge test accepts small horizontal gaps and vertical
+    // steps. Keep both intervals inclusive, widening before addition.
+    for (k, &(x, z, y, a)) in bounds.iter().enumerate() {
+        for &(bx, bz, by, b) in &bounds[k + 1..] {
+            if bx[0] > x[1] + tolerance {
+                break;
             }
+            if bz[0] > z[1] + tolerance
+                || z[0] > bz[1] + tolerance
+                || by[0] > y[1] + step
+                || y[0] > by[1] + step
+            {
+                continue;
+            }
+            // Project onto the same edge as the original index-order walk.
+            connect(polys, a.min(b), a.max(b), max_step, i128::from(tolerance));
         }
+    }
+    // A* sees the original neighbor order, even for equal-cost routes.
+    for poly in polys {
+        poly.neighbors.sort_unstable_by_key(|edge| edge.to);
+    }
+}
+
+fn connect(polys: &mut [NavPoly3d], i: usize, j: usize, max_step: Fx, tol: i128) {
+    if let Some((pa, pb)) = shared_edge_or_step(&polys[i].verts, &polys[j].verts, max_step, tol) {
+        let cost = i64::from(polys[i].center.sub_sat(polys[j].center).length().0).max(1);
+        push_oriented_edge(polys, i, j, pa, pb, cost, None);
+        push_oriented_edge(polys, j, i, pa, pb, cost, None);
     }
 }
 
