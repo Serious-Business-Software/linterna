@@ -44,6 +44,8 @@ mod bundle_videos;
 mod clip_command;
 #[path = "../d3_is_opt_in.rs"]
 mod d3_is_opt_in;
+#[path = "../determinism_scan.rs"]
+mod determinism_scan;
 #[path = "../docs_3d_features.rs"]
 mod docs_3d_features;
 #[path = "../docs_blocks.rs"]

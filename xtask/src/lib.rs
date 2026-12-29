@@ -192,6 +192,7 @@ pub fn platform_builders() -> builders::Builders {
 }
 
 pub mod bundle;
+pub mod check_determinism;
 pub mod clip;
 pub mod downstream;
 pub mod gate;

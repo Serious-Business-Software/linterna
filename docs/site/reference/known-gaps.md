@@ -81,7 +81,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - `physics`, `scene`, `locale` and `nav` have no guide page at this version.
 - Sound captions are off by default. A caption is localized only when its event names a `caption_key`.
 - Nothing records a whole window session to a file except the F9 bug report.
-- The engine does not detect floats or `HashMap` in a game's `tick`. Only the engine's own gate scans its deterministic crates for floats.
+- `cargo xtask check-determinism <path>...` (and the engine's own gate for its deterministic crates) scans Rust source syntactically for floats, `HashMap`, and `HashSet`, skipping comments, literals, `target/`, and top-level `tests/`. It does not expand macros, follow type aliases, inspect dependencies outside the scanned paths, or detect clocks and threads.
 - Screenshots and clips need a GPU, and their pixels are not byte-stable across GPUs.
 - A session made with `Session::resume` cannot produce a replay.
 - The agent `verify` refuses a replay of more than 10,000,000 ticks, and `load` one of more than 1,000,000.

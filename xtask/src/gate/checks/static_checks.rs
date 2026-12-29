@@ -134,6 +134,46 @@ pub fn float_violations(src: &str) -> Vec<usize> {
         .collect()
 }
 
+fn line_has_hash_map(line: &str) -> bool {
+    let b = line.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if !is_word(b[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < b.len() && is_word(b[i]) {
+            i += 1;
+        }
+        let word = &line[start..i];
+        if word == "HashMap" || word == "HashSet" {
+            return true;
+        }
+        if matches!(word, "hash_map" | "hash_set") {
+            let after_mod = line[i..].trim_start().starts_with("::");
+            let before = line[..start].trim_end();
+            let under_collections = before
+                .strip_suffix("::")
+                .is_some_and(|p| p.trim_end().ends_with("collections"));
+            if after_mod || under_collections {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 1-based lines with `HashMap`, `HashSet`, or `std::collections::{hash_map, hash_set}` outside comments and literals.
+pub fn hash_map_violations(src: &str) -> Vec<usize> {
+    let code = code_only(src);
+    code.lines()
+        .enumerate()
+        .filter(|(_, l)| line_has_hash_map(l))
+        .map(|(i, _)| i + 1)
+        .collect()
+}
+
 fn walk(dir: &Path, krate: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -488,7 +528,7 @@ const FLOAT_FREE_CRATES: [&str; 20] = [
     "field3d",
 ];
 
-pub fn float_failures(root: &Path) -> Vec<String> {
+fn deterministic_rust_files(root: &Path) -> Vec<PathBuf> {
     let mut files = source_files(root);
     files.retain(|f| {
         let rel = relative(root, f);
@@ -497,12 +537,30 @@ pub fn float_failures(root: &Path) -> Vec<String> {
                 .iter()
                 .any(|k| rel.starts_with(Path::new("crates").join(k)))
     });
+    files
+}
+
+pub fn float_failures(root: &Path) -> Vec<String> {
     let mut found = Vec::new();
-    for file in files {
+    for file in deterministic_rust_files(root) {
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         for line in float_violations(&text) {
             found.push(format!(
                 "{}:{line}: float in simulation code",
+                relative(root, &file).display()
+            ));
+        }
+    }
+    found
+}
+
+pub fn hash_map_failures(root: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for file in deterministic_rust_files(root) {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        for line in hash_map_violations(&text) {
+            found.push(format!(
+                "{}:{line}: HashMap or HashSet in simulation code (use Vec or BTreeMap)",
                 relative(root, &file).display()
             ));
         }
@@ -664,6 +722,7 @@ fn failures(root: &Path, target: Option<&Path>) -> Vec<String> {
     );
     found.extend([fmt, clippy].into_iter().filter_map(Result::err));
     found.extend(float_failures(root));
+    found.extend(hash_map_failures(root));
     found.extend(minimal_feature_failures_with_target(root, target));
     for p in missing_forbid_unsafe(root) {
         found.push(format!("{}: missing #![forbid(unsafe_code)]", p.display()));
@@ -716,7 +775,7 @@ pub fn check_with_target(report: &mut Report, repo: &Path, candidate: &str, targ
         Ok(f) if f.is_empty() => report.add(
             "static",
             Status::Pass,
-            "fmt, clippy, minimal features, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny",
+            "fmt, clippy, minimal features, no floats, no HashMap/HashSet, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny",
         ),
         Ok(f) => report.add("static", Status::Fail, &f.join("\n")),
         Err(e) => report.add("static", Status::Fail, &format!("{e:#}")),

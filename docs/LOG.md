@@ -18206,3 +18206,13 @@ First failing test. `captures_use_the_session_shaders_even_when_games_share_shad
 Review found missing fallback messages in 3D colour captures. `three_dimensional_colour_captures_report_shader_fallbacks_once` reproduced the missing report. Single views now report their shader fallback, and a contact sheet reports each fallback once. Raw diagnostic passes do not switch the shader set.
 
 Results. Both capture regressions and the full agent suite pass. The GPU test alternates between two games that share a shader name, a game with no registered sources, and the first game again. The 3D regression checks both an active view and a contact sheet.
+
+### [PR] Detect floats and HashMap/HashSet in game crates and the engine gate
+
+Plan. Add `hash_map_violations` and `hash_map_failures` alongside the existing float scanner in `xtask::gate::checks::static_checks` (covering `HashMap`, `HashSet`, and `std::collections::{hash_map, hash_set}` outside comments and literals), and add `cargo xtask check-determinism <path>...` so game crates can run both checks directly. Update the matching note in `docs/site/reference/known-gaps.md`.
+
+First failing test. `xtask/tests/determinism_scan.rs` failed to compile before the new API existed (missing `xtask::check_determinism` and `static_checks::{hash_map_violations, hash_map_failures}`).
+
+Results. All 7 tests in `determinism_scan` and all 672 tests in `xtask_tests` pass. `cargo fmt --all --check`, `cargo clippy -p xtask --all-targets -- -D warnings`, `cargo xtask docs check --quick` (0 problems), and `cargo deny check` pass (with a pre-existing yanked-version warning for `serde 1.0.229` in `Cargo.lock`). `cargo xtask check-determinism` passes on all 6 game crates (`starter`, `pong`, `lantern`, `playground`, `dropline`, `teatime`) and all 19 deterministic engine crates.
+
+Gate flags: `--allow-protected-edits xtask/tests/determinism_scan.rs`. The protected line is `#[cfg(unix)]` on the call that makes a symlink, which other systems cannot compile.

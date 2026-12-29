@@ -56,6 +56,12 @@ enum Command {
         #[command(subcommand)]
         command: DocsCommand,
     },
+    /// Check game crates or Rust files for floats and HashMap/HashSet outside comments and literals.
+    CheckDeterminism {
+        /// One or more Rust source files or crate directories to scan.
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+    },
     /// Run the merge gate.
     Gate(Box<GateArgs>),
     /// Build the browser games into dist/web/<game>/, sharing one module with every game, or only `game`, with a
@@ -283,6 +289,13 @@ enum Command {
 
 fn main() -> anyhow::Result<ExitCode> {
     let ok = match Cli::parse().command {
+        Command::CheckDeterminism { paths } => {
+            let findings = xtask::check_determinism::scan_paths(&paths)?;
+            for finding in &findings {
+                eprintln!("{finding}");
+            }
+            findings.is_empty()
+        }
         Command::Gate(args) => gate::run(&args)?,
         Command::Docs { command } => {
             let here = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
