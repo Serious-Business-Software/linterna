@@ -201,12 +201,13 @@ The method is **surface nets**. Each cell whose eight corners are not all on one
 - A corner exactly on the surface counts as outside. A square is always cut along the same corner order. Both rules are part of the format and pinned by tests.
 - When the surface passes exactly through a sample, two cells can share a point and a triangle can have no area: 0.1 to 0.8% of them in the prototype (measured). The shared method drops them by a fixed rule, before anyone sees them, because `TriMesh3::build` refuses them and a contact with one has no true direction. A few edges (0.1 to 0.4%) belong to four triangles where two pieces of ground touch. Drawing and collision do not mind, and `NavField3d` does not use triangles.
 - Normals come from how the distance changes across the cell. With one byte a distance they are off by 0.5 degrees on average and 2.6 at most on a ball 20 cells in radius, against 0.4 and 1.95 with two bytes (measured). One byte is enough and halves the memory.
+- Points of different cells can fall on one place, on a side that the cells share. There the normal is measured across the side, from the samples of both cells, and the material is that of the nearest sample in the ground of all cells that touch the place. So one place has one normal and one material, whichever block it comes from. Otherwise a tunnel that passes exactly through samples shows a hard line in light and colour (SD-15).
 
 ### 5.4 Everything the picture needs
 
 | Topic | Answer |
 |---|---|
-| **Joints between chunks** | One mesh is a block of 16 cells a side, the same as a chunk. It reads one layer of samples past its low sides and one past its high sides, and each square belongs to the block that holds its cell edge. Neighbours compute the same shared points from the same numbers, so joints close exactly. Checked in the prototype: in the whole ground, before and after 600 digs, every triangle edge inside the field had its partner (measured) |
+| **Joints between chunks** | One mesh is a block of 16 cells a side, the same as a chunk. It reads two layers of samples past each of its sides, one for its cells and one more for normals on the sides of cells, and each square belongs to the block that holds its cell edge. Neighbours compute the same shared points from the same numbers, so joints close exactly. Checked in the prototype: in the whole ground, before and after 600 digs, every triangle edge inside the field had its partner (measured) |
 | **Which blocks to build again** | The renderer keeps the last field it drew and compares the edited chunks. A different pointer is not enough, since a rollback makes equal chunks again, so it then compares the chunks' hashes. A changed chunk also marks each neighbour that reads one of its changed samples |
 | **Blocks that change together** | Changed blocks are built within a budget for each frame and swapped in all at once, so there is never a crack between old and new and no picture is half an edit. An ordinary dig fits in one frame. A large one shows a few frames late: the player already falls into a hole that still looks solid for up to about a tenth of a second. The renderer finishes the state it began before it takes the newest one, so digging without a pause cannot starve the picture |
 | **First picture** | Built in full before it is shown |
@@ -403,6 +404,7 @@ Steps follow `docs/PROCESS.md`: a failing test first, at most 300 lines, one gat
 | SD-12 | `DrawCtx::shapes_3d` and `shapes_3d_here`; skipped with one line where missing | The one-bit renderer skips and names it once a picture; the state hash is the same with and without drawing |
 | SD-13 | Example `dig`: a hill, a tunnel dug by a script, replay and save checks | Bot run, replay verify, and pictures |
 | SD-14 | A docs page with a cave example that keeps the field in the game's state, since physics comes in piece 2 (the example in 4.2 is the page after piece 7) | `cargo xtask docs check` |
+| SD-15 | One normal and one material for each place, after pictures of the sample showed hard lines | A tunnel through samples: no place has two |
 
 **What the owner sees:** a hill with a tunnel being dug through it, lit, with shadows, that saves and replays. There is no collision yet; the camera flies.
 

@@ -27,10 +27,10 @@ fn all_blocks(field: &Field3) -> Vec<[u32; 3]> {
         .collect()
 }
 
-/// The blocks that read a sample which differs: from one before the block to one after it.
+/// The blocks that read a sample which differs: from two before the block to two after it.
 fn readers(a: &Field3, b: &Field3) -> Vec<[u32; 3]> {
     let reads = |block: &[u32; 3]| {
-        let [xs, ys, zs] = block.map(|b| 16 * b as i32 - 1..16 * b as i32 + 17);
+        let [xs, ys, zs] = block.map(|b| 16 * b as i32 - 2..16 * b as i32 + 18);
         zs.into_iter().any(|z| {
             ys.clone().any(|y| {
                 xs.clone()

@@ -151,10 +151,10 @@ Measured in the dig sample on an M4 Pro that was busy with other work, with 64 b
 | | |
 |---|---|
 | Make the ground | about 80 ms, once |
-| A tick with a dig, all of it | 0.65 ms |
-| Make the picture of the 5 blocks that it changed | 0.3 ms |
+| A tick with a dig, all of it | 0.3 ms |
+| Make the triangles of the 5 or 6 blocks that it changed | 0.2 ms |
 
-A smaller drill is quicker: one that reaches 1.5 metres took 0.2 ms a tick. No phone has been measured yet. When several players dig at once, let each dig every second or fourth tick with a longer capsule. It looks the same.
+On the same machine under more load, both took about twice as long. A smaller drill is quicker. No phone has been measured yet. When several players dig at once, let each dig every second or fourth tick with a longer capsule. It looks the same.
 
 ## Limits
 

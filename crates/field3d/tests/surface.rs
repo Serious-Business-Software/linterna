@@ -168,7 +168,7 @@ fn blocks_without_a_surface_are_empty() {
 }
 
 /// Every platform must give this. If the triangles change, so does everything that stands on them.
-const PINNED: &str = "e7a8e65ba15fa2e1";
+const PINNED: &str = "4e201e1b5abc4fd6";
 
 #[test]
 fn the_triangles_are_the_pinned_ones() {

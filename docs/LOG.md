@@ -18592,3 +18592,28 @@ First failing test: none, only documents change.
 Results: `cargo xtask docs check` finds 0 problems. The example on the page compiles. The times on the page are those of the dig sample in SD-13.
 
 Gate flags: `--no-test-reason "documents only; cargo xtask docs check compiles the page"`.
+
+### [SD-15] One normal and one material for a place
+Plan: where a shape passes exactly through samples, the points of neighbouring cells fall on one place, and each had the normal and the material of its own cell. That showed as a hard line in light and colour. A point on a side of its cell now takes its normal from the samples on both sides, and its material from all cells that touch the place. All other points keep theirs. A block therefore reads two samples past each side in place of one, and `changed_blocks` marks the blocks that do. Rows of samples are copied at a fixed size, and only the sides of a cell that cross the surface are visited, which pays for most of it.
+
+Hypothesis: meshing gets at most 25% slower.
+
+First failing test: `crates/field3d/tests/one_normal_for_a_place.rs` (on the parent 282 places of the tunnel at an eighth of a metre have two normals or materials).
+
+Results: no place has two. Points and triangles are the same as before in a field with 200 digs (68,666 triangles), so only normals and materials changed. The pinned hash of the surface is now `4e201e1b5abc4fd6`, the same on arm64 and in WebAssembly. The pinned hash of the field did not change. Pictures of the dig sample at 3 ticks no longer show the lines.
+
+| Medians on an M4 Pro busy with other work, four runs each | Before | After |
+|---|---|---|
+| Mesh a block with a surface | 28 to 29 us | 31 to 32 us |
+| Look at a block without one | 6.5 us | 3.7 us |
+| Whole field, best | 16.1 to 16.4 ms | 15.1 to 15.5 ms |
+| Find and mesh the blocks of a dig | 119 to 148 us | 144 to 165 us |
+| Blocks for each dig | 3.71 | 4.54 |
+| Dig sample: find and mesh the blocks of a dig | 157 to 163 us | 174 to 219 us |
+| Dig sample: blocks for each dig | 4.95 | 5.56 |
+
+Shared normals at every point were tried too: about four times truer on a ball, but a dig took about 50% longer.
+
+Two existing tests are edited. `surface.rs` has the new pinned hash and nothing else. In `changed_blocks.rs` the helper `readers` mirrors how far a block reads, now two samples. Its assertions are the same, and with the old reach in the source the exact comparison fails, as it should.
+
+Gate flags: `--allow-protected-edits crates/field3d/tests/surface.rs --allow-protected-edits crates/field3d/tests/changed_blocks.rs`.

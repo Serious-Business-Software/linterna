@@ -2,6 +2,7 @@
 
 use crate::chunk::{Chunk, SAMPLES, SIDE, Slot};
 use crate::field::Field3;
+use crate::surface::MARGIN;
 use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -15,9 +16,9 @@ fn equal(a: &Slot, b: &Slot) -> bool {
 }
 
 /// Which blocks read a sample of a chunk, as one bit for each of the 27 around it. The block before a chunk reads its
-/// first layer, and the one after it reads its last.
+/// first two layers, and the one after it reads its last two.
 fn readers(i: usize) -> u32 {
-    let along = |at: usize| [at == 0, true, at == SIDE - 1];
+    let along = |at: usize| [at < MARGIN, true, at >= SIDE - MARGIN];
     let [x, y, z] = [i % SIDE, i / SIDE % SIDE, i / SIDE / SIDE].map(along);
     let reads = |n: usize| x[n % 3] && y[n / 3 % 3] && z[n / 9];
     (0..27).fold(0, |bits, n| bits | u32::from(reads(n)) << n)
