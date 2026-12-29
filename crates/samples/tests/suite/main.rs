@@ -20,6 +20,8 @@ mod bug_dodge_t120;
 mod bug_reports_reproduce_the_menu;
 #[path = "../default_configs.rs"]
 mod default_configs;
+#[path = "../dig.rs"]
+mod dig;
 #[path = "../dodge.rs"]
 mod dodge;
 #[path = "../dodge_content.rs"]

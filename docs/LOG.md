@@ -18570,3 +18570,14 @@ Results: the new test passes. The web player compiles for WebAssembly with `d3`,
 Design changed: there is no test with a refused buffer. A block has at most 4,913 points, so its buffers are far under every limit, and running out of graphics memory ends the game as for every other item.
 
 Gate flags: none.
+
+### [SD-13] The dig sample
+Plan: `samples::dig`, a hill of soil, rock and ore that the player flies through with a drill and a headlamp. The ground is in the state. `tunnel(tick)` is a player who digs through the hill and looks back, for tests and pictures.
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/dig.rs` (does not compile on the parent: no `samples::dig`).
+
+Results: the 4 new tests pass. The player digs through soil, rock and ore, and sees daylight through the hill when they look back. 300 ticks replay to the same hashes, and a save made at tick 260 goes on to the same hashes. Pictures of the run at 9 ticks were looked at. On an M4 Pro busy with other work, a tick with a dig takes 0.65 ms and finding and meshing the 5 blocks it changed 0.32 ms (medians of 344 digs).
+
+Gate flags: none.

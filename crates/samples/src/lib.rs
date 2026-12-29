@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arena_3d;
+pub mod dig;
 pub mod dodge;
 pub mod garden;
 pub mod models;
