@@ -100,6 +100,7 @@ pub fn run<G: Game>(
         let ctx = DrawCtx {
             platform: Platform::touch_screen(),
             tick,
+            shapes_3d: crate::drawing::shapes_3d::<G>(),
             ..DrawCtx::plain()
         };
         G::draw_with(session.state(), &ctx, &mut lists[1]);

@@ -1322,6 +1322,7 @@ impl<G: Game> GameRunner<G> {
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
             cost: crate::frame_cost::lent(&self.cost, &self.rewind),
+            shapes_3d: crate::drawing::shapes_3d::<G>(),
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         std::mem::swap(&mut self.prev_3d, &mut self.curr_3d);
@@ -1344,6 +1345,7 @@ impl<G: Game> GameRunner<G> {
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
             cost: crate::frame_cost::lent(&self.cost, &self.rewind),
+            shapes_3d: crate::drawing::shapes_3d::<G>(),
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         self.prev.clone_from(&self.curr);
@@ -1366,6 +1368,7 @@ impl<G: Game> GameRunner<G> {
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
             cost: crate::frame_cost::lent(&self.cost, &self.rewind),
+            shapes_3d: crate::drawing::shapes_3d::<G>(),
         };
         let state = self.live.session().state();
         self.curr
@@ -2241,6 +2244,7 @@ fn play_configured<G: Game>(
         tick: session.tick_index(),
         touch: touch.controls(),
         cost: None,
+        shapes_3d: crate::drawing::shapes_3d::<G>(),
     };
     let mut curr = DrawList::default();
     G::draw_with(session.state(), &ctx, &mut curr);

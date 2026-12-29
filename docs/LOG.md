@@ -18557,3 +18557,16 @@ Results: the new tests pass, and all other session tests pass unchanged. In a ru
 Dropping for weight always keeps a state that `with_state` changed, since no input leads to it. Dropping for number still does not, as before, so that sessions without `snapshot_bytes` stay exactly as they were: seeking past such a state after more than 64 snapshots can lose the edit. That is older than this step.
 
 Gate flags: none.
+
+### [SD-12] A game can ask whether its ground shows
+Plan: `DrawCtx::shapes_3d` says `Full`, `Simpler` or `Missing` for the device, and `linterna::shapes_3d_here` says it for the build before a window opens. A one-bit picture and a build without the `d3` feature say `Missing`; drawing without a renderer says `Full`. Without `d3` the renderer now says once that 3D is left out, where it said nothing before. The answer is no part of the state.
+
+Hypothesis: none.
+
+First failing test: `crates/render_mono/tests/a_target_without_3d_says_so.rs` (does not compile on the parent: no `Shapes3d`).
+
+Results: the new test passes. The web player compiles for WebAssembly with `d3`, and the facade compiles without a window, with and without `d3`.
+
+Design changed: there is no test with a refused buffer. A block has at most 4,913 points, so its buffers are far under every limit, and running out of graphics memory ends the game as for every other item.
+
+Gate flags: none.

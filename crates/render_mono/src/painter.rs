@@ -2,7 +2,7 @@
 
 use crate::report::Kind;
 use crate::{Frame, Renderer, Report, Scene};
-use game::d3::DrawList3d;
+use game::d3::{DrawList3d, Shapes3d};
 use game::progress::DrawCtx;
 use game::render::RenderPlan;
 use game::{DrawList, Game, UiTree, WindowView};
@@ -19,6 +19,7 @@ pub fn draw_ctx<G: Game>(tick: u32) -> DrawCtx<'static> {
             fold: None,
         }),
         tick,
+        shapes_3d: Shapes3d::Missing,
         ..DrawCtx::plain()
     }
 }

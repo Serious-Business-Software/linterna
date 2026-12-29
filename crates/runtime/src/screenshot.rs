@@ -43,6 +43,7 @@ fn capture_ctx(
         screen: Some(setup.place(size).view),
         window: Some(window),
         tick,
+        shapes_3d: render::SHAPES_3D,
         ..game::progress::DrawCtx::plain()
     }
 }

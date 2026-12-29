@@ -244,7 +244,7 @@ The method is **surface nets**. Each cell whose eight corners are not all on one
 
 Neither is part of the state, the recording or a hash, so neither may change what `tick` does. A game that must play differently without the picture lets the player choose, and the choice is ordinary input. Putting the answer in `LaunchContext::capabilities` was considered and is queued: a new field there makes recordings unreadable to older engines, browsers report no capabilities by an earlier decision, and a joining player gets the host's answer instead of their own.
 
-**Where they are missing,** the items are skipped, the log and any capture say so once ("this target does not draw `Field` shapes"), as `Canvas` targets already do for 3D, and the game goes on. The same holds if a device refuses a pipeline or a buffer: that item is skipped with one line, never a crash. A test on the `Canvas` renderer and one with a refused buffer pin this.
+**Where they are missing,** the items are skipped, the log or the report of the picture says once that 3D is left out, and the game goes on. A test on the one-bit renderer pins this. A device cannot refuse a block for its size: one has at most 4,913 points (17 cells each way), so its buffers stay under half a megabyte, far below the smallest limit of any target. Running out of graphics memory ends the game as it does for every other item; the engine has no way yet to carry on from that.
 
 ### 5.6 Blobs
 
@@ -400,7 +400,7 @@ Steps follow `docs/PROCESS.md`: a failing test first, at most 300 lines, one gat
 | SD-9 | Drawing in `render`: blocks at level 0, all changed ones built at once, shadows | A capture of a dug field with its shadow; only changed blocks upload |
 | SD-10 | Depth, normal, id and wireframe pictures, and WebGL2 | A picture test for each |
 | SD-11 | `Game::snapshot_bytes` and the weighing in `Session` | Sums after thinning equal a fresh count; a round that frees little is not repeated at the next snapshot; games without it keep today's behaviour |
-| SD-12 | `DrawCtx::shapes_3d` and `shapes_3d_here`; skipped with one line where missing | The `Canvas` renderer skips and says so once; a refused buffer is one line, not a crash; the state hash is the same with and without drawing |
+| SD-12 | `DrawCtx::shapes_3d` and `shapes_3d_here`; skipped with one line where missing | The one-bit renderer skips and names it once a picture; the state hash is the same with and without drawing |
 | SD-13 | Example `dig`: a hill, a tunnel dug by a script, replay and save checks | Bot run, replay verify, and pictures |
 | SD-14 | A docs page with a cave example that keeps the field in the game's state, since physics comes in piece 2 (the example in 4.2 is the page after piece 7) | `cargo xtask docs check` |
 

@@ -254,6 +254,9 @@ pub struct DrawCtx<'a> {
     /// `None` until enough frames were drawn, and wherever a picture must come out the same again: in captures, clips
     /// and replays, and while a developer looks back at past ticks.
     pub cost: Option<&'a crate::FrameCost>,
+    /// How much of ground that can be dug this device shows. It is [`Full`](crate::d3::Shapes3d::Full) where nothing is
+    /// drawn, as in a test. It is no part of the state, so it must not change what a tick does.
+    pub shapes_3d: crate::d3::Shapes3d,
 }
 
 impl DrawCtx<'_> {
@@ -269,6 +272,7 @@ impl DrawCtx<'_> {
             touch: None,
             window: None,
             cost: None,
+            shapes_3d: crate::d3::Shapes3d::Full,
         }
     }
 

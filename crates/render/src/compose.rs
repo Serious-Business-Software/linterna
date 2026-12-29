@@ -114,6 +114,8 @@ pub struct Composer {
     printed: Vec<String>,
     /// On the web, where stderr goes nowhere, what was printed since the player last took it for the console.
     unread: Vec<String>,
+    #[cfg(not(feature = "d3"))]
+    said_no_3d: bool,
     /// The covered fraction of the output at the left, top, right and bottom (`set_safe_area`).
     safe: [f32; 4],
     /// The game's screen and the device's insets (`set_screen`).
@@ -193,6 +195,8 @@ impl Composer {
             video: VideoSlots::default(),
             printed: Vec::new(),
             unread: Vec::new(),
+            #[cfg(not(feature = "d3"))]
+            said_no_3d: false,
             safe: [0.0; 4],
             screen: ScreenSetup::default(),
             timer: None,
@@ -442,6 +446,12 @@ impl Composer {
         }
         let first = self.timer.as_ref().and_then(GpuTimer::first);
         fill_timed(gpu, &scene.view, clear, first);
+        #[cfg(not(feature = "d3"))]
+        if frame.has_3d() && !std::mem::replace(&mut self.said_no_3d, true) {
+            self.print(
+                "render: 3D is left out, since this build is without the d3 feature".to_owned(),
+            );
+        }
         #[cfg(feature = "d3")]
         if frame.has_3d() {
             let asked = frame.plan.quality_override().or(self.asked);

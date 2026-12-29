@@ -6,6 +6,19 @@ pub use field3d::{
     CellSize3, Edited3, Field3, FieldDef3, FieldEdit3, FieldError3, Shape3, Surface3,
 };
 
+/// How much of ground made of shapes ([`DrawItem3d::Field`](crate::d3::DrawItem3d::Field)) shows where the game runs. A
+/// game asks with [`DrawCtx::shapes_3d`](crate::progress::DrawCtx::shapes_3d), and can then draw something else, or say
+/// that a mode cannot be shown. Digging, saves and replays work everywhere, with the same result.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Shapes3d {
+    /// None: this target draws no 3D. The items are left out, and the game goes on.
+    Missing,
+    /// All of it, with plainer surfaces.
+    Simpler,
+    #[default]
+    Full,
+}
+
 /// How the materials of a [`Field3`] look. The field itself only has their numbers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldLook3d {

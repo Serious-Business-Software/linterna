@@ -156,3 +156,13 @@ impl Forced {
             .unwrap_or_else(|| governor.hz(drawing.frame_rate, fastest_hz))
     }
 }
+
+pub use render::SHAPES_3D;
+
+/// How much of ground that can be dug this build shows for `G`: a game with [`game::Game::ONE_BIT`] has no 3D anywhere.
+pub fn shapes_3d<G: game::Game>() -> game::d3::Shapes3d {
+    match G::ONE_BIT {
+        None => render::SHAPES_3D,
+        Some(_) => game::d3::Shapes3d::Missing,
+    }
+}

@@ -89,6 +89,19 @@ pub mod clip {
 #[cfg(feature = "window")]
 pub use runtime::video;
 
+/// How much of ground that can be dug this build shows, before anything opens, such as for choosing which modes to
+/// offer. While the game runs, [`DrawCtx::shapes_3d`](game::progress::DrawCtx::shapes_3d) knows it for the device.
+pub fn shapes_3d_here() -> d3::Shapes3d {
+    #[cfg(feature = "window")]
+    return runtime::drawing::SHAPES_3D;
+    // Another runner draws, such as the web player, with the features that the game asks for.
+    #[cfg(not(feature = "window"))]
+    match cfg!(feature = "d3") {
+        true => d3::Shapes3d::Full,
+        false => d3::Shapes3d::Missing,
+    }
+}
+
 pub mod repro;
 
 /// Set to a [`ClipRequest`] as JSON, this makes [`Play::run`] write that clip and return without opening a window.

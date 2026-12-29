@@ -1800,6 +1800,7 @@ fn draw<G: Game>(
         tick,
         touch,
         cost,
+        shapes_3d: runtime::drawing::shapes_3d::<G>(),
         ..DrawCtx::plain()
     };
     G::draw_with(state, &ctx, out);
@@ -1821,6 +1822,7 @@ fn draw_3d<G: Game>(
         tick,
         touch,
         cost,
+        shapes_3d: runtime::drawing::shapes_3d::<G>(),
         ..DrawCtx::plain()
     };
     G::draw_3d_with(state, &ctx, out);
