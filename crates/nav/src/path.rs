@@ -310,7 +310,7 @@ impl NavMesh {
         limits: NavLimits,
     ) -> Result<NavPath, PathError> {
         let corridor = self.polygon_path(start, goal, limits)?;
-        self.string_pull(start, goal, corridor)
+        self.string_pull(start, goal, corridor, None)
     }
 
     pub(crate) fn string_pull(
@@ -318,6 +318,7 @@ impl NavMesh {
         start: Point,
         goal: Point,
         corridor: PolygonPath,
+        index: Option<&PortalIndex>,
     ) -> Result<NavPath, PathError> {
         let last = *corridor.polygons.last().unwrap_or(&0);
         let endpoint = if corridor.complete {
@@ -325,7 +326,10 @@ impl NavMesh {
         } else {
             closest_on_mesh_polygon(self, last, goal)
         };
-        let mut portals = self.corridor_portals(&corridor.polygons, endpoint);
+        let mut portals = match index {
+            Some(index) => index.crossings(self, &corridor.polygons, endpoint),
+            None => self.corridor_portals(&corridor.polygons, endpoint),
+        };
         portals.push((endpoint, endpoint));
         Ok(NavPath {
             points: funnel(start, &portals),
@@ -357,21 +361,73 @@ impl NavMesh {
                 continue;
             }
             let slot = from.min(to);
-            let (left, right) = if from < to {
-                (portal.from, portal.to)
-            } else {
-                (portal.to, portal.from)
-            };
-            let a = self.vertices[left as usize];
-            let b = self.vertices[right as usize];
-            let dx = i128::from(a.x.raw()) - i128::from(b.x.raw());
-            let dy = i128::from(a.y.raw()) - i128::from(b.y.raw());
-            let length = (dx * dx + dy * dy) as u128;
-            // Keep the first portal on equal lengths, including zero-length edges.
-            if lengths[slot].is_none_or(|longest| length > longest) {
-                lengths[slot] = Some(length);
-                sides[slot] = (a, b);
+            consider(
+                self,
+                portal,
+                from < to,
+                &mut lengths[slot],
+                &mut sides[slot],
+            );
+        }
+        sides
+    }
+}
+
+fn consider(
+    mesh: &NavMesh,
+    portal: &crate::Portal,
+    forward: bool,
+    longest: &mut Option<u128>,
+    side: &mut (Point, Point),
+) {
+    let (left, right) = if forward {
+        (portal.from, portal.to)
+    } else {
+        (portal.to, portal.from)
+    };
+    let a = mesh.vertices[left as usize];
+    let b = mesh.vertices[right as usize];
+    let dx = i128::from(a.x.raw()) - i128::from(b.x.raw());
+    let dy = i128::from(a.y.raw()) - i128::from(b.y.raw());
+    let length = (dx * dx + dy * dy) as u128;
+    // Keep the first portal on equal lengths, including zero-length edges.
+    if longest.is_none_or(|longest| length > longest) {
+        *longest = Some(length);
+        *side = (a, b);
+    }
+}
+
+// Chain portal indices by the lower polygon ID. Prepending in reverse
+// keeps the mesh order for equal lengths without sorting or per-list allocations.
+pub(crate) struct PortalIndex {
+    first: Vec<usize>,
+    next: Vec<usize>,
+}
+impl PortalIndex {
+    pub(crate) fn new(mesh: &NavMesh) -> Self {
+        let mut first = vec![usize::MAX; mesh.polygons.len()];
+        let mut next = vec![usize::MAX; mesh.portals.len()];
+        for (i, p) in mesh.portals.iter().enumerate().rev() {
+            if let Some(head) = first.get_mut(p.from_polygon.min(p.to_polygon) as usize) {
+                next[i] = *head;
+                *head = i;
             }
+        }
+        Self { first, next }
+    }
+    fn crossings(&self, mesh: &NavMesh, path: &[u32], endpoint: Point) -> Vec<(Point, Point)> {
+        let mut sides = Vec::with_capacity(path.len());
+        for pair in path.windows(2) {
+            let mut side = (endpoint, endpoint);
+            let mut longest = None;
+            let mut i = self.first[pair[0].min(pair[1]) as usize];
+            while let Some(p) = mesh.portals.get(i) {
+                if p.from_polygon.max(p.to_polygon) == pair[0].max(pair[1]) {
+                    consider(mesh, p, p.from_polygon == pair[0], &mut longest, &mut side);
+                }
+                i = self.next[i];
+            }
+            sides.push(side);
         }
         sides
     }

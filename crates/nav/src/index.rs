@@ -1,5 +1,9 @@
 //! Reusable queries over an immutable mesh.
-use crate::{NavLimits, NavMesh, NavPath, PathError, PolygonPath, geom::Point, path::Search};
+use crate::{
+    NavLimits, NavMesh, NavPath, PathError, PolygonPath,
+    geom::Point,
+    path::{PortalIndex, Search},
+};
 use fixed::Aabb;
 
 /// A spatial index and reusable A* storage for many agents on one mesh.
@@ -8,6 +12,7 @@ pub struct NavQueries<'a> {
     mesh: &'a NavMesh,
     root: Option<Node>,
     search: Search,
+    portals: Option<PortalIndex>,
 }
 
 impl NavMesh {
@@ -30,6 +35,7 @@ impl NavMesh {
             mesh: self,
             root: (!entries.is_empty()).then(|| Node::build(&mut entries)),
             search: Search::default(),
+            portals: None,
         }
     }
 }
@@ -58,7 +64,15 @@ impl NavQueries<'_> {
         limits: NavLimits,
     ) -> Result<NavPath, PathError> {
         let path = self.polygon_path(start, goal, limits)?;
-        self.mesh.string_pull(start, goal, path)
+        // Keep the sequential scan for long paths and skip indexing for
+        // same-polygon queries. Short paths amortize the index across agents.
+        let index = (path.polygons.len() >= 2 && path.polygons.len() < self.mesh.portals.len() / 8)
+            .then(|| {
+                &*self
+                    .portals
+                    .get_or_insert_with(|| PortalIndex::new(self.mesh))
+            });
+        self.mesh.string_pull(start, goal, path, index)
     }
 }
 fn union(a: Aabb, b: Aabb) -> Aabb {

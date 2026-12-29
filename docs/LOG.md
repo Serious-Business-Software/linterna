@@ -18894,3 +18894,11 @@ Plan. Order ray traversal by child entry time, retain leaf order for ties and us
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added bidirectional layer and equal-time hit tests.
 
 Results. 50 reverse rays through 2048 layers fell from 4.972 ms to 0.080 ms (62x). Forward rays took 0.040 ms versus 0.036 ms. The geom3d release suite and Clippy passed.
+
+### [PR] Index crossings lazily for short navigation paths
+
+Plan. Reuse portal lists keyed by the smaller polygon ID on short indexed routes. Retain sequential scans on long and one-shot paths.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared indexed and plain paths with reversed, tied, missing and partial crossings.
+
+Results. On 5000 polygons, 200 local queries fell from 0.751 to 0.071 ms (10.6x). Full routes took 0.406 vs 0.404 ms. The nav release suite and Clippy passed.
