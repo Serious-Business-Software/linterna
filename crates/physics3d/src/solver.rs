@@ -265,9 +265,11 @@ fn build_rows(
                 Fx::ZERO
             };
             // A body that is held down in the ground is pushed from both sides, a little harder in every tick. Without a
-            // limit it would be shot away once one side lets go. It is stopped however fast it is, and lifted softly.
+            // limit it would be shot away once one side lets go. It is stopped however fast it is, or bounces, and is
+            // lifted softly.
             let limit = if ground && pt.depth > most {
-                eff[0].mul_sat(vn0.neg().max(Fx::ZERO).add_sat(Fx::from_int(8)))
+                let more = rest_bias.max(Fx::from_int(8));
+                eff[0].mul_sat(vn0.neg().max(Fx::ZERO).add_sat(more))
             } else {
                 Fx(i32::MAX)
             };

@@ -62,6 +62,8 @@ mod field_bounds_3d;
 mod field_colliders_3d;
 #[path = "../field_grounding_3d.rs"]
 mod field_grounding_3d;
+#[path = "../field_grounding_slopes_3d.rs"]
+mod field_grounding_slopes_3d;
 #[path = "../files_unreadable.rs"]
 mod files_unreadable;
 #[path = "../generated_mesh_bounds_3d.rs"]

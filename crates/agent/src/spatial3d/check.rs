@@ -135,11 +135,14 @@ fn above_ground(fields: &[(u32, Field3)], body: Aabb3, near: Fx) -> Option<Fx> {
         }
         let hit = field.raycast(Ray3::new(middle, Vec3Fx::Y.neg(), Fx::from_int(1000))?);
         let gap = hit.map(|hit| hit.toi.sub_sat(body.half_extents().y));
-        // Level ground under the middle says how deep the body is sunk. On a slope a corner of the box touches first,
-        // and how far the box goes into it depends on the shape.
-        let level = hit.is_some_and(|hit| hit.normal.y >= Fx::ratio(31, 32));
-        if level && gap.is_some_and(|gap| gap <= Fx::ZERO) {
-            return gap;
+        // Level ground under the middle says how deep the body is sunk. On a slope the lowest point of a body that lies
+        // on it is beside the middle, and so much lower at most. How far a body goes into a steep one is not told.
+        if let Some(hit) = hit.filter(|hit| hit.normal.y >= Fx::ratio(31, 32))
+            && let Some(gap) = gap.filter(|gap| *gap <= Fx::ZERO)
+        {
+            let (half, n) = (body.half_extents(), hit.normal);
+            let beside = half.x.mul_sat(n.x.abs()).add_sat(half.z.mul_sat(n.z.abs()));
+            return Some(gap.add_sat(beside.div_sat(n.y)).min(Fx::ZERO));
         }
         // A step or a slope beside the middle can hold it too. A steep wall or a ceiling cannot.
         let lower = Aabb3 {

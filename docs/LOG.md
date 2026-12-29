@@ -19242,3 +19242,15 @@ First failing test: none, only words change.
 Results: the hypothesis holds.
 
 Gate flags: `--no-test-reason "docs only: known gaps and changelog"`.
+
+### [SD-35] Bounces and gentle slopes on dug ground
+
+Plan: fix what a second review found in SD-32 and SD-33. The limit on the push out of the ground left room for eight metres a second, so a body without `ccd` that was more than an eighth of a metre in the ground at its first contact came back at no more than that: whether it bounced depended on where the tick fell. The limit has room for the bounce now. The check for grounding took a crate that lies on a slope of 2 to 14 degrees for one that is sunk, because the lowest corner of its upright box is below the ground under its middle: as much as the slope explains is allowed now.
+
+Hypothesis: bodies that do not bounce keep their contacts, and crates on level ground get the same answers as before.
+
+First failing test: `field_bounce.rs` in `physics3d` and `field_grounding_slopes_3d.rs` in `agent`.
+
+Results: the hypothesis holds. `field_pinned.rs`, `field_zones_and_wakes.rs` and `field_grounding_3d.rs` pass unchanged. SD-32 says that fast bodies bounce off without a wrong spin: that is true of balls. A fast box with `ccd` that hits flat can still start to spin, as on a floor of any other kind, and the known gaps say so.
+
+Gate flags: none.
