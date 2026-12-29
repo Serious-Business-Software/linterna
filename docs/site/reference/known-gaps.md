@@ -68,8 +68,8 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - `step` returns every event the game emitted during the step unless you pass `max_events`.
 - Limits: at most 1,000,000 ticks in one `step` or `load`, and no session, `seek`, `save` then `load`, or `verify` goes past tick 10,000,000.
 - A saved replay is pretty-printed JSON, about 500 bytes per tick, unless `save` is given `compact`.
-- Over MCP, a cancelled call gets no result at all (the protocol forbids it), so the client sees it as cancelled. Send `hash` afterwards to see where the session stopped. Calls on one server run one at a time; wait for an answer before sending a call that depends on it.
-- The MCP server offers tools only (no resources or prompts), over standard input and output only.
+- Over MCP, a cancelled call gets no result at all (the protocol forbids it), so the client sees it as cancelled. Send `hash` afterwards to see where the session stopped. Game commands on one server run one at a time; wait for an answer before sending a call that depends on it.
+- The MCP server runs over standard input and output only.
 
 ## Making games
 

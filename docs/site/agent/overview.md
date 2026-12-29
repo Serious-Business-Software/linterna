@@ -11,7 +11,7 @@ Linterna lets an agent drive a registered game the way a developer would: open i
 
 | Front end | How to reach it | What a command looks like |
 |---|---|---|
-| MCP server | `linterna mcp --root <dir>`, launched by an MCP client over stdio. Its `initialize` answer carries short instructions that name every command | One tool per command, named after it. The arguments are the command's fields without `command`. |
+| MCP server | `linterna mcp --root <dir>`, launched by an MCP client over stdio. The server includes command instructions in its `initialize` and `server/discover` answers | One tool per command, named after it. The arguments are the command's fields without `command`. |
 | REPL | `linterna repl --root <dir>`: one JSON command per stdin line, one JSON answer per stdout line | The command as JSON, `{"command": "hash", "session": "s1"}`. The answer is the response with `"ok": true` added, or `{"ok": false, "error": {...}}`. `verify` keeps its own `ok`, so a replay that diverges answers `"ok": false` with no `error`. |
 | Rust library | `agent::Engine::with_root(registry, root)`, then `engine.execute(cmd, &progress)` | An `agent::Command`; `agent::parse_command` turns the JSON form into one. |
 
@@ -29,7 +29,9 @@ The result is `target/release/linterna` (under the folder in `CARGO_TARGET_DIR` 
 
 ## Register the MCP server
 
-The server speaks MCP over standard input and output (it has no network port), offers tools only (no resources or prompts), and exits when the client disconnects. A client launches it as a subprocess.
+A client launches the server as a subprocess and exchanges MCP messages over standard input and output. The server exits when the client disconnects.
+
+In clients that show MCP resources, open **The Linterna agent interface** (`linterna://docs/agent-interface`) for the guide bundled with the server. In clients that show prompts, choose **Getting started** (`getting-started`) for a walkthrough of finding a game, reading its configuration and opening a headless session. The prompt takes no arguments.
 
 For Claude Code, at user scope:
 
@@ -43,7 +45,7 @@ For another MCP client, give it the same command in that client's configuration.
 {"mcpServers": {"linterna": {"command": "<linterna>", "args": ["mcp", "--root", "<project directory>"]}}}
 ```
 
-`--root` is the one directory the server may read and write: replays and captures go there, and every path in a command is resolved against it (see [Files and the root](operations.md#files-and-the-root)). It must exist, and it defaults to the directory the client starts the server in, so pass it explicitly. `--previews` also lists the in-development games.
+`--root` sets the directory for command files. Replays and captures go there, and every path in a command is resolved against it (see [Files and the root](operations.md#files-and-the-root)). It must exist, and it defaults to the directory the client starts the server in, so pass it explicitly. `--previews` also lists the in-development games.
 
 The games the program knows are the ones compiled into it. The `linterna` binary built as above has `pong` and `lantern`, and with `--previews` also `particles`, `particles_3d`, `physics-fixture`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. The `games` answer also lists each game's goal bots (`pong-tracker` for Pong, `lantern-pathfinder` for Lantern). A game of your own is not in that list; see [Known gaps](../reference/known-gaps.md).
 

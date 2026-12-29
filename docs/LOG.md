@@ -18926,3 +18926,13 @@ Plan. Apply the move predicate before fetching destination and corner tiles.
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added a chunk-generation probe at a diagonal corner with both movement modes.
 
 Results. Four-way searches fell from 53 to 30 us at 128 steps and 943 to 515 us at 1024 steps (1.83x). The world release suite and Clippy passed.
+
+### [PR] Expose the agent guide and startup prompt over MCP
+
+Plan. Add a static, read-only MCP resource for the existing agent interface guide and a prompt for starting a session. Advertise both capabilities over the existing stdio transport.
+
+First failing test. `the_mcp_server_lists_and_returns_the_embedded_agent_guide` expects the server to advertise and serve the guide.
+
+Results. The stdio tests failed on the parent because the capabilities were absent and resource reads returned method-not-found. They pass with the guide and prompt available, including protocol errors for unrecognized URIs, prompt names, arguments and cursors.
+
+Review. The bundled guide now identifies the built-in examples and points custom catalogs to the connected server's game list. The stdio tests cover both the initialization handshake and 2026-07-28 discovery, including their different error codes for an unknown resource.

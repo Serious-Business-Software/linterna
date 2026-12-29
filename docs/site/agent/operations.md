@@ -1,7 +1,7 @@
 ---
 title: "Long calls, files and one server"
 weight: 40
-description: "How long agent calls report progress and cancel, where commands may read and write files (the root), how one server runs calls one at a time, how many sessions it keeps, and playing an online match without a window."
+description: "How long agent calls report progress and cancel, where commands may read and write files (the root), how one server runs game commands one at a time, how many sessions it keeps, and playing an online match without a window."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -25,7 +25,7 @@ A library engine from `Engine::new` has no root: it trusts its Rust caller's pat
 
 ## One server, many calls
 
-All sessions on a server live in one engine, and calls on one server never interleave: each runs to the end (or to its cancel) before the next starts, even on different sessions. A server keeps at most 16 sessions open at once (`open`, `fork`, `load` and a `branch` with `keep` each make one): the next is a `limit` error that says so, and a `close` makes room. Calls sent without waiting for the previous answer (pipelined) may run in either order, so wait for an answer before sending a call that depends on it. Separate servers share nothing.
+All sessions on a server live in one engine, and calls that run game commands take turns. Each command runs to the end or until cancelled before the next starts, even on different sessions. A server keeps at most 16 sessions open at once (`open`, `fork`, `load` and a `branch` with `keep` each make one): the next is a `limit` error that says so, and a `close` makes room. Calls sent without waiting for the previous answer (pipelined) may run in either order, so wait for an answer before sending a call that depends on it. Separate servers share nothing.
 
 When the MCP client disconnects, the server exits, and its sessions are gone; `save` anything worth keeping.
 

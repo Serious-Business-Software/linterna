@@ -4,13 +4,15 @@ Linterna lets an agent drive any registered game the way a developer would: open
 
 | Front end | How to reach it | What a command looks like |
 |---|---|---|
-| MCP server | `linterna mcp --root <dir>`, launched by an MCP client over stdio. Its `initialize` answer carries short instructions that name every command | One tool per command, named after it. The arguments are the command's fields without `command`. |
+| MCP server | `linterna mcp --root <dir>`, launched by an MCP client over stdio. The server includes command instructions in its `initialize` and `server/discover` answers | One tool per command, named after it. The arguments are the command's fields without `command`. |
 | REPL | `linterna repl --root <dir>`: one JSON command per stdin line, one JSON answer per stdout line | The command as JSON, `{"command": "hash", "session": "s1"}`. The answer is the response with `"ok": true` added, or `{"ok": false, "error": {...}}`. `verify` keeps its own `ok`, so a replay that diverges answers `"ok": false` with no `error`. |
 | Rust library | `agent::Engine::with_root(registry, root)`, then `engine.execute(cmd, &progress)` | An `agent::Command`; `agent::parse_command` turns the JSON form into one. |
 
 To register the server with Claude Code at user scope, build `linterna` in release and run `claude mcp add --scope user linterna -- <absolute path>/target/release/linterna mcp`. The server's root is then the directory Claude Code starts it in.
 
-Every example below is a REPL line followed by its answer, shown as the library returns it (without the REPL's `"ok": true`). Over MCP, the same example is the tool named by `command`, with the remaining fields as its arguments, and the answer is the tool result's structured content. The examples run in order on one fresh server, and a test (`crates/app/tests/front_end_parity.rs`) runs them through all three front ends and checks that every answer is the same and matches what this page shows. The examples of `tool` that need a running game are run by `crates/app/tests/tool_front_ends.rs`, with a Pong window in the test. Paths in answers are absolute; this page writes the root as `<root>`.
+MCP clients can read this guide from the `linterna://docs/agent-interface` resource. The `getting-started` prompt guides a user through choosing a game, reading its defaults and starting a session.
+
+The examples use the built-in catalog, which includes Pong and Lantern. Each command below is a REPL line followed by its answer, shown as the library returns it (without the REPL's `"ok": true`). Over MCP, the same example is the tool named by `command`, with the remaining fields as its arguments, and the answer is the tool result's structured content. The examples run in order on one fresh server, and a test (`crates/app/tests/front_end_parity.rs`) runs them through all three front ends and checks that every answer is the same and matches what this page shows. The examples of `tool` that need a running game are run by `crates/app/tests/tool_front_ends.rs`, with a Pong window in the test. Paths in answers are absolute; this page writes the root as `<root>`.
 
 ## Sessions, ticks and hashes
 
@@ -100,7 +102,7 @@ The session's tick and hash, without changing anything.
 
 Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file. For 3D sessions, optional `camera_3d` (`"active"`, `{"bookmark": "<name>"}`, `{"look_at": {"eye": [x, y, z], "target": [x, y, z], "fov_deg": ...}}`, `{"orbit": {"target": [x, y, z], "yaw_deg": ..., "pitch_deg": ..., "distance": ...}}`, `{"frame_ids": [id, ...]}`, or `"sheet_4up"` for a 2x2 contact sheet of active, top ortho, side ortho, and three-quarter views) overrides the viewpoint, and optional `pass` (`"color"`, `"depth"`, `"normal"`, `"id"`, `"wireframe"`, `"clusters"`, `"detail_levels"`, `"colliders"`, `"navmesh"`) renders diagnostic AOV or spatial geometry views; omitting both (or passing `null`) preserves the default capture behavior.
 
-Only games registered in `crates/app` can be opened here; any other game takes the same screenshot from its own tests or examples with `linterna::screenshot` (see the guide's "Screenshots without a window").
+The `games` command lists the games the connected server can open. Games can also take screenshots in their own tests or examples with `linterna::screenshot` (see the guide's "Screenshots without a window").
 
 A game in its own repository serves these same commands over its own catalog: its `cargo xtask` builds an `app::Catalog` of its games and hands the engine's command line to `app::tool::main`, so `cargo xtask repl`, `cargo xtask mcp` (with `--previews` for games it marks as previews) and `cargo xtask game-capture <game>` open its games, and its `.mcp.json` points an agent there. The survival repository's map preview, for example, is `cargo xtask game-capture survival --tick 0 --out map.png --set /layout_overlay=true`.
 
@@ -455,7 +457,7 @@ A library engine from `Engine::new` has no root: it trusts its Rust caller's pat
 
 ## One server, many calls
 
-All sessions on a server live in one engine, and calls on one server never interleave: each runs to the end (or to its cancel) before the next starts, even on different sessions. Calls sent without waiting for the previous answer (pipelined) may run in either order, so wait for an answer before sending a call that depends on it. Separate servers share nothing.
+All sessions on a server live in one engine, and tool calls that run game commands take turns. Each command runs to the end or until cancelled before the next starts, even on different sessions. Calls sent without waiting for the previous answer (pipelined) may run in either order, so wait for an answer before sending a call that depends on it. Separate servers share nothing.
 
 When the MCP client disconnects, the server exits, and its sessions are gone; `save` anything worth keeping.
 

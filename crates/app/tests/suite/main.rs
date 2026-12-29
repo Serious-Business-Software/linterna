@@ -136,6 +136,8 @@ mod mcp;
 mod mcp_branch_tool;
 #[path = "../mcp_error_text.rs"]
 mod mcp_error_text;
+#[path = "../mcp_guide.rs"]
+mod mcp_guide;
 #[path = "../mcp_inspect_3d_tool.rs"]
 mod mcp_inspect_3d_tool;
 #[path = "../mcp_lantern_acceptance.rs"]

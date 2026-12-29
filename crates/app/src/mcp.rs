@@ -1,11 +1,14 @@
 //! `linterna mcp`: an MCP server over stdio with one tool per agent command. Stdout carries only protocol messages;
-//! logs go to stderr.
+//! logs go to stderr. Clients can also read the bundled agent guide and choose a startup prompt.
 
 use agent::{AgentError, Command, Engine, ErrorCode, Progress, Response, parse_command};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    JsonObject, ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, ProgressToken,
-    ServerCapabilities, ServerConfig, Tool,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, GetPromptRequestParams,
+    GetPromptResponse, GetPromptResult, Implementation, JsonObject, ListPromptsResult,
+    ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    ProgressNotificationParam, ProgressToken, Prompt, PromptMessage, ReadResourceRequestParams,
+    ReadResourceResponse, ReadResourceResult, Resource, ResourceContents, Role, ServerCapabilities,
+    ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, Peer, RoleServer, ServerHandler, ServiceExt};
@@ -41,6 +44,17 @@ const TOOLS: [(&str, &str); 21] = [
     ("query", "queried"),
     ("tool", "tool"),
 ];
+
+const GUIDE_URI: &str = "linterna://docs/agent-interface";
+const GUIDE_MIME_TYPE: &str = "text/markdown";
+const GUIDE: &str = include_str!("../../../docs/AGENT-INTERFACE.md");
+
+const START_PROMPT: &str = "getting-started";
+const START_DESCRIPTION: &str =
+    "Find a game, inspect its configuration, and start a headless session.";
+const START_MESSAGE: &str = "Help me start a headless Linterna session. Use `games` to find the available games. \
+If I have not named a game, ask me to choose one. Use `schema` to read the chosen game's configuration and defaults. \
+Use `open` with my requested settings and a seed of 1 if I did not give one. Tell me the seed, session ID and current tick.";
 
 /// What the server tells a client about itself when it connects, so an agent can start without other docs.
 const INSTRUCTIONS: &str = "Linterna runs deterministic games headlessly. Call `games` to list them and `schema` for a \
@@ -531,12 +545,94 @@ impl Linterna {
     }
 }
 
+/// Static lists return all items in a single page and never issue a cursor.
+fn check_static_cursor(request: Option<PaginatedRequestParams>) -> Result<(), ErrorData> {
+    if request.is_some_and(|params| params.cursor.is_some()) {
+        return Err(ErrorData::invalid_params("Invalid cursor", None));
+    }
+    Ok(())
+}
+
 impl ServerHandler for Linterna {
     fn get_info(&self) -> ServerConfig {
         let info = Implementation::new("linterna", env!("CARGO_PKG_VERSION"));
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        let capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .enable_prompts()
+            .build();
+        ServerConfig::new(capabilities)
             .with_server_info(info)
             .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn list_resources(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        check_static_cursor(request)?;
+        let guide = Resource::new(GUIDE_URI, "agent-interface")
+            .with_title("The Linterna agent interface")
+            .with_description("The agent commands, replay and capture workflows, and examples.")
+            .with_mime_type(GUIDE_MIME_TYPE)
+            .with_size(GUIDE.len() as u64);
+        Ok(ListResourcesResult::with_all_items(vec![guide]))
+    }
+
+    async fn list_resource_templates(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        check_static_cursor(request)?;
+        Ok(ListResourceTemplatesResult::default())
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        if request.uri != GUIDE_URI {
+            return Err(ErrorData::resource_not_found(
+                "Resource not found",
+                Some(json!({ "uri": request.uri })),
+            ));
+        }
+        let guide = ResourceContents::text(GUIDE, GUIDE_URI).with_mime_type(GUIDE_MIME_TYPE);
+        Ok(ReadResourceResult::new(vec![guide]).into())
+    }
+
+    async fn list_prompts(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        check_static_cursor(request)?;
+        let prompt =
+            Prompt::new(START_PROMPT, Some(START_DESCRIPTION), None).with_title("Getting started");
+        Ok(ListPromptsResult::with_all_items(vec![prompt]))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        if request.name != START_PROMPT {
+            return Err(ErrorData::invalid_params("Unknown prompt", None));
+        }
+        if request.arguments.is_some_and(|args| !args.is_empty()) {
+            return Err(ErrorData::invalid_params(
+                "The getting-started prompt takes no arguments",
+                None,
+            ));
+        }
+        let message = PromptMessage::new_text(Role::User, START_MESSAGE);
+        Ok(GetPromptResult::new(vec![message])
+            .with_description(START_DESCRIPTION)
+            .into())
     }
 
     async fn list_tools(
