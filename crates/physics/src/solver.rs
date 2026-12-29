@@ -1132,8 +1132,11 @@ impl FixedWorld {
             }
         }
         let mut manifolds = Vec::new();
-        let (pairs, tile_pairs) = (broad.pairs(), broad.tile_cell_pairs());
-        let segment_pairs = broad.segment_pairs();
+        let crate::broad::Candidates {
+            pairs,
+            tiles: tile_pairs,
+            segments: segment_pairs,
+        } = broad.candidates();
         let tested = [pairs.len(), tile_pairs.len(), segment_pairs.len()];
         let tested = tested
             .iter()

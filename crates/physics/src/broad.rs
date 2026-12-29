@@ -23,7 +23,102 @@ pub struct BroadPhase {
     entries: BTreeMap<ColliderId, Entry>,
 }
 
+enum Mode {
+    All,
+    Pairs,
+    Tiles,
+    Segments,
+}
+
+pub(crate) struct Candidates {
+    pub pairs: Vec<(ColliderId, ColliderId)>,
+    pub tiles: Vec<(ColliderId, ColliderId, TileCoord)>,
+    pub segments: Vec<(ColliderId, ColliderId, u32)>,
+}
+
+#[derive(Clone, Copy)]
+struct Proxy {
+    id: ColliderId,
+    lo: [i32; 2],
+    hi: [i32; 2],
+    cell: Option<TileCoord>,
+    segment: Option<u32>,
+}
+
 impl BroadPhase {
+    pub(crate) fn candidates(&self) -> Candidates {
+        self.sweep(Mode::All)
+    }
+
+    fn sweep(&self, mode: Mode) -> Candidates {
+        let mut boxes = Vec::with_capacity(self.entries.len());
+        let mut min = [i32::MAX; 2];
+        let mut max = [i32::MIN; 2];
+        for (&id, e) in &self.entries {
+            for (i, &(a, b)) in e.boxes.iter().enumerate() {
+                let lo = [a.x.0, a.y.0];
+                let hi = [b.x.0, b.y.0];
+                for k in 0..2 {
+                    min[k] = min[k].min(lo[k]);
+                    max[k] = max[k].max(hi[k]);
+                }
+                boxes.push(Proxy {
+                    id,
+                    lo,
+                    hi,
+                    cell: e.cells[i],
+                    segment: e.segments[i],
+                });
+            }
+        }
+        // Sweep along the wider axis. The ordered sets hide traversal order
+        // and coalesce multiple bounds belonging to the same collider pair.
+        let axis = usize::from(max[1].abs_diff(min[1]) > max[0].abs_diff(min[0]));
+        let other = 1 - axis;
+        boxes.sort_unstable_by_key(|p| p.lo[axis]);
+        let mut pairs = BTreeSet::new();
+        let mut tiles = BTreeSet::new();
+        let mut segments = BTreeSet::new();
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                if b.lo[axis] > a.hi[axis] {
+                    break;
+                }
+                if a.id == b.id || a.lo[other] > b.hi[other] || b.lo[other] > a.hi[other] {
+                    continue;
+                }
+                let (first, second) = (a.id.min(b.id), a.id.max(b.id));
+                if matches!(mode, Mode::All | Mode::Pairs) {
+                    pairs.insert((first, second));
+                }
+                if matches!(mode, Mode::All | Mode::Tiles)
+                    && let (Some(tile), None) | (None, Some(tile)) = (a.cell, b.cell)
+                {
+                    tiles.insert((first, second, tile));
+                }
+                if matches!(mode, Mode::All | Mode::Segments)
+                    && a.cell.is_none()
+                    && b.cell.is_none()
+                {
+                    match (a.segment, b.segment) {
+                        (None, Some(k)) => {
+                            segments.insert((a.id, b.id, k));
+                        }
+                        (Some(k), None) => {
+                            segments.insert((b.id, a.id, k));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        Candidates {
+            pairs: pairs.into_iter().collect(),
+            tiles: tiles.into_iter().collect(),
+            segments: segments.into_iter().collect(),
+        }
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -89,34 +184,7 @@ impl BroadPhase {
     /// Candidate `(convex, edge or chain, segment index)` pairs, ascending; segments pair only with
     /// convex colliders.
     pub fn segment_pairs(&self) -> Vec<(ColliderId, ColliderId, u32)> {
-        let mut boxes = Vec::new();
-        for (&id, entry) in &self.entries {
-            for ((&(min, max), &cell), &segment) in
-                entry.boxes.iter().zip(&entry.cells).zip(&entry.segments)
-            {
-                if cell.is_none() {
-                    boxes.push((id, min, max, segment));
-                }
-            }
-        }
-        boxes.sort_unstable_by_key(|&(id, min, _, _)| (min.x.0, id.0, min.y.0));
-        let mut pairs = BTreeSet::new();
-        for (i, &(first, a_min, a_max, a_segment)) in boxes.iter().enumerate() {
-            for &(second, b_min, b_max, b_segment) in &boxes[i + 1..] {
-                if b_min.x.0 > a_max.x.0 {
-                    break;
-                }
-                if a_min.y.0 > b_max.y.0 || b_min.y.0 > a_max.y.0 {
-                    continue;
-                }
-                pairs.extend(match (a_segment, b_segment) {
-                    (None, Some(index)) => Some((first, second, index)),
-                    (Some(index), None) => Some((second, first, index)),
-                    _ => None,
-                });
-            }
-        }
-        pairs.into_iter().collect()
+        self.sweep(Mode::Segments).segments
     }
 
     /// Inserts a tile map collider shape. Returns false for a convex shape.
@@ -140,35 +208,7 @@ impl BroadPhase {
     /// The pair lists the smaller collider ID first and orders cells by ascending tile coordinate,
     /// so the solver sees the same rows whatever the insertion order.
     pub fn tile_cell_pairs(&self) -> Vec<(ColliderId, ColliderId, TileCoord)> {
-        let mut boxes: Vec<(ColliderId, Vec2Fx, Vec2Fx, Option<TileCoord>)> = Vec::new();
-        for (&id, entry) in &self.entries {
-            for (&(min, max), &cell) in entry.boxes.iter().zip(&entry.cells) {
-                boxes.push((id, min, max, cell));
-            }
-        }
-        boxes.sort_unstable_by_key(|&(id, min, _, _)| (min.x.0, id.0, min.y.0));
-        let mut pairs = BTreeSet::new();
-        for i in 0..boxes.len() {
-            let (first, a_min, a_max, a_cell) = boxes[i];
-            for &(second, b_min, b_max, b_cell) in &boxes[i + 1..] {
-                if b_min.x.0 > a_max.x.0 {
-                    break;
-                }
-                if first == second || a_min.y.0 > b_max.y.0 || b_min.y.0 > a_max.y.0 {
-                    continue;
-                }
-                let tile = match (a_cell, b_cell) {
-                    (Some(tile), None) | (None, Some(tile)) => tile,
-                    _ => continue,
-                };
-                pairs.insert(if first < second {
-                    (first, second, tile)
-                } else {
-                    (second, first, tile)
-                });
-            }
-        }
-        pairs.into_iter().collect()
+        self.sweep(Mode::Tiles).tiles
     }
 
     pub fn remove(&mut self, id: ColliderId) {
@@ -189,30 +229,6 @@ impl BroadPhase {
 
     /// Candidate pairs, sorted ascending, each with the smaller collider ID first.
     pub fn pairs(&self) -> Vec<(ColliderId, ColliderId)> {
-        let mut boxes: Vec<(ColliderId, Vec2Fx, Vec2Fx)> = Vec::new();
-        for (&id, entry) in &self.entries {
-            for &(min, max) in &entry.boxes {
-                boxes.push((id, min, max));
-            }
-        }
-        boxes.sort_unstable_by_key(|&(id, min, max)| (min.x.0, id.0, min.y.0, max.x.0, max.y.0));
-        let mut pairs = BTreeSet::new();
-        for i in 0..boxes.len() {
-            let (first, a_min, a_max) = boxes[i];
-            for &(second, b_min, b_max) in &boxes[i + 1..] {
-                if b_min.x.0 > a_max.x.0 {
-                    break;
-                }
-                if first == second || a_min.y.0 > b_max.y.0 || b_min.y.0 > a_max.y.0 {
-                    continue;
-                }
-                pairs.insert(if first < second {
-                    (first, second)
-                } else {
-                    (second, first)
-                });
-            }
-        }
-        pairs.into_iter().collect()
+        self.sweep(Mode::Pairs).pairs
     }
 }

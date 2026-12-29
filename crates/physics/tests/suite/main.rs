@@ -152,6 +152,8 @@ mod layer_casts;
 mod legacy_paths_hold;
 #[path = "../mass_properties.rs"]
 mod mass_properties;
+#[path = "../mixed_bounds.rs"]
+mod mixed_bounds;
 #[path = "../operation_counters.rs"]
 mod operation_counters;
 #[path = "../ordering.rs"]
