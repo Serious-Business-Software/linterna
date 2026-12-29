@@ -182,6 +182,8 @@ mod physics_fixture_game;
 mod play_audio_lazy_open;
 #[path = "../play_cli_options.rs"]
 mod play_cli_options;
+#[path = "../play_progress_saves.rs"]
+mod play_progress_saves;
 #[path = "../play_record.rs"]
 mod play_record;
 #[path = "../play_replay.rs"]

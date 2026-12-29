@@ -47,7 +47,7 @@ For another MCP client, give it the same command in that client's configuration.
 
 `--root` sets the directory for command files. Replays and captures go there, and every path in a command is resolved against it (see [Files and the root](operations.md#files-and-the-root)). It must exist, and it defaults to the directory the client starts the server in, so pass it explicitly. `--previews` also lists the in-development games.
 
-The games the program knows are the ones compiled into it. The `linterna` binary built as above has `pong` and `lantern`, and with `--previews` also `particles`, `particles_3d`, `physics-fixture`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. The `games` answer also lists each game's goal bots (`pong-tracker` for Pong, `lantern-pathfinder` for Lantern). A game of your own is not in that list; see [Known gaps](../reference/known-gaps.md).
+The games the program knows are the ones compiled into it. The `linterna` binary built as above has `pong` and `lantern`, and with `--previews` also `particles`, `particles_3d`, `physics-fixture`, `dig`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. The `games` answer also lists each game's goal bots (`pong-tracker` for Pong, `lantern-pathfinder` for Lantern). A game of your own is not in that list; see [Known gaps](../reference/known-gaps.md).
 
 ## The REPL protocol
 

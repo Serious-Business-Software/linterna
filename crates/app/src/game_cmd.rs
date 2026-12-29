@@ -5,12 +5,13 @@ use crate::cli::{GameCaptureArgs, GameOpts, GameRunArgs, GameStateArgs, PlayArgs
 use crate::game_runner::{PlayOptions, apply_shell_settings};
 use anyhow::Context;
 use audio::{AudioBackend, AudioConfig, AudioPlayer, NullBackend};
+use game::save::SaveGame;
 use game::session::Session;
 use game::{Game, Settings, Shell};
 use render::readback::RgbaImage;
 use runtime::config::SNAPSHOT_EVERY;
 pub use runtime::config::{Common, load_config, session_at};
-use runtime::saves::SaveSlots;
+use runtime::saves::{SaveFolder, SaveSlots};
 use std::path::{Path, PathBuf};
 
 impl From<GameOpts> for Common {
@@ -186,6 +187,52 @@ pub(crate) fn execute_with_audio_and_recording<G: Game>(
     default_audio: Option<DefaultAudioBuilder>,
     record: Option<&Path>,
 ) -> anyhow::Result<Option<serde_json::Value>> {
+    execute_command(default_json, cmd, default_audio, record, play_live::<G>)
+}
+
+pub(crate) fn execute_with_progress_saves<G: SaveGame + 'static>(
+    default_json: &str,
+    cmd: GameCommand,
+    default_audio: Option<DefaultAudioBuilder>,
+    record: Option<&Path>,
+) -> anyhow::Result<Option<serde_json::Value>> {
+    execute_command(
+        default_json,
+        cmd,
+        default_audio,
+        record,
+        |session: Session<G>, opts, record| {
+            if record.is_some() {
+                return play_live(session, opts, record);
+            }
+            let folder = SaveFolder::on_device(G::NAME).with_context(|| {
+                format!("no platform data folder for {}'s progress saves", G::NAME)
+            })?;
+            let saves = runtime::game_saves::hook::<G, _>(folder);
+            crate::game_runner::play_with_saves(session, opts, Some(saves))
+        },
+    )
+}
+
+fn play_live<G: Game>(
+    session: Session<G>,
+    opts: PlayOptions,
+    record: Option<&Path>,
+) -> anyhow::Result<()> {
+    let session = crate::game_runner::play_to_end(session, opts)?;
+    if let Some(path) = record {
+        write_window_replay(path, &session)?;
+    }
+    Ok(())
+}
+
+fn execute_command<G: Game>(
+    default_json: &str,
+    cmd: GameCommand,
+    default_audio: Option<DefaultAudioBuilder>,
+    record: Option<&Path>,
+    run_live: impl FnOnce(Session<G>, PlayOptions, Option<&Path>) -> anyhow::Result<()>,
+) -> anyhow::Result<Option<serde_json::Value>> {
     let summary = |s: &Session<G>| serde_json::json!({"game": G::NAME, "tick": s.tick_index(), "hash": s.hash().to_hex()});
     Ok(Some(match cmd {
         GameCommand::Play {
@@ -280,10 +327,7 @@ pub(crate) fn execute_with_audio_and_recording<G: Game>(
                     default_json,
                     common.clone(),
                 ));
-                let session = crate::game_runner::play_to_end(session, opts)?;
-                if let Some(path) = record {
-                    write_window_replay(path, &session)?;
-                }
+                run_live(session, opts, record)?;
             }
             return Ok(None);
         }

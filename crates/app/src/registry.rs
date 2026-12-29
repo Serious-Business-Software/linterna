@@ -7,6 +7,7 @@ use crate::game_cmd::{self, DefaultAudioBuilder, GameCommand};
 use anyhow::bail;
 use game::Game;
 use game::replay::{GameDivergence, GameReplay, load_game_replay, verify};
+use game::save::SaveGame;
 use goals::runner::GoalRunner;
 use render::readback::RgbaImage;
 use std::path::Path;
@@ -57,6 +58,20 @@ where
         agent: agent::entry::<G>,
         bots: &[],
         still: crate::goals_overlay::still::<G>,
+    }
+}
+
+/// Registers `G` with progress saves for ordinary live play.
+const fn game_with_saves<G: SaveGame + 'static>(
+    config: &'static str,
+    about: &'static str,
+) -> Registered
+where
+    G::State: Send + 'static,
+{
+    Registered {
+        run: game_cmd::execute_with_progress_saves::<G>,
+        ..game::<G>(config, about)
     }
 }
 
@@ -124,6 +139,12 @@ const GAMES: &[Registered] = &[
     game::<physics::fixture::PhysicsFixture>(
         include_str!("../../physics/physics-fixture.json"),
         "Physics fixture preview: stack, joints, bullets or character scene. Set /scene, and pin the matching scripted backend fields.",
+    )
+    .preview(),
+    #[cfg(feature = "fixtures")]
+    game_with_saves::<samples::dig::Dig>(
+        r#"{"chunks":512}"#,
+        "Dig sample: explore the terrain and drill for ore. F5 and F8 save and load progress during live play.",
     )
     .preview(),
     #[cfg(feature = "fixtures")]
@@ -208,12 +229,29 @@ impl Catalog {
 
     /// Adds `G` with its embedded default config and agent description, in the default agent catalog. A game
     /// already in the catalog under the same name is replaced.
-    pub fn game<G: Game + 'static>(mut self, config: &'static str, about: &'static str) -> Catalog
+    pub fn game<G: Game + 'static>(self, config: &'static str, about: &'static str) -> Catalog
     where
         G::State: Send + 'static,
     {
-        self.games.retain(|g| g.name != G::NAME);
-        self.games.push(game::<G>(config, about));
+        self.with_game(game::<G>(config, about))
+    }
+
+    /// Registers a game with progress saves in its device data folder during ordinary live CLI play.
+    /// Like [`Catalog::game`], this replaces any existing registration under the same name.
+    pub fn game_with_saves<G: SaveGame + 'static>(
+        self,
+        config: &'static str,
+        about: &'static str,
+    ) -> Catalog
+    where
+        G::State: Send + 'static,
+    {
+        self.with_game(game_with_saves::<G>(config, about))
+    }
+
+    fn with_game(mut self, registered: Registered) -> Catalog {
+        self.games.retain(|game| game.name != registered.name);
+        self.games.push(registered);
         self
     }
 

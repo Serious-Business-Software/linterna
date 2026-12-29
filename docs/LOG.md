@@ -18960,3 +18960,15 @@ Plan. Check sight between the lowest and highest coordinates, where the line's a
 First failing test. None: the behavior arrived with the previous step. The test is separate because the code before that step built the whole line first, about 34 GB.
 
 Results. The world test suite passed.
+
+### [PR] Enable progress saves for save-enabled CLI games
+
+Plan. Let a catalog opt a SaveGame into the existing desktop save hook. Register Dig as a preview to make the CLI workflow available in the built-in catalog. Keep replay playback, replay recording, and Shell slots on their existing paths.
+
+First failing test. `live_cli_play_for_dig_reports_a_missing_progress_folder` starts the built-in launcher without a platform data folder and expects its save setup error.
+
+Results. On the parent the CLI rejected Dig as unknown. The new tests pass with Dig registered and the save setup active. A native macOS window test saved through a tick request, loaded that save in a second process, and wrote the next state back. A separate recording run produced a verified replay and left the progress save intact.
+
+Review. The custom catalog regression now writes a checkpoint in an isolated data folder and checks the launch context before a window opens. Replacing the save-enabled registration with an ordinary one made the test fail. The test also checks that replay recording skips the listing. The Dig guide now opens the save-enabled CLI entry.
+
+Follow-up review. The launch probe caps both modes at one frame so a missing launch driver cannot leave the test waiting on a window.

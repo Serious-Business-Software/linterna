@@ -97,10 +97,10 @@ impl Game for Cave {
 }
 ```
 
-`crates/samples/src/dig.rs` in the engine checkout is a complete game made this way, with a camera, a headlamp and saves:
+`crates/samples/src/dig.rs` in the engine checkout is a complete game made this way, with a camera, a headlamp and progress saves. Launch it through the CLI and use F5 to save and F8 to load:
 
 ```sh
-cargo run -p samples --features d3 --bin dig
+cargo run -p app --bin linterna -- play dig
 ```
 
 ## Shapes

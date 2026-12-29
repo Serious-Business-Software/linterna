@@ -29,7 +29,6 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Only the default font ships, and a frame draws one font.
 - Shader hot reload is not available on the web or on iOS.
 - A render plan holds at most 4 cameras, 8 targets and 8 passes. Extras are dropped with a warning.
-- `linterna play` has no progress saves.
 - The cloud device token is stored as plain text in the save store.
 - Signing out while offline leaves the server token valid.
 - Conflicts are decided by the device clock.
@@ -62,7 +61,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 ## The agent interface
 
-- The `linterna` program knows only the games compiled into it: `pong` and `lantern`, and with `--previews` also `particles`, `particles_3d`, `physics-fixture`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. A new game made with `cargo xtask new` is not listed in `linterna mcp`, `linterna repl` or `linterna game-capture`. There are two ways to open it from an agent: add one `game::<MyGame>(config, description)` entry to the `GAMES` table of `crates/app/src/registry.rs` (and the crate as a dependency of `crates/app`), which means editing the engine, or, for a game in its own repository, build an `app::Catalog` of your games in a small `main` and call `app::tool::main(catalog)`. Tests, `Session` and `linterna::screenshot` need none of that.
+- The `linterna` program knows only the games compiled into it: `pong` and `lantern`, and with `--previews` also `particles`, `particles_3d`, `physics-fixture`, `dig`, `dodge`, `platformer`, `skel_demo`, `tactics`, `tactics_25d` and `arena_3d`. A new game made with `cargo xtask new` is not listed in `linterna mcp`, `linterna repl` or `linterna game-capture`. There are two ways to open it from an agent: add one `game::<MyGame>(config, description)` entry to the `GAMES` table of `crates/app/src/registry.rs` (and the crate as a dependency of `crates/app`), which means editing the engine, or, for a game in its own repository, build an `app::Catalog` of your games in a small `main` and call `app::tool::main(catalog)`. Tests, `Session` and `linterna::screenshot` need none of that.
 - Of the games in the `linterna` program only the preview `tactics` declares widgets, so for the others the `ui` command returns an empty list and a `ui` action in `step` is dropped with the reason `no_tree`.
 - The agent cannot play in real time or see a window: it steps whole ticks with inputs it gives, and reads state, hashes and PNG captures. `capture` needs a GPU (a software one is enough) and fails with the `capture` error without one. `play` and `run` are for people and open a window.
 - `step` returns every event the game emitted during the step unless you pass `max_events`.
