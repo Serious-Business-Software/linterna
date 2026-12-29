@@ -182,6 +182,23 @@ pub(crate) mod manifolds_serde {
     }
 }
 
+pub(crate) mod more_sets_serde {
+    use super::*;
+    use crate::field_sets::MoreSets;
+
+    pub fn serialize<S: Serializer>(m: &MoreSets, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(m.iter().map(|((_, _, set), m)| (set, m)))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<MoreSets, D::Error> {
+        let sets = Vec::<(u8, Manifold3)>::deserialize(d)?;
+        Ok(sets
+            .into_iter()
+            .map(|(set, m)| ((m.a, m.b, set), m))
+            .collect())
+    }
+}
+
 pub(crate) mod opt_angle2_serde {
     use super::*;
 

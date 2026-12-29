@@ -1,4 +1,5 @@
-use crate::field_contacts::{field_contacts, one_side};
+use crate::field_contacts::field_contacts;
+use crate::field_sets::{MoreSets, is_ball, is_ground, sides};
 use crate::types::*;
 use crate::world::{ColliderRecord, ContactPoint3, FixedPhysics3d, Manifold3};
 use fixed::{Fx, QuatFx, Vec3Fx};
@@ -11,13 +12,16 @@ use std::collections::BTreeMap;
 impl FixedPhysics3d {
     pub fn collect_manifolds(&mut self) -> Vec<Manifold3> {
         let pairs = self.broadphase_pairs();
-        self.manifolds_for_pairs(&pairs)
+        let sets = self.manifolds_for_pairs(&pairs);
+        sets.into_iter().map(|(_, m)| m).collect()
     }
 
+    /// All sets of contacts, each with its number. Those of one pair follow each other.
     pub(crate) fn manifolds_for_pairs(
         &mut self,
         pairs: &[(Collider3dId, Collider3dId)],
-    ) -> Vec<Manifold3> {
+    ) -> Vec<(u8, Manifold3)> {
+        let mut next_more = MoreSets::new();
         let mut next: BTreeMap<(Collider3dId, Collider3dId), Manifold3> = BTreeMap::new();
         let half = Fx::ratio(1, 2);
         for &(a, b) in pairs {
@@ -29,54 +33,72 @@ impl FixedPhysics3d {
                 }
                 continue;
             }
+            let ground = is_ground(ca) || is_ground(cb);
+            // Ground stands still, and an edit of it wakes the bodies beside it.
+            if ground
+                && (ba.sleeping || bb.sleeping)
+                && !(ca.def.is_sensor || cb.def.is_sensor)
+                && let Some(m) = self.manifolds.get(&(a, b))
+            {
+                next.insert((a, b), m.clone());
+                let more = self.more_sets.range((a, b, 1)..=(a, b, u8::MAX));
+                next_more.extend(more.map(|(key, m)| (*key, m.clone())));
+                continue;
+            }
             let (pa, ra) = self.collider_pose(&ba.pose, &ca.def);
             let (pb, rb) = self.collider_pose(&bb.pose, &cb.def);
             let raw = pair_contacts(ca, (pa, ra), cb, (pb, rb));
             if raw.is_empty() {
                 continue;
             }
-            let normal = raw[0].normal;
-            let prev = self.manifolds.get(&(a, b));
-            let pts = raw
-                .into_iter()
-                .take(4)
-                .map(|c| {
-                    let point = c.point_a.add_sat(c.point_b).scale_sat(half);
-                    let (ni, ti) = prev
-                        .and_then(|m| {
-                            m.points
-                                .iter()
-                                .find(|p| p.point.sub_sat(point).length_sq_raw() <= (1u128 << 24))
-                        })
-                        .map_or((Fx::ZERO, [Fx::ZERO; 2]), |p| {
-                            (p.normal_impulse, p.tangent_impulse)
-                        });
-                    ContactPoint3 {
-                        point,
-                        depth: c.depth,
-                        normal_impulse: ni,
-                        tangent_impulse: ti,
+            let manifold = |raw: Vec<Contact3>, old: &dyn Fn(Vec3Fx) -> (Fx, [Fx; 2])| Manifold3 {
+                a,
+                b,
+                body_a: ca.def.body,
+                body_b: cb.def.body,
+                normal: raw[0].normal,
+                points: (raw.into_iter().take(4))
+                    .map(|c| {
+                        let point = c.point_a.add_sat(c.point_b).scale_sat(half);
+                        let (normal_impulse, tangent_impulse) = old(point);
+                        ContactPoint3 {
+                            point,
+                            depth: c.depth,
+                            normal_impulse,
+                            tangent_impulse,
+                        }
+                    })
+                    .collect(),
+                friction: ca.def.friction.min(cb.def.friction),
+                restitution: ca.def.restitution.max(cb.def.restitution),
+                is_sensor: ca.def.is_sensor || cb.def.is_sensor,
+            };
+            if ground {
+                for (set, raw) in (0..).zip(sides(raw, is_ball(ca) || is_ball(cb))) {
+                    let normal = raw[0].normal;
+                    let m = manifold(raw, &|point| self.old_impulses((a, b), normal, point));
+                    if set == 0 {
+                        next.insert((a, b), m);
+                    } else {
+                        next_more.insert((a, b, set), m);
                     }
+                }
+                continue;
+            }
+            let prev = self.manifolds.get(&(a, b));
+            let old = |point: Vec3Fx| {
+                let near = |p: &&ContactPoint3| p.point.sub_sat(point).length_sq_raw() <= 1 << 24;
+                let old = prev.and_then(|m| m.points.iter().find(near));
+                old.map_or((Fx::ZERO, [Fx::ZERO; 2]), |p| {
+                    (p.normal_impulse, p.tangent_impulse)
                 })
-                .collect();
-            next.insert(
-                (a, b),
-                Manifold3 {
-                    a,
-                    b,
-                    body_a: ca.def.body,
-                    body_b: cb.def.body,
-                    normal,
-                    points: pts,
-                    friction: ca.def.friction.min(cb.def.friction),
-                    restitution: ca.def.restitution.max(cb.def.restitution),
-                    is_sensor: ca.def.is_sensor || cb.def.is_sensor,
-                },
-            );
+            };
+            next.insert((a, b), manifold(raw, &old));
         }
-        let out: Vec<Manifold3> = next.values().cloned().collect();
-        self.manifolds = next;
-        out
+        (self.manifolds, self.more_sets) = (next, next_more);
+        let keys = self.manifolds.keys();
+        let all = keys.flat_map(|&(a, b)| self.sets_of(a, b));
+        all.map(|(set, m)| (set, m.clone())).collect()
     }
 
     pub fn insert_two_overlapping_boxes_and_collect_manifolds(
@@ -149,7 +171,7 @@ fn pair_contacts(
     match sb {
         S::TriMesh(m) => m.contacts_convex(c, lp, lr, &mut v),
         S::HeightField(h) => h.contacts_convex(c, lp, lr, &mut v),
-        S::Field(f) => v = one_side(field_contacts(f, c, lp, lr)),
+        S::Field(f) => v = field_contacts(f, c, lp, lr),
         S::Convex(_) => {}
     }
     for c in &mut v {

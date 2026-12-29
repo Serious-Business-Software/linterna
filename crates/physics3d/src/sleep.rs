@@ -93,7 +93,9 @@ impl FixedPhysics3d {
                 h.write_u32(ground.b);
             }
         }
-        for (&(a, b), m) in &self.manifolds {
+        let firsts = self.manifolds.iter().map(|(&(a, b), m)| (a, b, m));
+        let more = self.more_sets.iter().map(|(&(a, b, _), m)| (a, b, m));
+        for (a, b, m) in firsts.chain(more) {
             wu64(h, a.0);
             wu64(h, b.0);
             wv3(h, m.normal);

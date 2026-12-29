@@ -13,6 +13,7 @@ pub(crate) struct BodyProps {
 struct Row {
     bodies: [Body3dId; 2],
     m_key: (Collider3dId, Collider3dId),
+    set: u8,
     pt_idx: usize,
     r: [Vec3Fx; 2],
     dirs: [Vec3Fx; 3],
@@ -87,13 +88,21 @@ impl FixedPhysics3d {
         }
         let mut events = Vec::new();
         for row in &rows {
-            if let Some(m) = self.manifolds.get_mut(&row.m_key)
+            let (a, b) = row.m_key;
+            let set = match row.set {
+                0 => self.manifolds.get_mut(&(a, b)),
+                set => self.more_sets.get_mut(&(a, b, set)),
+            };
+            if let Some(m) = set
                 && let Some(pt) = m.points.get_mut(row.pt_idx)
             {
                 (pt.normal_impulse, pt.tangent_impulse) = (row.imp[0], [row.imp[1], row.imp[2]]);
             }
-            if row.pt_idx == 0 && row.imp[0] > Fx::ZERO {
-                let (a, b, normal, impulse) = (row.m_key.0, row.m_key.1, row.dirs[0], row.imp[0]);
+            // One event for a pair, from the first set that pushes.
+            let known = row.set > 0
+                && matches!(events.last(), Some(Physics3dEvent::Contact { a: x, b: y, .. }) if (*x, *y) == (a, b));
+            if row.pt_idx == 0 && row.imp[0] > Fx::ZERO && !known {
+                let (normal, impulse) = (row.dirs[0], row.imp[0]);
                 events.push(Physics3dEvent::Contact {
                     a,
                     b,
@@ -205,17 +214,16 @@ pub(crate) fn tangents(normal: Vec3Fx) -> [Vec3Fx; 2] {
 
 fn build_rows(
     w: &FixedPhysics3d,
-    manifolds: &[Manifold3],
+    manifolds: &[(u8, Manifold3)],
     props: &BTreeMap<Body3dId, BodyProps>,
     dt: Fx,
 ) -> Vec<Row> {
     let beta = Fx::ratio(1, 5);
     let mut rows = Vec::new();
     let awake = |b: &BodyRecord| matches!(b.kind, BodyKind3d::Dynamic { .. }) && !b.sleeping;
-    for m in manifolds
-        .iter()
-        .filter(|m| !m.is_sensor && (awake(&w.bodies[&m.body_a]) || awake(&w.bodies[&m.body_b])))
-    {
+    for (set, m) in manifolds.iter().filter(|(_, m)| {
+        !m.is_sensor && (awake(&w.bodies[&m.body_a]) || awake(&w.bodies[&m.body_b]))
+    }) {
         let (ba, bb) = (&w.bodies[&m.body_a], &w.bodies[&m.body_b]);
         let (pa_p, pb_p) = (&props[&m.body_a], &props[&m.body_b]);
         let (pa, pb) = (
@@ -258,6 +266,7 @@ fn build_rows(
             rows.push(Row {
                 bodies: [m.body_a, m.body_b],
                 m_key: (m.a, m.b),
+                set: *set,
                 pt_idx,
                 r,
                 dirs,

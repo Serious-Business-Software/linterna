@@ -295,22 +295,15 @@ fn cuboid(half: Vec3Fx, pos: Vec3Fx, rot: QuatFx, tris: &[FieldTri3], out: &mut 
     }
 }
 
-/// Of all contacts, those that face about the same way as the deepest: at most four, far apart, with one normal.
-pub(crate) fn one_side(mut all: Vec<Contact3>) -> Vec<Contact3> {
-    all.sort_by_key(|c| Reverse(c.depth));
-    if let Some(first) = all.first().map(|c| c.normal) {
-        all.retain(|c| c.normal.dot(first) >= Fx::ratio(29, 32)); // 25 degrees
-    }
-    spread(all)
-}
-
-/// At most four contacts that hold a shape as well as all of them, with one normal.
-fn spread(mut all: Vec<Contact3>) -> Vec<Contact3> {
+/// At most four contacts that hold a shape as well as all of them, with one normal: the middle of those that `lead`.
+pub(crate) fn spread(mut all: Vec<Contact3>, lead: impl Fn(Vec3Fx) -> bool) -> Vec<Contact3> {
     let Some(deepest) = all.iter().map(|c| c.depth).max() else {
         return all;
     };
-    let normal = all.iter().fold(Vec3Fx::ZERO, |s, c| s.add_sat(c.normal));
-    let normal = normal.normalize_or_zero();
+    let normals = all.iter().map(|c| c.normal).filter(|n| lead(*n));
+    let normal = normals
+        .fold(Vec3Fx::ZERO, Vec3Fx::add_sat)
+        .normalize_or_zero();
     let count = all.len() as i64;
     let middle = all.iter().map(|c| raw(c.point_b));
     let middle = middle.fold([0; 3], |s, p| [s[0] + p[0], s[1] + p[1], s[2] + p[2]]);
@@ -344,6 +337,12 @@ fn spread(mut all: Vec<Contact3>) -> Vec<Contact3> {
         };
         found.push(all.remove(best));
     }
-    found.iter_mut().for_each(|c| c.normal = normal);
+    for c in &mut found {
+        if c.normal != normal {
+            // How far out it is along the shared normal.
+            c.depth = c.depth.mul_sat(c.normal.dot(normal).min(Fx::ONE));
+            c.normal = normal;
+        }
+    }
     found
 }

@@ -19109,3 +19109,14 @@ First failing test: `crates/physics3d/tests/field_comes_out.rs` (on the parent t
 Results: the hypothesis holds for a box, a ball and a capsule.
 
 Gate flags: none.
+
+### [SD-23] A body rests against several sides of dug ground
+Plan: a pair with dug ground keeps up to three sets of contacts. The first stays where the contacts of every pair are, since games can read that map. The others are in a map of their own that is left out of the hash and the save when it is empty. Impulses go from a point of the last tick to the nearest one on the same side, turned to the new axes. A pair gives one event. A sleeping body on dug ground keeps its contacts without new work.
+
+Hypothesis: a crate pushed into a corner of a pit touches three sides, comes to rest within 15 mm of the walls and falls asleep, and a ball lies still in a round trough.
+
+First failing test: `crates/physics3d/tests/field_corners.rs` (on the parent the crate has one set of contacts and moves into the walls).
+
+Results: the hypothesis holds. Worlds without dug ground keep their hashes and saves (`plain_worlds_stay_the_same`).
+
+Gate flags: none.

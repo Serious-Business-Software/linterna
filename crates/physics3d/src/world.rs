@@ -75,6 +75,10 @@ pub struct FixedPhysics3d {
     pub(crate) colliders: BTreeMap<Collider3dId, ColliderRecord>,
     #[serde(with = "crate::serde_state::manifolds_serde")]
     pub(crate) manifolds: BTreeMap<(Collider3dId, Collider3dId), Manifold3>,
+    /// Left out of a save when there are none, as in every world without ground that can be dug.
+    #[serde(default, with = "crate::serde_state::more_sets_serde")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) more_sets: crate::field_sets::MoreSets,
     #[serde(with = "crate::serde_state::joints_serde")]
     pub(crate) joints: BTreeMap<Joint3dId, JointRecord>,
     pub(crate) sleep_ticks: BTreeMap<Body3dId, u32>,
@@ -93,6 +97,7 @@ impl FixedPhysics3d {
             bodies: BTreeMap::new(),
             colliders: BTreeMap::new(),
             manifolds: BTreeMap::new(),
+            more_sets: BTreeMap::new(),
             joints: BTreeMap::new(),
             sleep_ticks: BTreeMap::new(),
             active_sensors: BTreeSet::new(),
@@ -174,6 +179,8 @@ impl FixedPhysics3d {
                     true
                 }
             });
+            self.more_sets
+                .retain(|&(a, b, _), _| !removed(a) && !removed(b));
             self.active_sensors
                 .retain(|&(a, b)| !removed(a) && !removed(b));
         }
