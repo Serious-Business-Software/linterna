@@ -18260,3 +18260,14 @@ First failing test: none; it is an example.
 Results: the picture of a ground of 1,036,800 triangles shows its clusters as a mosaic, and its levels from red at the feet through orange and yellow to light green at the horizon.
 
 Gate flags: `--no-test-reason 'an example that draws a picture'`.
+
+### [DV-5] The drawing functions can be told what frames cost
+Plan: `FrameCost` holds the time of a frame and of the graphics card's part of it. `DrawCtx::cost` lends one to `draw_with` and `draw_3d_with`, which get the state to read only. The type cannot be cloned, copied, saved or hashed, and a `Game::State` must be cloned and saved, so none can hold it. `tick`, `init`, `ui`, `drawing` and `render` get no `DrawCtx`. What Rust cannot forbid is a game that carries the number out in a global variable. `Game::FRAME_COST` asks for it and is false. `DrawCtx::plain`, which captures, screenshots, clips, bug reports and the speed test without a window draw with, has none. `Shell` takes it away in its own replays.
+
+Hypothesis: a new field breaks nothing in the repository but the runner's own `DrawCtx`, since everyone else fills the rest from `plain`. That one gets `None` here.
+
+First failing test: `crates/game/tests/frame_cost_is_only_for_drawing.rs` (`FrameCost` does not exist on the parent).
+
+Results: the 4 tests pass.
+
+Gate flags: none.

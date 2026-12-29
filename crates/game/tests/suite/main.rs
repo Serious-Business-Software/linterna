@@ -54,6 +54,8 @@ mod event_positions_3d;
 mod face_input;
 #[path = "../focus_repairs_deterministically.rs"]
 mod focus_repairs_deterministically;
+#[path = "../frame_cost_is_only_for_drawing.rs"]
+mod frame_cost_is_only_for_drawing;
 #[path = "../game_a11y_announcements_and_spatial.rs"]
 mod game_a11y_announcements_and_spatial;
 #[path = "../game_a11y_element_and_overrides.rs"]

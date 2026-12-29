@@ -250,6 +250,10 @@ pub struct DrawCtx<'a> {
     pub touch: Option<crate::touch_controls::TouchControls>,
     /// The window this frame is drawn in, when the runner knows it; read it with [`DrawCtx::window_view`].
     pub window: Option<crate::WindowView>,
+    /// What recent frames cost this device, for a game that asks with [`Game::FRAME_COST`](crate::Game::FRAME_COST).
+    /// `None` until enough frames were drawn, and wherever a picture must come out the same again: in captures, clips
+    /// and replays, and while a developer looks back at past ticks.
+    pub cost: Option<&'a crate::FrameCost>,
 }
 
 impl DrawCtx<'_> {
@@ -264,6 +268,7 @@ impl DrawCtx<'_> {
             tick: 0,
             touch: None,
             window: None,
+            cost: None,
         }
     }
 

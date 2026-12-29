@@ -1310,6 +1310,7 @@ impl<G: Game> GameRunner<G> {
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
+            cost: None,
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         std::mem::swap(&mut self.prev_3d, &mut self.curr_3d);
@@ -1331,6 +1332,7 @@ impl<G: Game> GameRunner<G> {
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
+            cost: None,
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         self.prev.clone_from(&self.curr);
@@ -1352,6 +1354,7 @@ impl<G: Game> GameRunner<G> {
             services: self.live.service_text(),
             tick: self.live.session().tick_index(),
             touch: self.touch.controls(),
+            cost: None,
         };
         let state = self.live.session().state();
         self.curr
@@ -2225,6 +2228,7 @@ fn play_configured<G: Game>(
         services: live.service_text(),
         tick: session.tick_index(),
         touch: touch.controls(),
+        cost: None,
     };
     let mut curr = DrawList::default();
     G::draw_with(session.state(), &ctx, &mut curr);

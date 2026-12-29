@@ -18,6 +18,7 @@ pub mod draw;
 pub mod drawing;
 pub mod event_position;
 pub mod face;
+mod frame_cost;
 pub mod haptics;
 pub mod input;
 pub mod launch;
@@ -80,6 +81,7 @@ pub use draw::{
 pub use event_position::{EventPosition, EventPosition3d, EventPositions, EventPositions3d};
 pub use face::Face;
 pub use fixed::{Angle, Fx, WorldPos};
+pub use frame_cost::FrameCost;
 pub use input::{
     ButtonEdges, Finger, Inputs, MouseInput, PlayerInput, UiAction, UiDir, UiText, WidgetId,
     buttons, mouse_buttons,
@@ -198,6 +200,11 @@ pub trait Game: Sized {
     /// Whether F7 opens and closes the on-demand tools in a debug desktop window: true by default. A game that uses
     /// F7 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
     const TOOLS_KEY: bool = true;
+    /// Whether the window and the web player measure what frames cost and hand it to the drawing functions
+    /// ([`progress::DrawCtx::cost`]), for a game that draws less on a slow device: false by default, and then the
+    /// graphics card is not asked for its times, which has a cost of its own. Sessions, hashing and replays never read
+    /// it.
+    const FRAME_COST: bool = false;
     /// Whether hosts build a launch context (E4) for each session, keep the game's profile and cycle its sessions.
     /// Off by default, which keeps everything as it was. Sessions never read it.
     const LAUNCH_CONTEXT: bool = false;

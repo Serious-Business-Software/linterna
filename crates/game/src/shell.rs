@@ -381,6 +381,7 @@ impl<G: Game> Game for Shell<G> {
     const DEBUG_OVERLAY_KEY: bool = G::DEBUG_OVERLAY_KEY;
     const DEV_CONSOLE_KEY: bool = G::DEV_CONSOLE_KEY;
     const TOOLS_KEY: bool = G::TOOLS_KEY;
+    const FRAME_COST: bool = G::FRAME_COST;
     // Shell<G> keeps online play off whatever G declares (rollback netcode decision 9).
     const NETPLAY: crate::Netplay = crate::Netplay::OFF;
 
@@ -653,8 +654,14 @@ impl<G: Game> Game for Shell<G> {
     }
 
     fn draw_3d_with(state: &Self, ctx: &crate::progress::DrawCtx, out: &mut crate::d3::DrawList3d) {
-        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
-            G::draw_3d_with(&state.inner, ctx, out);
+        match state.phase {
+            ShellPhase::Playing => G::draw_3d_with(&state.inner, ctx, out),
+            // A replay looks the same every time.
+            ShellPhase::Replaying => {
+                let ctx = crate::progress::DrawCtx { cost: None, ..*ctx };
+                G::draw_3d_with(&state.inner, &ctx, out);
+            }
+            _ => {}
         }
     }
 
