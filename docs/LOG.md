@@ -18705,3 +18705,11 @@ Plan. Cull triangles outside bounded 3D navigation queries.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. A batch of 100 bounded queries over 2,048 triangles fell from 3.995 to 0.217 ms.
+
+### [PR 56] Reuse contact islands throughout the fixed solver tick
+
+Plan. Reuse contact islands throughout the fixed solver tick.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Ticks with 4,096 isolated bodies fell from 4.049 to 2.682 ms.

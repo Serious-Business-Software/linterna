@@ -191,3 +191,23 @@ fn a_moving_kinematic_support_wakes_a_sleeping_body() {
         .unwrap();
     assert!(!world.body(BodyId(2)).unwrap().sleeping);
 }
+
+#[test]
+fn isolated_islands_keep_independent_sleep_counters() {
+    let config = PhysicsConfig {
+        gravity: Vec2Fx::ZERO,
+        ..Default::default()
+    };
+    let mut world = backend(&config);
+    world
+        .step(&[
+            command_body(1, dynamic(true), pose(0, 0)),
+            command_body(2, dynamic(false), pose(2, 0)),
+        ])
+        .unwrap();
+    for _ in 1..config.sleep.consecutive_ticks {
+        world.step(&[]).unwrap();
+    }
+    assert!(world.body(BodyId(1)).unwrap().sleeping);
+    assert!(!world.body(BodyId(2)).unwrap().sleeping);
+}

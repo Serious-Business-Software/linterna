@@ -1564,7 +1564,9 @@ impl FixedWorld {
         self.stats.pairs_tested = tested;
         self.touched = self.touched_pairs(&manifolds);
         let joints = self.joint_list();
-        self.wake_islands(&manifolds, &joints, moving);
+        // Solving changes impulses and poses, never the contact or joint endpoints.
+        let islands = self.islands(&manifolds, &joints);
+        self.wake_islands(&manifolds, &joints, moving, &islands);
         if !manifolds.is_empty() {
             for manifold in &mut manifolds {
                 if manifold.restitution > Fx::ZERO {
@@ -1586,11 +1588,10 @@ impl FixedWorld {
             self.joint_warm
                 .retain(|id, _| self.topology.joints.contains_key(id));
             self.contact_warm.clear();
-            self.update_sleep(&manifolds, &joints);
+            self.update_sleep(&islands);
             return Ok(());
         }
 
-        let islands = self.islands(&manifolds, &joints);
         let mut island_of = BTreeMap::new();
         for (index, island) in islands.iter().enumerate() {
             for &body in island {
@@ -1721,7 +1722,7 @@ impl FixedWorld {
                 })
             })
             .collect();
-        self.update_sleep(&manifolds, &joints);
+        self.update_sleep(&islands);
         Ok(())
     }
 
@@ -2323,10 +2324,10 @@ impl FixedWorld {
             .copied()
             .filter(|id| self.is_dynamic(*id))
             .collect();
-        let mut edges: BTreeMap<BodyId, BTreeSet<BodyId>> = BTreeMap::new();
-        for &id in &ids {
-            edges.insert(id, BTreeSet::new());
+        if manifolds.is_empty() && joints.is_empty() {
+            return ids.into_iter().map(|id| vec![id]).collect();
         }
+        let mut edges: BTreeMap<BodyId, BTreeSet<BodyId>> = BTreeMap::new();
         for manifold in manifolds {
             if self.is_dynamic(manifold.a) && self.is_dynamic(manifold.b) {
                 edges.entry(manifold.a).or_default().insert(manifold.b);
@@ -2374,6 +2375,7 @@ impl FixedWorld {
         manifolds: &[Manifold],
         joints: &[(JointId, JointDef)],
         moving: &BTreeSet<BodyId>,
+        islands: &[Vec<BodyId>],
     ) {
         let mut supported = BTreeSet::new();
         for manifold in manifolds {
@@ -2391,7 +2393,6 @@ impl FixedWorld {
                 }
             }
         }
-        let islands = self.islands(manifolds, joints);
         for island in islands {
             let awake = island
                 .iter()
@@ -2401,7 +2402,7 @@ impl FixedWorld {
                 continue;
             }
             for id in island {
-                if let Some(body) = self.bodies.get_mut(&id)
+                if let Some(body) = self.bodies.get_mut(id)
                     && (body.sleeping || carried)
                 {
                     body.sleeping = false;
@@ -2411,11 +2412,11 @@ impl FixedWorld {
         }
     }
 
-    fn update_sleep(&mut self, manifolds: &[Manifold], joints: &[(JointId, JointDef)]) {
+    fn update_sleep(&mut self, islands: &[Vec<BodyId>]) {
         let linear = self.config.sleep.linear_threshold.raw();
         let angular = self.config.sleep.angular_threshold.raw();
         let needed = self.config.sleep.consecutive_ticks;
-        for island in self.islands(manifolds, joints) {
+        for island in islands {
             let settled = island.iter().all(|id| {
                 let body = &self.bodies[id];
                 let can_sleep = self.topology.body(*id).is_some_and(|def| {
@@ -2436,7 +2437,7 @@ impl FixedWorld {
                 let ready = island
                     .iter()
                     .all(|id| self.bodies[id].still.saturating_add(1) >= needed);
-                for id in &island {
+                for id in island {
                     if let Some(body) = self.bodies.get_mut(id) {
                         body.still = body.still.saturating_add(1);
                         if ready {
@@ -2446,7 +2447,7 @@ impl FixedWorld {
                     }
                 }
             } else {
-                for id in &island {
+                for id in island {
                     if let Some(body) = self.bodies.get_mut(id) {
                         body.still = 0;
                         body.sleeping = false;
