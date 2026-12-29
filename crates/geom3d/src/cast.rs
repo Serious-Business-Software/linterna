@@ -3,6 +3,7 @@ use crate::gjk::{cross, dot, norm_q30, raw, shrink, sub, vec3_q30, xdir};
 use crate::gjk_epa::contact_convex3;
 use crate::shapes::Convex3;
 use crate::tri::closest_on_triangle;
+use alloc::vec::Vec;
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
 
 pub const CAST3_STEP_BUDGET: u32 = 32;

@@ -1,8 +1,8 @@
-use crate::gjk::{cross, dot, raw, sub};
+use crate::gjk::{cross, dot, norm_q30, raw, sub, vec3_q30};
 use crate::gjk_epa::contact_convex3;
 use crate::shapes::{Contact3, Convex3};
+use core::fmt;
 use fixed::{Fx, QuatFx, Ray3, RayHit3, Sat, Vec3Fx, isqrt_u128};
-use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Geom3dError {
@@ -23,7 +23,14 @@ impl fmt::Display for Geom3dError {
     }
 }
 
-impl std::error::Error for Geom3dError {}
+impl core::error::Error for Geom3dError {}
+
+/// The side a triangle faces, one long: the one from which its points go round counterclockwise. `None` if it has no
+/// area.
+pub fn triangle_normal(tri: [Vec3Fx; 3]) -> Option<Vec3Fx> {
+    let [a, b, c] = tri.map(raw);
+    norm_q30(cross(sub(b, a), sub(c, a))).map(vec3_q30)
+}
 
 fn shift_down(vs: &[[i128; 3]]) -> u32 {
     let peak = vs

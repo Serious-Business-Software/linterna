@@ -3,6 +3,7 @@ use crate::gjk::{
     vec3_q30, xdir,
 };
 use crate::shapes::{Contact3, Convex3};
+use alloc::vec::Vec;
 use fixed::{Fx, QuatFx, Vec3Fx};
 
 pub const EPA_MAX_FACES: usize = 64;

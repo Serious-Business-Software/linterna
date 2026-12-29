@@ -1,6 +1,7 @@
 use crate::shapes::{
     Contact3, Convex3, capsule_vs_sphere, obb_vs_obb_sat, sphere_vs_obb, sphere_vs_sphere,
 };
+use alloc::vec::Vec;
 use fixed::{Fx, QuatFx, Vec3Fx, isqrt_u128};
 
 pub const GJK_MAX_ITERS: usize = 32;

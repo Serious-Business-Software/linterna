@@ -1,4 +1,8 @@
 #![forbid(unsafe_code)]
+// `core` and `alloc` only, so that `field3d` can use these triangles on a handheld with no operating system.
+#![no_std]
+
+extern crate alloc;
 
 pub mod bvh;
 pub mod cast;
@@ -18,5 +22,5 @@ pub use shapes::{
 };
 pub use tri::{
     Geom3dError, capsule_vs_triangle, closest_on_triangle, convex_vs_triangle, ray_triangle,
-    sphere_vs_triangle,
+    sphere_vs_triangle, triangle_normal,
 };

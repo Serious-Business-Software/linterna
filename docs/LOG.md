@@ -19020,3 +19020,14 @@ First failing test: none, `cargo deny check` fails on the parent.
 Results: the hypothesis holds: `cargo deny check` passes without the exception, and its known gap is gone. Only `zbus`, `zbus_macros`, `zvariant` and `zvariant_utils` change in `Cargo.lock`.
 
 Gate flags: `--allow-protected-edits deny.toml --no-test-reason "dependency update for two advisories, no code"`.
+
+### [SD-16] Triangle functions without `std`
+Plan: `geom3d` uses `core` and `alloc` only, so that `field3d`, which has to run on a handheld with no operating system, can collide with its own triangles. `triangle_normal` was written out in two places and is now one public function, which the field needs too.
+
+Hypothesis: none.
+
+First failing test: `crates/geom3d/tests/triangle_normal.rs` (does not compile on the parent: no `triangle_normal`).
+
+Results: all tests of `geom3d` pass, and it builds for `thumbv7em-none-eabihf` without its default features.
+
+Gate flags: `--allow-protected-edits crates/geom3d/Cargo.toml --allow-protected-edits crates/geom3d/src/lib.rs`.

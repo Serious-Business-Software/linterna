@@ -14,5 +14,10 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+default = ["std"]
+# Only turns on `std` in `fixed`; this crate never uses it.
+std = ["fixed/std"]
+
 [dependencies]
-fixed = { path = "../fixed" }
+fixed = { path = "../fixed", default-features = false }

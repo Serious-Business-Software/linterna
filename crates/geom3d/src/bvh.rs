@@ -1,6 +1,6 @@
-use crate::gjk::{cross, norm_q30, raw, sub, vec3_q30};
 use crate::shapes::{Contact3, Convex3};
-use crate::tri::{Geom3dError, convex_vs_triangle, ray_triangle};
+use crate::tri::{Geom3dError, convex_vs_triangle, ray_triangle, triangle_normal};
+use alloc::{vec, vec::Vec};
 use fixed::{Aabb3, Affine3, QuatFx, Ray3, RayHit3, Vec3Fx};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,9 +37,7 @@ impl TriMesh3 {
                 return Err(Geom3dError::IndexOutOfBounds);
             }
             let pts = t.map(|i| vertices[i as usize]);
-            let cr = cross(sub(raw(pts[1]), raw(pts[0])), sub(raw(pts[2]), raw(pts[0])));
-            let n_q30 = norm_q30(cr).ok_or(Geom3dError::DegenerateTriangle)?;
-            normals.push(vec3_q30(n_q30));
+            normals.push(triangle_normal(pts).ok_or(Geom3dError::DegenerateTriangle)?);
             tri_aabbs.push(Aabb3::from_points(&pts).unwrap_or_default());
             for (side, (u, v)) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
                 .into_iter()

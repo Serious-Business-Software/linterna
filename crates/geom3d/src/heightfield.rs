@@ -1,8 +1,9 @@
-use crate::gjk::{cross, norm_q30, raw, sub, vec3_q30};
+use crate::gjk::raw;
 use crate::shapes::{Contact3, Convex3};
-use crate::tri::{Geom3dError, convex_vs_triangle, ray_triangle};
+use crate::tri::{Geom3dError, convex_vs_triangle, ray_triangle, triangle_normal};
+use alloc::vec::Vec;
+use core::ops::RangeInclusive;
 use fixed::{Aabb3, Affine3, Fx, QuatFx, Ray3, RayHit3, Vec3Fx};
-use std::ops::RangeInclusive;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeightField3 {
@@ -146,10 +147,7 @@ impl HeightField3 {
 
     fn cell_tris(&self, cx: usize, cz: usize) -> [([Vec3Fx; 3], Vec3Fx, [bool; 3]); 2] {
         self.cell_triangles(cx, cz, |x, z| self.pt(x, z))
-            .map(|(tri, shared)| {
-                let cr = cross(sub(raw(tri[1]), raw(tri[0])), sub(raw(tri[2]), raw(tri[0])));
-                (tri, norm_q30(cr).map_or(Vec3Fx::Y, vec3_q30), shared)
-            })
+            .map(|(tri, shared)| (tri, triangle_normal(tri).unwrap_or(Vec3Fx::Y), shared))
     }
 
     pub fn raycast(&self, ray: Ray3) -> Option<RayHit3> {

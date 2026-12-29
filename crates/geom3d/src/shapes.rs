@@ -1,3 +1,4 @@
+use alloc::vec::Vec;
 use fixed::{Aabb3, Fx, QuatFx, Sat, Vec3Fx, isqrt_u128};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
