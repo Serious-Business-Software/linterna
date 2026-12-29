@@ -6,8 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 impl FixedPhysics3d {
     pub fn step_world(&mut self) -> Vec<Physics3dEvent> {
-        self.wake_touching_islands();
-        let mut events = self.step_simulation();
+        // Waking changes sleep state only. No poses or bounds change before
+        // narrow phase, so both stages can consume the same sorted pairs.
+        let pairs = self.broadphase_pairs();
+        if self.bodies.values().any(|b| b.sleeping) {
+            self.wake_touching_islands(&pairs);
+        }
+        let mut events = self.step_with_pairs(&pairs);
         let mut curr_sensors = BTreeSet::new();
         for m in self.manifolds.values().filter(|m| m.is_sensor) {
             if self.colliders[&m.a].def.is_sensor {
@@ -109,7 +114,7 @@ impl FixedPhysics3d {
         }
     }
 
-    fn wake_touching_islands(&mut self) {
+    fn wake_touching_islands(&mut self, pairs: &[(Collider3dId, Collider3dId)]) {
         let mut adj: BTreeMap<Body3dId, Vec<Body3dId>> = BTreeMap::new();
         let mut queue = Vec::new();
         let active = |id: Body3dId| {
@@ -122,7 +127,7 @@ impl FixedPhysics3d {
                 BodyKind3d::Static => false,
             }
         };
-        for (a, b) in self.broadphase_pairs() {
+        for &(a, b) in pairs {
             let (ca, cb) = (&self.colliders[&a], &self.colliders[&b]);
             if ca.def.is_sensor || cb.def.is_sensor {
                 continue;

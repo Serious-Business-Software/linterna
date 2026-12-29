@@ -156,3 +156,51 @@ fn sleeping_islands_wake_on_contact_and_sensors_emit_sorted_events() {
     let exit_evs = w.step_world();
     assert!(exit_evs.contains(&Physics3dEvent::SensorExited { sensor, other }));
 }
+
+#[test]
+fn static_sensors_still_enter_and_exit_without_dynamic_bodies() {
+    let mut w = FixedPhysics3d::new(Physics3dConfig::standard(60, WorldPos3::ORIGIN));
+    let mut add = |is_sensor| {
+        let body = w.add_body(Body3dDef {
+            kind: BodyKind3d::Static,
+            pose: Pose3 {
+                position: WorldPos3::ORIGIN,
+                rotation: QuatFx::IDENTITY,
+            },
+            velocity: Velocity3::default(),
+        });
+        let id = w
+            .add_collider(Collider3dDef {
+                body,
+                local_pos: Vec3Fx::ZERO,
+                local_rot: QuatFx::IDENTITY,
+                shape: ColliderShape3d::Convex(Convex3::Box3 {
+                    half_extents: Vec3Fx::splat(Fx::ONE),
+                }),
+                filter: CollisionFilter::ALL,
+                friction: Fx::ONE,
+                restitution: Fx::ZERO,
+                is_sensor,
+            })
+            .unwrap();
+        (body, id)
+    };
+    let (body, other) = add(false);
+    let (_, sensor) = add(true);
+    assert_eq!(
+        w.step_world(),
+        vec![Physics3dEvent::SensorEntered { sensor, other }]
+    );
+    assert!(w.step_world().is_empty());
+    assert!(w.set_kinematic_target(
+        body,
+        Pose3 {
+            position: WorldPos3::from_units(Fx::from_int(8), Fx::ZERO, Fx::ZERO),
+            rotation: QuatFx::IDENTITY
+        }
+    ));
+    assert_eq!(
+        w.step_world(),
+        vec![Physics3dEvent::SensorExited { sensor, other }]
+    );
+}

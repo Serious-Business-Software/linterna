@@ -9,9 +9,17 @@ use std::collections::BTreeMap;
 
 impl FixedPhysics3d {
     pub fn collect_manifolds(&mut self) -> Vec<Manifold3> {
+        let pairs = self.broadphase_pairs();
+        self.manifolds_for_pairs(&pairs)
+    }
+
+    pub(crate) fn manifolds_for_pairs(
+        &mut self,
+        pairs: &[(Collider3dId, Collider3dId)],
+    ) -> Vec<Manifold3> {
         let mut next: BTreeMap<(Collider3dId, Collider3dId), Manifold3> = BTreeMap::new();
         let half = Fx::ratio(1, 2);
-        for (a, b) in self.broadphase_pairs() {
+        for &(a, b) in pairs {
             let (ca, cb) = (&self.colliders[&a], &self.colliders[&b]);
             let (ba, bb) = (&self.bodies[&ca.def.body], &self.bodies[&cb.def.body]);
             if ba.sleeping && bb.sleeping && !ca.def.is_sensor && !cb.def.is_sensor {

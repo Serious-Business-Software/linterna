@@ -292,6 +292,16 @@ impl FixedPhysics3d {
     }
 
     pub fn broadphase_pairs(&self) -> Vec<(Collider3dId, Collider3dId)> {
+        // Every eligible pair needs a dynamic body or a sensor. In a
+        // scenery-only world even building the grid would be wasted work.
+        if !self
+            .bodies
+            .values()
+            .any(|b| matches!(b.kind, BodyKind3d::Dynamic { .. }))
+            && !self.colliders.values().any(|c| c.def.is_sensor)
+        {
+            return Vec::new();
+        }
         let cell_raw = i64::from(Fx::from_int(4).0);
         let mut grid: BTreeMap<[i32; 3], Vec<Collider3dId>> = BTreeMap::new();
         let mut large: Vec<Collider3dId> = Vec::new();

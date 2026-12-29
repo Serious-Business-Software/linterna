@@ -23,6 +23,14 @@ struct Row {
 
 impl FixedPhysics3d {
     pub fn step_simulation(&mut self) -> Vec<Physics3dEvent> {
+        let pairs = self.broadphase_pairs();
+        self.step_with_pairs(&pairs)
+    }
+
+    pub(crate) fn step_with_pairs(
+        &mut self,
+        pairs: &[(Collider3dId, Collider3dId)],
+    ) -> Vec<Physics3dEvent> {
         let dt = Fx::ONE.div_sat(Fx::from_int(self.cfg.tick_hz.max(1) as i32));
         let damp = Fx::ratio(255, 256);
         let mut props: BTreeMap<Body3dId, BodyProps> = BTreeMap::new();
@@ -40,7 +48,7 @@ impl FixedPhysics3d {
                 b.velocity.angular = b.velocity.angular.scale_sat(damp);
             }
         }
-        let manifolds = self.collect_manifolds();
+        let manifolds = self.manifolds_for_pairs(pairs);
         let mut rows = build_rows(self, &manifolds, &props, dt);
         for row in &rows {
             let j = (0..3).fold(Vec3Fx::ZERO, |s, k| {

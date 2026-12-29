@@ -18469,3 +18469,11 @@ Plan. Prune repeated 3D ray and shape casts with a lazy bounds tree.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Repeated ray misses over 10,000 boxes dropped from 95.59 to 0.077 µs. Shape misses dropped from 34.57 to 0.12 µs.
+
+### [PR 42] Share 3D broadphase pairs between waking and contact generation
+
+Plan. Share 3D broadphase pairs between waking and contact generation.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Ticks with 4,096 static boxes crossing cell boundaries fell from 7.663 to 0.359 ms.
