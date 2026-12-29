@@ -224,6 +224,7 @@ fn sweep_pair(
         S::Convex(t) => cast_convex3(moving, lp, lr, ld, t, Vec3Fx::ZERO, QuatFx::IDENTITY)?,
         S::TriMesh(m) => cast_against_trimesh3(moving, lp, lr, ld, m)?,
         S::HeightField(hf) => cast_hf(moving, lp, lr, ld, hf)?,
+        S::Field(_) => return None,
     };
     let wn = rot_b.rotate(h.normal);
     let wp = pos_b.add_sat(rot_b.rotate(h.point));

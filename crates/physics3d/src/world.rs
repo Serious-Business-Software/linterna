@@ -249,7 +249,12 @@ impl FixedPhysics3d {
         true
     }
 
+    /// `None` if there is no such body, or for ground that can be dug anywhere but on a static body of its own at the
+    /// zero point of the world.
     pub fn add_collider(&mut self, def: Collider3dDef) -> Option<Collider3dId> {
+        if !self.may_hold(&def) {
+            return None;
+        }
         let (pos, rot) = self.collider_pose(&self.bodies.get(&def.body)?.pose, &def);
         let world_aabb = shape_bounds(&def.shape, pos, rot);
         let cid = Collider3dId(self.next_collider);
@@ -278,7 +283,11 @@ impl FixedPhysics3d {
         true
     }
 
+    /// `false` if there is no such body, or if it is ground that can be dug, which cannot move.
     pub fn set_kinematic_target(&mut self, id: Body3dId, target: Pose3) -> bool {
+        if self.field(id).is_some() {
+            return false;
+        }
         let Some(b) = self.bodies.get_mut(&id) else {
             return false;
         };
@@ -400,6 +409,7 @@ pub(crate) fn shape_bounds(s: &ColliderShape3d, pos: Vec3Fx, rot: QuatFx) -> Aab
         ColliderShape3d::Convex(c) => c.local_aabb(),
         ColliderShape3d::TriMesh(m) => m.bounds(),
         ColliderShape3d::HeightField(h) => h.bounds(),
+        ColliderShape3d::Field(f) => f.bounds(),
     };
     local.transformed_bounds(Affine3::from_trs(pos, rot, Vec3Fx::ONE))
 }

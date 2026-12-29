@@ -3008,6 +3008,7 @@ dependencies = [
 name = "physics3d"
 version = "0.19.1"
 dependencies = [
+ "field3d",
  "fixed",
  "game",
  "geom3d",

@@ -145,7 +145,7 @@ fn pair_contacts(
     match sb {
         S::TriMesh(m) => m.contacts_convex(c, lp, lr, &mut v),
         S::HeightField(h) => h.contacts_convex(c, lp, lr, &mut v),
-        S::Convex(_) => {}
+        S::Convex(_) | S::Field(_) => {}
     }
     for c in &mut v {
         c.normal = rb.rotate(c.normal);

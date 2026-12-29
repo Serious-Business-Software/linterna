@@ -1,6 +1,8 @@
 use crate::backend::Physics3dBackend;
+use crate::field::FieldEdited3d;
 use crate::types::*;
 use crate::world::FixedPhysics3d;
+use field3d::{Field3, FieldEdit3, FieldError3};
 use fixed::{Aabb3, Affine3, Fx, QuatFx, Ray3, RayHit3, Vec3Fx, WorldPos3};
 use game::StateHasher;
 use geom3d::{CastHit3, Convex3, HeightField3, cast_against_trimesh3, cast_convex3};
@@ -120,6 +122,7 @@ impl Physics3dBackend for FixedPhysics3d {
                 }
                 ColliderShape3d::TriMesh(m) => m.raycast(lr).map(|(_, h)| h),
                 ColliderShape3d::HeightField(hf) => hf.raycast(lr),
+                ColliderShape3d::Field(f) => f.raycast(lr),
             };
             if let Some(h) = hit
                 && best.is_none_or(|b| h.toi < b.distance)
@@ -168,6 +171,7 @@ impl Physics3dBackend for FixedPhysics3d {
                 }
                 ColliderShape3d::TriMesh(m) => cast_against_trimesh3(shape, lp, lr, ld, m),
                 ColliderShape3d::HeightField(hf) => cast_hf(shape, lp, lr, ld, hf),
+                ColliderShape3d::Field(_) => None,
             };
             if let Some(h) = hit
                 && best.is_none_or(|b| h.fraction < b.fraction)
@@ -182,6 +186,22 @@ impl Physics3dBackend for FixedPhysics3d {
             }
         }
         best
+    }
+
+    fn add_field(&mut self, field: Field3, friction: Fx) -> Option<Body3dId> {
+        self.add_field(field, friction)
+    }
+
+    fn field(&self, body: Body3dId) -> Option<&Field3> {
+        self.field(body)
+    }
+
+    fn edit_field(
+        &mut self,
+        body: Body3dId,
+        edit: &FieldEdit3,
+    ) -> Result<FieldEdited3d, FieldError3> {
+        self.edit_field(body, edit)
     }
 
     fn hash_into(&self, hasher: &mut StateHasher) {

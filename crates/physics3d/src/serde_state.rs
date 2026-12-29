@@ -1,5 +1,6 @@
 use crate::types::{Collider3dId, ColliderShape3d, Joint3dId};
 use crate::world::{JointRecord, Manifold3};
+use field3d::Field3;
 use fixed::{Aabb3, Angle, Fx, Vec3Fx};
 use geom3d::{Convex3, HeightField3, TriMesh3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
@@ -43,6 +44,7 @@ pub(crate) mod shape_serde {
             cell: i32,
             heights: Vec<i32>,
         },
+        Field(Field3),
     }
 
     pub fn serialize<S: Serializer>(s: &ColliderShape3d, ser: S) -> Result<S::Ok, S::Error> {
@@ -78,6 +80,7 @@ pub(crate) mod shape_serde {
                 cell: h.cell_size().0,
                 heights: h.heights().iter().map(|v| v.0).collect(),
             },
+            ColliderShape3d::Field(f) => ShapeDto::Field(f.clone()),
         };
         dto.serialize(ser)
     }
@@ -126,6 +129,7 @@ pub(crate) mod shape_serde {
                 )
                 .map_err(D::Error::custom)?,
             ),
+            ShapeDto::Field(f) => ColliderShape3d::Field(f),
         })
     }
 }

@@ -118,6 +118,8 @@ pub enum FieldError3 {
     TooLarge(usize),
     /// The edit needs more chunks than are left of `edited_chunks`.
     Full,
+    /// The body of a physics world has no field.
+    Missing,
 }
 
 impl fmt::Display for FieldError3 {
@@ -163,6 +165,7 @@ impl fmt::Display for FieldError3 {
                 f,
                 "no chunks are left that edits may change: see edited_chunks"
             ),
+            FieldError3::Missing => f.write_str("this body has no ground that can be dug"),
             FieldError3::TooFar => {
                 write!(
                     f,

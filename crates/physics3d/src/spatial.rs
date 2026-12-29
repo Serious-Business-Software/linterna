@@ -10,6 +10,10 @@ impl FixedPhysics3d {
             let Some(body) = self.bodies.get(&col.def.body) else {
                 continue;
             };
+            // The ground itself is not a box, which is all that a list of shapes could say of it.
+            if matches!(col.def.shape, ColliderShape3d::Field(_)) {
+                continue;
+            }
             let role = if col.def.is_sensor {
                 ColliderRole3d::Trigger
             } else {

@@ -19053,3 +19053,14 @@ First failing test: `crates/field3d/tests/rays.rs` (does not compile on the pare
 Results: 400 random rays, a quarter of them exactly along the sides of cells, meet the nearest of all triangles of a dug field, at the same distance to the bit.
 
 Gate flags: none.
+
+### [SD-19] Dug ground belongs to a physics world
+Plan: `ColliderShape3d::Field` holds a `Field3` on a static body of its own at the zero point of the world: its bounds, its rays, its save, and its hash in the hash of the world. `add_field`, `field` and `edit_field` are on the world and, with bodies that answer "not supported", on `Physics3dBackend`. An edit wakes the bodies beside it and lists them. Nothing touches the ground yet.
+
+Hypothesis: a world without a field keeps its hash and its save to the byte.
+
+First failing test: `crates/physics3d/tests/field_collider.rs` (does not compile on the parent: no `add_field`).
+
+Results: the pinned hashes and the save of `plain_worlds_stay_the_same.rs` were taken on the parent and hold. Rays and edits are right in worlds whose origin is not the zero point. Refused: a field on a body that moves, is elsewhere or has another collider, a field as a sensor, and an origin more than 16,384 metres away.
+
+Gate flags: `--refactor "plain_worlds_stay_the_same pins what must not change; field_collider is a new API"`.

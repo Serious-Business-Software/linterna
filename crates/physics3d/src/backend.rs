@@ -1,4 +1,6 @@
+use crate::field::FieldEdited3d;
 use crate::types::*;
+use field3d::{Field3, FieldEdit3, FieldError3};
 use fixed::{Fx, Vec3Fx, WorldPos3};
 use game::StateHasher;
 use geom3d::Convex3;
@@ -39,5 +41,22 @@ pub trait Physics3dBackend: Clone + Serialize + DeserializeOwned {
         delta: Vec3Fx,
         filter: CollisionFilter,
     ) -> Option<WorldCastHit3>;
+    /// Adds ground that can be dug, with a static body of its own. It stands where its definition says. `None` if the
+    /// backend has no such ground, or if the origin of the world is more than 16,384 metres from its zero point.
+    fn add_field(&mut self, _field: Field3, _friction: Fx) -> Option<Body3dId> {
+        None
+    }
+    /// The ground of a body that [`Physics3dBackend::add_field`] made.
+    fn field(&self, _body: Body3dId) -> Option<&Field3> {
+        None
+    }
+    /// Digs, fills or paints the ground of a body, and wakes the bodies beside the change.
+    fn edit_field(
+        &mut self,
+        _body: Body3dId,
+        _edit: &FieldEdit3,
+    ) -> Result<FieldEdited3d, FieldError3> {
+        Err(FieldError3::Missing)
+    }
     fn hash_into(&self, hasher: &mut StateHasher);
 }

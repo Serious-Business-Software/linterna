@@ -1,3 +1,4 @@
+use field3d::Field3;
 use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use geom3d::{Convex3, HeightField3, TriMesh3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -170,6 +171,9 @@ pub enum ColliderShape3d {
     Convex(Convex3),
     TriMesh(TriMesh3),
     HeightField(HeightField3),
+    /// Ground that can be dug. It stands where its definition says, so its collider and its body have no pose of their
+    /// own. [`Physics3dBackend::add_field`](crate::Physics3dBackend::add_field) makes both.
+    Field(Field3),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

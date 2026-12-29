@@ -15,6 +15,7 @@ publish = false
 workspace = true
 
 [dependencies]
+field3d = { path = "../field3d" }
 fixed = { path = "../fixed" }
 geom3d = { path = "../geom3d" }
 game = { path = "../game" }

@@ -4,6 +4,7 @@ pub mod backend;
 pub mod ccd;
 pub mod character;
 pub mod conformance;
+mod field;
 pub mod joints;
 pub mod narrowphase;
 pub mod queries;
@@ -17,5 +18,6 @@ pub mod world;
 
 pub use backend::Physics3dBackend;
 pub use character::{Character3dConfig, Character3dState, move_character_3d};
+pub use field::FieldEdited3d;
 pub use types::*;
 pub use world::{ContactPoint3, FixedPhysics3d, Manifold3};

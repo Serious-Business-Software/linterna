@@ -87,6 +87,11 @@ impl FixedPhysics3d {
             wu64(h, cid.0);
             wv3(h, c.world_aabb.min);
             wv3(h, c.world_aabb.max);
+            if let ColliderShape3d::Field(field) = &c.def.shape {
+                let ground = field.hash();
+                h.write_u32(ground.a);
+                h.write_u32(ground.b);
+            }
         }
         for (&(a, b), m) in &self.manifolds {
             wu64(h, a.0);
