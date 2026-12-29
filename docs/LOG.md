@@ -19031,3 +19031,14 @@ First failing test: `crates/geom3d/tests/triangle_normal.rs` (does not compile o
 Results: all tests of `geom3d` pass, and it builds for `thumbv7em-none-eabihf` without its default features.
 
 Gate flags: `--allow-protected-edits crates/geom3d/Cargo.toml --allow-protected-edits crates/geom3d/src/lib.rs`.
+
+### [SD-17] The triangles near a place in dug ground
+Plan: `Field3::triangles_in` gives the triangles of the surface that reach into a box, each with its normal and with the sides over which the surface goes on, so that a collider needs no mesh of its own. The point of a cell, the cut of a square and the test for an area are now one function each, used by the picture and by the collision.
+
+Hypothesis: none.
+
+First failing test: `crates/field3d/tests/triangles_in.rs` (does not compile on the parent: no `FieldTri3`).
+
+Results: over random dug fields and boxes the triangles are exactly those of `surface()` whose own box reaches into the box, once each, across chunk borders, for boxes larger than one part, and with surfaces that lie exactly on samples. The pinned hashes of the surface did not change.
+
+Gate flags: `--allow-protected-edits crates/field3d/Cargo.toml`.

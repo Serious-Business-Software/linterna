@@ -1396,6 +1396,7 @@ name = "field3d"
 version = "0.19.1"
 dependencies = [
  "fixed",
+ "geom3d",
  "serde",
  "serde_json",
 ]

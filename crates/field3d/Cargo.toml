@@ -17,10 +17,11 @@ workspace = true
 [features]
 default = ["std"]
 # Only turns on `std` in the crates below; this crate never uses it.
-std = ["fixed/std", "serde/std"]
+std = ["fixed/std", "geom3d/std", "serde/std"]
 
 [dependencies]
 fixed = { path = "../fixed", default-features = false }
+geom3d = { path = "../geom3d", default-features = false }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
 
 [dev-dependencies]

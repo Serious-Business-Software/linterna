@@ -85,11 +85,52 @@ fn at(x: usize, y: usize, z: usize) -> usize {
     x + N * (y + N * z)
 }
 
-/// Twice the area of a triangle is not zero.
-fn has_area([a, b, c]: [Vec3Fx; 3]) -> bool {
+/// The point of a cell that the surface passes through, in 65,536ths of the cell: the middle of all places where a side
+/// of the cell crosses the surface. `d` holds the distances at its corners.
+#[inline]
+pub(crate) fn point_in_cell(d: [i32; 8]) -> [i32; 3] {
+    let solid = (0..8).fold(0u32, |bits, i| bits | u32::from(d[i] < 0) << i);
+    let (mut sum, mut count) = ([0i32; 3], 0);
+    for (axis, low) in [0x55, 0x33, 0x0f].into_iter().enumerate() {
+        // The corners from which a side goes along this axis to one on the other side of the surface.
+        let mut crossed = (solid ^ solid >> (1 << axis)) & low;
+        while crossed != 0 {
+            let a = crossed.trailing_zeros() as usize;
+            crossed &= crossed - 1;
+            for (i, sum) in sum.iter_mut().enumerate() {
+                *sum += ((a >> i & 1) as i32) << 16;
+            }
+            sum[axis] += (d[a] << 16) / (d[a] - d[a | 1 << axis]);
+            count += 1;
+        }
+    }
+    sum.map(|v| v / count)
+}
+
+/// The two triangles of the square around a side of a cell. `outward` if the ground is at the low end of the side.
+pub(crate) fn cut<T: Copy>([a, b, c, d]: [T; 4], outward: bool) -> [[T; 3]; 2] {
+    if outward {
+        [[a, b, c], [a, c, d]]
+    } else {
+        [[a, c, b], [a, d, c]]
+    }
+}
+
+/// The four cells around the side that goes along `axis` from the sample `at`, as [`cut`] takes them.
+pub(crate) fn around(at: [usize; 3], axis: usize) -> [[usize; 3]; 4] {
+    [[0, 0], [1, 0], [1, 1], [0, 1]].map(|[u, w]| {
+        let mut cell = at;
+        cell[(axis + 1) % 3] -= u;
+        cell[(axis + 2) % 3] -= w;
+        cell
+    })
+}
+
+/// Twice the area of a triangle, as a vector out of its front. Zero if it has none.
+pub(crate) fn area([a, b, c]: [Vec3Fx; 3]) -> [i64; 3] {
     let to = |p: Vec3Fx| [p.x.0 - a.x.0, p.y.0 - a.y.0, p.z.0 - a.z.0].map(i64::from);
     let ([ux, uy, uz], [vx, vy, vz]) = (to(b), to(c));
-    (uy * vz, uz * vx, ux * vy) != (uz * vy, ux * vz, uy * vx)
+    [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]
 }
 
 impl Field3 {
@@ -191,13 +232,8 @@ impl Field3 {
                 let next = [row >> 1, rows[y + 1 + N * z], rows[y + N * (z + 1)]].map(|n| n ^ row);
                 for x in bits((next[0] | next[1] | next[2]) & (((1 << SIDE) - 1) << MARGIN)) {
                     for axis in (0..3).filter(|axis| next[*axis] >> x & 1 == 1) {
-                        let around = [[0, 0], [1, 0], [1, 1], [0, 1]].map(|[u, w]| {
-                            let mut c = [x, y, z];
-                            c[(axis + 1) % 3] -= u;
-                            c[(axis + 2) % 3] -= w;
-                            points[cell(c)]
-                        });
-                        out.square(around, row >> x & 1 == 1);
+                        let square = around([x, y, z], axis).map(|c| points[cell(c)]);
+                        out.square(square, row >> x & 1 == 1);
                     }
                 }
             }
@@ -212,23 +248,7 @@ impl Surface3 {
         let corners =
             [0, 1, 2, 3, 4, 5, 6, 7].map(|i| at(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2)));
         let d = corners.map(|i| i32::from(samples.distance[i]));
-        let solid = (0..8).fold(0u32, |bits, i| bits | u32::from(d[i] < 0) << i);
-        // The middle of all places where a side of the cell crosses the surface, in 65,536ths of the cell.
-        let (mut sum, mut count) = ([0i32; 3], 0);
-        for (axis, low) in [0x55, 0x33, 0x0f].into_iter().enumerate() {
-            // The corners from which a side goes along this axis to one on the other side of the surface.
-            let mut crossed = (solid ^ solid >> (1 << axis)) & low;
-            while crossed != 0 {
-                let a = crossed.trailing_zeros() as usize;
-                crossed &= crossed - 1;
-                for (i, sum) in sum.iter_mut().enumerate() {
-                    *sum += ((a >> i & 1) as i32) << 16;
-                }
-                sum[axis] += (d[a] << 16) / (d[a] - d[a | 1 << axis]);
-                count += 1;
-            }
-        }
-        let along = sum.map(|v| v / count);
+        let along = point_in_cell(d);
         let blend = |a: i64, b: i64, t: i32| a + (((b - a) * i64::from(t)) >> 16);
         let on_side = along.iter().any(|t| *t & 0xffff == 0);
         let slope = if on_side {
@@ -278,18 +298,14 @@ impl Surface3 {
     }
 
     /// Adds the two triangles of a square, if all four of its cells exist.
-    fn square(&mut self, [a, b, c, d]: [u32; 4], outward: bool) {
-        if [a, b, c, d].contains(&NONE) {
+    fn square(&mut self, cells: [u32; 4], outward: bool) {
+        if cells.contains(&NONE) {
             return;
         }
-        for [i, j, k] in if outward {
-            [[a, b, c], [a, c, d]]
-        } else {
-            [[a, c, b], [a, d, c]]
-        } {
+        for triangle in cut(cells, outward) {
             // Where the surface passes exactly through a sample, points can fall together.
-            if has_area([i, j, k].map(|p| self.points[p as usize])) {
-                self.triangles.push([i, j, k]);
+            if area(triangle.map(|p| self.points[p as usize])) != [0; 3] {
+                self.triangles.push(triangle);
             }
         }
     }
