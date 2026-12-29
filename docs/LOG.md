@@ -18485,3 +18485,11 @@ Plan. Reuse spatial lookup and A* storage across navigation queries.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Local path searches across 5,000 polygons fell from 32.88 to 0.318 µs after 258 µs setup.
+
+### [PR 39] Reuse post-processing uniforms and bind groups across submissions
+
+Plan. Reuse post-processing uniforms and bind groups across submissions.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. CPU binding preparation for ten steps fell from 314.2 to 50.0 µs on Metal.

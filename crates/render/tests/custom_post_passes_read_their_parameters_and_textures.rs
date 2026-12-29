@@ -159,3 +159,26 @@ fn the_frame_block_describes_the_pass_area() {
         "the left half is not the camera's"
     );
 }
+
+#[test]
+fn repeated_draws_keep_steps_distinct_and_update_parameters() {
+    let mut capturer = Capturer::with_shaders(SHADERS, None).expect("gpu");
+    let list = scene();
+    let plain = capture(&mut capturer, &list, &camera());
+    for factor in [2, 3, 1, 2] {
+        let mut plan = camera();
+        for value in [1, factor] {
+            let mut params = [[Fx::ZERO; 4]; 4];
+            params[1][2] = Fx::ratio(value, 4);
+            plan.post(PostStage::World, custom("darken", params, None));
+        }
+        let actual = capture(&mut capturer, &list, &plan);
+        let mut expected = Linear::decode(&plain);
+        for p in &mut expected.pixels {
+            for c in &mut p[..3] {
+                *c *= factor as f32 / 16.0;
+            }
+        }
+        check(&actual, &expected.encode(), Class::Near).unwrap();
+    }
+}

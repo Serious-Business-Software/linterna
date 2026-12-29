@@ -35,9 +35,25 @@ struct Step<'a>(
     &'a Slot,
 );
 
+// A uniform may be rewritten only after its previous encoder has been
+// submitted. Keep separate slots for distinct draws in the same submission.
+struct Binding {
+    buffer: wgpu::Buffer,
+    bytes: Vec<u8>,
+    views: Vec<wgpu::TextureView>,
+    group: wgpu::BindGroup,
+}
+
+#[derive(Default)]
+struct Bindings {
+    slots: Vec<Binding>,
+    used: usize,
+}
+
 /// The post pipelines and what they bind: the frame block (group 0), then the parameters, two extra textures and
 /// the input (group 1), every texture sampled linearly and clamped to its edge.
 pub struct Chain {
+    bindings: [Bindings; 2],
     groups: [wgpu::BindGroupLayout; 2],
     layout: wgpu::PipelineLayout,
     sampler: wgpu::Sampler,
@@ -120,6 +136,7 @@ impl Chain {
         fill(gpu, &blank, [0.0; 4]);
         let (sprites, pipelines) = (Vec::new(), BTreeMap::new());
         Chain {
+            bindings: Default::default(),
             groups,
             layout,
             sampler,
@@ -147,6 +164,7 @@ impl Chain {
         frame: (&GameFrame, f32),
         drawn: &[(TargetId, Slot, Filter)],
     ) {
+        self.begin_submission();
         let size = [area[2], area[3]];
         let (mut a, mut b) = (
             pool.take_as(gpu, size, self.format),
@@ -252,11 +270,18 @@ impl Chain {
     }
 
     /// Records one step.
-    fn step(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, step: Step, f: (&GameFrame, f32)) {
+    fn step(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        step: Step,
+        f: (&GameFrame, f32),
+    ) {
         let Step(pipeline, params, input, extras, output) = step;
         let (g, virtual_px) = f;
         let block = frame_uniforms_px(g.tick, g.tick_rate, g.alpha, output.size, virtual_px);
-        let [e0, e1] = extras.map(|e| e.unwrap_or(&self.blank));
+        let blank = self.blank.clone();
+        let [e0, e1] = extras.map(|e| e.unwrap_or(&blank));
         let frame_group = self.group(gpu, 0, bytemuck::bytes_of(&block), &[]);
         let pass_group = self.group(gpu, 1, &param_block(&params), &[e0, e1, input]);
         let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
@@ -267,23 +292,67 @@ impl Chain {
         pass.draw(0..3, 0..1);
     }
 
-    /// Bind group `index`: a uniform buffer of `bytes` at binding 0, then each view and the sampler in pairs.
+    fn begin_submission(&mut self) {
+        for bindings in &mut self.bindings {
+            bindings.used = 0;
+        }
+    }
+
     fn group(
-        &self,
+        &mut self,
         gpu: &Gpu,
         index: usize,
         bytes: &[u8],
         views: &[&wgpu::TextureView],
     ) -> wgpu::BindGroup {
-        let usage = wgpu::BufferUsages::UNIFORM;
-        let (label, contents) = (Some("post"), bytes);
+        let cache = &mut self.bindings[index];
+        // Most consecutive passes use the same frame block. Bloom can
+        // change resolution mid-chain, so compare the complete block.
+        if index == 0 && cache.used != 0 {
+            let last = &cache.slots[cache.used - 1];
+            if last.bytes == bytes {
+                return last.group.clone();
+            }
+        }
+        let slot = cache.used;
+        cache.used += 1;
+        let layout = &self.groups[index];
+        if let Some(binding) = cache.slots.get_mut(slot) {
+            if binding.bytes != bytes {
+                gpu.queue.write_buffer(&binding.buffer, 0, bytes);
+                binding.bytes.copy_from_slice(bytes);
+            }
+            if !binding.views.iter().eq(views.iter().copied()) {
+                binding.group = Self::bind(gpu, layout, &self.sampler, &binding.buffer, views);
+                binding.views.clear();
+                binding.views.extend(views.iter().copied().cloned());
+            }
+            return binding.group.clone();
+        }
         let buffer = gpu
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label,
-                contents,
-                usage,
+                label: Some("post"),
+                contents: bytes,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
+        let group = Self::bind(gpu, layout, &self.sampler, &buffer, views);
+        cache.slots.push(Binding {
+            buffer,
+            bytes: bytes.to_vec(),
+            views: views.iter().copied().cloned().collect(),
+            group: group.clone(),
+        });
+        group
+    }
+
+    fn bind(
+        gpu: &Gpu,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        buffer: &wgpu::Buffer,
+        views: &[&wgpu::TextureView],
+    ) -> wgpu::BindGroup {
         let mut entries = vec![wgpu::BindGroupEntry {
             binding: 0,
             resource: buffer.as_entire_binding(),
@@ -292,13 +361,13 @@ impl Chain {
             let binding = 1 + 2 * k as u32;
             let resource = wgpu::BindingResource::TextureView(view);
             entries.push(wgpu::BindGroupEntry { binding, resource });
-            let resource = wgpu::BindingResource::Sampler(&self.sampler);
+            let resource = wgpu::BindingResource::Sampler(sampler);
             entries.push(wgpu::BindGroupEntry {
                 binding: binding + 1,
                 resource,
             });
         }
-        let layout = &self.groups[index];
+        let label = Some("post");
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label,
             layout,
