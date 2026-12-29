@@ -2,7 +2,7 @@ use crate::backend::Physics3dBackend;
 use crate::field::FieldEdited3d;
 use crate::field_cast::cast_field;
 use crate::types::*;
-use crate::world::FixedPhysics3d;
+use crate::world::{ColliderRecord, FixedPhysics3d};
 use field3d::{Field3, FieldEdit3, FieldError3};
 use fixed::{Aabb3, Affine3, Fx, QuatFx, Ray3, RayHit3, Vec3Fx, WorldPos3};
 use game::StateHasher;
@@ -147,6 +147,50 @@ impl Physics3dBackend for FixedPhysics3d {
         delta: Vec3Fx,
         filter: CollisionFilter,
     ) -> Option<WorldCastHit3> {
+        self.cast_at(shape, pose, delta, filter, |_| true)
+    }
+
+    fn add_field(&mut self, field: Field3, friction: Fx) -> Option<Body3dId> {
+        self.add_field(field, friction)
+    }
+
+    fn field(&self, body: Body3dId) -> Option<&Field3> {
+        self.field(body)
+    }
+
+    fn edit_field(
+        &mut self,
+        body: Body3dId,
+        edit: &FieldEdit3,
+    ) -> Result<FieldEdited3d, FieldError3> {
+        self.edit_field(body, edit)
+    }
+
+    fn field_push_out(
+        &self,
+        shape: &Convex3,
+        pose: Pose3,
+        filter: CollisionFilter,
+        most: Fx,
+    ) -> Option<Vec3Fx> {
+        self.field_push_out(shape, pose, filter, most)
+    }
+
+    fn hash_into(&self, hasher: &mut StateHasher) {
+        self.hash_world(hasher);
+    }
+}
+
+impl FixedPhysics3d {
+    /// Sweeps a shape against the colliders that `at` accepts.
+    pub(crate) fn cast_at(
+        &self,
+        shape: &Convex3,
+        pose: Pose3,
+        delta: Vec3Fx,
+        filter: CollisionFilter,
+        at: impl Fn(&ColliderRecord) -> bool,
+    ) -> Option<WorldCastHit3> {
         let start_rel = self.cfg.origin.delta_to(pose.position);
         let box_at = |p: Vec3Fx| {
             shape
@@ -156,7 +200,11 @@ impl Physics3dBackend for FixedPhysics3d {
         let swept = box_at(start_rel).union(box_at(start_rel.add_sat(delta)));
         let mut best: Option<WorldCastHit3> = None;
         for (&cid, c) in self.candidates(|bounds| swept.overlaps(bounds)) {
-            if c.def.is_sensor || !filter.allows(c.def.filter) || !swept.overlaps(c.world_aabb) {
+            if c.def.is_sensor
+                || !filter.allows(c.def.filter)
+                || !swept.overlaps(c.world_aabb)
+                || !at(c)
+            {
                 continue;
             }
             let (pos, rot) = self.collider_pose(&self.bodies[&c.def.body].pose, &c.def);
@@ -187,26 +235,6 @@ impl Physics3dBackend for FixedPhysics3d {
             }
         }
         best
-    }
-
-    fn add_field(&mut self, field: Field3, friction: Fx) -> Option<Body3dId> {
-        self.add_field(field, friction)
-    }
-
-    fn field(&self, body: Body3dId) -> Option<&Field3> {
-        self.field(body)
-    }
-
-    fn edit_field(
-        &mut self,
-        body: Body3dId,
-        edit: &FieldEdit3,
-    ) -> Result<FieldEdited3d, FieldError3> {
-        self.edit_field(body, edit)
-    }
-
-    fn hash_into(&self, hasher: &mut StateHasher) {
-        self.hash_world(hasher);
     }
 }
 

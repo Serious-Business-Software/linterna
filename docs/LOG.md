@@ -19164,3 +19164,14 @@ First failing test: `crates/physics3d/tests/field_buried.rs` (on the parent a bu
 Results: the hypothesis holds for a box, a ball and a capsule. A small ball 5 mm above a sharp ridge has no contact. Soil that only touches the ground leaves a crack without thickness between the two, since a sample that is exactly on the surface counts as air. A buried body can then find the crack nearer than the sky. A fill has to overlap the ground, which the guide will say. An awake box of 1 m takes 0.025 ms.
 
 Gate flags: none.
+
+### [SD-28] New soil lifts a character
+Plan: `Physics3dBackend::field_push_out` says how far a shape has to go to get out of dug ground, and stops before anything else that is in the way. `move_character_3d` asks for it first, for at most half the radius a tick, and does not fall in that tick. Of two sides that push against each other, the one that pushes up counts. Backends without dug ground answer nothing, and characters move there as they did.
+
+Hypothesis: a character that is covered to the knees or over the head never sinks, comes out on top, and can then stand, walk and jump.
+
+First failing test: `crates/physics3d/tests/field_character.rs` (on the parent the character stays in the soil).
+
+Results: the hypothesis holds for heaps of 0.25, 0.5 and 2.5 m. A character under a fixed block is not pushed into it.
+
+Gate flags: none.

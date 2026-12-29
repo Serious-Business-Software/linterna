@@ -60,7 +60,7 @@ pub fn move_character_3d<B: Physics3dBackend>(
     world: &B,
     cfg: &Character3dConfig,
     state: &mut Character3dState,
-    desired_delta: Vec3Fx,
+    mut desired_delta: Vec3Fx,
     filter: CollisionFilter,
 ) {
     let cap = Convex3::CapsuleY {
@@ -74,6 +74,16 @@ pub fn move_character_3d<B: Physics3dBackend>(
         filter,
         min_dot: cfg.max_slope.cos().sub_sat(Fx(16)),
     };
+    // New soil can cover a character. It comes out by half its radius a tick at most, so nothing thin is jumped over.
+    let pose = Pose3 {
+        position: state.position,
+        rotation: QuatFx::IDENTITY,
+    };
+    if let Some(out) = world.field_push_out(&cx.cap, pose, filter, Fx(cfg.radius.0 / 2)) {
+        state.position = state.position.offset(out).rebase();
+        // It does not fall in this tick, since the soil holds it.
+        desired_delta.y = desired_delta.y.max(Fx::ZERO);
+    }
     let was_g = state.grounded;
     if was_g && let Some(gb) = state.ground_body {
         let carry = if let Some((prev, curr)) = world.body_frame_poses(gb) {

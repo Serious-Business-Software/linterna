@@ -1,9 +1,13 @@
 //! Ground that can be dug, as part of a physics world. The world is its only owner.
 
+use crate::field_contacts::field_contacts;
+use crate::field_sets::{is_ground, sides};
 use crate::types::*;
 use crate::world::FixedPhysics3d;
 use field3d::{Edited3, Field3, FieldEdit3, FieldError3};
 use fixed::{Fx, QuatFx, Vec3Fx, WorldPos3};
+use geom3d::Convex3;
+use std::cmp::Reverse;
 
 /// What an edit of the ground in a physics world did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,5 +115,55 @@ impl FixedPhysics3d {
     pub fn bytes_beside(&self, other: &FixedPhysics3d) -> u64 {
         let both = |id: &Body3dId| Some(self.field(*id)?.bytes_beside(other.field(*id)?));
         self.bodies.keys().filter_map(both).sum()
+    }
+
+    /// See [`crate::Physics3dBackend::field_push_out`]. Of two sides that push against each other, the one that pushes
+    /// up counts.
+    pub(crate) fn field_push_out(
+        &self,
+        shape: &Convex3,
+        pose: Pose3,
+        filter: CollisionFilter,
+        most: Fx,
+    ) -> Option<Vec3Fx> {
+        let zero = self.zero_point()?;
+        let pos = self.cfg.origin.delta_to(pose.position).sub_sat(zero);
+        let mut found: Vec<(Vec3Fx, Fx)> = Vec::new();
+        for c in self.colliders.values() {
+            if let ColliderShape3d::Field(field) = &c.def.shape
+                && filter.allows(c.def.filter)
+            {
+                let ball = matches!(shape, Convex3::Sphere { .. });
+                for side in sides(field_contacts(field, shape, pos, pose.rotation), ball) {
+                    let depth = side.iter().map(|c| c.depth).max();
+                    found.push((side[0].normal, depth.unwrap_or(Fx::ZERO)));
+                }
+            }
+        }
+        found.sort_by_key(|(normal, _)| Reverse(normal.y));
+        let mut kept: Vec<(Vec3Fx, Fx)> = Vec::new();
+        for (normal, depth) in found {
+            if (kept.iter()).all(|(other, _)| other.dot(normal) > Fx::ratio(-1, 2)) {
+                kept.push((normal, depth));
+            }
+        }
+        let mut out = Vec3Fx::ZERO;
+        // Each side in turn, a few times: what one of them adds can be too little for another.
+        for (normal, depth) in kept.iter().cycle().take(4 * kept.len()) {
+            let left = depth.sub_sat(out.dot(*normal)).max(Fx::ZERO);
+            out = out.add_sat(normal.scale_sat(left));
+        }
+        let far = out.length();
+        if far <= Fx::ZERO {
+            return None;
+        }
+        if far > most {
+            out = out.scale_sat(most.div_sat(far));
+        }
+        if let Some(hit) = self.cast_at(shape, pose, out, filter, |c| !is_ground(c)) {
+            // It stops a hundredth of the way before what it meets.
+            out = out.scale_sat(hit.fraction.sub_sat(Fx::ratio(1, 100)).max(Fx::ZERO));
+        }
+        Some(out)
     }
 }

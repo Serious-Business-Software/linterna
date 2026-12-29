@@ -58,5 +58,16 @@ pub trait Physics3dBackend: Clone + Serialize + DeserializeOwned {
     ) -> Result<FieldEdited3d, FieldError3> {
         Err(FieldError3::Missing)
     }
+    /// How far a shape has to go to get out of ground that can be dug, at most `most`, and not into anything else.
+    /// `None` if it does not stand in such ground, and zero if something else is in the way.
+    fn field_push_out(
+        &self,
+        _shape: &Convex3,
+        _pose: Pose3,
+        _filter: CollisionFilter,
+        _most: Fx,
+    ) -> Option<Vec3Fx> {
+        None
+    }
     fn hash_into(&self, hasher: &mut StateHasher);
 }
