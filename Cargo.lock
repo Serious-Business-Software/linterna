@@ -1392,6 +1392,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "field3d"
+version = "0.18.0"
+dependencies = [
+ "fixed",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"

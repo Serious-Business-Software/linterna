@@ -463,9 +463,9 @@ pub fn minimal_feature_failures_with_target(root: &Path, target: Option<&Path>) 
 /// (fixed rule 1 of the shapes and maps contract), the pure rollback netcode core (rollback netcode
 /// decision 11), skeletal animation (skeletal animation contract, rule 7), design by goals' statistics and
 /// search (design-by-goals decision 9), runtime content packs and the mod host (mods and runtime content contract,
-/// rules 21 and 23), the six 3D simulation crates (`scene3d`, `assets3d`, `geom3d`, `physics3d`, `skel3d`, `nav3d`),
-/// and the one-bit renderer and handheld runner, whose processors have no fast double precision.
-const FLOAT_FREE_CRATES: [&str; 19] = [
+/// rules 21 and 23), the 3D simulation crates (`scene3d`, `assets3d`, `geom3d`, `physics3d`, `skel3d`, `nav3d`,
+/// `field3d`), and the one-bit renderer and handheld runner, whose processors have no fast double precision.
+const FLOAT_FREE_CRATES: [&str; 20] = [
     "fixed",
     "sim",
     "geom",
@@ -485,6 +485,7 @@ const FLOAT_FREE_CRATES: [&str; 19] = [
     "nav3d",
     "render_mono",
     "handheld",
+    "field3d",
 ];
 
 pub fn float_failures(root: &Path) -> Vec<String> {

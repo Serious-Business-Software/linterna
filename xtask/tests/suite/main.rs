@@ -154,6 +154,8 @@ mod gate_epoch_d3_sim_crates;
 mod gate_epoch_one_bit;
 #[path = "../gate_epoch_public.rs"]
 mod gate_epoch_public;
+#[path = "../gate_field3d_is_float_free.rs"]
+mod gate_field3d_is_float_free;
 #[path = "../gate_float_engine_crates.rs"]
 mod gate_float_engine_crates;
 #[path = "../gate_freeze.rs"]

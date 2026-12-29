@@ -18150,3 +18150,14 @@ First failing test: none; documentation.
 Results: throwaway measurements outside the engine back the design. On an M4 Pro a hole 2 m wide takes 0.2 ms and the triangles of all blocks it changes 0.25 ms, and Apple arm64, x86-64 and WebAssembly gave the same hash. They also corrected it: stepping through stored distances on the graphics card is quick on a desktop, so meshes were chosen for other reasons, which the design gives. Three rounds of adversarial review changed the collision, the joints between detail levels, the navigation cache and the limits. The time of a contact was not measured, for want of a free slot on the build server, and is the first thing to measure in the collision piece. `cargo xtask docs check` reads `docs/site` only, so it does not cover this file and was not run.
 
 Gate flags: `--no-test-reason 'documentation'`.
+
+### [SD-1] Solids from formulas
+Plan: a new crate, `field3d`, on `fixed` and `serde` alone and without the standard library. `Shape3` is a value that answers how far a point is from its surface: `ball`, `block` with rounded edges, `capsule` and `ground`, moved with `at`. Its numbers are written as the raw integers that `game` writes; the crate has its own small helpers for that, since `game` will depend on it. The gate scans the crate for floats.
+
+Hypothesis: every formula can keep one rule in whole numbers, never to claim to be farther from the surface than it is. Skipping empty ground depends on it later.
+
+First failing test: `crates/field3d/tests/solids.rs` (the crate does not exist on the parent) and `xtask/tests/gate_field3d_is_float_free.rs` (on the parent nothing is found in the crate).
+
+Results: the 9 tests, the doc test and the gate test pass. Over 48,000 random pairs of points for each solid, the distance never changed by more than the way between the points and four of the smallest steps of an `Fx`. The crate also builds without its default features and for WebAssembly.
+
+Gate flags: `--allow-new-member field3d`, `--allow-protected-edits crates/field3d/src/lib.rs`. The protected line is `extern crate alloc`, which the next step uses. This step changes the gate's list of crates without floats, so it merges into `develop` before the next one.

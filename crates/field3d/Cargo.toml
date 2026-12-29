@@ -1,0 +1,27 @@
+[package]
+name = "field3d"
+description = "Shapes made from formulas and ground that can be dug, in fixed point, for Linterna."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["std"]
+# Only turns on `std` in the crates below; this crate never uses it.
+std = ["fixed/std", "serde/std"]
+
+[dependencies]
+fixed = { path = "../fixed", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+
+[dev-dependencies]
+serde_json = "1"
