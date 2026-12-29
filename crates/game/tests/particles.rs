@@ -160,3 +160,37 @@ fn the_default_config_validates_and_moving_the_position_moves_new_particles() {
     config.colors.clear();
     assert!(config.validate().is_err());
 }
+
+#[test]
+fn burst_refills_only_the_first_expired_slots_with_their_own_random_streams() {
+    let mut config = plain();
+    config.cap = 128;
+    config.lifetime = [1, 4];
+    config.speed = [text("1"), text("3")];
+    let mut fresh = Emitter::new(config, at(0, 0)).unwrap();
+    let mut actual = fresh.clone();
+    actual.burst(128);
+    actual.tick(42, 0, 5);
+    let mut survivors = actual.clone();
+    survivors.tick(42, 1, 5);
+    fresh.burst(128);
+    fresh.tick(42, 1, 5);
+    actual.burst(12);
+    actual.tick(42, 1, 5);
+    let mut free = 0;
+    for i in 0..128 {
+        let expected = match survivors.particle(i) {
+            None => {
+                free += 1;
+                if free <= 12 { fresh.particle(i) } else { None }
+            }
+            other => other,
+        };
+        assert_eq!(actual.particle(i), expected, "slot {i}");
+    }
+    assert!(free > 12 && free < 128);
+    assert_eq!(actual.len(), survivors.len() + 12);
+    actual.burst(u32::MAX);
+    actual.tick(42, 2, 5);
+    assert_eq!(actual.len(), 128);
+}

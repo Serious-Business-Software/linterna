@@ -19272,3 +19272,11 @@ Plan. Check the first edge directly before sorting the remaining closed X interv
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared rotated rings, crossings, touches and duplicate vertices against all pairs on either side of the cutoff.
 
 Results. 4096 vertices fell from 12.752 ms to 65 us (196x). Rotated rings improved 180x and 1024 vertices improved 51x. The geom release suite and Clippy passed.
+
+### [PR] Fill particle burst slots in one forward pass
+
+Plan. Advance existing particles as before, then fill at most the available free slots in ascending index order without restarting the search.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Checked partial refills against surviving particles and a fresh burst with identical random streams, followed by a saturated burst.
+
+Results. 4096-particle ticks fell from 2.971 to 0.124 ms (24x). 96 particles improved 1.69x and 1024 improved 7.13x. The game release suite and Clippy passed.

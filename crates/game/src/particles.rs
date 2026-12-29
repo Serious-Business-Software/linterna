@@ -435,14 +435,16 @@ impl Emitter {
             }
         }
 
-        for _ in 0..to_spawn {
-            if self.live >= self.params.cap as usize {
-                break;
-            }
-            let Some(slot) = self.slots.iter().position(Option::is_none) else {
-                break;
-            };
-            self.slots[slot] = Some(spawn(
+        // Visit each free slot once, still in draw-ID and random-stream order.
+        let count = (to_spawn as usize).min(self.slots.len() - self.live);
+        for (slot, entry) in self
+            .slots
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, p)| p.is_none())
+            .take(count)
+        {
+            *entry = Some(spawn(
                 &self.params,
                 self.position,
                 seed,
