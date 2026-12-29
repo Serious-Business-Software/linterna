@@ -43,8 +43,9 @@ pub enum ToolsError {
 fn no_window(game: &str, saved: bool) -> String {
     let saved = if saved { "The tool is saved. " } else { "" };
     format!(
-        "no window of {game:?} takes tools. {saved}Start a debug build of the game that has Play::tools and \
-         Play::config_file, then open the tool again or press F7"
+        "no window of {game:?} takes tools. {saved}Start a desktop build of the game. Use a debug build or \
+         enable the `tuning-tools` feature for release. Set Play::tools and Play::config_file, then open the tool \
+         again or press F7"
     )
 }
 

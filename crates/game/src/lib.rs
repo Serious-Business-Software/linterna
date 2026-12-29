@@ -198,8 +198,8 @@ pub trait Game: Sized {
     /// default. A game that uses Backquote itself sets it to false and gets the key. Sessions, hashing and replays
     /// never read it.
     const DEV_CONSOLE_KEY: bool = true;
-    /// Whether F7 opens and closes the on-demand tools in a debug desktop window: true by default. A game that uses
-    /// F7 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
+    /// Whether F7 opens and closes the on-demand tools in a desktop window with tools enabled: true by default.
+    /// A game that uses F7 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
     const TOOLS_KEY: bool = true;
     /// Whether the window and the web player measure what frames cost and hand it to the drawing functions
     /// ([`progress::DrawCtx::cost`]), for a game that draws less on a slow device: false by default, and then the

@@ -18773,3 +18773,15 @@ First failing test. `native_entry_points_can_opt_into_rewind` checks that Cargo 
 Results. The feature test fails on the parent and passes with the new Cargo features. Cargo resolves rewind for the CLI and the windowed facade when requested, and a simulation-only facade with rewind enabled still omits the runtime.
 
 Review. The reviewer reproduced an offline failure in the original feature test when app dependencies were absent from the Cargo cache. The regression now reads Cargo metadata without resolving dependencies and passes with an empty cache. The follow-up review found no remaining issues.
+
+### [PR] Enable opt-in desktop tuning tools in release builds
+
+Plan. Add a Cargo opt-in for the existing desktop F7 tuning panels. Use one availability check for the window and the facade.
+
+First failing test. `the_tools_folder_is_used_in_enabled_builds_and_only_when_the_window_opens` expects a configured tools folder to be available in a release build with the feature.
+
+Results. The release test rejected the configured tools folder with only the new feature declarations in place. It passed after the facade and the window shared the runtime availability check. Cargo resolves the feature with a window and leaves the runtime out of a headless build.
+
+Review. The reviewer found outdated debug-only guidance, a test assumption about Cargo feature unification, and a missing default-profile regression for the gate. The agent hint and API docs now describe the release feature, and the tests cover the forwarded feature without assuming that only the facade can enable it. The agent hint and Cargo metadata assertions failed on the parent. A runtime test separately checks that the effective runtime feature controls release availability in both directions. It is in `crates/runtime/tests/tool_panel_edits.rs`, since tests may not be in a source file.
+
+Reviewer gate flags. `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/runtime/Cargo.toml --allow-protected-edits crates/linterna/tests/play_tools.rs --allow-protected-edits crates/tools/tests/mailbox.rs --allow-protected-edits crates/runtime/tests/tool_panel_edits.rs`.

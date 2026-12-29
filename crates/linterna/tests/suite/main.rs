@@ -84,6 +84,8 @@ mod store_product_list;
 mod store_without_a_folder;
 #[path = "../time_scale_prelude.rs"]
 mod time_scale_prelude;
+#[path = "../tuning_tools_feature.rs"]
+mod tuning_tools_feature;
 #[path = "../ui_names_do_not_collide.rs"]
 mod ui_names_do_not_collide;
 #[path = "../video_audio.rs"]

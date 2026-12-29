@@ -281,7 +281,7 @@ Rewind, change, branch: re-runs a replay beside a changed copy of it and reports
 
 Lets the user tune a game by hand while they play it (see [Tune a running game](../build/tuning-a-running-game.md)). You write a tool: a title, the game and up to 32 controls, each naming one config value by JSON pointer. It opens as a panel in their window, they drag and see the game change, and their Done writes the config file. You then read what they changed. You never write that file, and no answer holds the config or the tool.
 
-The game must run in a window: a debug desktop build that has `Play::tools(dir)` and `Play::config_file`. `dir` is that same folder, inside the root, and defaults to the root.
+The game must run in a window: a desktop build that has `Play::tools(dir)` and `Play::config_file`, either a debug build or a release build with the `tuning-tools` feature. `dir` is that same folder, inside the root, and defaults to the root.
 
 | `action` | Fields | What it does |
 |---|---|---|

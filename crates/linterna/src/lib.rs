@@ -651,8 +651,8 @@ impl<G: game::Game> Play<G> {
     /// Takes on-demand tools from `<dir>/tools`: panels that an agent makes to tune this game's config while it runs.
     /// F7 opens the last one, or a list of them, and closes it (unless `Game::TOOLS_KEY` is false); Shift and F7 give
     /// it the keyboard. A tool changes the running game at once, and [`Play::config_file`], which it needs, only when
-    /// you press Apply or Done. Window and agent meet in `<dir>/.linterna`, which belongs in `.gitignore`. In debug
-    /// builds on a desktop only: elsewhere this does nothing.
+    /// you press Apply or Done. Window and agent meet in `<dir>/.linterna`, which belongs in `.gitignore`.
+    /// Available on desktop in debug builds and in release builds with the `tuning-tools` feature.
     pub fn tools(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
         self.tools = Some(dir.into());
         self
@@ -660,13 +660,11 @@ impl<G: game::Game> Play<G> {
 
     /// The folder `run` takes tools from: the one given to [`Play::tools`], in a build that has them.
     pub fn tools_dir(&self) -> Option<&std::path::Path> {
-        let desktop = cfg!(not(any(
-            target_arch = "wasm32",
-            target_os = "ios",
-            target_os = "android"
-        )));
-        let dir = self.tools.as_deref();
-        dir.filter(|_| desktop && cfg!(debug_assertions))
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        if runtime::tool_panel::AVAILABLE {
+            return self.tools.as_deref();
+        }
+        None
     }
 
     /// Where F9 saves a bug report (the run's replay, its state and a screenshot), or `None` to turn the key

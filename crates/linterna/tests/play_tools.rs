@@ -1,5 +1,4 @@
-//! `Play::tools` turns on-demand tools on in debug builds, and a game that never calls it has none (on-demand tools
-//! contract, rule 24).
+//! A desktop game can opt into on-demand tools and still has to ask for them (on-demand tools contract, rule 24).
 
 use linterna::prelude::*;
 use std::path::{Path, PathBuf};
@@ -60,15 +59,17 @@ fn a_game_has_no_tools_unless_it_asks_for_them() {
 }
 
 #[test]
-fn the_folder_is_used_in_debug_builds_only_and_not_before_the_window_opens() {
+fn the_tools_folder_is_used_in_enabled_builds_and_only_when_the_window_opens() {
     let dir = folder("play_tools_dir");
     let play = play().tools(&dir);
-    let expected = cfg!(debug_assertions).then_some(dir.as_path());
-    assert_eq!(play.tools_dir(), expected);
-    assert_eq!(
-        cfg!(debug_assertions),
-        linterna::runtime::tool_panel::AVAILABLE
-    );
+    let available = linterna::runtime::tool_panel::AVAILABLE;
+    if cfg!(any(debug_assertions, feature = "tuning-tools")) {
+        assert!(
+            available,
+            "debug builds and the facade feature must enable runtime tools"
+        );
+    }
+    assert_eq!(play.tools_dir(), available.then_some(dir.as_path()));
     play.session().unwrap();
     assert_eq!(files(&dir), 0);
 }

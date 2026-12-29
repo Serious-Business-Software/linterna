@@ -88,8 +88,8 @@ pub struct PlayOptions {
     /// sets up in development builds (not on the web, iOS or Android).
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     pub asset_watch: Option<crate::asset_watch::AssetWatch>,
-    /// The folder of the game's on-demand tools and their mailbox, as `linterna::Play::tools` sets it (not on the web, iOS
-    /// or Android, nor in release builds, which do not touch it).
+    /// The folder of the game's on-demand tools and their mailbox, used in desktop debug builds and desktop
+    /// release builds with the `tuning-tools` feature.
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     pub tools: Option<std::path::PathBuf>,
     /// The quality tier the window draws at, or `None` for the device's default (render contract, Fixed rule 16).

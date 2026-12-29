@@ -62,8 +62,8 @@ A game without `retune` works too, but it is not tuned by feel: when a drag ends
 
 A few more things to know:
 
-- Tools exist only in debug builds on a desktop. In a release build, on the web and on phones `tools` does nothing.
-- `config_file` does work in a release build. A game that should ship with its built-in values sets it only when `cfg!(debug_assertions)` is true, as the platformer sample does.
+- Tools are available on desktop. Debug builds support them by default. For a release build, add `tuning-tools` to the features on your game's `linterna` dependency. If you disable default features, enable `window` as well.
+- Call `config_file` in any build where players should tune settings, including a release build with `tuning-tools`. The platformer sample sets it only in debug builds so a packaged copy uses its built-in values.
 - A game that uses F7 itself sets `const TOOLS_KEY: bool = false;`.
 - A run that was retuned has no replay from its first tick, since its inputs were played on more than one config. Restart, in the panel, begins one that has.
 - Commit `tools/*.tool.json`. Ignore `.linterna/`, where the window and the agent leave each other messages, and `tools/prefs.json`, which is how you like the panel: its side, width, text size, theme, steppers in place of sliders, and whether the game pauses when a tool opens.

@@ -122,6 +122,7 @@ fn a_dead_window_is_no_window_and_its_files_go() {
     };
     assert_eq!(error, no_window);
     assert!(error.to_string().contains("Play::tools"), "{error}");
+    assert!(error.to_string().contains("tuning-tools"), "{error}");
     assert_eq!(Shelf::new(&dir.0).load("jump").unwrap().title, "Jump");
     assert_eq!(dir.names(LIVE), Vec::<String>::new());
     let error = caller.close("jump", None, at(5_300)).unwrap_err();

@@ -21,6 +21,8 @@ default = ["window", "audio", "gamepad", "cloud", "store", "social", "skel", "go
 window = ["dep:runtime", "dep:serde_json", "dep:services"]
 # Enable F6 rewind and branch in release builds that use the window runtime.
 rewind = ["runtime?/rewind"]
+# On-demand tuning panels (F7) in a desktop release build.
+tuning-tools = ["runtime?/tuning-tools"]
 audio = ["dep:audio", "runtime?/audio"]
 gamepad = ["runtime?/gamepad"]
 screen-reader = ["runtime?/screen-reader"]

@@ -28,8 +28,8 @@ use std::time::Duration;
 use tools::{History, PrefsWatch, Steps, Tool, ToolError};
 use ui::{TextScale, Theme, ThemeWatch, UiEnv};
 
-/// Whether windows open tools in this build (rule 24): debug builds do.
-pub const AVAILABLE: bool = cfg!(debug_assertions);
+/// Whether this desktop build opens tools when a game requests them.
+pub const AVAILABLE: bool = cfg!(any(debug_assertions, feature = "tuning-tools"));
 /// The first draw id of the panel's items. No game UI, overlay, console, profiler, toast or rewind bar uses the block.
 pub const DRAW_ID: u32 = 0x7f60_0000;
 /// The layer of all of the panel's items.

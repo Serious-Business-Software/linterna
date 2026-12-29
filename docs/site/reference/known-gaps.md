@@ -75,7 +75,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 ## Making games
 
-- On-demand tools (F7) work only in debug builds on the desktop, and have been tested without a window, not yet by a person in a real one. Quitting with Cmd+Q drops changes you have not applied, without asking. See [Tune a running game](../build/tuning-a-running-game.md).
+- Desktop on-demand tools (F7) have automated tests that run without a window. They still need a manual window test. Quitting with Cmd+Q drops changes you have not applied, without asking. See [Tune a running game](../build/tuning-a-running-game.md).
 - `cargo xtask new` makes a single standalone crate. There is no generator and no public example for the web, iOS or agent-catalog layout.
 - `physics`, `scene`, `locale` and `nav` have no guide page at this version.
 - Sound captions are off by default. A caption is localized only when its event names a `caption_key`.

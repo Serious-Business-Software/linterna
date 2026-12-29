@@ -22,6 +22,8 @@ gamepad = ["dep:gilrs"]
 screen-reader = ["dep:accesskit", "dep:accesskit_winit"]
 # Rewind and branch (F6) in an optimized build; debug builds always have it.
 rewind = []
+# On-demand tuning panels (F7) in a desktop release build.
+tuning-tools = []
 
 [dependencies]
 sim = { path = "../sim" }

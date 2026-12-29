@@ -258,3 +258,13 @@ fn a_game_that_does_not_retune_runs_again() {
     assert_eq!(window.live.session().tick_index(), 0);
     assert_eq!(window.live.config()[2], json!(true));
 }
+
+#[test]
+fn tools_are_in_debug_builds_and_in_release_builds_with_the_feature() {
+    let expected = cfg!(debug_assertions) || cfg!(feature = "tuning-tools");
+    assert_eq!(
+        std::hint::black_box(runtime::tool_panel::AVAILABLE),
+        expected,
+        "on in debug builds or with the tuning-tools feature, off otherwise"
+    );
+}
