@@ -420,6 +420,7 @@ pub fn run<G: game::Game>(config: G::Config, seed: u32) -> anyhow::Result<()> {
 }
 
 /// Starts building a windowed game: `linterna::play::<G>(config).seed(7).sounds(sounds).run()`.
+/// Use [`play_shell`] to add the built-in title and pause menus.
 #[cfg(feature = "window")]
 pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
     Play {
@@ -458,6 +459,18 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
     }
 }
 
+/// Starts building a windowed game with the built-in title, pause and settings menus.
+/// Use the usual [`Play`] options, for example `linterna::play_shell::<G>(config)?.seed(7).run()`.
+///
+/// The menus require [`game::Game::SCREEN`] to equal [`game::Screen::LANDSCAPE`].
+/// The shell starts the wrapped game through [`game::Game::init`]. For launch contexts or
+/// [`Play::saves`], use [`play`] with the game directly.
+#[cfg(feature = "window")]
+pub fn play_shell<G: game::Game>(config: G::Config) -> anyhow::Result<Play<game::Shell<G>>> {
+    runtime::game_runner::shell_screen_check::<G>().map_err(anyhow::Error::msg)?;
+    Ok(play::<game::Shell<G>>(config))
+}
+
 /// Makes the game's save hook when `run` starts, with the cloud backend if there is one.
 #[cfg(feature = "window")]
 type MakeHook<G> = Box<dyn FnOnce(Option<CloudBox>) -> Box<dyn runtime::game_saves::SaveHook<G>>>;
@@ -474,7 +487,7 @@ enum UiTheme {
     Embedded(&'static str),
 }
 
-/// A game ready to play in a window. Made by [`play`].
+/// A game ready to play in a window. Made by [`play`] or [`play_shell`].
 #[cfg(feature = "window")]
 pub struct Play<G: game::Game> {
     config: G::Config,

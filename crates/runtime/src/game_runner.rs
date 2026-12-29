@@ -2162,8 +2162,8 @@ pub fn shell_screen_check<G: Game>() -> Result<(), String> {
     match G::SCREEN == game::Screen::LANDSCAPE {
         true => Ok(()),
         false => Err(format!(
-            "{} has a {} by {} screen, but the shell's menus only lay out on the 1280 by 720 landscape screen; \
-             play it without --shell",
+            "{} uses a custom screen sized {} by {}. The shell requires the default 1280 by 720 \
+             Screen::LANDSCAPE. Use linterna::play in Rust or omit --shell on the command line.",
             G::NAME,
             G::SCREEN.size[0],
             G::SCREEN.size[1]

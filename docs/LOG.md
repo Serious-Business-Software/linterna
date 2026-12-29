@@ -18432,3 +18432,13 @@ First failing test. `tab_edges_record_once_with_neutral_background_input_and_res
 Review found that a focused canvas could lose input after a visibility change and that a restart queued while hidden could inherit the old run's resume bit. Chromium reproduced both issues. A browser check also reproduced a paused Shell resuming on tab hide. The player now restores DOM focus, discards pending resume on explicit load or restart, and only sends Shell lifecycle ticks while it is playing.
 
 Results. The web suite passes. Chromium switched to another tab and back and recorded exactly one background and one resume input, with no extra ticks while hidden. In the same browser, visibility changes without canvas blur kept keyboard input working, a paused Shell stayed paused, and a restart queued while hidden received no resume from the old run.
+
+### [PR] Offer a Shell builder through the Linterna facade
+
+Plan. Add `linterna::play_shell` as the facade constructor for a windowed game with title, pause and settings menus. Validate the game's screen before building the player, then use the existing `Play` builder over `Shell<G>` for window options and Escape bindings.
+
+First failing tests. `the_facade_builder_starts_in_the_shell_and_keeps_custom_bindings` and `the_facade_rejects_a_portrait_shell_before_startup` need the new public constructor.
+
+Review clarified the exact screen requirement and the existing restrictions around launch contexts and game save slots. `a_custom_landscape_screen_error_names_the_required_screen_and_rust_alternative` reproduced the misleading error for a custom screen with the standard dimensions. The shared diagnostic now names the required screen and the corresponding Rust and command-line entry points.
+
+Results. All 99 facade tests pass. The build starts in the title menu, preserves the requested config and seed, keeps the custom bindings with Escape, and moves through play and pause. Portrait and custom landscape screens are refused before the window opens.

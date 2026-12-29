@@ -25,9 +25,9 @@ How a game reaches the shell at this version:
 
 - The engine's command line plays any registered game inside a shell with `linterna play <game> --shell` (add `--save-slot <name>` to load and save the shell's save slot).
 - A browser build registers its game with `web::GameEntry::shell` instead of `GameEntry::new`.
-- In code, `Session<Shell<G>>` is an ordinary session, and `runtime::game_runner::play_shell` plays one.
-- The `linterna::play(config)` builder shown in the other pages plays the bare game, with no shell, so a game started that way has no title screen unless you draw one yourself.
+- In Rust, use `linterna::play_shell::<MyGame>(config)?.run()?`. It returns a window builder for `Shell<MyGame>`, so options such as `.seed(7)` and `.sounds(sounds)` go before `.run()`. The shell uses the game's ordinary `init`. Use `linterna::play` with the game directly for launch contexts or the game's `SaveGame` slots.
+- If you already have a `Session<Shell<G>>`, pass it to `runtime::game_runner::play_shell`.
 
 - Online play is off inside a shell whatever the wrapped game declares, and the wrapped game's `Game::ghost` (the F6 rewind ghost), `Game::ui` widgets and touch mode pass through.
 
-Limits: the shell's menus use the immediate-mode `game::Ui`, which lays out on the 1280 by 720 landscape screen, so a game with a portrait `Game::SCREEN` cannot be played inside a shell (the runner refuses it with a message). The menu buttons themselves are fixed in text, order and layout; only the art behind the title is yours to change. The shell's own menus declare no `Game::ui` widgets, so a screen reader cannot read or press them (the wrapped game's widgets are in its tree while it plays). A game that must work with a screen reader builds its own title menu with widgets (see [Screen readers](screen-readers.md)).
+The shell's menus use the immediate-mode `game::Ui` and require `Game::SCREEN` to equal `Screen::LANDSCAPE`. The menu buttons themselves are fixed in text, order and layout; only the art behind the title is yours to change. The shell's own menus declare no `Game::ui` widgets, so a screen reader cannot read or press them (the wrapped game's widgets are in its tree while it plays). A game that must work with a screen reader builds its own title menu with widgets (see [Screen readers](screen-readers.md)).

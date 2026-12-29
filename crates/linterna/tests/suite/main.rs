@@ -42,6 +42,8 @@ mod play_cloud;
 mod play_saves;
 #[path = "../play_shader_dir.rs"]
 mod play_shader_dir;
+#[path = "../play_shell.rs"]
+mod play_shell;
 #[path = "../play_social.rs"]
 mod play_social;
 #[path = "../play_store.rs"]

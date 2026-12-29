@@ -25,7 +25,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Linux and Windows releases are new. The Windows program has not been run on Windows, and the packages, the installer and signing have not been tried with the real tools. Pages packaged for Poki and CrazyGames have not been uploaded to either. See [Release on every platform](../platforms/releasing.md).
 - Linux builds with screen reader support use `zbus` 5, which has a known flaw (RUSTSEC-2026-0724): another program on the same computer can cut the game off from the screen reader until it restarts. There is no fixed version the engine can use yet.
 - `cargo xtask release` builds the files and uploads nothing. A Mac zip for direct distribution is signed but not notarized.
-- The shell and its menus work only on the landscape screen. `linterna::play` has no shell option. The shell's menu text and layout are fixed.
+- The shell and its menus work only on the landscape screen. The shell's menu text and layout are fixed.
 - Only the default font ships, and a frame draws one font.
 - Shader hot reload is not available on the web or on iOS.
 - A render plan holds at most 4 cameras, 8 targets and 8 passes. Extras are dropped with a warning.
