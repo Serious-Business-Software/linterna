@@ -98,6 +98,17 @@ impl Field3 {
     /// Adds every triangle of the surface whose own box touches `bounds` to `out`. The order depends only on the
     /// ground and on `bounds`.
     pub fn triangles_in(&self, bounds: Aabb3, out: &mut Vec<FieldTri3>) {
+        self.in_parts(bounds, 1, out);
+    }
+
+    /// As [`Field3::triangles_in`], in about half the time, without a look at the triangles beside each: no side is
+    /// marked as shared.
+    pub fn faces_in(&self, bounds: Aabb3, out: &mut Vec<FieldTri3>) {
+        self.in_parts(bounds, 0, out);
+    }
+
+    /// `beside` is how many triangles past those in the box are looked at for the sides that they share.
+    fn in_parts(&self, bounds: Aabb3, beside: i32, out: &mut Vec<FieldTri3>) {
         if !bounds.overlaps(self.bounds()) {
             return;
         }
@@ -116,19 +127,18 @@ impl Field3 {
                 for x in (low[0]..=high[0]).step_by(step) {
                     let first = [x, y, z];
                     let last = [0, 1, 2].map(|i| (first[i] + MOST - 1).min(high[i]));
-                    self.triangles_of(first, last, [low, high], bounds, out);
+                    self.triangles_of([first, last, high], beside, bounds, out);
                 }
             }
         }
     }
 
     /// The triangles in `bounds` around the sides that begin at the samples of the cells from `first` to `last`, and
-    /// at those past the end of `whole`.
+    /// at those past `end`, the last of the whole box.
     fn triangles_of(
         &self,
-        first: [i32; 3],
-        last: [i32; 3],
-        whole: [[i32; 3]; 2],
+        [first, last, end]: [[i32; 3]; 3],
+        beside: i32,
         bounds: Aabb3,
         out: &mut Vec<FieldTri3>,
     ) {
@@ -144,8 +154,8 @@ impl Field3 {
         let mut points: Vec<Option<Vec3Fx>> = alloc::vec![None; patch.distance.len()];
         let steps = [1, patch.size[0], patch.size[0] * patch.size[1]];
         // One more than the triangles in the box: those that share a side with them.
-        let from = [0, 1, 2].map(|i| (first[i] - 1).max(0) - low[i]);
-        let to = [0, 1, 2].map(|i| (last[i] + 2).min(samples[i] - 1) - low[i]);
+        let from = [0, 1, 2].map(|i| (first[i] - beside).max(0) - low[i]);
+        let to = [0, 1, 2].map(|i| (last[i] + 1 + beside).min(samples[i] - 1) - low[i]);
         for z in from[2]..=to[2] {
             for y in from[1]..=to[1] {
                 let row = patch.at([0, y as usize, z as usize]);
@@ -155,7 +165,7 @@ impl Field3 {
                     let sample = [0, 1, 2].map(|k| at[k] + low[k]);
                     // Each square belongs to one part of a large box.
                     let own = (0..3).all(|k| {
-                        sample[k] >= first[k] && (sample[k] <= last[k] || last[k] == whole[1][k])
+                        sample[k] >= first[k] && (sample[k] <= last[k] || last[k] == end[k])
                     });
                     for (axis, step) in steps.into_iter().enumerate() {
                         // The other end of the side and the four cells around it must be in the field.
@@ -174,8 +184,8 @@ impl Field3 {
             }
         }
         let key = |p: Vec3Fx| p.x.0 as u64 | (p.y.0 as u64) << 21 | (p.z.0 as u64) << 42;
-        let mut sides = Vec::with_capacity(3 * found.len());
-        for (i, (tri, _, _)) in found.iter().enumerate() {
+        let mut sides = Vec::with_capacity(beside as usize * 3 * found.len());
+        for (i, (tri, _, _)) in found.iter().enumerate().filter(|_| beside > 0) {
             let [a, b, c] = tri.map(key);
             for (side, (a, b)) in [(a, b), (b, c), (c, a)].into_iter().enumerate() {
                 sides.push(((a.min(b), a.max(b)), i as u32, side));

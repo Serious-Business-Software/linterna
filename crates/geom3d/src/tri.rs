@@ -164,24 +164,17 @@ pub fn sphere_vs_triangle(
     })
 }
 
-pub fn capsule_vs_triangle(
-    pos: Vec3Fx,
-    rot: QuatFx,
-    hh: Fx,
-    r: Fx,
-    tri: [Vec3Fx; 3],
-    nrm: Vec3Fx,
-    sh: [bool; 3],
-) -> Option<Contact3> {
-    let up = rot.rotate(Vec3Fx::Y).scale_sat(hh.max(Fx::ZERO));
-    let (p0, p1) = (pos.sub_sat(up), pos.add_sat(up));
+/// The points at which the line from `p0` to `p1` and a triangle are nearest to each other: the one on the line, and the
+/// one on the triangle. Both are the same if the line passes through the triangle.
+pub fn segment_triangle_closest(p0: Vec3Fx, p1: Vec3Fx, tri: [Vec3Fx; 3]) -> (Vec3Fx, Vec3Fx) {
+    let on_tri = |p| closest_on_triangle(p, tri, [false; 3]).0;
     let seg = p1.sub_sat(p0);
     let len = seg.length();
     let pierce = (len > Fx::ZERO)
         .then(|| Ray3::new(p0, seg.normalize_or_zero(), len))
         .flatten()
-        .and_then(|ray| ray_triangle(ray, tri, nrm))
-        .map(|h| closest_on_triangle(h.point, tri, sh).0)
+        .and_then(|ray| ray_triangle(ray, tri, Vec3Fx::ZERO))
+        .map(|h| on_tri(h.point))
         .unwrap_or(p0);
     let (r0, r1) = (raw(p0), raw(p1));
     let cands = [
@@ -192,13 +185,24 @@ pub fn capsule_vs_triangle(
         seg_edge_closest(r0, r1, raw(tri[1]), raw(tri[2])),
         seg_edge_closest(r0, r1, raw(tri[2]), raw(tri[0])),
     ];
-    let best_p = cands
+    let pairs = cands.map(|p| (p, on_tri(p)));
+    pairs
         .into_iter()
-        .min_by_key(|&sp| {
-            sp.sub_sat(closest_on_triangle(sp, tri, sh).0)
-                .length_sq_raw()
-        })
-        .unwrap_or(pos);
+        .min_by_key(|(p, on)| p.sub_sat(*on).length_sq_raw())
+        .unwrap_or(pairs[0])
+}
+
+pub fn capsule_vs_triangle(
+    pos: Vec3Fx,
+    rot: QuatFx,
+    hh: Fx,
+    r: Fx,
+    tri: [Vec3Fx; 3],
+    nrm: Vec3Fx,
+    sh: [bool; 3],
+) -> Option<Contact3> {
+    let up = rot.rotate(Vec3Fx::Y).scale_sat(hh.max(Fx::ZERO));
+    let (best_p, _) = segment_triangle_closest(pos.sub_sat(up), pos.add_sat(up), tri);
     sphere_vs_triangle(best_p, r, tri, nrm, sh)
 }
 

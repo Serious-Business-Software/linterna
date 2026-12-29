@@ -19064,3 +19064,15 @@ First failing test: `crates/physics3d/tests/field_collider.rs` (does not compile
 Results: the pinned hashes and the save of `plain_worlds_stay_the_same.rs` were taken on the parent and hold. Rays and edits are right in worlds whose origin is not the zero point. Refused: a field on a body that moves, is elsewhere or has another collider, a field as a sensor, and an origin more than 16,384 metres away.
 
 Gate flags: `--refactor "plain_worlds_stay_the_same pins what must not change; field_collider is a new API"`.
+
+### [SD-20a] The triangles near a body, without their neighbours
+
+Plan: `Field3::faces_in` gives the triangles of dug ground without the shared sides, in half the time, for shapes that do not need them. `segment_triangle_closest` comes out of the test of a capsule against a triangle, so that the next step can use it too.
+
+Hypothesis: `faces_in` gives the same triangles in the same order as `triangles_in`.
+
+First failing test: `crates/field3d/tests/faces_in.rs`.
+
+Results: the hypothesis holds.
+
+Gate flags: none.

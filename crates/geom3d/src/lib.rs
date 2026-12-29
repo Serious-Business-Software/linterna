@@ -22,5 +22,5 @@ pub use shapes::{
 };
 pub use tri::{
     Geom3dError, capsule_vs_triangle, closest_on_triangle, convex_vs_triangle, ray_triangle,
-    sphere_vs_triangle, triangle_normal,
+    segment_triangle_closest, sphere_vs_triangle, triangle_normal,
 };
