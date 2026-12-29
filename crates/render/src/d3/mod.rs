@@ -255,7 +255,7 @@ impl Renderer3d {
             let lists = [frame.prev_3d, frame.curr_3d];
             self.render_one(gpu, small, lists, (f3d, i), quality);
         }
-        self.ensure_tonemap_views(gpu, &frames);
+        self.ensure_tonemap_views(gpu, &frames, frame.curr_3d.effects());
         if small != size {
             self.ensure_small(gpu, small);
         }
@@ -639,6 +639,7 @@ fn pack_lights_env(
     let fx = |v: fixed::Fx| v.0 as f32 / 65536.0;
     let mut u = LightsEnvUniform3d::zeroed();
     let amb = fx(f3d.env.0.ambient_intensity);
+    u.fog_sky[1][2] = f32::from(!curr_3d.effects().sky_reflections);
     let (sky, ground) = match f3d.env.0.sky {
         Sky3d::Solid(c) => {
             let l = lin(c.rgba());

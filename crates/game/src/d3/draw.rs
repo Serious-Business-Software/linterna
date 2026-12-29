@@ -153,6 +153,28 @@ impl Default for Environment3d {
         }
     }
 }
+/// Optional effects for the whole 3D frame. All three are enabled by default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Effects3d {
+    /// The small glow around bright colors with AgX or ACES at Full or High detail.
+    pub glow: bool,
+    /// Edge smoothing (FXAA) with AgX or ACES.
+    pub smoothing: bool,
+    /// Sky reflections on PBR surfaces. Diffuse sky lighting is controlled by the environment.
+    pub sky_reflections: bool,
+}
+impl Effects3d {
+    const ALL: Self = Self {
+        glow: true,
+        smoothing: true,
+        sky_reflections: true,
+    };
+}
+impl Default for Effects3d {
+    fn default() -> Self {
+        Self::ALL
+    }
+}
 /// More light in a 3D scene, off until [`DrawList3d::set_lighting`]. Up to 128 point and spot lights shine in each
 /// camera's view in place of 8. Surfaces within `reach` of each other can also darken the corners between them and pass
 /// light on. Only what is in the picture does so.
@@ -326,6 +348,7 @@ pub struct DrawList3d {
     shadow_radius_texels: u8,
     cameras: Vec<Camera3d>,
     environment: Option<Environment3d>,
+    effects: Effects3d,
     lighting: Option<Lighting3d>,
     items: Vec<(u32, bool, DrawItem3d)>,
     skin_matrices: Vec<Affine3>,
@@ -340,6 +363,7 @@ impl DrawList3d {
         shadow_radius_texels: 0,
         cameras: Vec::new(),
         environment: None,
+        effects: Effects3d::ALL,
         lighting: None,
         items: Vec::new(),
         skin_matrices: Vec::new(),
@@ -383,6 +407,13 @@ impl DrawList3d {
     }
     pub fn environment(&self) -> Environment3d {
         self.environment.unwrap_or_default()
+    }
+    /// Selects which built-in effects are allowed for this frame, across all its cameras.
+    pub fn set_effects(&mut self, effects: Effects3d) {
+        self.effects = effects;
+    }
+    pub fn effects(&self) -> Effects3d {
+        self.effects
     }
     /// Turns on more light for this frame. Without it the scene has its first 8 point and spot lights, and surfaces do
     /// not see each other.

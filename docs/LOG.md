@@ -18874,3 +18874,15 @@ First failing test. `reachability_checks_each_character_size_against_the_same_do
 Results. The new tests failed because spatial checks did not recognize the custom-size rule. They pass with custom profiles, including a tall character blocked by the lintel and a wide character blocked by the doorway in the same request.
 
 Review. A large profile exposed that landmark projections could snap far away and report a blocked route as reachable. The checks now use fixed landmark projection limits for every profile. Custom findings include the dimensions so repeated checks on the same route can be distinguished.
+
+### [PR] Control 3D glow, smoothing and sky reflections independently
+
+Plan. Add per-frame switches on the 3D draw list for the built-in glow, edge smoothing and PBR sky reflections. Preserve the default look and the existing tone map and detail level behavior.
+
+First failing test. `glow_and_smoothing_can_be_disabled_separately` captures a bright box and a dim slanted edge with each switch off.
+
+Results. The new integration tests failed on the parent because the effects API was missing. With the controls in place, GPU captures show glow and smoothing switching independently and sky reflections switching off while the sky and diffuse light remain. Clearing the draw list restores the defaults.
+
+Review. Effects alone no longer activate the 3D composition path, and a zero in the existing shader uniform preserves sky reflections for callers that pack it themselves. The capture tests use the agent crate's always-enabled 3D renderer and cover both static and skinned meshes. The guide describes the FXAA switch separately from the enlargement used at lower detail levels.
+
+Follow-up review. The split-screen capture checks the effect flags in both views. The mesh regression reads the tracked packed models at runtime so it complies with the new-test file rules.

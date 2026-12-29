@@ -24,6 +24,8 @@ mod branch_state;
 mod branch_ui;
 #[path = "../capture_3d_detail.rs"]
 mod capture_3d_detail;
+#[path = "../capture_3d_effects.rs"]
+mod capture_3d_effects;
 #[path = "../capture_3d_sheets_and_passes.rs"]
 mod capture_3d_sheets_and_passes;
 #[path = "../capture_shaders.rs"]

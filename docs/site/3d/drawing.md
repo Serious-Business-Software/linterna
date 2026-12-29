@@ -137,7 +137,9 @@ fn lights(lamp: WorldPos3, out: &mut DrawList3d) {
 - `fog`: `Some(Fog3d { color, density, start_dist, height_falloff })`. `density` is per unit of distance past `start_dist`, so `Fx::ratio(1, 60)` is a haze and `Fx::ratio(1, 8)` is thick. A `height_falloff` above zero thins the fog higher up. Give it the horizon's colour and the far edge of the world disappears.
 - `tonemap`: `Agx` (default) keeps bright colours soft, `Aces` has more contrast, `None` shows colours as you wrote them, which suits `Unlit` and flat looks.
 
-`Agx` and `Aces` also smooth jagged edges and put a glow a few pixels wide around colours brighter than the screen can show. Smoothing softens pixel art sprites slightly. `None` does neither, so use it where every pixel has to stay as drawn. For a wide glow, add the `Bloom` post pass.
+`Agx` and `Aces` also smooth jagged edges and put a glow a few pixels wide around colours brighter than the screen can show. Smoothing softens pixel art sprites slightly. `None` always draws without the built-in glow or smoothing. At `Medium` and `Low` detail the built-in glow is off.
+
+Use `out.set_effects(linterna::d3::Effects3d { smoothing: false, ..Default::default() })` to disable FXAA while keeping the tone map. You can also set `glow: false` or `sky_reflections: false` independently. The settings apply to every 3D camera in the current frame. Turning off sky reflections keeps the visible sky, diffuse sky light and highlights from scene lights. For a wide glow, add the `Bloom` post pass.
 
 ## Terrain
 

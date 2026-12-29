@@ -2,7 +2,7 @@
 
 use crate::gpu::Gpu;
 use fixed::Fx;
-use game::d3::{Primitive3d, Tonemap3d};
+use game::d3::{Effects3d, Primitive3d, Tonemap3d};
 use game::render::Detail;
 use render_core::frame3d::Frame3d;
 use render_core::mesh3d_gen::{GeneratedMesh3d, Vertex3d, generate_primitive_mesh};
@@ -48,6 +48,7 @@ pub struct LightsEnvUniform3d {
     pub point_color: [[f32; 4]; 8],
     pub spot_dir: [[f32; 4]; 8],
     pub spot_extra: [[f32; 4]; 8],
+    /// Fog and sky parameters. The third component of row 1 is 1 when sky reflections are disabled.
     pub fog_sky: [[f32; 4]; 5],
     pub shadow_vp: [[f32; 4]; 4],
     pub shadow_params: [f32; 4],
@@ -74,7 +75,7 @@ pub struct GpuMesh3d {
     pub around: Box3,
 }
 /// What `tonemap.wgsl` reads for one camera: the first and last pixel of its view, then the tone map and
-/// 1 for no glow.
+/// flags for disabling glow and edge smoothing.
 type TonemapView = [f32; 8];
 
 pub struct Renderer3d {
@@ -488,10 +489,15 @@ impl Renderer3d {
         self.tonemap_views.clear();
     }
 
-    /// One bind group for each camera, with its part of the HDR picture and its tone map. They are kept while
-    /// neither changes.
-    pub(super) fn ensure_tonemap_views(&mut self, gpu: &Gpu, frames: &[Frame3d]) {
-        let plain = f32::from(!super::detail::detail_cost(self.detail).glow);
+    /// Cache one bind group per camera for its HDR viewport, tone map and post-effect flags.
+    pub(super) fn ensure_tonemap_views(
+        &mut self,
+        gpu: &Gpu,
+        frames: &[Frame3d],
+        effects: Effects3d,
+    ) {
+        let no_glow = f32::from(!effects.glow || !super::detail::detail_cost(self.detail).glow);
+        let no_smoothing = f32::from(!effects.smoothing);
         let wanted: Vec<TonemapView> = frames
             .iter()
             .map(|f| {
@@ -501,7 +507,16 @@ impl Renderer3d {
                     Tonemap3d::Aces => 1.0,
                     Tonemap3d::None => 2.0,
                 };
-                [x, y, x + w - 1.0, y + h - 1.0, mode, plain, 0.0, 0.0]
+                [
+                    x,
+                    y,
+                    x + w - 1.0,
+                    y + h - 1.0,
+                    mode,
+                    no_glow,
+                    no_smoothing,
+                    0.0,
+                ]
             })
             .collect();
         if self.tonemap_views.iter().map(|v| &v.0).eq(&wanted) {

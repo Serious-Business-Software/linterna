@@ -56,6 +56,7 @@ fn fs_main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     var glow = vec3<f32>(0.0);
     if (view.mode.y < 0.5) { glow = glow_at(ip); }
     let here = tonemap_rgb(max(c.rgb, vec3<f32>(0.0)) + glow, mode);
+    if (view.mode.z >= 0.5) { return vec4<f32>(here, c.a); }
     // Edge smoothing (FXAA): where brightness jumps, blend towards the neighbour across the edge.
     let e = vec2<i32>(1, 0);
     let s = vec2<i32>(0, 1);

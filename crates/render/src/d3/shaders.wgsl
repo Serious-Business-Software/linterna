@@ -100,6 +100,7 @@ fn sample_env_sky(dir: vec3<f32>, rough: f32) -> vec3<f32> {
     return mix(sky, avg, rough * rough * 0.72);
 }
 fn eval_ibl_spec(n: vec3<f32>, v: vec3<f32>, f0: vec3<f32>, rough: f32) -> vec3<f32> {
+    if (env.fog_sky[1].z >= 0.5) { return vec3<f32>(0.0); }
     let ndv = max(dot(n, v), 0.001);
     let r = reflect(-v, n);
     let fres_r = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(clamp(1.0 - ndv, 0.0, 1.0), 5.0);
