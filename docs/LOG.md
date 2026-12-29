@@ -19098,3 +19098,14 @@ First failing test: `crates/physics3d/tests/field_boxes.rs` (with the general te
 Results: `field_contact_cost` on an M4 Pro that was busy with other work: a box of 1 m takes 0.021 ms and one of 2 m 0.053 ms, against 0.12 and 0.26 ms before. Direction from the slope alone was tried first and pushed a box off an edge that it was half over. A box that lands turned slides about 2 cm on the height field and stays in place on the field, so the test compares heights and not places.
 
 Gate flags: none.
+
+### [SD-22] Buried bodies are lifted out of dug ground
+Plan: the solver sees a depth of at most 1/8 m in dug ground, so that a crate with new soil around it is lifted out and not shot out.
+
+Hypothesis: a body that stands 0.3 m in the ground comes out at less than 1.8 m a second.
+
+First failing test: `crates/physics3d/tests/field_comes_out.rs` (on the parent the bodies are shot out at more than 3 m a second).
+
+Results: the hypothesis holds for a box, a ball and a capsule.
+
+Gate flags: none.

@@ -6,6 +6,7 @@ pub mod character;
 pub mod conformance;
 mod field;
 mod field_contacts;
+mod field_sets;
 pub mod joints;
 pub mod narrowphase;
 pub mod queries;

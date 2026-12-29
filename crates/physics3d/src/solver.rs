@@ -1,3 +1,4 @@
+use crate::field_sets::is_ground;
 use crate::types::*;
 use crate::world::{BodyRecord, ColliderRecord, FixedPhysics3d, Manifold3, shape_bounds};
 use fixed::{Angle, Fx, QuatFx, Vec3Fx};
@@ -191,6 +192,17 @@ fn body_inv_inertia(
     Vec3Fx::new(inv(d.y, d.z), inv(d.x, d.z), inv(d.x, d.y))
 }
 
+/// The two directions along a side with this normal, to which the impulses along it belong.
+pub(crate) fn tangents(normal: Vec3Fx) -> [Vec3Fx; 2] {
+    let ref_ax = if normal.y.abs() < Fx::ratio(9, 10) {
+        Vec3Fx::Y
+    } else {
+        Vec3Fx::X
+    };
+    let t1 = normal.cross(ref_ax).normalize_or_zero();
+    [t1, normal.cross(t1).normalize_or_zero()]
+}
+
 fn build_rows(
     w: &FixedPhysics3d,
     manifolds: &[Manifold3],
@@ -210,13 +222,15 @@ fn build_rows(
             w.cfg.origin.delta_to(ba.pose.position),
             w.cfg.origin.delta_to(bb.pose.position),
         );
-        let ref_ax = if m.normal.y.abs() < Fx::ratio(9, 10) {
-            Vec3Fx::Y
+        let [t1, t2] = tangents(m.normal);
+        let dirs = [m.normal, t1, t2];
+        // What is buried comes out of the ground at about a metre and a half a second, and is not shot out.
+        let ground = [m.a, m.b].iter().any(|id| is_ground(&w.colliders[id]));
+        let most = if ground {
+            Fx::ratio(1, 8)
         } else {
-            Vec3Fx::X
+            Fx(i32::MAX)
         };
-        let t1 = m.normal.cross(ref_ax).normalize_or_zero();
-        let dirs = [m.normal, t1, m.normal.cross(t1).normalize_or_zero()];
         for (pt_idx, pt) in m.points.iter().enumerate() {
             let r = [pt.point.sub_sat(pa), pt.point.sub_sat(pb)];
             let eff = dirs.map(|d| {
@@ -232,7 +246,7 @@ fn build_rows(
             });
             let vn0 = pv(ba, r[0]).sub_sat(pv(bb, r[1])).dot(m.normal);
             let pos_bias = beta
-                .mul_sat(pt.depth.sub_sat(w.cfg.contact_slop).max(Fx::ZERO))
+                .mul_sat(pt.depth.min(most).sub_sat(w.cfg.contact_slop).max(Fx::ZERO))
                 .div_sat(dt)
                 .min(Fx::from_int(8));
             let rest_bias = if vn0 < Fx::from_int(-1) {
