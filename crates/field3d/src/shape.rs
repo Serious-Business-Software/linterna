@@ -4,7 +4,7 @@ use crate::join::{How, Join, Sample};
 use crate::raw;
 use crate::solid::Solid;
 use alloc::vec::Vec;
-use fixed::{Fx, QuatFx, Vec3Fx};
+use fixed::{Aabb3, Fx, QuatFx, Vec3Fx};
 use serde::{Deserialize, Serialize};
 
 /// One solid, where it stands and what it is made of.
@@ -20,11 +20,25 @@ struct Part {
     material: u8,
 }
 
+/// The lowest and the highest corner of a box, in raw units.
+pub(crate) type Bounds = [[i64; 3]; 2];
+
 fn straight(turn: &QuatFx) -> bool {
     *turn == QuatFx::IDENTITY
 }
 
 impl Part {
+    fn bounds(&self) -> Option<Bounds> {
+        let mut bounds = self.solid.bounds()?;
+        if !straight(&self.turn) {
+            // Only blocks turn, and those lie even around their zero point: a box around the ball they turn in.
+            let reach = bounds[1].iter().sum::<i64>();
+            bounds = [[-reach; 3], [reach; 3]];
+        }
+        let at = [self.at.x, self.at.y, self.at.z].map(|c| i64::from(c.0));
+        Some(bounds.map(|corner| [0, 1, 2].map(|i| corner[i] + at[i])))
+    }
+
     fn sample(&self, p: Vec3Fx) -> Sample {
         let mut from = p.sub_sat(self.at);
         if !straight(&self.turn) {
@@ -255,6 +269,39 @@ impl Shape3 {
         }
         let d = open.pop().map_or(Fx(i32::MAX), |(sample, _)| sample.0);
         (Shape3 { nodes: kept }, d)
+    }
+
+    /// A box that holds everything solid, not always the smallest. `None` if the shape has no end, as ground has not.
+    pub fn bounds(&self) -> Option<Aabb3> {
+        let end = |v: i64| Fx(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
+        let [min, max] = self
+            .raw_bounds()?
+            .map(|c| Vec3Fx::new(end(c[0]), end(c[1]), end(c[2])));
+        Some(Aabb3 { min, max })
+    }
+
+    pub(crate) fn raw_bounds(&self) -> Option<Bounds> {
+        let mut open: Vec<Option<Bounds>> = Vec::new();
+        for node in &self.nodes {
+            let bounds = match node {
+                Node::Part(part) => part.bounds(),
+                Node::Join(join) => {
+                    let (second, first) = (open.pop().flatten(), open.pop().flatten());
+                    let grow = i64::from(join.blend.0) / 4 + 1;
+                    match (join.how, first, second) {
+                        (How::Union, Some([al, ah]), Some([bl, bh])) => Some([
+                            [0, 1, 2].map(|i| al[i].min(bl[i]) - grow),
+                            [0, 1, 2].map(|i| ah[i].max(bh[i]) + grow),
+                        ]),
+                        (How::Union, ..) => None,
+                        (How::Intersect, None, second) => second,
+                        _ => first,
+                    }
+                }
+            };
+            open.push(bounds);
+        }
+        open.pop().flatten()
     }
 
     /// The material, if the whole shape is made of one.

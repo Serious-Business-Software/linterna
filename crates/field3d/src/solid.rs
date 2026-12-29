@@ -81,6 +81,20 @@ impl Solid {
         }
     }
 
+    /// The lowest and highest corner of a box that holds the solid, `None` if none does.
+    pub fn bounds(&self) -> Option<[[i64; 3]; 2]> {
+        let around = |half: [i64; 3]| [half.map(|h| -h), half];
+        match *self {
+            Solid::Ball { radius } => Some(around([i64::from(radius.0); 3])),
+            Solid::Block { half, .. } => Some(around(wide(half))),
+            Solid::Capsule { along, radius } => {
+                let (along, r) = (wide(along), i64::from(radius.0));
+                Some([along.map(|v| v.min(0) - r), along.map(|v| v.max(0) + r)])
+            }
+            Solid::Ground => None,
+        }
+    }
+
     /// The distance from `p` to the surface, below zero inside. Values past the range of an `Fx` stop at its ends.
     pub fn distance(&self, p: Vec3Fx) -> Fx {
         let q = wide(p);

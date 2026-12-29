@@ -18330,3 +18330,14 @@ First failing test: `crates/field3d/tests/field.rs` (does not compile on the par
 Results: the 5 new tests and the 18 others of the crate pass. Four fields with hills, caves and veins from 40 random parts equal their formula, one in all of its 98,304 samples and the others in every third one each way. A base with too much surface is refused before the work starts.
 
 Gate flags: none.
+
+### [SD-4] The box around a shape
+Plan: `Shape3::bounds` gives a box that holds everything solid, folded over the shape's parts: a union takes the box around both and a quarter of the blend, a subtraction keeps the first box, and ground has none. An edit needs it to visit only the chunks it can reach. SD-4 of the design is three steps: this one, the edits (SD-4b) and what an edit reports (SD-4c).
+
+Hypothesis: none.
+
+First failing test: `crates/field3d/tests/bounds.rs` (does not compile on the parent: no `bounds`).
+
+Results: the 3 new tests pass. In 400 random shapes, no solid point lies outside the box.
+
+Gate flags: none.
