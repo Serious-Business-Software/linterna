@@ -264,6 +264,11 @@ fn apply_overrides<C: Component>(
                 message: "fields must be a JSON object".to_string(),
             });
         }
+        // The patch applies to a private copy, discarded on error. Keep
+        // untouched descendants out of the JSON round trip, including
+        // runtime-only component fields that serde would otherwise reset.
+        let children = (!node.children.is_empty() && over.fields.get("children").is_none())
+            .then(|| std::mem::take(&mut node.children));
         let mut value = serde_json::to_value(&*node)?;
         merge_json(&mut value, over.fields.clone());
         let changed = serde_json::from_value(value).map_err(|error| SceneError::BadOverride {
@@ -271,6 +276,9 @@ fn apply_overrides<C: Component>(
             message: error.to_string(),
         })?;
         *node = changed;
+        if let Some(children) = children {
+            node.children = children;
+        }
     }
     Ok(())
 }

@@ -171,3 +171,48 @@ fn bad_overrides_name_the_problem() {
     assert!(matches!(error, SceneError::BadOverride { .. }));
     assert!(error.to_string().contains("tank"));
 }
+
+#[test]
+fn parent_override_preserves_unpatched_child_data() {
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
+    struct Data {
+        #[serde(skip)]
+        runtime_value: u32,
+    }
+    impl Component for Data {}
+    let child = PrefabNode::new(1, "child", Transform::default())
+        .with_component(Data { runtime_value: 42 });
+    let prefab = Prefab::new(
+        "tree",
+        PrefabNode::new(0, "tree", Transform::default()).with_child(child),
+    );
+    let mut scene = Scene::new();
+    let ids = prefab
+        .instantiate_with(
+            &mut scene,
+            &[
+                PrefabOverride::new("tree", serde_json::json!({"z":2})),
+                PrefabOverride::new("tree", serde_json::json!({"enabled":false})),
+            ],
+        )
+        .unwrap();
+    let child = ids.nodes.get(NodeId::from_index(1)).unwrap();
+    assert_eq!(scene.component(child).unwrap().unwrap().runtime_value, 42);
+}
+
+#[test]
+fn explicit_children_override_replaces_the_list() {
+    let mut scene = Scene::new();
+    let ids = tank()
+        .instantiate_with(
+            &mut scene,
+            &[
+                PrefabOverride::new("tank", serde_json::json!({"children":[]})),
+                PrefabOverride::new("tank", serde_json::json!({"z":3})),
+            ],
+        )
+        .unwrap();
+    assert!(scene.children(ids.root).unwrap().is_empty());
+    assert_eq!(scene.node(ids.root).unwrap().z, 3);
+    assert_eq!(scene.len(), 1);
+}

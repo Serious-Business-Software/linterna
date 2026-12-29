@@ -18848,3 +18848,11 @@ Plan. Collect padded bounds before walking remaining colliders. Reject distant n
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. The new test wakes sleepers at both ends of a compound while leaving a sleeper in its gap undisturbed.
 
 Results. Removing 128 parts alongside 4,096 other colliders fell from 1.707 to 0.096 ms (17.7×). For 32 parts it fell from 0.474 to 0.072 ms. The physics3d release suite and Clippy passed.
+
+### [PR] Keep unchanged prefab children out of JSON overrides
+
+Plan. Set aside descendants on the private instance copy when a patch leaves children alone. Explicit child list overrides still use the original merge.
+
+First failing test. The parent override regression failed on the base revision when a child field skipped by serde changed from 42 to 0. A second regression verifies explicit child replacement.
+
+Results. A root override with 2,048 children fell from 2.036 to 0.226 ms (9.0×). Leaf overrides remained near 0.230 ms. The scene release suite and Clippy passed.
