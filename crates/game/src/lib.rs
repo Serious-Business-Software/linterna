@@ -329,7 +329,6 @@ pub trait Game: Sized {
     fn reserves_start(_state: &Self::State) -> bool {
         false
     }
-    /// Optional audio volumes for the player to apply outside the game simulation.
     /// The game's clips, generated as `static VIDEOS: VideoSet` in its `src/videos.rs`. The default is
     /// `VideoSet::EMPTY`, so a game without video compiles and draws as before. Presentation only: sessions,
     /// hashing and replays never read it.
@@ -337,6 +336,13 @@ pub trait Game: Sized {
         &video::VideoSet::EMPTY
     }
 
+    /// Whether video captions should be drawn for this state. Hosts still advance the video timeline
+    /// and draw sound captions when video captions are hidden.
+    fn show_video_captions(_state: &Self::State) -> bool {
+        true
+    }
+
+    /// Optional audio volumes for the player to apply outside the game simulation.
     fn audio_settings(_state: &Self::State) -> Option<Settings> {
         None
     }

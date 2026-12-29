@@ -572,6 +572,7 @@ impl<G: Game> GameRunner<G> {
                 }
                 self.toasts.push_unlocked::<G>(keeper.take_unlocked());
             }
+            self.step_video();
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
                 let started = Instant::now();
@@ -605,7 +606,6 @@ impl<G: Game> GameRunner<G> {
                 }
                 self.meter.audio(nanos_since(started));
             }
-            self.step_video();
             self.observe_announcements(&listener, listener_3d);
             let started = Instant::now();
             let draw_tok = self.recorder.enter("draw");
@@ -942,7 +942,7 @@ impl<G: Game> GameRunner<G> {
     fn caption_lines(&self) -> Vec<String> {
         #[cfg(feature = "audio")]
         if let Some(captions) = self.captions.as_ref() {
-            return captions.lines();
+            return crate::captions::audio_lines::<G>(captions, self.live.session().state());
         }
         if self.captions_on {
             return self.caption_buf.lines();
@@ -1258,7 +1258,7 @@ impl<G: Game> GameRunner<G> {
             session.events(),
             session.tick_index(),
             self.audio.as_mut(),
-            self.captions.as_mut(),
+            crate::captions::video_target::<G>(self.captions.as_mut(), session.state()),
         );
         #[cfg(not(feature = "audio"))]
         video.after_tick(session.events(), session.tick_index());

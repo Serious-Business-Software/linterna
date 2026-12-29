@@ -872,7 +872,10 @@ impl<G: Game> Player<G> {
                     self.live.session().events(),
                     tick,
                     self.audio.as_mut(),
-                    self.captions.as_mut(),
+                    runtime::captions::video_target::<G>(
+                        self.captions.as_mut(),
+                        self.live.session().state(),
+                    ),
                 );
             }
             if !self.moment.is_playback() {
@@ -1005,7 +1008,7 @@ impl<G: Game> Player<G> {
             }
             let started = Instant::now();
             let captions = match (&self.captions, crate::captions_on()) {
-                (Some(c), true) => c.lines(),
+                (Some(c), true) => runtime::captions::audio_lines::<G>(c, state),
                 (None, true) => self.caption_buf.lines(),
                 _ => Vec::new(),
             };

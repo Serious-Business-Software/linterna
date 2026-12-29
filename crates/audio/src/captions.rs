@@ -268,6 +268,15 @@ impl Captions {
 
     /// Their lines, oldest first.
     pub fn lines(&self) -> Vec<String> {
-        self.shown.iter().map(Caption::line).collect()
+        self.lines_with_video(true)
+    }
+
+    /// The visible lines, optionally omitting the video block while a menu covers the clip.
+    pub fn lines_with_video(&self, show_video: bool) -> Vec<String> {
+        self.shown
+            .iter()
+            .filter(|caption| show_video || !caption.video)
+            .map(Caption::line)
+            .collect()
     }
 }

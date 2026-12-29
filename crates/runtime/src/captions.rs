@@ -64,6 +64,31 @@ impl CaptionBuffer {
     }
 }
 
+/// The audio-backed lines to draw for this game state, oldest first.
+#[cfg(feature = "audio")]
+pub fn audio_lines<G: game::Game>(
+    captions: &audio::captions::Captions,
+    state: &G::State,
+) -> Vec<String> {
+    captions.lines_with_video(G::show_video_captions(state))
+}
+
+/// The buffer a video step may write to. Hidden cues are removed before sound captions are added,
+/// so they cannot use any of the available caption slots.
+#[cfg(feature = "audio")]
+pub fn video_target<'a, G: game::Game>(
+    captions: Option<&'a mut audio::captions::Captions>,
+    state: &G::State,
+) -> Option<&'a mut audio::captions::Captions> {
+    let captions = captions?;
+    if G::show_video_captions(state) {
+        Some(captions)
+    } else {
+        captions.set_video(&[]);
+        None
+    }
+}
+
 /// The first draw id of the captions: per line, a backing then the text.
 pub const DRAW_ID: u32 = 0x7d00_0000;
 /// The layer of the caption text, above scene transitions and UI screens and modals, below tooltips and the

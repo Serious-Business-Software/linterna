@@ -707,6 +707,11 @@ impl<G: Game> Game for Shell<G> {
         G::videos()
     }
 
+    fn show_video_captions(state: &Self) -> bool {
+        matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying)
+            && G::show_video_captions(&state.inner)
+    }
+
     fn achievements() -> &'static [crate::progress::Achievement] {
         G::achievements()
     }

@@ -66,6 +66,8 @@ mod progress_browser;
 mod registered_game_web;
 #[path = "../rewind_web.rs"]
 mod rewind_web;
+#[path = "../shell_video_captions.rs"]
+mod shell_video_captions;
 #[path = "../status.rs"]
 mod status;
 #[path = "../teatime_web.rs"]

@@ -18170,3 +18170,11 @@ First failing test: `xtask/tests/gate_epoch_field3d.rs` fails on the parent, who
 Results: the new test and the older epoch tests pass in the gate.
 
 Gate flags: none.
+
+### [PR] Hide video captions over Shell menus
+
+Plan. Use the current Shell phase to show video cues during play and replay. Clear hidden cues before adding sound captions so that the cues cannot take up caption slots in the menu.
+
+First failing test. `shell_menus_hide_video_captions_but_keep_sound_captions` found the frozen cues in the pause menu. Review found a second issue, reproduced by `a_full_video_caption_block_does_not_hide_menu_sound_captions`, where a full video block evicted the menu sound before drawing.
+
+Results. The pause, settings, resume and full-caption-block regressions pass. The existing video playback tests and the audio suite pass. The browser player builds for `wasm32-unknown-unknown`.
