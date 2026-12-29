@@ -18581,3 +18581,14 @@ First failing test: `crates/samples/tests/dig.rs` (does not compile on the paren
 Results: the 4 new tests pass. The player digs through soil, rock and ore, and sees daylight through the hill when they look back. 300 ticks replay to the same hashes, and a save made at tick 260 goes on to the same hashes. Pictures of the run at 9 ticks were looked at. On an M4 Pro busy with other work, a tick with a dig takes 0.65 ms and finding and meshing the 5 blocks it changed 0.32 ms (medians of 344 digs).
 
 Gate flags: none.
+
+### [SD-14] A page about ground that players dig
+Plan: the page `docs/site/3d/digging.md` with a cave in one file that keeps the field in the state of the game, and links to it from the guide, the drawing page and the index.
+
+Hypothesis: none.
+
+First failing test: none, only documents change.
+
+Results: `cargo xtask docs check` finds 0 problems. The example on the page compiles. The times on the page are those of the dig sample in SD-13.
+
+Gate flags: `--no-test-reason "documents only; cargo xtask docs check compiles the page"`.

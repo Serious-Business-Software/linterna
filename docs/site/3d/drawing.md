@@ -182,7 +182,7 @@ The mesh is kept between frames by the item's id and `revision`. Raise `revision
 
 ## Shapes made in code
 
-`DrawItem3d::GeneratedMesh` draws a shape that your game builds from positions and triangles while it runs, and changes when it likes. See [Meshes made while the game runs](generated-meshes.md).
+`DrawItem3d::GeneratedMesh` draws a shape that your game builds from positions and triangles while it runs, and changes when it likes. See [Meshes made while the game runs](generated-meshes.md). For ground that players dig there is `DrawItem3d::Field`, see [Ground that players dig](digging.md).
 
 ## Debug lines
 
