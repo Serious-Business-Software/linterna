@@ -138,7 +138,7 @@ impl Field3 {
         found
     }
 
-    fn place_of(&self, [x, y, z]: [usize; 3]) -> u32 {
+    pub(crate) fn place_of(&self, [x, y, z]: [usize; 3]) -> u32 {
         let [nx, ny, _] = self.base.def.samples.map(|n| n as usize / SIDE);
         (x + nx * (y + ny * z)) as u32
     }

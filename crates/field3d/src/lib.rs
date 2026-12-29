@@ -27,8 +27,10 @@ mod raw;
 mod save;
 mod shape;
 mod solid;
+mod surface;
 
 pub use def::{CellSize3, FieldDef3, FieldError3};
 pub use edit::{Edited3, FieldEdit3};
 pub use field::Field3;
 pub use shape::Shape3;
+pub use surface::Surface3;

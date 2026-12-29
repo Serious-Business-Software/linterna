@@ -18387,3 +18387,14 @@ First failing test: `crates/field3d/tests/field_save.rs` (does not compile on th
 Results: the 6 new tests pass. After 0, 1, 20 and 2,000 random edits the loaded field and its hash equal the saved ones, and later edits give equal answers. A chunk takes under 2,500 letters on average. A changed formula, cut-off text, a chunk named twice, too many chunks and 200 random changes of one letter give an error or a field that saves and loads again, never a panic.
 
 Gate flags: none.
+
+### [SD-7] The surface of a field as triangles
+Plan: `Field3::surface` gives the triangles of one block of 16 cells a side by surface nets: a point in each cell that the surface passes through and a square around each side of a cell that crosses it. A block reads one layer of samples before it and one after it, so blocks close without a gap. It is all in fixed point, because collision will use the same triangles. A square lies where all four of its cells exist, so the surface ends open where the field does.
+
+Hypothesis: blocks side by side compute the same shared points.
+
+First failing test: `crates/field3d/tests/surface.rs` (does not compile on the parent: no `Surface3`).
+
+Results: the 4 new tests pass. In four fields with 60 random edits each, every edge of a triangle has its partner facing the same way, except at the sides of the box, and no triangle is without area. A ball of 4 metres radius has points within a tenth of a cell and the right volume within 2 percent. The pinned hashes of 300 edits and of all triangles after 60 edits are equal on x86-64 Linux, Apple arm64 and WebAssembly in V8. On an M4 Pro busy with other work, a block with a surface takes 0.04 ms.
+
+Gate flags: none.
