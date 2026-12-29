@@ -68,7 +68,9 @@ Shapes are `Convex3::Sphere { radius }`, `Box3 { half_extents }`, `CapsuleY { ha
 
 `step()` returns what happened: `Contact` with its impulse, for sounds and damage, and `SensorEntered` and `SensorExited` for a collider with `is_sensor: true`, for pickups and doorways. `CollisionFilter { layers, mask }` decides which colliders meet.
 
-A physics height field runs its rows toward `-z`, while the drawn `HeightField` item runs them toward `+z`. To line them up, reverse the rows you give the physics shape and place its body at `z` = `(rows - 1) * cell_size` past the drawn origin.
+To match a drawn `HeightField`, build the collider with `linterna::geom3d::HeightField3::new_positive_z`. Give it the draw item's column count, row count and cell size, along with exactly `cols * rows` heights in row order. Place the unrotated collider at the drawn origin. Both surfaces use the same diagonal in each cell, including when the four heights are uneven.
+
+The original `HeightField3::new` constructor still places rows toward negative Z for existing colliders.
 
 ## Ask the world
 

@@ -204,61 +204,43 @@ pub(crate) fn cast_hf(
         lr,
         Vec3Fx::ONE,
     )));
-    if !swept.overlaps(hf.bounds()) {
-        return None;
-    }
-    let (cs, mx, mz) = (i128::from(hf.cell_size().0), hf.cols() - 2, hf.rows() - 2);
-    let cx0 = ((i128::from(swept.min.x.0).max(0) / cs) as usize).min(mx);
-    let cx1 = ((i128::from(swept.max.x.0).max(0) / cs) as usize).min(mx);
-    let cz0 = (((-i128::from(swept.max.z.0)).max(0) / cs) as usize).min(mz);
-    let cz1 = (((-i128::from(swept.min.z.0)).max(0) / cs) as usize).min(mz);
-    let pt = |ix: usize, iz: usize| {
-        Vec3Fx::new(
-            hf.cell_size().mul_sat(Fx::from_int(ix as i32)),
-            hf.heights()[iz * hf.cols() + ix],
-            hf.cell_size().mul_sat(Fx::from_int(-(iz as i32))),
-        )
-    };
     let mut best: Option<CastHit3> = None;
-    for cz in cz0..=cz1 {
-        for cx in cx0..=cx1 {
-            let (p00, p10, p01, p11) = (
-                pt(cx, cz),
-                pt(cx + 1, cz),
-                pt(cx, cz + 1),
-                pt(cx + 1, cz + 1),
-            );
-            let tri_specs = [
-                ([p00, p10, p11], [cz > 0, cx + 2 < hf.cols(), true]),
-                ([p00, p11, p01], [true, cz + 2 < hf.rows(), cx > 0]),
-            ];
-            for (pts, sh) in tri_specs {
-                let hull = Convex3::Hull {
-                    points: pts.to_vec(),
-                };
-                if let Some(mut hit) =
-                    cast_convex3(shape, lp, lr, ld, &hull, Vec3Fx::ZERO, QuatFx::IDENTITY)
-                {
-                    let nrm = tri_normal(pts);
-                    let (cl, on_shared) = geom3d::closest_on_triangle(hit.point, pts, sh);
-                    let interior = hit.point == cl && !on_shared;
-                    if (on_shared || interior) && hit.normal.dot_wide(nrm) > 0 {
-                        hit.normal = nrm;
-                    }
-                    if best.is_none_or(|b| hit.fraction < b.fraction) {
-                        best = Some(hit);
-                    }
-                }
+    hf.visit_cast_triangles(swept, |pts, shared| {
+        let hull = Convex3::Hull {
+            points: pts.to_vec(),
+        };
+        if let Some(mut hit) =
+            cast_convex3(shape, lp, lr, ld, &hull, Vec3Fx::ZERO, QuatFx::IDENTITY)
+        {
+            let normal = tri_normal(pts, hf.is_positive_z());
+            let (closest, on_shared) = geom3d::closest_on_triangle(hit.point, pts, shared);
+            if (on_shared || hit.point == closest) && hit.normal.dot_wide(normal) > 0 {
+                hit.normal = normal;
+            }
+            if best.is_none_or(|b| hit.fraction < b.fraction) {
+                best = Some(hit);
             }
         }
-    }
+    });
     best
 }
 
-fn tri_normal(pts: [Vec3Fx; 3]) -> Vec3Fx {
-    let (e1, e2) = (pts[1].sub_sat(pts[0]), pts[2].sub_sat(pts[0]));
-    let (ax, ay, az) = (i128::from(e1.x.0), i128::from(e1.y.0), i128::from(e1.z.0));
-    let (bx, by, bz) = (i128::from(e2.x.0), i128::from(e2.y.0), i128::from(e2.z.0));
+fn tri_normal(pts: [Vec3Fx; 3], wide: bool) -> Vec3Fx {
+    let delta = |a: Fx, b: Fx| {
+        if wide {
+            i128::from(a.0) - i128::from(b.0)
+        } else {
+            i128::from(a.sub_sat(b).0)
+        }
+    };
+    let edge = |p: Vec3Fx| {
+        (
+            delta(p.x, pts[0].x),
+            delta(p.y, pts[0].y),
+            delta(p.z, pts[0].z),
+        )
+    };
+    let ((ax, ay, az), (bx, by, bz)) = (edge(pts[1]), edge(pts[2]));
     let cr = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
     let peak = cr.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
     let k = (128 - peak.leading_zeros()).saturating_sub(30);

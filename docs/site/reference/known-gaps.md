@@ -41,7 +41,6 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - One directional light works, with one shadow map for the whole scene. Point and spot lights cast no shadows, and only the first eight are used unless the scene sets [more light](../3d/lighting.md), which has not been tried on a phone or in a browser.
 - Edges are smoothed on the finished picture, so things thinner than a pixel can still flicker as they move. Shiny materials reflect the sky and nothing else. Things out of a camera's view are left out, but things hidden behind others are drawn. A large model is loaded whole, not streamed. [Clusters](../3d/drawing.md#large-models) have not been tried on a phone or in a browser.
 - Glow, smoothing and reflections cannot be turned off one by one. `Tonemap3d::None` turns off glow and smoothing. See [Limits](../3d/drawing.md#limits).
-- A physics height field runs its rows toward `-z` and a drawn one toward `+z`, so one of them has to be reversed. See [Physics](../3d/physics.md#bodies-shapes-and-joints).
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
 - There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter: make it in `init`.
 - 3D particles have a hard edge where they meet anything but their own flat floor, and neither cast nor take shadows. Their look on a phone has not been checked, and Safari has not been tried. See [Limits](../3d/particles.md#limits).

@@ -166,6 +166,8 @@ fn hills(heights: &[Fx], revision: u64, out: &mut DrawList3d) {
 }
 ```
 
+To use the same grid for collision, see [Physics height fields](physics.md#bodies-shapes-and-joints).
+
 The mesh is kept between frames by the item's id and `revision`. Raise `revision` when the heights change, and only then: the same number shows the old ground, and a new one every tick builds the mesh every tick. Terrain does not use a material's `emissive`.
 
 ## 2D sprites in a 3D world

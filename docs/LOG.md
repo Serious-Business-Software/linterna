@@ -18785,3 +18785,16 @@ Results. The release test rejected the configured tools folder with only the new
 Review. The reviewer found outdated debug-only guidance, a test assumption about Cargo feature unification, and a missing default-profile regression for the gate. The agent hint and API docs now describe the release feature, and the tests cover the forwarded feature without assuming that only the facade can enable it. The agent hint and Cargo metadata assertions failed on the parent. A runtime test separately checks that the effective runtime feature controls release availability in both directions. It is in `crates/runtime/tests/tool_panel_edits.rs`, since tests may not be in a source file.
 
 Reviewer gate flags. `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/runtime/Cargo.toml --allow-protected-edits crates/linterna/tests/play_tools.rs --allow-protected-edits crates/tools/tests/mailbox.rs --allow-protected-edits crates/runtime/tests/tool_panel_edits.rs`.
+Reviewer gate flags. `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/runtime/Cargo.toml --allow-protected-edits crates/linterna/tests/play_tools.rs --allow-protected-edits crates/tools/tests/mailbox.rs`.
+
+### [PR] Align physics height fields with drawn terrain
+
+Plan. Add a height-field constructor that uses the renderer's row order and cell triangles. Keep existing colliders and checkpoint data compatible.
+
+First failing test. `positive_z_heightfield_uses_the_drawn_triangle_diagonal` expects unreversed rows and the same surface as the renderer.
+
+Results. The new integration tests failed on the parent because the aligned constructor was missing. The geometry and physics suites pass with the new shape, including one-tick CCD after a checkpoint restore.
+
+Review. The first reviewer found a checkpoint tag that older readers could silently reinterpret, reduced face-normal precision in steep casts, and missing traversal and CCD tests. The positive-Z variant now has its own checkpoint tag and uses wide edge arithmetic for cast face normals. The tests cover both checkpoint tags, rays crossing rows in both directions, and the CCD path.
+
+Follow-up review. The guide now specifies an unrotated collider and the exact row-major sample count. Casts reuse the height field's triangle traversal while retaining their existing narrow-phase path.

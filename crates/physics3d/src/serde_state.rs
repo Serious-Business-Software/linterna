@@ -37,6 +37,12 @@ pub(crate) mod shape_serde {
             cell: i32,
             heights: Vec<i32>,
         },
+        HeightFieldPositiveZ {
+            cols: usize,
+            rows: usize,
+            cell: i32,
+            heights: Vec<i32>,
+        },
     }
 
     pub fn serialize<S: Serializer>(s: &ColliderShape3d, ser: S) -> Result<S::Ok, S::Error> {
@@ -58,6 +64,14 @@ pub(crate) mod shape_serde {
                 verts: m.vertices().iter().copied().map(v_arr).collect(),
                 tris: m.triangles().to_vec(),
             },
+            ColliderShape3d::HeightField(h) if h.is_positive_z() => {
+                ShapeDto::HeightFieldPositiveZ {
+                    cols: h.cols(),
+                    rows: h.rows(),
+                    cell: h.cell_size().0,
+                    heights: h.heights().iter().map(|v| v.0).collect(),
+                }
+            }
             ColliderShape3d::HeightField(h) => ShapeDto::HeightField {
                 cols: h.cols(),
                 rows: h.rows(),
@@ -97,6 +111,20 @@ pub(crate) mod shape_serde {
             } => ColliderShape3d::HeightField(
                 HeightField3::new(cols, rows, Fx(cell), heights.into_iter().map(Fx).collect())
                     .map_err(D::Error::custom)?,
+            ),
+            ShapeDto::HeightFieldPositiveZ {
+                cols,
+                rows,
+                cell,
+                heights,
+            } => ColliderShape3d::HeightField(
+                HeightField3::new_positive_z(
+                    cols,
+                    rows,
+                    Fx(cell),
+                    heights.into_iter().map(Fx).collect(),
+                )
+                .map_err(D::Error::custom)?,
             ),
         })
     }
