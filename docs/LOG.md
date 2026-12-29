@@ -18689,3 +18689,11 @@ Plan. Skip noncompetitive polygons in nearest point searches.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Outside queries on a 128 by 128 grid fell from 0.592 to 0.058 ms.
+
+### [PR 54] Avoid square roots for zero-weight steering neighbors
+
+Plan. Avoid square roots for zero-weight steering neighbors.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Separation for 100 scans of 4,096 neighbors fell from 2.060 to 0.169 ms. Avoidance fell from 2.237 to 0.323 ms.

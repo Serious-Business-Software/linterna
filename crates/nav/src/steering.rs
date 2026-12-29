@@ -96,10 +96,9 @@ pub fn separation(
     let mut force = Vec2Fx::ZERO;
     for (index, neighbor) in neighbors.iter().enumerate() {
         let away = position.sub(neighbor.position);
-        let distance = away.length_raw();
-        if distance > radius {
+        let Some(distance) = weighted_distance(away, radius) else {
             continue;
-        }
+        };
         let direction = if distance == 0 {
             fixed_direction(index)
         } else {
@@ -128,13 +127,12 @@ pub fn avoid(
     let half = Fx(Fx::ONE.raw() / 2);
     for neighbor in neighbors {
         let relative = position.sub(neighbor.position);
-        let distance = relative.length_raw();
         let reach = (non_negative(radius)
             .saturating_add(non_negative(neighbor.radius).saturating_add(non_negative(lookahead))))
             as u32;
-        if reach == 0 || distance > reach {
+        let Some(distance) = weighted_distance(relative, reach) else {
             continue;
-        }
+        };
         let relative_velocity = velocity.sub(neighbor.velocity);
         let closing = dot(relative, relative_velocity) < 0;
         let touching =
@@ -158,6 +156,13 @@ pub fn avoid(
         force = force.add(tangent).add(push);
     }
     clamp_length(force, max_speed)
+}
+
+// At the limit both weights are zero. Test squared distances before
+// computing a square root, retaining the original neighbor indices.
+fn weighted_distance(offset: Vec2Fx, limit: u32) -> Option<u32> {
+    let squared = offset.length_sq_raw();
+    (squared < u64::from(limit).pow(2)).then(|| fixed::isqrt_u64(squared))
 }
 
 fn non_negative(value: Fx) -> i32 {

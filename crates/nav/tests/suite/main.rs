@@ -26,6 +26,8 @@ mod path_search;
 mod queries;
 #[path = "../steering.rs"]
 mod steering;
+#[path = "../steering_distance.rs"]
+mod steering_distance;
 #[path = "../tile_clearance.rs"]
 mod tile_clearance;
 #[path = "../tile_mesh.rs"]
