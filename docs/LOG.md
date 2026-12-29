@@ -18461,3 +18461,11 @@ Plan. Avoid redundant topology copies and idle work in fixed physics ticks.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Ticks with 2,000 static bodies fell from 387 to 231.8 µs.
+
+### [PR 36] Prune repeated 3D ray and shape casts with a lazy bounds tree
+
+Plan. Prune repeated 3D ray and shape casts with a lazy bounds tree.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Repeated ray misses over 10,000 boxes dropped from 95.59 to 0.077 µs. Shape misses dropped from 34.57 to 0.12 µs.

@@ -65,6 +65,8 @@ pub(crate) struct JointRecord {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixedPhysics3d {
+    #[serde(skip)]
+    pub(crate) query_index: crate::query_index::QueryIndex,
     pub(crate) cfg: Physics3dConfig,
     pub(crate) next_body: u64,
     pub(crate) next_collider: u64,
@@ -85,6 +87,7 @@ impl FixedPhysics3d {
         Self {
             cfg,
             next_body: 1,
+            query_index: Default::default(),
             next_collider: 1,
             next_joint: 1,
             bodies: BTreeMap::new(),
@@ -126,6 +129,7 @@ impl FixedPhysics3d {
         let Some(rec) = self.bodies.remove(&id) else {
             return false;
         };
+        self.query_index.clear();
         self.sleep_ticks.remove(&id);
         let pad = Vec3Fx::splat(self.cfg.contact_slop.max(Fx::ratio(1, 64)));
         let mut wake = Vec::new();
@@ -227,6 +231,7 @@ impl FixedPhysics3d {
         let world_aabb = shape_bounds(&def.shape, pos, rot);
         let cid = Collider3dId(self.next_collider);
         self.next_collider += 1;
+        self.query_index.clear();
         self.bodies.get_mut(&def.body)?.colliders.push(cid);
         self.colliders
             .insert(cid, ColliderRecord { def, world_aabb });
@@ -261,6 +266,7 @@ impl FixedPhysics3d {
         };
         b.sleeping = false;
         let cids = b.colliders.clone();
+        self.query_index.clear();
         let pose = b.pose;
         for cid in cids {
             if let Some(c) = self.colliders.get_mut(&cid) {

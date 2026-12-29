@@ -133,8 +133,12 @@ impl FixedPhysics3d {
                     let pos = origin
                         .delta_to(b.pose.position)
                         .add_sat(b.pose.rotation.rotate(c.def.local_pos));
-                    c.world_aabb =
+                    let bounds =
                         shape_bounds(&c.def.shape, pos, b.pose.rotation.mul(c.def.local_rot));
+                    if bounds != c.world_aabb {
+                        self.query_index.clear();
+                        c.world_aabb = bounds;
+                    }
                 }
             }
         }

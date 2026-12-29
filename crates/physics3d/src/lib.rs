@@ -7,6 +7,7 @@ pub mod conformance;
 pub mod joints;
 pub mod narrowphase;
 pub mod queries;
+mod query_index;
 mod serde_state;
 pub mod sleep;
 pub mod solver;
