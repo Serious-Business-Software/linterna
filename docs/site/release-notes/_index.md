@@ -7,7 +7,8 @@ engine_version: "%%ENGINE_VERSION%%"
 
 What this version contains.
 
-- [Release notes for %%TAG%%](v0-18-0.md): What changed in %%TAG%% since v0.17.0 for a game maker: textured 3D models are a smaller download in the browser, shadows in 3D can have softer edges, the material colours of a model can be drawn as its file means them, debug lines show colliders and paths in 3D, and goal bots turn the crank of a handheld.
+- [Release notes for %%TAG%%](v0-19-0.md): What changed in %%TAG%% since v0.18.0 for a game maker: 3D scenes from photographs as Gaussian splats, ground that players dig, meshes made while the game runs, 128 lights with light between near surfaces, models of a million triangles, and drawing less on a slow device.
+- [Release notes for v0.18.0](v0-18-0.md): The prior release: what changed in v0.18.0 since v0.17.0 for a game maker: textured 3D models are a smaller download in the browser, shadows in 3D can have softer edges, the material colours of a model can be drawn as its file means them, debug lines show colliders and paths in 3D, and goal bots turn the crank of a handheld.
 - [Release notes for v0.17.0](v0-17-0.md): The prior release: what changed in v0.17.0 since v0.16.0 for a game maker: 3D particles for fire, smoke, sparks, magic, weather and explosions, and 3D models that pack much smaller and draw simpler versions from far away.
 - [Release notes for v0.16.0](v0-16-0.md): The prior release: what changed in v0.16.0 since v0.15.0 for a game maker: Linux and Windows releases, windows that change size and folding phones, cooler phones and 120 frames a second, leaderboards and friends, Google Play, playing with the eyes, and black and white handhelds with a crank.
 - [Release notes for v0.15.0](v0-15-0.md): The prior release: what changed in v0.15.0 since v0.14.0 for a game maker: tilt, shake and haptics, five fingers at once, and touch controls that players can adjust, in apps and in the browser.

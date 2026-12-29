@@ -18617,3 +18617,14 @@ Shared normals at every point were tried too: about four times truer on a ball, 
 Two existing tests are edited. `surface.rs` has the new pinned hash and nothing else. In `changed_blocks.rs` the helper `readers` mirrors how far a block reads, now two samples. Its assertions are the same, and with the old reach in the source the exact comparison fails, as it should.
 
 Gate flags: `--allow-protected-edits crates/field3d/tests/surface.rs --allow-protected-edits crates/field3d/tests/changed_blocks.rs`.
+
+### [REL-19] Version 0.19.0
+Plan: set the workspace version to 0.19.0 (minor: splat clouds, ground that players dig, generated meshes, more light, clusters, frame cost and `play_shell`), and write the changelog and the release notes.
+
+Hypothesis: none.
+
+First failing test: none, documentation and version only.
+
+Results: `cargo xtask docs check` and the docs tests of `xtask` pass. DV-3 needed `--allow-protected-edits crates/agent/tests/capture_3d_detail.rs`, where its entry says none: the new test includes a packed `.l3d` model that is already in the repository, and the gate's list of data files does not have that ending.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
