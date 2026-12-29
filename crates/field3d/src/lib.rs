@@ -22,7 +22,9 @@ mod def;
 mod edit;
 mod field;
 mod join;
+mod pack;
 mod raw;
+mod save;
 mod shape;
 mod solid;
 

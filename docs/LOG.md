@@ -18376,3 +18376,14 @@ First failing test: `crates/field3d/tests/field_hash.rs` (does not compile on th
 Results: the 5 new tests and the 743 others of `game` pass. The same holes in another order give the same hash, undone paint gives back the hash of the base, and 300 random edits give the pinned hash. The comparison with a hash counted afresh over the whole field needs saving, so it is in SD-6.
 
 Gate flags: none.
+
+### [SD-6] Saving a field
+Plan: a field in a save is its definition, the hash of the ground the formula made and the chunks that edits changed. In a chunk each byte is guessed from its neighbours and only the errors are written, runs of zeros as their length, in base64url. Loading makes the ground again from the formula, compares its hash and puts the chunks in.
+
+Hypothesis: a loaded field is equal to the saved one, and so is its hash, which loading counts afresh.
+
+First failing test: `crates/field3d/tests/field_save.rs` (does not compile on the parent: `Field3` is not `Serialize`).
+
+Results: the 6 new tests pass. After 0, 1, 20 and 2,000 random edits the loaded field and its hash equal the saved ones, and later edits give equal answers. A chunk takes under 2,500 letters on average. A changed formula, cut-off text, a chunk named twice, too many chunks and 200 random changes of one letter give an error or a field that saves and loads again, never a panic.
+
+Gate flags: none.
