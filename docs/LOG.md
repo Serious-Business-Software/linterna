@@ -19153,3 +19153,14 @@ First failing test: `crates/field3d/tests/way_out.rs` (does not compile on the p
 Results: the hypothesis holds for 6,000 random points on a ridge with 12 holes, against the first triangle above each. The way ended in the air each time, give or take 0.2 mm. Without the rule for points that two or more triangles share, points between thin sheets got the wrong side.
 
 Gate flags: none.
+
+### [SD-27] Buried bodies come out of dug ground
+Plan: a body whose centre is in the ground has one more contact, along the shortest way out and until all of it is out. It acts on the centre, so it does not turn the body. Contacts that push the body deeper give way to it. A sweep that begins in the ground stops at once unless it leads out.
+
+Hypothesis: a body under 2 m of new soil comes out at less than 1.8 m a second and falls asleep on top.
+
+First failing test: `crates/physics3d/tests/field_buried.rs` (on the parent a buried body falls through the ground).
+
+Results: the hypothesis holds for a box, a ball and a capsule. A small ball 5 mm above a sharp ridge has no contact. Soil that only touches the ground leaves a crack without thickness between the two, since a sample that is exactly on the surface counts as air. A buried body can then find the crack nearer than the sky. A fill has to overlap the ground, which the guide will say. An awake box of 1 m takes 0.025 ms.
+
+Gate flags: none.

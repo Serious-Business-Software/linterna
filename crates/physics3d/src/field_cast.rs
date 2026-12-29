@@ -203,7 +203,7 @@ fn cast_triangle(
 }
 
 /// The point of a shape that is farthest in a direction.
-fn tip(shape: &Convex3, pos: Vec3Fx, rot: QuatFx, way: Vec3Fx) -> Vec3Fx {
+pub(crate) fn tip(shape: &Convex3, pos: Vec3Fx, rot: QuatFx, way: Vec3Fx) -> Vec3Fx {
     let local = rot.conjugate().rotate(way).normalize_q30();
     pos.add_sat(rot.rotate(shape.support_point(local.unwrap_or_default())))
 }

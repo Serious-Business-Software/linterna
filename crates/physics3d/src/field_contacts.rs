@@ -4,6 +4,7 @@
 //! triangle would take most of a tick for that, and it knows nothing of the triangles beside the one it tests, so a
 //! body would catch on sides that are not there. Each kind of shape has a test of its own here instead.
 
+use crate::field_cast::tip;
 use field3d::{Field3, FieldTri3};
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
 use geom3d::{
@@ -67,7 +68,32 @@ pub(crate) fn field_contacts(
                 .filter(|c| c.normal.dot_wide(t.normal) > 0)
         })),
     }
+    if let Some(way) = inside(field, shape, pos, rot) {
+        // What pushes it deeper gives way.
+        out.retain(|c| c.normal.dot_wide(way.normal) >= 0);
+        out.push(way);
+    }
     out
+}
+
+/// The contact of a shape whose centre is in the ground: the nearest way out, until all of it is out. It acts on the
+/// centre and does not turn the shape. The surface is no longer around it, so nothing else would hold it.
+pub(crate) fn inside(
+    field: &Field3,
+    shape: &Convex3,
+    pos: Vec3Fx,
+    rot: QuatFx,
+) -> Option<Contact3> {
+    let (normal, far) = field.way_out(pos)?;
+    let lowest = tip(shape, pos, rot, normal.neg());
+    let depth = far.add_sat(pos.sub_sat(lowest).dot(normal));
+    let half = normal.scale_sat(Fx(depth.0 / 2));
+    Some(Contact3 {
+        normal,
+        depth,
+        point_a: pos.sub_sat(half),
+        point_b: pos.add_sat(half),
+    })
 }
 
 /// The corner or the side of a triangle that a point on it lies on, as its two ends. `None` inside.
