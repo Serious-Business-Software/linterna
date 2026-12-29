@@ -1,3 +1,4 @@
+use crate::field_sets::is_ground;
 use crate::types::*;
 use crate::world::FixedPhysics3d;
 use fixed::{QuatFx, Vec3Fx, WorldPos3};
@@ -134,9 +135,27 @@ impl FixedPhysics3d {
                 BodyKind3d::Static => false,
             }
         };
+        // Where there is ground that can be dug, a body that lies still wakes only what it touches. Two bodies beside
+        // each other would otherwise wake each other for ever. Other worlds keep the rule that their replays have.
+        let ground = self.colliders.values().any(is_ground);
+        let still = |id: Body3dId| {
+            let r = &self.bodies[&id];
+            let speeds = [r.velocity.linear, r.velocity.angular].map(Vec3Fx::length);
+            match r.kind {
+                BodyKind3d::Kinematic => !active(id),
+                _ => speeds[0] <= self.cfg.sleep_linear && speeds[1] <= self.cfg.sleep_angular,
+            }
+        };
         for &(a, b) in pairs {
             let (ca, cb) = (&self.colliders[&a], &self.colliders[&b]);
             if ca.def.is_sensor || cb.def.is_sensor {
+                continue;
+            }
+            if ground
+                && still(ca.def.body)
+                && still(cb.def.body)
+                && !self.manifolds.contains_key(&(a, b))
+            {
                 continue;
             }
             let (ba, bb) = (ca.def.body, cb.def.body);

@@ -19120,3 +19120,14 @@ First failing test: `crates/physics3d/tests/field_corners.rs` (on the parent the
 Results: the hypothesis holds. Worlds without dug ground keep their hashes and saves (`plain_worlds_stay_the_same`).
 
 Gate flags: none.
+
+### [SD-24] Bodies on dug ground let each other sleep
+Plan: in a world with ground that can be dug, a body that lies still wakes only what it touches. A body that moves still wakes everything whose box it reaches. Other worlds keep the present rule, since their replays depend on it.
+
+Hypothesis: of 16 crates and capsules that fall on ground with 40 holes, at most one is awake after 7 seconds.
+
+First failing test: `crates/physics3d/tests/field_rough.rs` (on the parent two bodies whose boxes overlap, and that do not touch, wake each other for ever).
+
+Results: the hypothesis holds. Of 36 bodies in a trial, 9 were awake after 30 seconds before, and 2 now: a small ball that is wedged under a capsule. The present rule has the same fault in worlds without dug ground, which stays as it is.
+
+Gate flags: none.
