@@ -18681,3 +18681,11 @@ Plan. Compact scene components once per large subtree removal.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Removing 4,096 children with components fell from 17.73 to 0.063 ms.
+
+### [PR 53] Skip noncompetitive polygons in nearest point searches
+
+Plan. Skip noncompetitive polygons in nearest point searches.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Outside queries on a 128 by 128 grid fell from 0.592 to 0.058 ms.

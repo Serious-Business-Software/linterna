@@ -18,6 +18,8 @@ mod mesh;
 mod nav_sources_from_shapes;
 #[path = "../nav_sources_too_many_shapes.rs"]
 mod nav_sources_too_many_shapes;
+#[path = "../nearest_bounds.rs"]
+mod nearest_bounds;
 #[path = "../path_search.rs"]
 mod path_search;
 #[path = "../queries.rs"]

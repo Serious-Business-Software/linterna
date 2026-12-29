@@ -28,6 +28,25 @@ impl NavMesh {
         }
         let mut best: Option<(u128, Point)> = None;
         for polygon in 0..self.polygons.len() as u32 {
+            // Segment projection stays within the endpoint bounds even after
+            // truncation. An equal lower bound cannot displace the earlier polygon.
+            if let Some((limit, _)) = best {
+                let ids = &self.polygons[polygon as usize].vertices;
+                let mut lo = self.vertices[ids[0] as usize];
+                let mut hi = lo;
+                for &id in &ids[1..] {
+                    let v = self.vertices[id as usize];
+                    lo.x = lo.x.min(v.x);
+                    lo.y = lo.y.min(v.y);
+                    hi.x = hi.x.max(v.x);
+                    hi.y = hi.y.max(v.y);
+                }
+                let dx = i128::from(point.x.clamp(lo.x, hi.x).raw()) - i128::from(point.x.raw());
+                let dy = i128::from(point.y.clamp(lo.y, hi.y).raw()) - i128::from(point.y.raw());
+                if (dx * dx + dy * dy) as u128 >= limit {
+                    continue;
+                }
+            }
             let candidate = closest_on_mesh_polygon(self, polygon, point);
             let dx = i128::from(candidate.x.raw()) - i128::from(point.x.raw());
             let dy = i128::from(candidate.y.raw()) - i128::from(point.y.raw());
