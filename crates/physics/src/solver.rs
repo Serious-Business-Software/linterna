@@ -211,6 +211,9 @@ impl FixedWorld {
             keyed::is_keyed(id.0)
                 || (before.collider(*id)).is_some_and(|def| def.shape.segment_parts().is_some())
         });
+        if removed.is_empty() {
+            return;
+        }
         let owner = |id: &ColliderId| before.collider(*id).map(|def| def.body);
         let mut links: BTreeMap<BodyId, Vec<BodyId>> = BTreeMap::new();
         let mut pending = Vec::new();
@@ -289,7 +292,8 @@ impl FixedWorld {
         }
     }
 
-    fn sync_bodies(&mut self, topology: &CommandState) {
+    fn sync_bodies(&mut self) {
+        let topology = &self.topology;
         self.bodies.retain(|id, _| topology.bodies.contains_key(id));
         for (&id, def) in &topology.bodies {
             self.bodies.entry(id).or_insert_with(|| FixedBody::new(def));
@@ -2980,15 +2984,29 @@ impl PhysicsBackend for FixedWorld {
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
         let staged = self.topology.stage(&self.config, commands)?;
         let before = touching_pairs(&self.contact_warm);
-        let mut next = self.clone();
-        next.touched.clear();
-        next.topology = staged.state.clone();
-        next.sync_bodies(&staged.state);
-        let aside = next.set_aside();
+        // Stage only mutable solver rows. Keep the committed world intact until
+        // all fallible work succeeds, and move the already staged topology in.
+        let mut next = Self {
+            topology: staged.state,
+            bodies: self.bodies.clone(),
+            joint_warm: self.joint_warm.clone(),
+            contact_warm: self.contact_warm.clone(),
+            ..Self::new(self.id.clone(), self.config.clone())
+        };
+        if !staged.regular.is_empty() {
+            next.sync_bodies();
+        }
+        // Only parked worlds need a filtered solve and a full copy for commit.
+        let parked = (!next.topology.parked.is_empty()).then(|| {
+            let full = next.topology.clone();
+            (full, next.set_aside())
+        });
         next.wake_on_keyed_removal(&self.topology, &staged.regular);
         let again = keyed::reinserted(&staged.regular);
-        next.contact_warm
-            .retain(|key, _| !again.contains(&key.first) && !again.contains(&key.second));
+        if !again.is_empty() {
+            next.contact_warm
+                .retain(|key, _| !again.contains(&key.first) && !again.contains(&key.second));
+        }
         let moving = next.apply_commands(&staged.regular)?;
         next.check_envelope()?;
         next.integrate_velocities(&moving)?;
@@ -2999,8 +3017,14 @@ impl PhysicsBackend for FixedWorld {
         next.position_correct_joints(&joints)?;
         next.stats = stats;
         next.check_envelope()?;
-        next.topology = staged.state;
-        next.bring_back(aside);
+        if let Some((full, aside)) = parked {
+            next.topology = full;
+            next.bring_back(aside);
+        } else if !self.topology.parked.is_empty() {
+            for body in next.bodies.values_mut() {
+                body.parked = false;
+            }
+        }
         next.check_checkpoint_budget()?;
         *self = next;
         let contacts = self.contact_events(&before);

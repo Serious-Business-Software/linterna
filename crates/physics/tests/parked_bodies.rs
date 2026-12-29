@@ -363,3 +363,27 @@ fn parked_bodies_sleep_through_every_wake() {
         }
     }
 }
+
+#[test]
+fn last_unpark_restores_normal_ticks_after_rejection() {
+    use PhysicsCommand::{Park, Unpark};
+    let mut world = backend();
+    world.step(&[still(1, dynamic(false), at(0, 5))]).unwrap();
+    world.step(&[Park(BodyId(1))]).unwrap();
+    let before = world.snapshot();
+    assert!(world.step(&[Unpark(BodyId(1)), Unpark(BodyId(1))]).is_err());
+    assert_eq!(world.snapshot(), before);
+    world.step(&[Unpark(BodyId(1))]).unwrap();
+    let mut reference = backend();
+    reference
+        .step(&[still(1, dynamic(false), at(0, 5))])
+        .unwrap();
+    reference.step(&[Park(BodyId(1))]).unwrap();
+    reference.step(&[Unpark(BodyId(1))]).unwrap();
+    for _ in 0..5 {
+        world.step(&[]).unwrap();
+        reference.step(&[]).unwrap();
+        assert_eq!(world.snapshot(), reference.snapshot());
+        assert_eq!(&world.snapshot()[..4], b"LNPH");
+    }
+}

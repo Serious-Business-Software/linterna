@@ -18453,3 +18453,11 @@ First failing test: `crates/field3d/tests/blend_below_zero.rs` (all 3 tests fail
 Results: the 3 new tests and all others of `field3d` pass, the pinned hashes among them, on Apple arm64.
 
 Gate flags: none.
+
+### [PR 37] Avoid redundant topology copies and idle work in fixed physics ticks
+
+Plan. Avoid redundant topology copies and idle work in fixed physics ticks.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Ticks with 2,000 static bodies fell from 387 to 231.8 µs.
