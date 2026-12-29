@@ -15,7 +15,6 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - In the browser, saves work only for a game registered with `web::GameEntry::with_saves`; they live in `localStorage` (one entry per slot), which browsers limit (often about 5 MiB) and may clear (Safari after seven days without a visit). See [Saves](../build/saves.md).
 - Cloud saves do not run in the web player. Where they do run, the HTTP backend keeps its device token in the game's own save store (the reserved slot `linterna-cloud-auth`), not in the system keychain.
 - Saves have no screenshot thumbnails.
-
 - Touch controls in the browser player, and the screen that adjusts them everywhere, have not been tried on a real phone, and online matches in the browser have no touch controls. See [Touch modes](../build/touch-modes.md).
 - Screen reader support is new and untested with live assistive technology on every platform: the checks are automated tree snapshots and replay tests, and the live per-platform checks in the engine's accessibility checklist are manual. The `Shell`'s own title, pause and settings menus declare no widgets, so a screen reader cannot read them. See [Screen readers](../build/screen-readers.md).
 - Android is a preview and the least tested platform: the record shows a check on an emulator only, not on a real device or with TalkBack. See [Android](../platforms/android.md).
@@ -39,10 +38,14 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - 3D is new and off by default. It has been drawn on macOS, on the Linux test machines, in a desktop browser and on one iPhone 17 Pro, which held 60 frames a second in short tests. It has not been measured on an older phone, on Android, in a phone's browser or on an older graphics card.
 - One directional light works, with one shadow map for the whole scene. Point and spot lights cast no shadows, and only the first eight are used unless the scene sets [more light](../3d/lighting.md), which has not been tried on a phone or in a browser.
 - The built-in edge smoothing works on the finished picture, so things thinner than a pixel can still flicker as they move. Shiny materials can reflect only the sky. Both effects can be disabled in [the 3D draw list](../3d/drawing.md#sky-fog-and-tone). Things out of a camera's view are left out, but things hidden behind others are drawn. A large model is loaded whole, not streamed. [Clusters](../3d/drawing.md#large-models) have not been tried on a phone or in a browser.
+- Ground that players dig has no collision and no path finding: ask the `Field3` itself how far the ground is. It has one colour for each material, no textures, and no simpler version for the distance. See [Limits](../3d/digging.md#limits).
+- Clouds of Gaussian splats have been tried only with files made by code, not with a real scan. A lit cloud is always matt, and only a `LiveSplatCloud` takes light from the game. See [Limits](../3d/splats.md#limits).
+- Meshes made while the game runs have no simpler versions for the distance, no skeleton and no morphs. See [Limits](../3d/generated-meshes.md#limits).
+- Splats, ground that players dig, meshes made while the game runs and debug lines have not been tried on a phone or in a browser.
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
-- There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter: make it in `init`.
+- There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter, a splat cloud, ground that players dig or a mesh made while the game runs. Make the emitter in `init`, and push the others in `draw_3d`.
 - 3D particles have a hard edge where they meet anything but their own flat floor, and neither cast nor take shadows. Their look on a phone has not been checked, and Safari has not been tried. See [Limits](../3d/particles.md#limits).
-- `spatial_check` approximates collider geometry with bounding boxes.
+- `spatial_check` uses bounding boxes, not exact shapes. Its reachability rules take a height and a radius of your own, but the step height and the slope are fixed at 0.35 and 45 degrees.
 
 ## Online play, packs and mods
 
@@ -79,6 +82,8 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - `cargo xtask check-determinism <path>...` (and the engine's own gate for its deterministic crates) scans Rust source syntactically for floats, `HashMap`, and `HashSet`, skipping comments, literals, `target/`, and top-level `tests/`. It does not expand macros, follow type aliases, inspect dependencies outside the scanned paths, or detect clocks and threads.
 - Screenshots and clips need a GPU, and their pixels are not byte-stable across GPUs.
 - A session made with `Session::resume` cannot produce a replay.
+- A session that keeps more than 64 states to go back to drops every other one, and that can drop a state that a test changed with `Session::with_state`. A `seek` past that tick then plays on without the change. Make such edits near the tick you test, or seek only forward after them.
+- `linterna play --record` writes its file when the window closes. On a Mac, Cmd+Q ends the program first, so close the window instead.
 - The agent `verify` refuses a replay of more than 10,000,000 ticks, and `load` one of more than 1,000,000.
 - The engine lowers 3D detail and frame rate for heat, Low Power Mode and Battery Saver only on iPhone, iPad and Android. It does not lower them because frames are late on a cool phone, and a browser reports no heat. A cool iPhone 17 Pro held 60 and 120 frames a second in the engine's speed test; lowering for heat or power saving, and everything on Android, have not been tried on a phone. See [Detail and frame rate on a phone](../3d/drawing.md#detail-and-frame-rate-on-a-phone).
 - The cast shadows of lights are limited per frame: 16 shadow-casting lights and 2048 occluder edges, and soft penumbra only on `Quality::Full`. See [Normal maps and shadows](../build/normal-maps-and-shadows.md).

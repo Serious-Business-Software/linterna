@@ -339,7 +339,7 @@ Not covered:
 | | |
 |---|---|
 | Directional lights | 1, with one shadow map |
-| Point and spot lights | 8 per frame, no shadows |
+| Point and spot lights | 8 per frame, or up to 128 for each camera with [more light](lighting.md). No shadows |
 | Cameras | 4 |
 | Bones | 64 per skinned part of a mesh |
 | Morph targets | The 8 strongest per mesh are drawn, of up to 256 |

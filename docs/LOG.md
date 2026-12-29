@@ -18996,3 +18996,15 @@ Plan. Choose the axis from triangle bounds and keep inclusive gap and step tests
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Checked ordered adjacency across two rotated 128-triangle corridors.
 
 Results. Building 4096 triangles along Z fell from 6.500 to 1.219 ms (5.33x). Along X took 1.211 vs 1.196 ms. Both square grids stayed within 1%. The nav3d release suite and Clippy passed.
+
+### [REL-19-1] Version 0.19.1
+
+Plan. Set the workspace version to 0.19.1, a patch as the owner asked, and write the changelog, the release notes and the known gaps. The release also has small additions, which the release notes list.
+
+Hypothesis. None.
+
+First failing test. None, documentation and version only.
+
+Results. `cargo xtask docs check` and the docs tests of `xtask` pass.
+
+Gate flags. `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

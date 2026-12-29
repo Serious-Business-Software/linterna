@@ -4,7 +4,21 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
-- Changed: 2D collisions and contact solving, 3D crowds, navigation mesh building and searches in 2D and 3D, sprite lookups for billboards, and adding, removing and copying parts of a scene take less time, with the same results.
+Nothing yet.
+
+## 0.19.1 (preview)
+
+- Added: F6 rewind and the F7 tuning panels in release builds, with the `rewind` and `tuning-tools` features of `linterna`. Both are off unless you ask for them, and the panels are for the desktop.
+- Added: `linterna play <game> --record <file>` saves the run as a replay when the window closes. On a Mac, Cmd+Q ends the program before the file is written.
+- Added: progress saves for games in the command line program, with `Catalog::game_with_saves`. `linterna play dig` uses it, and `dig` is one of the preview games.
+- Added: `DrawList3d::set_effects` and `Effects3d` switch the built-in glow, edge smoothing and sky reflections off one by one.
+- Added: `HeightField3::new_positive_z`, a collider that matches a drawn `HeightField`.
+- Added: `NavMesh3d::find_path_with_endpoint_extents` and `closest_poly_with_extents`, for how far from the mesh a point may lie.
+- Added: `spatial_check` has a rule `reachability_with_size`, for a character of your own height and radius. A `match` that lists every `SpatialRule3d` needs one more arm.
+- Added: the MCP server offers its guide as the resource `linterna://docs/agent-interface`, and a prompt, `getting-started`.
+- Changed: an agent's `load` checks the hashes and events of a replay as it plays it, and refuses one that does not match or that needs content packs.
+- Changed: 2D collisions and contact solving, 3D crowds, removing 3D bodies, rays against triangle meshes, navigation mesh building and searches in 2D and 3D, tile paths and sight on hex maps, endless tile maps, triangulation, morph targets, sprite lookups for billboards, prefabs, and adding, removing and copying parts of a scene take less time, with the same results.
+- Fixed: the children of a prefab keep data that is left out of its saved form when a copy overrides something else.
 
 ## 0.19.0 (preview)
 

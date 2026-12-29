@@ -41,6 +41,8 @@ assert_eq!(path.waypoints.last(), Some(&corners(9, 8)));
 
 Build the mesh once, in `init` or when the level changes. The last argument of `find_path` is how many triangles it may visit: twice `mesh.polys().len()` is always enough. A mesh made from boxes stays the agent's `radius` away from walls. One made from triangles goes to their edges, so leave that room yourself. The [navmesh picture](checking.md) shows what came out.
 
+`find_path` first moves both ends onto the mesh, and how far it looks for that depends on the size of the agent. To set those distances yourself, call `mesh.find_path_with_endpoint_extents(from, to, horizontal, vertical, max_nodes)`. `mesh.closest_poly_with_extents(point, horizontal, vertical)` does the same for one point, and answers `None` when no triangle is that near.
+
 ## Jumps, ladders and lifts
 
 A link joins two places that a walk does not:

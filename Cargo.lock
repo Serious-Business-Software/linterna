@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "ai"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -228,7 +228,7 @@ checksum = "fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04"
 
 [[package]]
 name = "android_native"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "jni",
  "services",
@@ -302,7 +302,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "agent",
  "anyhow",
@@ -344,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "apple_services"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -377,7 +377,7 @@ dependencies = [
 
 [[package]]
 name = "assets3d"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "bytemuck",
  "fixed",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "build_android"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "builders",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "build_apple"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "builders",
@@ -746,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "build_linux"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "builders",
@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "build_playdate"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "builders",
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "build_web"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "builders",
@@ -778,7 +778,7 @@ dependencies = [
 
 [[package]]
 name = "build_windows"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "builders",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "builders"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -938,7 +938,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "cloud_http"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "cloud_saves",
  "game",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "cloud_saves"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "game",
  "serde",
@@ -1017,7 +1017,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "content"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "miniz_oxide 0.8.9",
  "once_cell",
@@ -1206,7 +1206,7 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "devtools"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "assets3d",
@@ -1285,7 +1285,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "dropline"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "handheld",
@@ -1393,7 +1393,7 @@ dependencies = [
 
 [[package]]
 name = "field3d"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "serde",
@@ -1582,7 +1582,7 @@ dependencies = [
 
 [[package]]
 name = "game"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "content",
  "field3d",
@@ -1596,14 +1596,14 @@ dependencies = [
 
 [[package]]
 name = "geom"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
 ]
 
 [[package]]
 name = "geom3d"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
 ]
@@ -1772,7 +1772,7 @@ dependencies = [
 
 [[package]]
 name = "handheld"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -1895,7 +1895,7 @@ dependencies = [
 
 [[package]]
 name = "ios_native"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -2129,7 +2129,7 @@ dependencies = [
 
 [[package]]
 name = "linterna"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "ai",
  "anyhow",
@@ -2184,7 +2184,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "locale"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "serde",
@@ -2270,7 +2270,7 @@ dependencies = [
 
 [[package]]
 name = "mods"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "content",
  "game",
@@ -2333,7 +2333,7 @@ dependencies = [
 
 [[package]]
 name = "nav3d"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -2375,7 +2375,7 @@ dependencies = [
 
 [[package]]
 name = "netplay"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -2390,7 +2390,7 @@ dependencies = [
 
 [[package]]
 name = "netplay_native"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "game",
  "getrandom 0.4.3",
@@ -2981,7 +2981,7 @@ dependencies = [
 
 [[package]]
 name = "phone_speed"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "linterna",
@@ -2992,7 +2992,7 @@ dependencies = [
 
 [[package]]
 name = "physics"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -3005,7 +3005,7 @@ dependencies = [
 
 [[package]]
 name = "physics3d"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -3065,7 +3065,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "playground"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -3125,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "port"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -3395,7 +3395,7 @@ dependencies = [
 
 [[package]]
 name = "render_core"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3407,7 +3407,7 @@ dependencies = [
 
 [[package]]
 name = "render_mono"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -3614,7 +3614,7 @@ dependencies = [
 
 [[package]]
 name = "samples"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "agent",
  "anyhow",
@@ -3631,7 +3631,7 @@ dependencies = [
 
 [[package]]
 name = "scene"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -3643,7 +3643,7 @@ dependencies = [
 
 [[package]]
 name = "scene3d"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "assets3d",
  "content",
@@ -3767,7 +3767,7 @@ dependencies = [
 
 [[package]]
 name = "services"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "game",
 ]
@@ -3860,7 +3860,7 @@ checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
 
 [[package]]
 name = "skel"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -3875,7 +3875,7 @@ dependencies = [
 
 [[package]]
 name = "skel3d"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "assets3d",
  "fixed",
@@ -3942,7 +3942,7 @@ dependencies = [
 
 [[package]]
 name = "social"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "game",
  "serde",
@@ -3969,7 +3969,7 @@ dependencies = [
 
 [[package]]
 name = "starter"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "linterna",
@@ -3986,7 +3986,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "store"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "game",
  "serde",
@@ -3997,7 +3997,7 @@ dependencies = [
 
 [[package]]
 name = "store_http"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "game",
  "serde",
@@ -4053,7 +4053,7 @@ dependencies = [
 
 [[package]]
 name = "teatime"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "linterna",
@@ -4222,7 +4222,7 @@ dependencies = [
 
 [[package]]
 name = "tools"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "schemars",
@@ -4320,7 +4320,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "fixed",
  "game",
@@ -4443,7 +4443,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "video"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "audio",
  "game",
@@ -5367,7 +5367,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "build_android",
