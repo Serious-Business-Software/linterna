@@ -133,26 +133,49 @@ impl FixedPhysics3d {
         self.sleep_ticks.remove(&id);
         let pad = Vec3Fx::splat(self.cfg.contact_slop.max(Fx::ratio(1, 64)));
         let mut wake = Vec::new();
-        for cid in rec.colliders {
-            if let Some(removed) = self.colliders.remove(&cid) {
+        let mut bounds = Vec::with_capacity(rec.colliders.len());
+        let mut envelope: Option<Aabb3> = None;
+        for cid in &rec.colliders {
+            if let Some(removed) = self.colliders.remove(cid) {
                 let expanded = Aabb3 {
                     min: removed.world_aabb.min.sub_sat(pad),
                     max: removed.world_aabb.max.add_sat(pad),
                 };
-                for c in self.colliders.values() {
-                    if c.world_aabb.overlaps(expanded) {
-                        wake.push(c.def.body);
-                    }
+                // Previously each removal could see later shapes on this body.
+                // Preserve that wake entry because sleep counters are serialized.
+                if envelope.is_some_and(|area| area.overlaps(removed.world_aabb))
+                    && bounds.iter().any(|&b| removed.world_aabb.overlaps(b))
+                {
+                    wake.push(id);
+                }
+                envelope = Some(envelope.map_or(expanded, |area| area.union(expanded)));
+                bounds.push(expanded);
+            }
+        }
+        if let Some(area) = envelope {
+            // Visit the world once. Gaps between the parts of a compound
+            // body must not wake sleeping neighbors inside the envelope.
+            for c in self.colliders.values() {
+                if c.world_aabb.overlaps(area)
+                    && (bounds.len() == 1 || bounds.iter().any(|&b| c.world_aabb.overlaps(b)))
+                {
+                    wake.push(c.def.body);
                 }
             }
-            wake.extend(
-                self.manifolds
-                    .values()
-                    .filter(|m| m.a == cid || m.b == cid)
-                    .flat_map(|m| [m.body_a, m.body_b]),
-            );
-            self.manifolds.retain(|&(a, b), _| a != cid && b != cid);
-            self.active_sensors.retain(|&(a, b)| a != cid && b != cid);
+        }
+        if !rec.colliders.is_empty() {
+            // Collider IDs are appended in increasing order by add_collider.
+            let removed = |cid| rec.colliders.binary_search(&cid).is_ok();
+            self.manifolds.retain(|&(a, b), m| {
+                if removed(a) || removed(b) {
+                    wake.extend([m.body_a, m.body_b]);
+                    false
+                } else {
+                    true
+                }
+            });
+            self.active_sensors
+                .retain(|&(a, b)| !removed(a) && !removed(b));
         }
         self.joints.retain(|_, j| {
             let rm = j.def.body_a == id || j.def.body_b == id;

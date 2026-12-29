@@ -346,3 +346,48 @@ fn cast_hf_clamps_internal_seam_normal() {
         .expect("hit heightfield internal seam");
     assert_eq!(hit.normal, Vec3Fx::Y);
 }
+
+#[test]
+fn removing_compound_wakes_both_ends_but_not_the_gap() {
+    let mut cfg = Physics3dConfig::standard(60, WorldPos3::ORIGIN);
+    cfg.gravity = Vec3Fx::ZERO;
+    let mut w = FixedPhysics3d::new(cfg);
+    let body = |x, kind| Body3dDef {
+        kind,
+        pose: Pose3 {
+            position: WorldPos3::from_units(Fx::from_int(x), Fx::ZERO, Fx::ZERO),
+            rotation: QuatFx::IDENTITY,
+        },
+        velocity: Velocity3::default(),
+    };
+    let [left, middle, right] = [-10, 0, 10].map(|x| {
+        let id = w.add_body(body(
+            x,
+            BodyKind3d::Dynamic {
+                mass: Fx::ONE,
+                ccd: false,
+                can_sleep: true,
+            },
+        ));
+        w.add_collider(box_def(id, Vec3Fx::ONE)).unwrap();
+        id
+    });
+    for _ in 0..90 {
+        w.step();
+    }
+    for id in [left, middle, right] {
+        assert!(w.body_state(id).unwrap().sleeping);
+    }
+    // Remove before the next solve so only the proximity check can wake them.
+    let support = w.add_body(body(0, BodyKind3d::Static));
+    for x in [-8, 8] {
+        let mut shape = box_def(support, Vec3Fx::ONE);
+        shape.local_pos.x = Fx::from_int(x);
+        w.add_collider(shape).unwrap();
+    }
+    assert!(w.remove_body(support));
+    assert!(!w.body_state(left).unwrap().sleeping);
+    assert!(w.body_state(middle).unwrap().sleeping);
+    assert!(!w.body_state(right).unwrap().sleeping);
+    assert!(!w.remove_body(support));
+}

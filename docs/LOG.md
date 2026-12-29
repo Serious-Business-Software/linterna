@@ -18840,3 +18840,11 @@ Plan. Use a queue populated in order and only popped from the front. Keep the sl
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. A 1,025-tile walk checks each remaining suffix and a mid-walk clone and JSON round trip.
 
 Results. Walking 8,192 tiles fell from 3.319 to 0.0815 ms (40.7×). At 512 tiles it fell from 0.0233 to 0.0052 ms. The world release suite and Clippy passed.
+
+### [PR] Scan 3D neighbors once when removing a compound body
+
+Plan. Collect padded bounds before walking remaining colliders. Reject distant neighbors with their union, then check individual parts. Filter contact and sensor maps once per removal.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. The new test wakes sleepers at both ends of a compound while leaving a sleeper in its gap undisturbed.
+
+Results. Removing 128 parts alongside 4,096 other colliders fell from 1.707 to 0.096 ms (17.7×). For 32 parts it fell from 0.474 to 0.072 ms. The physics3d release suite and Clippy passed.
