@@ -18282,3 +18282,14 @@ First failing test: `crates/runtime/tests/frame_cost_meter.rs` (the module does 
 Results: the 9 tests pass. In the simulated game the detail settles for scenes of 6 to 40 ms, with the times three frames late. Timestamps cost 0.06 ms of the processor for each frame (median 0.35 ms in place of 0.29, 5,500 frames of a small scene with software drawing). A device that has them and does not use them costs nothing that can be measured.
 
 Gate flags: none.
+
+### [DV-7] The docs of the pictures of detail and of what frames cost
+Plan: the page about checking a 3D game gets both passes with a table of the colours, the page about drawing a part about drawing less on a slow device, and the page about the overlay its third line. The guide, the agent interface and the changelog follow.
+
+Hypothesis: a game maker learns from the page to follow the time gradually, and that it must stay out of the rules.
+
+First failing test: none; documentation.
+
+Results: `cargo xtask docs check` finds no problem.
+
+Gate flags: `--no-test-reason 'documentation'`.

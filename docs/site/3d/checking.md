@@ -63,8 +63,35 @@ fn spatial_3d(player: Vec3Fx, out: &mut SpatialWorld3d) {
 | `color` | The game's picture |
 | `depth`, `normal`, `wireframe` | Distance, which way surfaces face, and the triangles |
 | `id` | One colour per draw id, to see what is what |
+| `clusters` | The pieces that a [large model](drawing.md#large-models) is drawn from, each in a colour of its own |
+| `detail_levels` | How much detail each thing is drawn with, see [below](#how-much-detail-is-drawn) |
 | `colliders` | What is solid, from `spatial_3d`. Compare it with the colour picture |
 | `navmesh` | Where a character can walk |
+
+## How much detail is drawn
+
+`detail_levels` answers why a hill looks plain, or why a scene has so many triangles. Red has all the detail that its model has, and each colour after it about half of the triangles of the one before:
+
+| Level | Colour |
+|---|---|
+| 0, the full mesh | red |
+| 1 | orange |
+| 2 | yellow |
+| 3 | light green |
+| 4 | green |
+| 5 | turquoise |
+| 6 | light blue |
+| 7 | dark blue |
+| 8 | purple |
+| 9 and up | pink |
+
+- A large model that is cut into clusters has many colours at once, mostly red at the camera and further along the list in the distance. Much red far away means that the model has detail nobody sees there, or that its clusters could not be made simpler.
+- A model with whole simpler versions has one colour for each of its parts.
+- Grey has one version only: shapes, terrain, meshes made while the game runs, particles, splats and models packed without simpler versions.
+
+In `clusters`, everything that is not cut into clusters is grey. A cluster keeps its colour from picture to picture. There are 64 colours, so two clusters far apart can share one.
+
+Both show the detail for the size of the capture at full quality. A game that draws at a lower resolution or at `Quality::Reduced` draws less than they show. A see-through thing hides what is behind it there, as in the other passes. They work wherever the other passes do. In Rust they are `CapturePass3d::Clusters` and `CapturePass3d::DetailLevels`.
 
 ## Lines over the picture
 

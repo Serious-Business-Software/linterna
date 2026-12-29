@@ -261,6 +261,43 @@ Ticks keep the game's own rate whatever is drawn. At 120 frames a second a game 
 
 The levels and waiting times were chosen before any phone had got hot in a test. To measure your own game, see `docs/speed-test.md` in the engine's repository.
 
+## Drawing less on a slow device
+
+The engine looks at heat and battery, not at how long frames take. A game that wants to draw less where the device is slow asks for the times, and finds them in both drawing functions:
+
+```rust
+use linterna::game::progress::DrawCtx;
+
+/// The share of the grass to draw, from 1 down to a quarter.
+fn grass(ctx: &DrawCtx) -> f32 {
+    let Some(gpu) = ctx.cost.and_then(|cost| cost.gpu_ms()) else {
+        return 1.0;
+    };
+    // All of it up to 8 ms of the graphics card, then less and less.
+    (1.0 - (gpu - 8.0) / 8.0).clamp(0.25, 1.0)
+}
+```
+
+Set `const FRAME_COST: bool = true` in your `impl Game`, and call it from `draw_3d_with` or `draw_with`.
+
+- `cost.frame_ms()` is the time from one drawn frame to the next. The screen and the frame rate you asked for set its least value: at 60 frames a second it is about 16.7 ms however little there is to draw, and twice that while a hot phone is held to 30.
+- `cost.gpu_ms()` is the time the graphics card worked on a frame. It is `None` in a browser, on phones and computers whose graphics card cannot be asked, and while a game draws only plain 2D. A graphics card that has little to do often runs slower to save power, so a small number can rise without more to draw.
+- Both are smoothed over about 16 frames, and one long frame changes them little. Nothing is there for the first 15 frames.
+- **Draw less gradually, as above.** Do not switch at one number. Drawing remembers nothing, so with half the grass the time falls below the number, all of it comes back, and the picture flips between the two.
+- Change how much is drawn, not the camera: sounds are heard from where it is.
+
+**It cannot reach the game's rules.** No two devices agree on these times, so a tick that read them would break replays and saves. Only the drawing functions get them. They cannot change the state, and `FrameCost` can be neither copied nor saved, so no state can hold it. Do not carry the number out through a global variable, which Rust cannot forbid.
+
+`ctx.cost` is `None` wherever a picture must come out the same again: in captures, screenshots, clips, bug reports, replays, the speed test and one-bit games, and while a developer rewinds with F6. Online matches do not have it either.
+
+| Where | `frame_ms` | `gpu_ms` |
+|---|---|---|
+| Computers, iPhone and Android | yes | where the graphics card can be asked |
+| Browser | yes | never |
+| Playdate and other one-bit games | never, `ctx.cost` is `None` | never |
+
+A game that does not ask pays nothing. For one that does, the graphics card notes the time twice in each frame, and the engine reads it some frames later.
+
 ## Large models
 
 You have nothing to set for either of these:
@@ -282,6 +319,8 @@ Measured on a computer with no graphics card, where the processor draws the pict
 | The same, all in view | 5,000,000, now 2,500,000 | 2,000 both | 242 ms, now 129 ms |
 
 To pick the clusters of that ground took 0.2 ms of the processor for each camera. Its file is 15.7 MiB in place of 14.2, its triangles take 23.7 MiB of graphics memory in place of 20.8, and packing it took 4.3 seconds in place of 10.5. Phones, browsers and graphics cards have not been measured. More draw calls cost more there, so measure your own game.
+
+To see the clusters and how much detail each place gets, capture the [`clusters` and `detail_levels` passes](checking.md#how-much-detail-is-drawn).
 
 Not covered:
 

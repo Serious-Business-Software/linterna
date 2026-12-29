@@ -20,4 +20,6 @@ The same numbers are there without a window: `linterna::runtime::overlay::Overla
 
 A second line under the panel shows frames per second and where a frame's time goes: the sim ticks it ran, its drawing (the game's draw after each tick, then building and presenting the frame) and the audio player, each the median over recent frames. Headless, `OverlayMeter::times()` gives them as `linterna::runtime::overlay::FrameTimes`. The audio time shows 0.00 ms when the game was built without the runtime's `audio` feature. The web player always starts with the overlay hidden; F3 shows it there.
 
+A game that sets [`Game::FRAME_COST`](../3d/drawing.md#drawing-less-on-a-slow-device) gets a third line in the window, such as `gpu 4.20 ms a frame`: the time the graphics card works on a frame. It is not there for other games, since measuring has to be asked for when the window opens and costs a little. It is also missing where the graphics card cannot be asked, for a game that draws only plain 2D, and in a replay.
+
 With the overlay shown, F4 switches the panel to a profiler view of your own named `tick` and `draw` sections (while the game leaves `DEBUG_OVERLAY_KEY` on), and Backquote opens a developer console. Both are covered in [Profiling and the developer console](profiling-and-console.md).
