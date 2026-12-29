@@ -29,3 +29,19 @@ pub mod vec3 {
         Ok(Vec3Fx::new(Fx(x), Fx(y), Fx(z)))
     }
 }
+
+/// A `QuatFx` as `[x, y, z, w]` raw Q2.30 `i32`s.
+pub mod quat {
+    use fixed::QuatFx;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(v: &QuatFx, s: S) -> Result<S::Ok, S::Error> {
+        v.components_q30().serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<QuatFx, D::Error> {
+        let raw = <[i32; 4]>::deserialize(d)?;
+        QuatFx::from_q30_exact(raw)
+            .ok_or_else(|| D::Error::custom("a turn must be a unit quaternion"))
+    }
+}

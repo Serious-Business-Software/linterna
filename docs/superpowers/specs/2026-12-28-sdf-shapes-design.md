@@ -72,7 +72,7 @@ The names in this section are new, except those of the physics world, poses, mat
 | Join | `union`, `subtract`, `intersect`, each with an optional `blend` width |
 | Place | `at`, `turned` (any rotation), `scaled` (the same on all axes) |
 | Change | `grown` (rounder and larger), `shell` (hollow, with a wall thickness) |
-| Material | `made_of(id)` on any node. In a blend, a point takes the material of the nearer part |
+| Material | `made_of(id)` on any node. In a blend, a point takes the material of the nearer part. `inlay(vein)` changes the material where the vein is and leaves the shape alone: deep in the ground the ground is always the nearer part, so a union would never show the ore |
 
 **One rule for every formula: it never claims to be farther from the surface than it is.** In mathematics, its value never changes faster than the distance moved. Union, intersection, subtraction and the blend used here all keep that rule when their parts do. `hills` is divided by its steepest slope to keep it, and a cone or torus formula that breaks it by a rounding step is lowered by that step. Skipping empty chunks, and stepping rays through a blob, are only right because of this rule, so a property test holds every node to it.
 
@@ -86,7 +86,7 @@ fn init(cfg: &Config) -> State {
     let ground = Shape3::ground(Fx::ZERO)
         .hills(cfg.seed, m(3), m(24))
         .made_of(SOIL)
-        .union(Shape3::ball(m(6)).at(Vec3Fx::new(m(20), m(-4), m(-8))).made_of(ORE), Fx::ratio(1, 4));
+        .inlay(Shape3::ball(m(6)).at(Vec3Fx::new(m(20), m(-4), m(-8))).made_of(ORE));
     let field = Field3::new(FieldDef3 {
         cell: CellSize3::Quarter,           // a quarter of a metre
         samples: [256, 64, 256],            // multiples of 16; just under 64 x 16 x 64 metres

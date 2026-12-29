@@ -18293,3 +18293,16 @@ First failing test: none; documentation.
 Results: `cargo xtask docs check` finds no problem.
 
 Gate flags: `--no-test-reason 'documentation'`.
+
+### [SD-2] Shapes joined, turned and made of something
+Plan: `union`, `subtract` and `intersect`, each with an optional blend, `at`, `turned`, `scaled`, `made_of` and `inlay`. A shape is a flat list in which each join stands after the two shapes it takes. Moving, turning and scaling change the parts themselves, so asking for a distance pays only for the solids and the joins. A list that does not add up to one shape is refused when it is read.
+
+Hypothesis: a join keeps the rule of SD-1 whenever its two parts do, so any tree of them does.
+
+First failing test: `crates/field3d/tests/joins.rs` (does not compile on the parent: no `union`).
+
+Results: the 7 new tests and the 9 of SD-1 pass. In 18,000 random moves through 300 random trees of up to 31 nodes, the distance never changed by more than the way moved, four of the smallest steps of an `Fx`, and one for each node.
+
+Design changed: `inlay` is new. The design put ore into the ground with a union, where a point takes the material of the nearer part. Deep in the ground that is always the ground, so the ore could never be found.
+
+Gate flags: none.

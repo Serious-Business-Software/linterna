@@ -1,20 +1,82 @@
 //! [`Shape3`]: a shape as a value.
 
+use crate::join::{How, Join, Sample};
 use crate::raw;
 use crate::solid::Solid;
-use fixed::{Fx, Vec3Fx};
+use alloc::vec::Vec;
+use fixed::{Fx, QuatFx, Vec3Fx};
 use serde::{Deserialize, Serialize};
 
-/// A smooth 3D shape made from formulas, in metres. It is a value: clone it, keep it in a state, save it, or write it
-/// in a level file, where every number is its raw Q16.16 integer (`65536` is one).
+/// One solid, where it stands and what it is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Part {
+    solid: Solid,
+    #[serde(with = "raw::vec3")]
+    at: Vec3Fx,
+    #[serde(with = "raw::quat", default, skip_serializing_if = "straight")]
+    turn: QuatFx,
+    #[serde(default)]
+    material: u8,
+}
+
+fn straight(turn: &QuatFx) -> bool {
+    *turn == QuatFx::IDENTITY
+}
+
+impl Part {
+    fn sample(&self, p: Vec3Fx) -> Sample {
+        let mut from = p.sub_sat(self.at);
+        if !straight(&self.turn) {
+            from = self.turn.conjugate().rotate(from);
+        }
+        (self.solid.distance(from), self.material)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Node {
+    Part(Part),
+    Join(Join),
+}
+
+/// A smooth 3D shape made from formulas, in metres: solids, and how they are joined. It is a value: clone it, keep it
+/// in a state, save it, or write it in a level file, where every number is its raw Q16.16 integer (`65536` is one).
 ///
 /// Sizes below zero count as zero, which leaves nothing solid.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "Vec<Node>", into = "Vec<Node>")]
 pub struct Shape3 {
-    #[serde(with = "raw::vec3")]
-    at: Vec3Fx,
-    solid: Solid,
+    /// Each join stands after the two shapes it takes. Moving, turning and scaling change the parts themselves, so
+    /// they cost nothing when a distance is asked.
+    nodes: Vec<Node>,
+}
+
+impl TryFrom<Vec<Node>> for Shape3 {
+    type Error = &'static str;
+
+    fn try_from(nodes: Vec<Node>) -> Result<Shape3, &'static str> {
+        let mut open = 0usize;
+        for node in &nodes {
+            open = match node {
+                Node::Part(_) => open + 1,
+                Node::Join(_) if open >= 2 => open - 1,
+                Node::Join(_) => return Err("a join needs two shapes before it"),
+            };
+        }
+        match open {
+            1 => Ok(Shape3 { nodes }),
+            0 => Err("a shape needs at least one part"),
+            _ => Err("parts are left over that no join takes"),
+        }
+    }
+}
+
+impl From<Shape3> for Vec<Node> {
+    fn from(shape: Shape3) -> Vec<Node> {
+        shape.nodes
+    }
 }
 
 fn size(v: Fx) -> Fx {
@@ -23,7 +85,16 @@ fn size(v: Fx) -> Fx {
 
 impl Shape3 {
     fn of(at: Vec3Fx, solid: Solid) -> Shape3 {
-        Shape3 { at, solid }
+        let (turn, material) = (QuatFx::IDENTITY, 0);
+        let part = Part {
+            solid,
+            at,
+            turn,
+            material,
+        };
+        Shape3 {
+            nodes: [Node::Part(part)].into(),
+        }
     }
 
     /// A ball around the zero point.
@@ -51,15 +122,111 @@ impl Shape3 {
         Shape3::of(Vec3Fx::new(Fx::ZERO, height, Fx::ZERO), Solid::Ground)
     }
 
-    /// The shape moved by `by`.
-    pub fn at(mut self, by: Vec3Fx) -> Shape3 {
-        self.at = self.at.add_sat(by);
+    fn joined(mut self, other: Shape3, how: How, blend: Fx) -> Shape3 {
+        let blend = size(blend);
+        self.nodes.extend(other.nodes);
+        self.nodes.push(Node::Join(Join { how, blend }));
         self
     }
 
+    /// This shape and `other`. With a `blend` above zero the two melt together within that distance of the seam, which
+    /// fills it by up to a quarter of `blend`. Each point is made of what the nearer one is made of.
+    pub fn union(self, other: Shape3, blend: Fx) -> Shape3 {
+        self.joined(other, How::Union, blend)
+    }
+
+    /// This shape without `other`. A `blend` rounds the rim off.
+    pub fn subtract(self, other: Shape3, blend: Fx) -> Shape3 {
+        self.joined(other, How::Subtract, blend)
+    }
+
+    /// Only what is in both, made of what this shape is made of. A `blend` rounds the rim off.
+    pub fn intersect(self, other: Shape3, blend: Fx) -> Shape3 {
+        self.joined(other, How::Intersect, blend)
+    }
+
+    /// The same shape, made of what `vein` is made of wherever `vein` is: ore in a hill, seen once it is dug free.
+    pub fn inlay(self, vein: Shape3) -> Shape3 {
+        self.joined(vein, How::Inlay, Fx::ZERO)
+    }
+
+    fn each_part(mut self, change: impl Fn(&mut Part)) -> Shape3 {
+        for node in &mut self.nodes {
+            if let Node::Part(part) = node {
+                change(part);
+            }
+        }
+        self
+    }
+
+    /// The shape moved by `by`.
+    pub fn at(self, by: Vec3Fx) -> Shape3 {
+        self.each_part(|part| part.at = part.at.add_sat(by))
+    }
+
+    /// The shape turned around the zero point.
+    pub fn turned(self, by: QuatFx) -> Shape3 {
+        self.each_part(|part| {
+            part.at = by.rotate(part.at);
+            match &mut part.solid {
+                Solid::Ball { .. } => {}
+                Solid::Capsule { along, .. } => *along = by.rotate(*along),
+                Solid::Block { .. } | Solid::Ground => part.turn = by.mul(part.turn),
+            }
+        })
+    }
+
+    /// The shape made larger or smaller around the zero point, blends included.
+    pub fn scaled(self, by: Fx) -> Shape3 {
+        let by = size(by);
+        let mut out = self.each_part(|part| {
+            part.at = part.at.scale_sat(by);
+            part.solid = part.solid.scaled(by);
+        });
+        for node in &mut out.nodes {
+            if let Node::Join(join) = node {
+                join.blend = join.blend.mul_sat(by);
+            }
+        }
+        out
+    }
+
+    /// The whole shape so far made of `material`, a number that the look of a game gives a colour.
+    pub fn made_of(self, material: u8) -> Shape3 {
+        self.each_part(|part| part.material = material)
+    }
+
+    /// How many solids and joins the shape has. A distance costs about this much.
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// The distance at `p` and the material there. `open` is room to work in, kept between calls.
+    pub(crate) fn sample(&self, p: Vec3Fx, open: &mut Vec<Sample>) -> Sample {
+        open.clear();
+        for node in &self.nodes {
+            let sample = match node {
+                Node::Part(part) => part.sample(p),
+                Node::Join(join) => {
+                    let (second, first) = (open.pop(), open.pop());
+                    let none = (Fx(i32::MAX), 0); // never used: every join has its two shapes
+                    join.apply(first.unwrap_or(none), second.unwrap_or(none))
+                }
+            };
+            open.push(sample);
+        }
+        open.pop().unwrap_or((Fx(i32::MAX), 0))
+    }
+
     /// How far `p` is from the surface: below zero inside, zero on it. It is never more than the true distance, so a
-    /// ball of this radius around `p` holds no surface.
+    /// ball of this radius around `p` holds no surface. Rounding may add four of the smallest steps of an `Fx`, and
+    /// one for each join.
     pub fn distance(&self, p: Vec3Fx) -> Fx {
-        self.solid.distance(p.sub_sat(self.at))
+        self.sample(p, &mut Vec::new()).0
+    }
+
+    /// What the shape is made of at `p`: the material of the nearest part, or of a vein there.
+    pub fn material_at(&self, p: Vec3Fx) -> u8 {
+        self.sample(p, &mut Vec::new()).1
     }
 }

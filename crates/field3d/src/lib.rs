@@ -17,6 +17,7 @@
 
 extern crate alloc;
 
+mod join;
 mod raw;
 mod shape;
 mod solid;

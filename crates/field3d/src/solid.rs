@@ -63,6 +63,24 @@ fn nearest_on(line: [i64; 3], p: [i64; 3]) -> i64 {
 }
 
 impl Solid {
+    pub fn scaled(self, by: Fx) -> Solid {
+        let (len, vec) = (|v: Fx| v.mul_sat(by), |v: Vec3Fx| v.scale_sat(by));
+        match self {
+            Solid::Ball { radius } => Solid::Ball {
+                radius: len(radius),
+            },
+            Solid::Block { half, round } => Solid::Block {
+                half: vec(half),
+                round: len(round),
+            },
+            Solid::Capsule { along, radius } => Solid::Capsule {
+                along: vec(along),
+                radius: len(radius),
+            },
+            Solid::Ground => Solid::Ground,
+        }
+    }
+
     /// The distance from `p` to the surface, below zero inside. Values past the range of an `Fx` stop at its ends.
     pub fn distance(&self, p: Vec3Fx) -> Fx {
         let q = wide(p);
