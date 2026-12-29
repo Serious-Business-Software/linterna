@@ -138,6 +138,13 @@ pub fn scene_bounds(
                     grow(&mut lo, &mut hi, corner, 0.0);
                 }
             }
+            DrawItem3d::Field { field, .. } => {
+                let found = field.bounds();
+                let middle = WorldPos3::ORIGIN.offset(found.center());
+                for corner in corners(Some((middle, found.half_extents()))) {
+                    grow(&mut lo, &mut hi, corner, 0.0);
+                }
+            }
             // Smoke and rain reach far past what a scene is about, so they count only when asked for.
             DrawItem3d::Particles { cloud } if ids.is_some_and(|f| f.contains(id)) => {
                 for corner in corners(cloud.bounds()) {

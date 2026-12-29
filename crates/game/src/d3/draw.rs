@@ -1,4 +1,5 @@
 use crate::d3::camera::Camera3d;
+use crate::d3::field::{Field3, FieldLook3d};
 use crate::d3::generated::GeneratedMesh3d;
 use crate::d3::particles::ParticleCloud3d;
 use crate::d3::splats::{SplatCloud3dId, SplatLight3d};
@@ -284,6 +285,14 @@ pub enum DrawItem3d {
         material: Material3d,
         /// Where the uvs of the mesh look up colour, shape and shine, each multiplied by that of `material`.
         textures: Option<PackedTextures3d>,
+        cast_shadows: bool,
+    },
+    /// Ground that the game can dig, fill and paint while it runs. It lies where its definition put it, and an edit shows
+    /// at once. Clone the field from the state: that is cheap, and only what changed since the last picture is worked
+    /// out again. Keep the draw id of a field the same from one frame to the next, or all of it is worked out again.
+    Field {
+        field: Field3,
+        look: FieldLook3d,
         cast_shadows: bool,
     },
     TileExtrusion {

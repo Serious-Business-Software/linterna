@@ -1,5 +1,6 @@
 pub mod camera;
 pub mod draw;
+pub mod field;
 pub mod generated;
 pub mod particles;
 pub mod pointer;
@@ -7,6 +8,7 @@ pub mod spatial;
 pub mod splats;
 pub use camera::{Camera3d, Projection3d};
 pub use draw::*;
+pub use field::*;
 pub use generated::{GeneratedMesh3d, MeshData3d, MeshError3d};
 pub use particles::{
     EmitShape3d, Emitter3d, Emitter3dConfig, Floor3d, FloorHit3d, Particle3d, ParticleBlend3d,

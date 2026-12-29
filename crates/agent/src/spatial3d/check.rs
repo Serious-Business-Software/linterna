@@ -104,6 +104,11 @@ fn item_bounds(d3: &DrawList3d, sp: &SpatialWorld3d) -> BTreeMap<u32, Aabb3> {
                 ref mesh,
                 ..
             } => mesh.box_at(pose.pos, pose.rot, scale),
+            DrawItem3d::Field { ref field, .. } => {
+                let found = field.bounds();
+                let middle = WorldPos3::ORIGIN.offset(found.center());
+                Some((middle, found.half_extents()))
+            }
             _ => None,
         };
         if let Some((pos, h)) = pair {

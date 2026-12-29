@@ -56,6 +56,15 @@ pub struct SplatInstance3d {
     /// Which of [`Frame3d::skin_palettes`] moves its splats.
     pub palette: Option<u32>,
 }
+/// Ground that can be dug, which is in the item at `item_index`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FieldInstance3d {
+    pub draw_id: u32,
+    pub item_index: u32,
+    /// The lowest corner of its first block. A field is never turned, scaled or moved.
+    pub cam_rel_pos: [f32; 3],
+    pub cast_shadows: bool,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LightsUniform3d(pub Vec<(u32, [f32; 3])>);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,6 +81,7 @@ pub struct Frame3d {
     pub billboards: Vec<BillboardInstance3d>,
     pub particles: Vec<ParticleBatch3d>,
     pub splats: Vec<SplatInstance3d>,
+    pub fields: Vec<FieldInstance3d>,
     pub debug_lines: DebugLines3d,
     pub terrains: Vec<(u32, u32, [f32; 3], bool)>,
     pub lights: LightsUniform3d,
@@ -367,7 +377,7 @@ fn build_one(
         Vec::new(),
         Vec::new(),
     );
-    let (mut particles, mut splats) = (Vec::new(), Vec::new());
+    let (mut particles, mut splats, mut fields) = (Vec::new(), Vec::new(), Vec::new());
     for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
         let item_index = idx as u32;
         let p_it = (!snap)
@@ -428,6 +438,19 @@ fn build_one(
             });
         } else if let Some((orig, cs)) = ter_orig(item) {
             terrains.push((*id, item_index, rel_lerp(pe, orig, ce, orig, t), cs));
+        } else if let DrawItem3d::Field {
+            field,
+            cast_shadows,
+            ..
+        } = item
+        {
+            let corner = WorldPos3::ORIGIN.offset(field.block_corner([0; 3]));
+            fields.push(FieldInstance3d {
+                draw_id: *id,
+                item_index,
+                cam_rel_pos: rel_lerp(pe, corner, ce, corner, t),
+                cast_shadows: *cast_shadows,
+            });
         } else if let Some(cp) = lpos(item) {
             let pp = p_it.and_then(lpos).unwrap_or(cp);
             lights.push((item_index, rel_lerp(pe, pp, ce, cp, t)));
@@ -462,6 +485,7 @@ fn build_one(
         billboards,
         particles,
         splats,
+        fields,
         debug_lines: DebugLines3d::new([pl, cl], [pe, ce], t),
         terrains,
         lights: LightsUniform3d(lights),

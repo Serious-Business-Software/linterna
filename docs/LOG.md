@@ -18509,3 +18509,14 @@ Plan. Cache relative scene transforms and invalidate edited subtrees.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Stationary traversal of 1,024 visible nodes at depth 64 fell from 3.520 to 0.0257 ms.
+
+### [SD-8b] Ground as something to draw
+Plan: `DrawItem3d::Field { field, look, cast_shadows }` in `game`, with `FieldLook3d` (a color for each material, and one roughness), and `Frame3d::fields` in `render_core`, which places a field from its own corner. A field does not slide between ticks: it stays where it is, and a dig shows at once. `Field3::bounds` gives the box, and the agent's scene description uses it for framing. The names a game needs are in the prelude.
+
+Hypothesis: none.
+
+First failing test: `crates/render_core/tests/fields_3d.rs` and `crates/agent/tests/field_bounds_3d.rs` (do not compile on the parent: no `DrawItem3d::Field`).
+
+Results: the 3 new tests pass. The camera walks and the ground stays where it is, also when the list before had other ground at the same number.
+
+Gate flags: none.

@@ -7,7 +7,7 @@ use crate::shape::Shape3;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use fixed::{Fx, StateHash, Vec3Fx};
+use fixed::{Aabb3, Fx, StateHash, Vec3Fx};
 
 /// Ground made from a formula, kept as a distance and a material at each point of a grid. Cloning one is cheap: the
 /// clones share what neither has changed.
@@ -216,6 +216,16 @@ impl Field3 {
     /// What the field was made from.
     pub fn def(&self) -> &FieldDef3 {
         &self.base.def
+    }
+
+    /// The box that the ground is in: from its first sample to its last.
+    pub fn bounds(&self) -> Aabb3 {
+        let (shift, corner) = (self.base.def.cell.shift(), self.base.corner);
+        let [x, y, z] = self.base.def.samples.map(|n| Fx((n as i32 - 1) << shift));
+        Aabb3 {
+            min: corner,
+            max: corner.add_sat(Vec3Fx::new(x, y, z)),
+        }
     }
 
     /// The distance in 64ths of a cell, at most 127 either way, and the material at one point of the grid. `None`
