@@ -18354,3 +18354,14 @@ Results: the 9 new tests pass. After 24 random edits every stored distance equal
 Design changed: the blend of an edit is at most one and a half cells, not two, because the stored distances end just below two cells and the last half cell keeps the surface right. An addition does not claim to be deeper than the field can store, so filling into deep ground leaves its material alone. Samples far out in the air keep no material, so that equal ground is stored equally.
 
 Gate flags: none.
+
+### [SD-4c] What an edit reports
+Plan: an edit answers with the box that holds every change and with the cubic metres of each material that came and went, counted in whole cells. A game counts ore or spawns rubble from it, and a renderer redraws only what is in the box.
+
+Hypothesis: none.
+
+First failing test: `crates/field3d/tests/edit_report.rs` (does not compile on the parent: no `taken`).
+
+Results: the 4 new tests pass. A hole of 2 metres radius reports its volume within 5 percent, and a block of 2 metres exactly.
+
+Gate flags: none.

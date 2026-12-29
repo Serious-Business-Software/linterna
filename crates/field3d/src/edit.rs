@@ -7,7 +7,7 @@ use crate::join::{How, Join};
 use crate::raw;
 use crate::shape::Shape3;
 use alloc::vec::Vec;
-use fixed::Fx;
+use fixed::{Aabb3, Fx, Vec3Fx};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,11 +65,41 @@ impl FieldEdit3 {
     }
 }
 
-/// What an edit did.
+/// What an edit did. Volumes are counted in whole cells.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edited3 {
     /// How many chunks changed.
     pub chunks: u32,
+    /// The box that holds every change of the surface or the material, `None` if nothing changed.
+    pub bounds: Option<Aabb3>,
+    cell_shift: u32,
+    /// Material, cells taken, cells added.
+    cells: Vec<(u8, u32, u32)>,
+}
+
+impl Edited3 {
+    fn volume(&self, material: u8, count: impl Fn(&(u8, u32, u32)) -> u32) -> Fx {
+        let cells = self.cells.iter().find(|c| c.0 == material).map_or(0, count);
+        let raw = u64::from(cells) << (3 * self.cell_shift - 32);
+        Fx(raw.min(i32::MAX as u64) as i32)
+    }
+
+    /// Cubic metres of `material` that are gone, dug out or painted over.
+    pub fn taken(&self, material: u8) -> Fx {
+        self.volume(material, |c| c.1)
+    }
+
+    /// Cubic metres of `material` that are new, filled in or painted on.
+    pub fn added(&self, material: u8) -> Fx {
+        self.volume(material, |c| c.2)
+    }
+}
+
+/// The samples that changed, as a box, and how many cells of each material came and went.
+struct Tally {
+    low: [usize; 3],
+    high: [usize; 3],
+    cells: Vec<(u32, u32)>,
 }
 
 impl Field3 {
@@ -114,7 +144,7 @@ impl Field3 {
     }
 
     /// The chunk after the edit, `None` if it stays as it is.
-    fn changed(&self, edit: &FieldEdit3, chunk: [usize; 3]) -> Option<Slot> {
+    fn changed(&self, edit: &FieldEdit3, chunk: [usize; 3], tally: &mut Tally) -> Option<Slot> {
         let (def, corner) = (&self.base.def, self.base.corner);
         let shift = def.cell.shift();
         let how = if edit.action == Action::Fill {
@@ -155,6 +185,12 @@ impl Field3 {
                 continue;
             }
             (distance[i], material[i], changed) = (now.0, now.1, true);
+            tally.low = [0, 1, 2].map(|i| tally.low[i].min(at[i]));
+            tally.high = [0, 1, 2].map(|i| tally.high[i].max(at[i]));
+            if (was.0 < 0) != (now.0 < 0) || was.1 != now.1 {
+                tally.cells[usize::from(was.1)].0 += u32::from(was.0 < 0);
+                tally.cells[usize::from(now.1)].1 += u32::from(now.0 < 0);
+            }
         }
         changed.then(|| Slot::of(Chunk { distance, material }))
     }
@@ -172,9 +208,14 @@ impl Field3 {
         if reached.len() > FieldEdit3::MOST_CHUNKS {
             return Err(FieldError3::TooLarge(reached.len()));
         }
+        let mut tally = Tally {
+            low: [usize::MAX; 3],
+            high: [0; 3],
+            cells: alloc::vec![(0, 0); 256],
+        };
         let mut changed = Vec::new();
         for chunk in reached {
-            if let Some(slot) = self.changed(edit, chunk) {
+            if let Some(slot) = self.changed(edit, chunk, &mut tally) {
                 changed.push((self.place_of(chunk), slot));
             }
         }
@@ -198,6 +239,24 @@ impl Field3 {
                 self.edits.insert(chunk, slot);
             }
         }
-        Ok(Edited3 { chunks })
+        let bounds = (chunks > 0).then(|| {
+            // A sample moves the surface in the cells around it.
+            let at = |v: [usize; 3]| place(&self.base.def, self.base.corner, v.map(|v| 2 * v));
+            let cell = Vec3Fx::splat(self.base.def.cell.size());
+            Aabb3 {
+                min: at(tally.low).sub(cell),
+                max: at(tally.high).add(cell),
+            }
+        });
+        let cells = (0..=255u8).zip(tally.cells).filter(|(_, c)| *c != (0, 0));
+        let cells = cells
+            .map(|(material, (taken, added))| (material, taken, added))
+            .collect();
+        Ok(Edited3 {
+            chunks,
+            bounds,
+            cell_shift,
+            cells,
+        })
     }
 }
