@@ -18442,3 +18442,14 @@ First failing tests. `the_facade_builder_starts_in_the_shell_and_keeps_custom_bi
 Review clarified the exact screen requirement and the existing restrictions around launch contexts and game save slots. `a_custom_landscape_screen_error_names_the_required_screen_and_rust_alternative` reproduced the misleading error for a custom screen with the standard dimensions. The shared diagnostic now names the required screen and the corresponding Rust and command-line entry points.
 
 Results. All 99 facade tests pass. The build starts in the title menu, preserves the requested config and seed, keeps the custom bindings with Escape, and moves through play and pause. Portrait and custom landscape screens are refused before the window opens.
+
+### [SD-8c] A blend below zero is none
+Plan: the builders of shapes and edits already turn a blend below zero into none, but one read from a level file or a saved edit kept its sign. `smooth_min` took it as none, while the code that leaves out work subtracted it and left out too much. Reading now does what the builders do, so no code after it can meet a negative blend.
+
+Hypothesis: none.
+
+First failing test: `crates/field3d/tests/blend_below_zero.rs` (all 3 tests fail on the parent: a wrong sample in ground from a formula, a wrong sample after a dig, and a box that is too small).
+
+Results: the 3 new tests and all others of `field3d` pass, the pinned hashes among them, on Apple arm64.
+
+Gate flags: none.

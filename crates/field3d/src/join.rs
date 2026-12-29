@@ -19,8 +19,8 @@ pub enum How {
 #[serde(deny_unknown_fields)]
 pub struct Join {
     pub how: How,
-    /// How far from the seam the two melt together. Nothing at or below zero.
-    #[serde(with = "raw::fx", default, skip_serializing_if = "sharp")]
+    /// How far from the seam the two melt together. Never below zero.
+    #[serde(with = "raw::blend", default, skip_serializing_if = "sharp")]
     pub blend: Fx,
 }
 

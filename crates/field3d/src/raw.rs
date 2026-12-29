@@ -15,6 +15,21 @@ pub mod fx {
     }
 }
 
+/// The width of a blend, as its raw `i32`. One below zero is read as none, as the builders of shapes and edits take it,
+/// so nothing that works with a blend ever meets a negative one.
+pub mod blend {
+    use fixed::Fx;
+    use serde::{Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &Fx, s: S) -> Result<S::Ok, S::Error> {
+        super::fx::serialize(v, s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Fx, D::Error> {
+        super::fx::deserialize(d).map(|v| v.max(Fx::ZERO))
+    }
+}
+
 /// A `Vec3Fx` as `[x, y, z]` raw `i32`s.
 pub mod vec3 {
     use fixed::{Fx, Vec3Fx};

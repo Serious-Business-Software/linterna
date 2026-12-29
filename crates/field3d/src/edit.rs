@@ -24,7 +24,7 @@ enum Action {
 pub struct FieldEdit3 {
     action: Action,
     shape: Shape3,
-    #[serde(with = "raw::fx", default)]
+    #[serde(with = "raw::blend", default)]
     blend: Fx,
 }
 
