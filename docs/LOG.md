@@ -18721,3 +18721,11 @@ Plan. Group shared triangle edges in a flat sorted buffer.
 First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
 
 Results. Building 32,768 triangles fell from 22.017 to 13.872 ms.
+
+### [PR 58] Reject disjoint segment bounds before exact orientation tests
+
+Plan. Reject disjoint segment bounds before exact orientation tests.
+
+First failing test. No initial correctness failure. The baseline benchmark exposed excess work, and the tests check behavior.
+
+Results. Simplicity checks on 1,024 points fell from 3.30 to 0.766 ms.

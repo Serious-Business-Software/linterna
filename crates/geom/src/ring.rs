@@ -41,13 +41,7 @@ pub fn on_segment(a: Vec2Fx, b: Vec2Fx, p: Vec2Fx) -> bool {
 
 /// Whether two closed segments share any point.
 pub fn segments_meet(a: Vec2Fx, b: Vec2Fx, c: Vec2Fx, d: Vec2Fx) -> bool {
-    let (d1, d2) = (orient(a, b, c).signum(), orient(a, b, d).signum());
-    let (d3, d4) = (orient(c, d, a).signum(), orient(c, d, b).signum());
-    (d1 * d2 < 0 && d3 * d4 < 0)
-        || on_segment(a, b, c)
-        || on_segment(a, b, d)
-        || on_segment(c, d, a)
-        || on_segment(c, d, b)
+    crate::poly::segments_touch(a, b, c, d)
 }
 
 /// Whether a closed ring of at least three points never touches itself: non-adjacent edges share

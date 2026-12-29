@@ -70,6 +70,14 @@ pub fn point_on_segment(a: Vec2Fx, b: Vec2Fx, p: Vec2Fx) -> bool {
 
 /// Returns true when two closed segments share any point.
 pub fn segments_touch(a: Vec2Fx, b: Vec2Fx, c: Vec2Fx, d: Vec2Fx) -> bool {
+    // Strict separation only. Endpoint touches and zero-length segments count.
+    if a.x.max(b.x) < c.x.min(d.x)
+        || c.x.max(d.x) < a.x.min(b.x)
+        || a.y.max(b.y) < c.y.min(d.y)
+        || c.y.max(d.y) < a.y.min(b.y)
+    {
+        return false;
+    }
     let ab_c = cross(a, b, c);
     let ab_d = cross(a, b, d);
     let cd_a = cross(c, d, a);
