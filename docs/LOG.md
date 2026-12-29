@@ -18238,3 +18238,14 @@ First failing test: `crates/render/tests/d3_pictures_of_detail.rs` (the passes d
 Results: the 9 tests pass, one of them with OpenGL ES. From near to far, the average level of a ball of 21,168 triangles rises from 0 to 8, and two or three levels meet in one picture between.
 
 Gate flags: none.
+
+### [DV-3] An agent can capture both
+Plan: `"clusters"` and `"detail_levels"` for the `pass` of `capture`, in one view or in the sheet of four, and in the description of the tool. The page made from the tool list changes with it.
+
+Hypothesis: the arms for the new passes are all that is missing, since the engine's own passes go one way.
+
+First failing test: `crates/agent/tests/capture_3d_detail.rs` (`capture` refuses both names on the parent).
+
+Results: the 2 tests pass. Which level gets which colour is tested in `render`, since the agent's tests have no model with more than one version.
+
+Gate flags: none.

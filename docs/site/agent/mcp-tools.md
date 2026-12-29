@@ -73,7 +73,7 @@ Render a session's frame to a PNG and describe what was drawn.
 |---|---|---|---|
 | `camera_3d` | CaptureCamera3d or null | no | Optional 3D camera override (active, bookmark, look_at, orbit, frame_ids, or sheet_4up for a 2x2 multi-view contact sheet). Omit or pass null for the session's active camera. |
 | `dir` | string or null | no |  |
-| `pass` | CapturePassArg or null | no | Optional 3D diagnostic pass (color, depth, normal, id, wireframe, colliders, or navmesh). Omit or pass null for color. |
+| `pass` | CapturePassArg or null | no | Optional 3D diagnostic pass (color, depth, normal, id, wireframe, clusters, detail_levels, colliders, or navmesh). Omit or pass null for color. |
 | `session` | string | yes |  |
 | `size` | array | yes |  |
 

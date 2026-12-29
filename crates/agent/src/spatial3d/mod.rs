@@ -45,6 +45,10 @@ pub enum CapturePassArg {
     Normal,
     Id,
     Wireframe,
+    /// Each cluster of a large mesh in a color of its own.
+    Clusters,
+    /// How much detail each part and each cluster is drawn with, from red for all of it.
+    DetailLevels,
     Colliders,
     Navmesh,
 }

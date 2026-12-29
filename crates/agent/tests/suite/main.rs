@@ -22,6 +22,8 @@ mod branch_run;
 mod branch_state;
 #[path = "../branch_ui.rs"]
 mod branch_ui;
+#[path = "../capture_3d_detail.rs"]
+mod capture_3d_detail;
 #[path = "../capture_3d_sheets_and_passes.rs"]
 mod capture_3d_sheets_and_passes;
 #[path = "../capture_shaders.rs"]

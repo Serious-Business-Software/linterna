@@ -273,7 +273,7 @@ fn tools() -> Vec<Tool> {
                 insert_opt_schema::<agent::spatial3d::CapturePassArg>(
                     &mut input,
                     "pass",
-                    "Optional 3D diagnostic pass (color, depth, normal, id, wireframe, colliders, or navmesh). Omit or pass null for color.",
+                    "Optional 3D diagnostic pass (color, depth, normal, id, wireframe, clusters, detail_levels, colliders, or navmesh). Omit or pass null for color.",
                 );
             }
             if let Some(Value::Array(r)) = input.get_mut("required") {

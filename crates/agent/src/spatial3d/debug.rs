@@ -165,6 +165,8 @@ pub(crate) fn capture_view(
         CapturePassArg::Normal => CapturePass3d::WorldNormal,
         CapturePassArg::Id => CapturePass3d::ObjectId,
         CapturePassArg::Wireframe => CapturePass3d::Wireframe,
+        CapturePassArg::Clusters => CapturePass3d::Clusters,
+        CapturePassArg::DetailLevels => CapturePass3d::DetailLevels,
         CapturePassArg::Colliders | CapturePassArg::Navmesh => {
             let dbg = debug_scene(cam, spatial, p == CapturePassArg::Navmesh);
             return capturer
