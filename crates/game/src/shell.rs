@@ -643,6 +643,10 @@ impl<G: Game> Game for Shell<G> {
         }
     }
 
+    fn snapshot_bytes(state: &Self, previous: &Self) -> u64 {
+        G::snapshot_bytes(&state.inner, &previous.inner)
+    }
+
     fn ghost(state: &Self) -> Option<WorldPos> {
         G::ghost(&state.inner)
     }

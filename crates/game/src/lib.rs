@@ -51,6 +51,7 @@ pub mod session;
 pub mod shake;
 pub mod shell;
 pub mod signal;
+mod snapshots;
 pub mod social;
 pub mod sparks;
 pub mod speed_test;
@@ -285,6 +286,13 @@ pub trait Game: Sized {
     }
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);
+    /// How many bytes `state` keeps in shared memory that `previous`, an earlier state of the same session, does not
+    /// hold, for a state with parts that clones share, such as [`d3::Field3`] (its `bytes_beside` answers this). A
+    /// session keeps up to 64 states to go back to, and keeps fewer when these numbers add up to more than 64 MiB.
+    /// Zero by default. Hashing and replays never read it.
+    fn snapshot_bytes(_state: &Self::State, _previous: &Self::State) -> u64 {
+        0
+    }
     fn draw(_state: &Self::State, _out: &mut DrawList) {}
     fn view(_state: &Self::State) -> View {
         View {

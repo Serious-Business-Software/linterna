@@ -18544,3 +18544,16 @@ First failing test: `crates/render/tests/d3_fields_diagnostic.rs` (fails on the 
 Results: the 2 new tests pass on Metal: every diagnostic picture is that of one mesh with the same triangles. The OpenGL ES test skips itself where there is none, as on the Mac.
 
 Gate flags: none.
+
+### [SD-11] Heavy states are kept less often
+Plan: `Game::snapshot_bytes(state, previous)` says how much memory a state holds that an earlier one does not share, 0 unless a game says so. A session adds these up for the states it keeps to go back to. Above 64 MiB it drops every other one and doubles the time between two, until the sum is under it. When that frees less than a quarter, nearly every state holds the weight, so the session stops and tries again only when the sum has grown by a quarter. `Field3::bytes_beside` is the answer for ground. The states moved from `session.rs` to `snapshots.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/session_heavy_snapshots.rs` and `crates/field3d/tests/bytes_beside.rs` (do not compile on the parent: no `snapshot_bytes`, no `bytes_beside`).
+
+Results: the new tests pass, and all other session tests pass unchanged. In a run of the dig sample to tick 600, 12 kept states hold 0.5 MB together besides the first.
+
+Dropping for weight always keeps a state that `with_state` changed, since no input leads to it. Dropping for number still does not, as before, so that sessions without `snapshot_bytes` stay exactly as they were: seeking past such a state after more than 64 snapshots can lose the edit. That is older than this step.
+
+Gate flags: none.

@@ -1,6 +1,6 @@
 //! What differs between two states of a field, for a renderer that keeps the triangles of the last one.
 
-use crate::chunk::{SAMPLES, SIDE, Slot};
+use crate::chunk::{Chunk, SAMPLES, SIDE, Slot};
 use crate::field::Field3;
 use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
@@ -24,6 +24,29 @@ fn readers(i: usize) -> u32 {
 }
 
 impl Field3 {
+    /// How many bytes of ground this field keeps that `other` does not share with it. A clone shares all, and an edit
+    /// takes about 8 KB for each chunk it changes.
+    pub fn bytes_beside(&self, other: &Field3) -> u64 {
+        let own = |slot: &Slot, beside: Option<&Slot>| match (slot, beside) {
+            (Slot::Stored(a), Some(Slot::Stored(b))) => !Arc::ptr_eq(a, b),
+            (Slot::Stored(_), _) => true,
+            _ => false,
+        };
+        let edits = self.edits.iter();
+        let mut chunks = edits
+            .filter(|(at, slot)| own(slot, other.edits.get(at)))
+            .count();
+        if !Arc::ptr_eq(&self.base, &other.base) {
+            chunks += self
+                .base
+                .slots
+                .iter()
+                .filter(|slot| own(slot, None))
+                .count();
+        }
+        (chunks * size_of::<Chunk>()) as u64
+    }
+
     /// The blocks whose [`surface`](Field3::surface) can differ from that in `before`, in the order of their numbers.
     /// `None` if the two were not made from the same ground, so that every block can.
     pub fn changed_blocks(&self, before: &Field3) -> Option<Vec<[u32; 3]>> {

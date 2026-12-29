@@ -9,6 +9,7 @@ use crate::replay::{
     EventRecord, GAME_REPLAY_CONTENT_VERSION, GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION,
     GameReplay, supported_version,
 };
+use crate::snapshots::Snapshots;
 use crate::widget::Rejection;
 use crate::{
     ConfigError, Event, EventPositions, EventPositions3d, Game, Inputs, StateHasher, TickCtx,
@@ -57,7 +58,7 @@ pub struct Session<G: Game> {
     inputs: Vec<Inputs>,
     hashes: Vec<StateHash>,
     events_log: Vec<TickEvents>,
-    snapshots: Vec<(u32, G::State)>,
+    snapshots: Snapshots<G>,
     /// Whether the state was given rather than played to from tick 0, so there is no replay, even with `start` 0.
     resumed: bool,
     edited_at: Option<u32>,
@@ -69,9 +70,6 @@ pub struct Session<G: Game> {
     /// The last step's mod log lines (contract rule 24); `seek` clears them.
     mod_logs: Vec<(usize, String)>,
 }
-
-/// Snapshots kept at most; past this every other one is dropped and the interval doubles.
-const MAX_SNAPSHOTS: usize = 64;
 
 impl<G: Game> Session<G> {
     /// Starts at tick 0, keeping a snapshot every `snapshot_every` ticks (at least 1).
@@ -124,7 +122,7 @@ impl<G: Game> Session<G> {
         content: ContentSet,
     ) -> Result<Session<G>, SessionError> {
         let mut session = Session::with_content(config, seed, None, content, u32::MAX)?;
-        session.snapshots = Vec::new();
+        session.snapshots = Snapshots::none();
         session.recorded = false;
         Ok(session)
     }
@@ -135,7 +133,7 @@ impl<G: Game> Session<G> {
     pub fn stop_recording(&mut self) {
         let last = self.current_events().cloned().unwrap_or_default();
         (self.inputs, self.hashes, self.events_log) = (Vec::new(), Vec::new(), Vec::new());
-        self.snapshots = Vec::new();
+        self.snapshots = Snapshots::none();
         self.recorded = false;
         self.last = last;
     }
@@ -344,7 +342,7 @@ impl<G: Game> Session<G> {
         (self.last, self.mod_logs) = (TickEvents::default(), Vec::new());
         (self.edited_at, self.rejection) = (None, None);
         (self.start, self.tick, self.resumed) = (tick, tick, true);
-        self.snapshots = vec![(tick, state.clone())];
+        self.snapshots = Snapshots::starting(tick, state.clone());
         self.state = state;
         self
     }
@@ -395,7 +393,7 @@ impl<G: Game> Session<G> {
             content,
             start: 0,
             every: every.max(1),
-            snapshots: vec![(0, state.clone())],
+            snapshots: Snapshots::starting(0, state.clone()),
             state,
             tick: 0,
             inputs: Vec::new(),
@@ -472,8 +470,7 @@ impl<G: Game> Session<G> {
         self.hashes.push(hash);
         self.events_log.push(output);
         if self.tick.is_multiple_of(self.every) {
-            self.snapshots.push((self.tick, self.state.clone()));
-            self.thin_snapshots();
+            self.keep_snapshot(false);
         }
         hash
     }
@@ -483,20 +480,16 @@ impl<G: Game> Session<G> {
         self.inputs.truncate(keep);
         self.hashes.truncate(keep);
         self.events_log.truncate(keep);
-        self.snapshots.retain(|(t, _)| *t <= self.tick);
+        self.snapshots.truncate(self.tick.saturating_add(1));
         // Replacing the ticks before an edit replaces the edit too.
         if self.edited_at.is_some_and(|t| t > self.tick) {
             self.edited_at = None;
         }
     }
 
-    fn thin_snapshots(&mut self) {
-        if self.snapshots.len() > MAX_SNAPSHOTS {
-            let mut i = 0;
-            self.snapshots.retain(|_| {
-                i += 1;
-                i % 2 == 1
-            });
+    fn keep_snapshot(&mut self, edited: bool) {
+        let state = self.state.clone();
+        for _ in 0..self.snapshots.push(self.tick, state, edited) {
             self.every = self.every.saturating_mul(2);
         }
     }
@@ -514,9 +507,8 @@ impl<G: Game> Session<G> {
             self.edited_at.get_or_insert(self.tick);
             return out;
         }
-        self.snapshots.retain(|(t, _)| *t < self.tick);
-        self.snapshots.push((self.tick, self.state.clone()));
-        self.thin_snapshots();
+        self.snapshots.truncate(self.tick);
+        self.keep_snapshot(true);
         self.edited_at.get_or_insert(self.tick);
         out
     }
@@ -591,6 +583,12 @@ impl<G: Game> Session<G> {
         self.snapshots.len()
     }
 
+    /// What the snapshots hold together besides the first, by [`Game::snapshot_bytes`]. Past 64 MiB the session drops
+    /// every other one, unless that frees too little.
+    pub fn snapshot_bytes(&self) -> u64 {
+        self.snapshots.bytes()
+    }
+
     /// Puts the session at `tick` (the state after that many ticks) by restoring the latest snapshot
     /// at or before it and re-running the recorded inputs. Seeking past the last recorded tick is an
     /// error and changes nothing.
@@ -617,12 +615,10 @@ impl<G: Game> Session<G> {
         }
         let (from, snap) = self
             .snapshots
-            .iter()
-            .rev()
-            .find(|(t, _)| *t <= tick)
+            .before(tick)
             .ok_or(SessionError::NoSnapshot { tick })?;
         let mut state = snap.clone();
-        for t in *from..tick {
+        for t in from..tick {
             if !keep_going(t - from, tick - from) {
                 return Ok(None);
             }
