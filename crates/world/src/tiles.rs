@@ -1,5 +1,5 @@
 use std::cell::{Ref, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -125,6 +125,23 @@ pub type ChunkGenerator = fn(u32, ChunkCoord) -> Chunk;
 /// reach the same revision with different tiles.
 static NEXT_MAP_ID: AtomicU64 = AtomicU64::new(1);
 
+#[derive(Default)]
+struct ChunkCache {
+    chunks: BTreeMap<ChunkCoord, Chunk>,
+    // Evict in insertion order so a pan toward smaller coordinates
+    // does not repeatedly evict the leading edge of the viewport.
+    order: VecDeque<ChunkCoord>,
+}
+
+impl ChunkCache {
+    fn trim(&mut self, keep: usize) {
+        while self.order.len() > keep {
+            let oldest = self.order.pop_front().unwrap();
+            self.chunks.remove(&oldest);
+        }
+    }
+}
+
 pub struct TileMap {
     pub(crate) id: u64,
     pub(crate) seed: u32,
@@ -132,7 +149,7 @@ pub struct TileMap {
     generate: ChunkGenerator,
     pub(crate) base: Option<Arc<TileBase>>,
     pub(crate) edits: BTreeMap<ChunkCoord, Chunk>,
-    cache: RefCell<BTreeMap<ChunkCoord, Chunk>>,
+    cache: RefCell<ChunkCache>,
     cache_capacity: usize,
     pub(crate) revision: u64,
 }
@@ -168,7 +185,7 @@ impl TileMap {
             generate,
             base: None,
             edits: BTreeMap::new(),
-            cache: RefCell::new(BTreeMap::new()),
+            cache: RefCell::default(),
             cache_capacity: DEFAULT_CHUNK_CACHE,
             revision: 0,
         }
@@ -219,6 +236,7 @@ impl TileMap {
     /// chunks again and again. Generation stays a pure function, so this changes only speed.
     pub fn with_chunk_cache(mut self, chunks: usize) -> Self {
         self.cache_capacity = chunks.max(1);
+        self.cache.get_mut().trim(self.cache_capacity);
         self
     }
 
@@ -286,14 +304,16 @@ impl TileMap {
     }
 
     fn generated(&self, coord: ChunkCoord) -> Ref<'_, Chunk> {
-        if !self.cache.borrow().contains_key(&coord) {
-            let chunk = (self.generate)(self.seed, coord);
-            let mut cache = self.cache.borrow_mut();
-            while cache.len() >= self.cache_capacity {
-                cache.pop_first();
-            }
-            cache.insert(coord, chunk);
+        if let Ok(chunk) = Ref::filter_map(self.cache.borrow(), |cache| cache.chunks.get(&coord)) {
+            return chunk;
         }
-        Ref::map(self.cache.borrow(), |cache| &cache[&coord])
+        let chunk = (self.generate)(self.seed, coord);
+        {
+            let mut cache = self.cache.borrow_mut();
+            cache.trim(self.cache_capacity - 1);
+            cache.chunks.insert(coord, chunk);
+            cache.order.push_back(coord);
+        }
+        Ref::map(self.cache.borrow(), |cache| &cache.chunks[&coord])
     }
 }

@@ -18902,3 +18902,11 @@ Plan. Reuse portal lists keyed by the smaller polygon ID on short indexed routes
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared indexed and plain paths with reversed, tied, missing and partial crossings.
 
 Results. On 5000 polygons, 200 local queries fell from 0.751 to 0.071 ms (10.6x). Full routes took 0.406 vs 0.404 ms. The nav release suite and Clippy passed.
+
+### [PR] Evict generated chunks in insertion order
+
+Plan. Keep a FIFO alongside the chunk map and use a single lookup on hits. Trim both structures when shrinking the cache.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added bidirectional sliding-window generation counts and capacity-one coverage.
+
+Results. Leftward pans generated 303 instead of 22338 chunks and fell from 9.378 to 3.239 ms (2.9x). Rightward pans stayed at 303 chunks and fell from 8.425 to 5.316 ms (1.58x). The world release suite and Clippy passed.

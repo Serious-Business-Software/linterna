@@ -60,3 +60,35 @@ fn a_larger_cache_generates_each_chunk_once_and_survives_a_clone() {
         1
     );
 }
+
+#[test]
+fn overlapping_windows_generate_each_chunk_once_in_either_direction() {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    fn counted(_: u32, c: ChunkCoord) -> Chunk {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        generate(c)
+    }
+    for dir in [-1, 1] {
+        CALLS.store(0, Ordering::Relaxed);
+        let map = TileMap::new(1, 1, counted).with_chunk_cache(8);
+        for step in 0..96 {
+            for x in 0..3 {
+                let chunk = dir * step + x;
+                let at = TileCoord {
+                    x: chunk * CHUNK_SIZE as i32,
+                    y: 0,
+                };
+                assert_eq!(map.get(at).id, chunk as u16);
+            }
+        }
+        assert_eq!(CALLS.load(Ordering::Relaxed), 98);
+        let map = map.with_chunk_cache(1);
+        for x in [200, 201, 200] {
+            map.get(TileCoord {
+                x: x * CHUNK_SIZE as i32,
+                y: 0,
+            });
+        }
+        assert_eq!(CALLS.load(Ordering::Relaxed), 101);
+    }
+}
