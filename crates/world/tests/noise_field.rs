@@ -186,3 +186,37 @@ fn a_source_in_a_solid_tile_emits_and_coordinates_do_not_wrap() {
     );
     assert_eq!(field.source(tile(i32::MIN, i32::MIN)), None);
 }
+
+#[test]
+fn bounded_and_sparse_propagation_agree_on_walls_and_ties() {
+    let mut map = TileMap::new(0, 0, empty);
+    for y in -14..=14 {
+        if y != 1 {
+            map.set(tile(0, y), if y % 2 == 0 { WALL } else { DOOR });
+        }
+    }
+    let events = [event(5, 0, 360), event(-5, 0, 360), event(-5, 0, 360)];
+    for i in -31..=31 {
+        for p in [tile(-31, i), tile(31, i), tile(i, -31), tile(i, 31)] {
+            map.set(p, Tile { id: 99, ..WALL });
+        }
+    }
+    let damping = |t: Tile| {
+        if t.id == 99 {
+            u32::MAX
+        } else {
+            u32::from(t.id)
+        }
+    };
+    // Enclose both sources so the extra sparse area cannot provide a detour.
+    let bounded = noise_field(&map, &events, area(-32, -32, 65, 65), &damping);
+    let sparse = noise_field(&map, &events, area(-200, -200, 401, 401), &damping);
+    for x in -32..=32 {
+        for y in -32..=32 {
+            let at = tile(x, y);
+            assert_eq!(bounded.heard(at), sparse.heard(at));
+            assert_eq!(bounded.source(at), sparse.source(at));
+        }
+    }
+    assert_eq!(bounded.source(tile(0, 1)), Some(tile(-5, 0)));
+}

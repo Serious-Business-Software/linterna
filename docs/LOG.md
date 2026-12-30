@@ -19340,3 +19340,11 @@ Plan. Borrow each effective chunk once and copy clipped walkability rows into th
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared region membership with individual reads at negative offsets and both coordinate limits. Verified six generator calls for six chunks with cache capacity one.
 
 Results. 256 by 256 reachability fell from 1.997 to 0.658 ms (3.03x), mixed terrain from 1.977 to 0.829 ms (2.38x), and connected regions from 2.140 to 1.158 ms (1.85x). The world release suite and Clippy passed.
+
+### [PR] Prune weaker arrivals in bounded tile sound propagation
+
+Plan. Track queued loudness and settled tiles in a bounded grid when the strongest source can cover much of the area. Preserve equal signals for heap tie breaking and keep the sparse search for quiet or large areas.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared all sources and volumes in enclosed terrain with ties, repeated events and material damping against the sparse path.
+
+Results. 128 by 128 open terrain fell from 37.786 to 12.251 ms (3.08x) and mixed terrain from 46.005 to 14.099 ms (3.26x). The world release suite and Clippy passed.
