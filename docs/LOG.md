@@ -19594,3 +19594,15 @@ First failing test: `crates/render/tests/d3_dig_preview.rs` (does not compile on
 Results: seen from above, the ground that a ball would take is marked and nothing beside it. A hole that would be wholly under the ground shows through it, and is weaker. An addition shows above the ground, and paint on it. Pictures repeat, and the depth and id passes are as without it. A list keeps 131,072 triangles and leaves out a preview that is too many. The debug lines look as before.
 
 Gate flags: none.
+
+### [SD-55] The rim of a preview lies on the ground
+
+Mode: DIRECT
+
+Hypothesis: the marked ground had a torn edge because one point stands for a whole cell. Along the rim it lay between the ground and the wall of the hole, up to half a cell under the ground, which hid it.
+
+First failing test: `crates/field3d/tests/preview_rim.rs` (fails on the parent: points in the ground's own cells lie up to an eighth of a metre under it).
+
+Results: such a point is lifted along the ground's normal, and lies within 5 mm of the ground. Taking the ground's own point for the cell was tried first and gave a rim in steps. The near sides are also pulled a 64th of their distance nearer, not a 256th, since the triangles of the ground run the other way across some cells. Pictures of the `dig` sample from 2 to 4 metres were looked at before and after.
+
+Gate flags: none.

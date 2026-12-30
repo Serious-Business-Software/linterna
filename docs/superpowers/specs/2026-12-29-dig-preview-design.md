@@ -27,7 +27,7 @@ Each sample `was` near the brush is read, and `now` is what `edit` would write, 
 - fill: not before and after, `max(now, -was)`
 - paint: in the ground and in the shape, `max(was, shape)`, and its absolute value where the ground is made of the paint already
 
-These are the ordinary rules for cutting one shape from another. Where the edit changes nothing, `now` is `was`, and `max(was, -was)` is never below zero, so nothing shows. The samples go into a field without a formula, and the function that already makes the triangles of a field makes these too. Where the ground is uncut above the change, the samples are the same as the ground's, so the preview lies exactly on it, except in the cells along the rim, where the two surfaces meet in one point.
+These are the ordinary rules for cutting one shape from another. Where the edit changes nothing, `now` is `was`, and `max(was, -was)` is never below zero, so nothing shows. The samples go into a field without a formula, and the function that already makes the triangles of a field makes these too. Where the ground is uncut above the change, the samples are the same as the ground's, so the preview lies exactly on it. In the cells along the rim one point stands for both surfaces and would lie between them, under the ground, so there it is lifted onto the ground.
 
 Every chunk near the brush is written, not only those that change, or a surface that ends at the side of a chunk would lie wrong. The block below a chunk on each axis is asked too, since it has the sides between them.
 
@@ -40,7 +40,7 @@ As debug lines are: a list of its own beside the items (in `DrawList3d::EMPTY` a
 Two passes over the same corners:
 
 1. The sides that face away, without asking the depth, at half the alpha. They are the walls of the hole that would be, seen through the ground.
-2. The sides that face the eye, where nothing is in front of them. They are the ground that would go, or the lump that would come. The shader of the debug lines pulls them a 256th nearer, so that they do not flicker with the ground they lie on.
+2. The sides that face the eye, where nothing is in front of them. They are the ground that would go, or the lump that would come. They are pulled a 64th nearer, four times as much as debug lines, so that the ground they lie on does not show through.
 
 The colour is a little darker on sides that point down, so that a shape can be read.
 

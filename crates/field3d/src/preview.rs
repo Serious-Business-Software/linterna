@@ -64,6 +64,13 @@ impl Field3 {
         for [z, y, x] in blocks {
             let block = [x, y, z].map(|b| b as u32);
             let (corner, surface) = (change.block_corner(block), change.surface(block));
+            // One point stands for a whole cell. In the cells along the rim it would lie between the ground and the walls
+            // of the hole, under the ground, so there it is lifted onto it.
+            let shift = self.base.def.cell.shift();
+            let cell = |p: &Vec3Fx| [p.x, p.y, p.z].map(|c| c.0 >> shift);
+            let ground = self.surface(block);
+            let ways = ground.points.iter().map(cell).zip(ground.normals);
+            let ways: BTreeMap<_, _> = ways.collect();
             // A block has points of its neighbours too. Only those in use are kept.
             let mut places = alloc::vec![u32::MAX; surface.points.len()];
             for triangle in surface.triangles {
@@ -71,7 +78,11 @@ impl Field3 {
                     let p = p as usize;
                     if places[p] == u32::MAX {
                         places[p] = out.points.len() as u32;
-                        out.points.push(corner.add_sat(surface.points[p]));
+                        let mut at = corner.add_sat(surface.points[p]);
+                        if let Some(up) = ways.get(&cell(&surface.points[p])) {
+                            at = at.sub_sat(up.scale_sat(self.distance(at)));
+                        }
+                        out.points.push(at);
                         out.normals.push(surface.normals[p]);
                     }
                     places[p]

@@ -52,22 +52,25 @@ impl LinePipes {
             attributes: &ATTRIBUTES,
         })];
         let pipeline = |compare, cull: Option<wgpu::Face>| {
-            let (topology, entry) = match cull {
-                None => (wgpu::PrimitiveTopology::LineList, "fs_main"),
-                Some(_) => (wgpu::PrimitiveTopology::TriangleList, "fs_preview"),
+            let (topology, [vertex, fragment]) = match cull {
+                None => (wgpu::PrimitiveTopology::LineList, ["vs_main", "fs_main"]),
+                Some(_) => (
+                    wgpu::PrimitiveTopology::TriangleList,
+                    ["vs_preview", "fs_preview"],
+                ),
             };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("d3_lines"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some(vertex),
                     compilation_options: Default::default(),
                     buffers: &buffers,
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(entry),
+                    entry_point: Some(fragment),
                     compilation_options: Default::default(),
                     targets: &targets,
                 }),
