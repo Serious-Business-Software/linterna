@@ -1,6 +1,7 @@
 //! Reads the `.ply` files that Gaussian splat training writes: one `vertex` for each splat, with its place, its colour
 //! as the first spherical harmonic, and its opacity, size and turn as the trained numbers.
 
+use crate::splat_convert::exp;
 use anyhow::{Context, Result, bail, ensure};
 
 /// The longest header that is read.
@@ -137,11 +138,9 @@ const COMPRESSED: &str = "this is a compressed splat file: save it as a plain, u
 /// Reads every splat of a `.ply` file, little endian or text. Anything else in the file is passed over.
 pub fn read_ply(bytes: &[u8]) -> Result<Vec<PlySplat>> {
     let head = read_header(bytes)?;
-    let body = &bytes[head.end..];
-    let find = |name: &&str| head.properties.iter().position(|(n, _)| n == name);
     let missing: Vec<_> = NAMES
         .iter()
-        .filter(|n| find(n).is_none())
+        .filter(|n| head.find(n).is_none())
         .copied()
         .collect();
     ensure!(
@@ -149,7 +148,6 @@ pub fn read_ply(bytes: &[u8]) -> Result<Vec<PlySplat>> {
         "not a Gaussian splat file: its vertices have no {}",
         missing.join(", ")
     );
-    let columns: Vec<usize> = NAMES.iter().filter_map(find).collect();
     let splat = |v: [f32; 14]| PlySplat {
         pos: [v[0], v[1], v[2]],
         harmonic: [v[3], v[4], v[5]],
@@ -157,47 +155,101 @@ pub fn read_ply(bytes: &[u8]) -> Result<Vec<PlySplat>> {
         log_size: [v[7], v[8], v[9]],
         turn: [v[10], v[11], v[12], v[13]],
     };
-    // A splat takes at least this many bytes, so a count that lies is found before anything is set aside for it.
-    let sizes = head.properties.iter().map(|(_, k)| k.size());
-    let each = if head.text {
-        2 * head.properties.len()
-    } else {
-        sizes.sum()
-    };
-    let needed = head.count.checked_mul(each);
+    let rows = head.rows(&bytes[head.end..], NAMES.map(|n| head.find(n)))?;
+    Ok(rows.into_iter().map(splat).collect())
+}
+
+/// How rough and how much of a metal each splat of a file is, from 0 to 1, in the order of [`read_ply`], and what the
+/// reader should be told. A file that says neither is refused.
+pub fn read_shines(bytes: &[u8]) -> Result<(Vec<[f32; 2]>, Vec<String>)> {
+    const SHINES: [&str; 2] = ["roughness", "metallic"];
+    let head = read_header(bytes)?;
+    let columns = SHINES.map(|n| head.find(n));
     ensure!(
-        needed.is_some_and(|n| n <= body.len() + usize::from(head.text)),
-        "the file ends before its {} splats do",
-        head.count
+        columns.iter().any(Option::is_some),
+        "the file does not say how its splats shine: its vertices have no roughness or metallic"
     );
-    let mut out = Vec::with_capacity(head.count);
-    if head.text {
-        let text = std::str::from_utf8(body).context("the splats are not text")?;
-        let mut words = text.split_ascii_whitespace();
-        let mut row = vec![0.0f32; head.properties.len()];
-        for i in 0..head.count {
-            for value in &mut row {
-                let word = words
-                    .next()
-                    .with_context(|| format!("splat {i} is cut off"))?;
-                let number = word.parse();
-                *value = number.with_context(|| format!("splat {i}: {word:?} is not a number"))?;
-            }
-            out.push(splat(std::array::from_fn(|k| row[columns[k]])));
+    for (name, column) in SHINES.iter().zip(columns) {
+        let kind = column.map(|c| head.properties[c].1);
+        let fits = matches!(kind, None | Some(Kind::F32 | Kind::F64));
+        ensure!(fits, "{name} must be a float or a double");
+    }
+    let mut rows = head.rows(&bytes[head.end..], columns)?;
+    let mut notes = Vec::new();
+    for (k, matt) in [(0, 1.0), (1, 0.0)] {
+        if columns[k].is_none() {
+            notes.push(format!("no {}, so it is {matt} everywhere", SHINES[k]));
         }
-        return Ok(out);
+        // Some tools write the number that was trained, which a sigmoid takes to between 0 and 1, as for the opacity.
+        let outside = |v: f32| v.is_finite() && !(-0.001..=1.001).contains(&v);
+        let trained = rows.iter().any(|row| outside(row[k]));
+        if trained {
+            let name = SHINES[k];
+            notes.push(format!(
+                "{name} is not from 0 to 1, so it is read as before a sigmoid"
+            ));
+        }
+        for row in &mut rows {
+            row[k] = match row[k] {
+                v if !v.is_finite() => matt,
+                v if trained => (1.0 / (1.0 + exp(-f64::from(v)))) as f32,
+                v => v.clamp(0.0, 1.0),
+            };
+        }
     }
-    let mut starts = vec![0; head.properties.len()];
-    for i in 1..starts.len() {
-        starts[i] = starts[i - 1] + head.properties[i - 1].1.size();
+    Ok((rows, notes))
+}
+
+impl Header {
+    fn find(&self, name: &str) -> Option<usize> {
+        self.properties.iter().position(|(n, _)| n == name)
     }
-    for row in body.chunks_exact(each).take(head.count) {
-        let value = |k: usize| {
-            head.properties[columns[k]]
-                .1
-                .read(&row[starts[columns[k]]..])
+
+    /// The numbers of some columns for every splat, NaN for a column that is not there.
+    fn rows<const N: usize>(
+        &self,
+        body: &[u8],
+        columns: [Option<usize>; N],
+    ) -> Result<Vec<[f32; N]>> {
+        // A splat takes at least this many bytes, so a count that lies is found before anything is set aside for it.
+        let sizes = self.properties.iter().map(|(_, k)| k.size());
+        let each = if self.text {
+            2 * self.properties.len()
+        } else {
+            sizes.sum()
         };
-        out.push(splat(std::array::from_fn(|k| value(k).unwrap_or(f32::NAN))));
+        let needed = self.count.checked_mul(each);
+        ensure!(
+            needed.is_some_and(|n| n <= body.len() + usize::from(self.text)),
+            "the file ends before its {} splats do",
+            self.count
+        );
+        let mut out = Vec::with_capacity(self.count);
+        if self.text {
+            let text = std::str::from_utf8(body).context("the splats are not text")?;
+            let mut words = text.split_ascii_whitespace();
+            let mut row = vec![0.0f32; self.properties.len()];
+            for i in 0..self.count {
+                for value in &mut row {
+                    let word = words
+                        .next()
+                        .with_context(|| format!("splat {i} is cut off"))?;
+                    let number = word.parse();
+                    *value =
+                        number.with_context(|| format!("splat {i}: {word:?} is not a number"))?;
+                }
+                out.push(columns.map(|c| c.map_or(f32::NAN, |c| row[c])));
+            }
+            return Ok(out);
+        }
+        let mut starts = vec![0; self.properties.len()];
+        for i in 1..starts.len() {
+            starts[i] = starts[i - 1] + self.properties[i - 1].1.size();
+        }
+        for row in body.chunks_exact(each).take(self.count) {
+            let value = |c: usize| self.properties[c].1.read(&row[starts[c]..]);
+            out.push(columns.map(|c| c.and_then(value).unwrap_or(f32::NAN)));
+        }
+        Ok(out)
     }
-    Ok(out)
 }

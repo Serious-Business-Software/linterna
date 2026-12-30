@@ -19648,3 +19648,13 @@ Plan: a chunk `SPLG` with the roughness and metal of each splat, which older eng
 Results: what is written comes out, damage is named, and a pack without the chunk has the bytes it had. A wall whose left half is polished shines there and is as a matt one on the right.
 
 Gate flags: `--allow-protected-edits crates/assets3d/tests/splat_extras.rs --allow-protected-edits crates/render/tests/d3_lit_splats.rs --allow-protected-edits crates/render/tests/d3_live_splats_shader.rs --allow-protected-edits crates/render/tests/d3_shiny_splats.rs --allow-protected-edits crates/render/tests/support/live_splats.rs`.
+
+### [SD-60] The packer keeps how splats shine
+
+Mode: DIRECT
+
+Plan: `"gloss": true` for a cloud in `assets.json` reads `roughness` and `metallic` of its `.ply`. The converter says which splat of the file each packed one was, so that they stay together through dropping, sorting and padding.
+
+Results: 800 shuffled splats whose gloss goes with their colour keep it, with a gap in the cloud. Numbers before a sigmoid are known and said, other types refused, and a file with neither is refused. Packs without the setting have the bytes they had.
+
+Gate flags: none.

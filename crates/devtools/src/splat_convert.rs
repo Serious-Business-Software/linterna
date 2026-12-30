@@ -57,12 +57,16 @@ pub struct SplatPlacing {
 #[derive(Clone, Debug)]
 pub struct Converted {
     pub cloud: SplatCloudAsset3d,
+    /// For each splat of the cloud which one of the file it was, or none for one that only fills a block.
+    pub from: Vec<Option<usize>>,
     /// Two opposite corners. Of a hundred splats or more, the few that lie far from the rest are not counted.
     pub bounds: [[i32; 3]; 2],
     pub warnings: Vec<String>,
 }
 
 struct Placed {
+    /// Which of the file's splats it is.
+    from: usize,
     pos: [f64; 3],
     /// The standard deviation of the longest axis.
     reach: f64,
@@ -149,7 +153,12 @@ fn byte(v: f64) -> u8 {
 }
 
 /// The splat in the engine's axes, or none when its numbers make no sense or are out of reach.
-fn place(s: &PlySplat, log_scale: f64, set: &SplatSettings, to: Option<Way>) -> Option<Placed> {
+fn place(
+    (from, s): (usize, &PlySplat),
+    log_scale: f64,
+    set: &SplatSettings,
+    to: Option<Way>,
+) -> Option<Placed> {
     let [x, y, z] = s.pos.map(|v| f64::from(v) * set.scale);
     let pos = match set.up {
         SplatUp::MinusY => [x, -y, -z],
@@ -185,6 +194,7 @@ fn place(s: &PlySplat, log_scale: f64, set: &SplatSettings, to: Option<Way>) -> 
         byte((0.5 + 0.282_094_791_773_878_14 * f64::from(v)) * 255.0)
     });
     Some(Placed {
+        from,
         pos,
         reach: exp(logs[2]),
         weight: opacity * exp(logs[1] + logs[2]),
@@ -238,9 +248,10 @@ fn along_curve(all: &mut [Placed]) {
 }
 
 /// Puts splats that lie together into blocks, the ones that cover most first, so that a renderer can leave out the rest.
-fn store(all: &mut [Placed], cloud: &mut SplatCloudAsset3d) {
+fn store(all: &mut [Placed], cloud: &mut SplatCloudAsset3d, from: &mut Vec<Option<usize>>) {
     for block in all.chunks_mut(SPLATS_IN_BLOCK) {
         block.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+        from.extend(block.iter().map(|p| Some(p.from)));
         let [low, high] = corners(block, 0.0);
         let origin = low.map(|v| v as f32);
         let width = (0..3)
@@ -294,6 +305,7 @@ pub fn convert_placed(
     });
     let mut all: Vec<Placed> = splats
         .iter()
+        .enumerate()
         .filter_map(|s| place(s, log_scale, set, to))
         .collect();
     let mut warnings = Vec::new();
@@ -329,17 +341,19 @@ pub fn convert_placed(
     let (mut near, mut far): (Vec<_>, Vec<_>) = all.into_iter().partition(near);
     along_curve(&mut near);
     along_curve(&mut far);
-    let mut cloud = SplatCloudAsset3d::default();
-    store(&mut near, &mut cloud);
+    let (mut cloud, mut from) = (SplatCloudAsset3d::default(), Vec::new());
+    store(&mut near, &mut cloud, &mut from);
     if !far.is_empty() {
         // Splats that cannot be seen fill the last block of the others.
         let full = cloud.splats.len().next_multiple_of(SPLATS_IN_BLOCK);
         cloud.splats.resize(full, Splat3d::default());
-        store(&mut far, &mut cloud);
+        from.resize(full, None);
+        store(&mut far, &mut cloud, &mut from);
     }
     let bounds = corners(&near, 1.0).map(|c| c.map(|v| (v * 65_536.0).round() as i32));
     Ok(Converted {
         cloud,
+        from,
         bounds,
         warnings,
     })

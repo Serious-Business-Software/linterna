@@ -114,6 +114,8 @@ mod splat_assets;
 mod splat_convert;
 #[path = "../splat_facings.rs"]
 mod splat_facings;
+#[path = "../splat_gloss.rs"]
+mod splat_gloss;
 #[path = "../splat_manifest.rs"]
 mod splat_manifest;
 #[path = "../splat_placing.rs"]

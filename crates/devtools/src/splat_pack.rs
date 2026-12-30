@@ -6,10 +6,10 @@ use crate::splat_convert::{
     DEFAULT_SPLATS, MOST_SPLATS, SplatPlacing, SplatSettings, SplatUp, convert_placed,
 };
 use crate::splat_facings::facings;
-use crate::splat_ply::read_ply;
+use crate::splat_ply::{read_ply, read_shines};
 use crate::splat_skin::hang;
 use anyhow::{Context, Result, ensure};
-use assets3d::SplatExtras3d;
+use assets3d::{SplatExtras3d, SplatShine3d};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -47,6 +47,9 @@ pub struct DetailedSplatSpec {
     /// Work out which way its splats face, for a cloud that the lights of a game fall on.
     #[serde(default)]
     pub lit: bool,
+    /// Keep how rough its splats are and how much of a metal, which some files say, so that the lights shine in them.
+    #[serde(default)]
+    pub gloss: bool,
     /// The entry of `models` whose bones move it.
     pub skin: Option<String>,
 }
@@ -142,11 +145,22 @@ pub fn pack_splats(
         let source = dir.join(spec.path());
         let size = std::fs::metadata(&source)?.len();
         ensure!(size <= MAX_SOURCE, "larger than {MAX_SOURCE} bytes");
-        let file = read_ply(&std::fs::read(&source)?)?;
+        let bytes = std::fs::read(&source)?;
+        let file = read_ply(&bytes)?;
         let mut made = convert_placed(&file, &spec.settings(), &spec.placing())?;
         let mut extras = SplatExtras3d::default();
         if spec.detailed().is_some_and(|d| d.lit) {
             extras.facings = facings(&made.cloud);
+        }
+        if spec.detailed().is_some_and(|d| d.gloss) {
+            let (shines, notes) = read_shines(&bytes)?;
+            let shine = |from: &Option<usize>| {
+                let [rough, metal] = from.map_or([1.0, 0.0], |i| shines[i]);
+                let [rough, metal] = [rough, metal].map(|v| (v * 255.0).round() as u8);
+                SplatShine3d { rough, metal }
+            };
+            extras.shines = made.from.iter().map(shine).collect();
+            made.warnings.extend(notes);
         }
         if let Some(skin) = spec.skin() {
             let model = models.iter().find(|m| m.name == skin);
