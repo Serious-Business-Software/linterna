@@ -119,6 +119,12 @@ impl Pages {
         self.places.get(&page).copied()
     }
 
+    /// Whether a page is loaded and was given room for the last frame.
+    pub fn in_use(&self, page: PageId) -> bool {
+        let slot = self.slot(page).map(|s| self.slots[s as usize]);
+        slot.flatten().is_some_and(|kept| kept.idle == 0)
+    }
+
     /// The pages that the last frame was given room for, the most needed first.
     pub fn chosen(&self) -> &[PageId] {
         &self.chosen

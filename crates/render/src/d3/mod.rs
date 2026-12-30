@@ -197,6 +197,7 @@ impl Renderer3d {
         self.generated.finish_frame();
         self.fields.finish_frame();
         self.blobs.finish_frame();
+        self.streaming.finish_frame();
     }
 
     fn draw_bbs(&self, pass: &mut wgpu::RenderPass<'_>, p: usize, list: &[(u32, usize)]) {

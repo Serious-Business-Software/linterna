@@ -19828,3 +19828,13 @@ Plan: Before a frame or a diagnostic picture is listed, every camera says which 
 Results: when all is loaded the picture is the one of the model that is loaded whole, but for up to 8 of 38,400 pixels where two triangles are equally near, with the same triangles, from 27 cameras. While it loads there is no hole and the triangles only grow. A damaged page leaves its place coarser and is told once. The test with OpenGL ES is skipped on this Mac, which has none.
 
 Gate flags: none.
+
+### [SD-79] A capture of a streamed model is always the same
+
+Mode: DIRECT
+
+Plan: A `Capturer` loads all that a picture needs before it draws, and leaves out what only earlier pictures needed. `Renderer3d::stream_at_once` turns the same on elsewhere. Buffers without pages are given back, also when a game stops drawing 3D.
+
+Results: a capture after others is equal, pixel for pixel, to that of a new renderer, in color and in detail levels. A renderer that loads a few pages a frame gets to the same picture. After 300 frames without the model no graphics memory is left for pages.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_streaming.rs`.

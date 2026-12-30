@@ -36,6 +36,13 @@ static BOTH: LazyLock<[Mesh3dId; 2]> = LazyLock::new(|| {
     leak(vec![streamed, whole]).try_into().unwrap()
 });
 
+/// Loads a few pieces a frame, as a game that runs does.
+fn live() -> Capturer {
+    let mut cap = Capturer::new().unwrap();
+    cap.composer().d3_mut().stream_at_once(false);
+    cap
+}
+
 fn stats(cap: &mut Capturer) -> StreamingStats3d {
     cap.composer().d3().streaming()
 }
@@ -83,14 +90,18 @@ fn ends_like_the_whole(cap: &mut Capturer) {
 
 #[test]
 fn it_ends_like_the_model_that_is_loaded_whole() {
-    ends_like_the_whole(&mut Capturer::new().unwrap());
+    ends_like_the_whole(&mut live());
 }
 
 /// OpenGL ES 3.0 is the nearest thing to WebGL2 outside a browser. Skipped where there is none.
 #[test]
 fn it_ends_like_the_whole_model_with_opengl_es() {
     match Gpu::new_gles() {
-        Ok(gpu) => ends_like_the_whole(&mut Capturer::with_gpu(gpu)),
+        Ok(gpu) => {
+            let mut cap = Capturer::with_gpu(gpu);
+            cap.composer().d3_mut().stream_at_once(false);
+            ends_like_the_whole(&mut cap)
+        }
         Err(e) => eprintln!("it_ends_like_the_whole_model_with_opengl_es: skipped: {e:#}"),
     }
 }
@@ -107,7 +118,7 @@ fn no_hole(ids: &[u8]) -> bool {
 fn while_it_loads_there_is_no_hole() {
     let from = camera([0, 0, 130], [0, 0, 0], 60);
     let [streamed, whole] = BOTH.map(|mesh| alone(mesh, from, Shading3d::Pbr));
-    let mut cap = Capturer::new().unwrap();
+    let mut cap = live();
     let best = pass(&mut cap, &whole, CapturePass3d::ObjectId);
     assert!(no_hole(&best));
     let mut triangles = Vec::new();
@@ -133,7 +144,7 @@ fn while_it_loads_there_is_no_hole() {
 fn diagnostic_pictures_load_and_show_the_same_clusters() {
     let from = camera([0, 0, 130], [0, 0, 0], 60);
     let [streamed, whole] = BOTH.map(|mesh| alone(mesh, from, Shading3d::Pbr));
-    let mut cap = Capturer::new().unwrap();
+    let mut cap = live();
     let mut seen = Vec::new();
     for _ in 0..9 {
         seen = pass(&mut cap, &streamed, CapturePass3d::DetailLevels);
@@ -153,7 +164,7 @@ fn a_damaged_page_leaves_a_coarser_place_and_is_told_once() {
     bytes[paged.start + page.first as usize + 9] ^= 0xFF;
     let mesh = leak(vec![bytes])[0];
     let list = alone(mesh, camera([0, 0, 130], [0, 0, 0], 60), Shading3d::Pbr);
-    let mut cap = Capturer::new().unwrap();
+    let mut cap = live();
     // A picture for people prints the message.
     for _ in 0..12 {
         pass(&mut cap, &list, CapturePass3d::ObjectId);
@@ -166,4 +177,44 @@ fn a_damaged_page_leaves_a_coarser_place_and_is_told_once() {
         messages.len() == 1 && messages[0].contains("damaged page"),
         "{messages:?}"
     );
+}
+
+#[test]
+fn memory_is_given_back_when_nothing_is_streamed_any_more() {
+    let list = alone(BOTH[0], camera([0, 0, 130], [0, 0, 0], 60), Shading3d::Pbr);
+    let mut cap = live();
+    settle(&mut cap, &list);
+    assert!(stats(&mut cap).bytes > 0);
+    let empty = DrawList3d::new();
+    for _ in 0..310 {
+        cap.capture_3d(&empty, &DrawList::default(), [8, 8])
+            .unwrap();
+    }
+    let after = stats(&mut cap);
+    assert_eq!((after.loaded, after.bytes), (0, 0));
+    // It is loaded again when it is needed again.
+    assert!(settle(&mut cap, &list) > 0);
+    assert!(stats(&mut cap).loaded > 3);
+}
+
+#[test]
+fn a_capture_is_the_same_whatever_was_drawn_before() {
+    let scenes = [130, 2000, 170, 6000, 150].map(|away| {
+        let from = camera([0, 0, away], [30, 0, 0], 60);
+        alone(BOTH[0], from, Shading3d::Pbr)
+    });
+    let mut one = Capturer::new().unwrap();
+    let mut running = live();
+    for (i, list) in scenes.iter().enumerate() {
+        let fresh = draw(&mut Capturer::new().unwrap(), list);
+        assert!(draw(&mut one, list) == fresh, "scene {i}");
+        let StreamingStats3d { chosen, ready, .. } = stats(&mut one);
+        assert!(chosen == ready && (chosen > 0 || i % 2 == 1), "scene {i}");
+        // A game that stands still gets there too.
+        settle(&mut running, list);
+        assert!(draw(&mut running, list) == fresh, "scene {i}");
+        let levels = CapturePass3d::DetailLevels;
+        let fresh = pass(&mut Capturer::new().unwrap(), list, levels);
+        assert!(pass(&mut one, list, levels) == fresh, "scene {i}");
+    }
 }

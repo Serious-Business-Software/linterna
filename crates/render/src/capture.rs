@@ -90,19 +90,20 @@ impl Capturer {
         shaders: &[ShaderSource],
         quality: Option<Quality>,
     ) -> anyhow::Result<Capturer> {
-        let gpu = Gpu::new_headless()?;
-        let quality = Some(quality.unwrap_or(Quality::Full));
-        let composer = Composer::new(&gpu, OFFSCREEN_FORMAT, shaders, quality);
-        Ok(Capturer {
-            gpu,
-            composer,
-            screen: game::ScreenSetup::default(),
-        })
+        Ok(Capturer::on(Gpu::new_headless()?, shaders, quality))
     }
 
     /// Builds a headless capturer over an already opened `gpu` (e.g. for feature-restricted tests).
     pub fn with_gpu(gpu: Gpu) -> Capturer {
-        let composer = Composer::new(&gpu, OFFSCREEN_FORMAT, &[], Some(Quality::Full));
+        Capturer::on(gpu, &[], None)
+    }
+
+    fn on(gpu: Gpu, shaders: &[ShaderSource], quality: Option<Quality>) -> Capturer {
+        let quality = Some(quality.unwrap_or(Quality::Full));
+        #[allow(unused_mut)]
+        let mut composer = Composer::new(&gpu, OFFSCREEN_FORMAT, shaders, quality);
+        #[cfg(feature = "d3")]
+        composer.d3_mut().stream_at_once(true);
         Capturer {
             gpu,
             composer,

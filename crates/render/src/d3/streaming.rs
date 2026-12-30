@@ -97,6 +97,8 @@ pub struct StreamingStats3d {
     pub ready: u32,
     /// Also those that were needed before.
     pub loaded: u32,
+    /// The graphics memory for pages.
+    pub bytes: u64,
 }
 
 #[derive(Default)]
@@ -105,6 +107,9 @@ pub(super) struct Streaming {
     /// The parts by their numbers.
     parts: Vec<(Mesh3dId, usize)>,
     blocks: Vec<Option<Block>>,
+    ran: bool,
+    /// Whether a picture waits for all that it needs and uses nothing else, so that it is always the same.
+    at_once: bool,
 }
 
 fn room() -> u32 {
@@ -115,7 +120,10 @@ impl Streaming {
     /// Whether the clusters that `group` replaces are loaded.
     pub fn has(&self, part: &StreamedPart3d, group: u32) -> bool {
         let page = [part.number, part.group_pages[group as usize]];
-        self.pages.slot(page).is_some()
+        match self.at_once {
+            true => self.pages.in_use(page),
+            false => self.pages.slot(page).is_some(),
+        }
     }
 
     /// Puts a page into its slot. Its indices count from the start of the block.
@@ -143,18 +151,43 @@ impl Streaming {
         let indices = bytemuck::cast_slice(&indices);
         gpu.queue.write_buffer(&block.indices, at, indices);
     }
+
+    /// Gives back the memory of blocks without pages.
+    fn release(&mut self) {
+        for (b, block) in (0..).zip(&mut self.blocks) {
+            if !self.pages.any(b * BLOCK..(b + 1) * BLOCK) {
+                *block = None;
+            }
+        }
+    }
+
+    /// Counts frames without 3D too.
+    pub fn finish_frame(&mut self) {
+        if !std::mem::take(&mut self.ran) && self.pages.loaded() > 0 {
+            self.pages.choose(room(), 0);
+            self.release();
+        }
+    }
 }
 
 impl Renderer3d {
     /// What the last frame needed of streamed models.
     pub fn streaming(&self) -> StreamingStats3d {
         let pages = &self.streaming.pages;
+        let blocks = self.streaming.blocks.iter().flatten();
         let ready = pages.chosen().iter().filter(|p| pages.slot(**p).is_some());
         StreamingStats3d {
             chosen: pages.chosen().len() as u32,
             ready: ready.count() as u32,
             loaded: pages.loaded() as u32,
+            bytes: blocks.map(|b| b.vertices.size() + b.indices.size()).sum(),
         }
+    }
+
+    /// Whether every picture of streamed models waits until all that it needs is loaded, and uses nothing else that is.
+    /// The same scene then always gives the same picture. For captures: it can take long.
+    pub fn stream_at_once(&mut self, on: bool) {
+        self.streaming.at_once = on;
     }
 
     /// Loads what the cameras of a frame need of streamed models. Has to come before anything of the frame is listed.
@@ -218,12 +251,14 @@ impl Renderer3d {
 
     fn load(&mut self, gpu: &Gpu) {
         let streaming = &mut self.streaming;
+        streaming.ran = true;
         if streaming.parts.is_empty() {
             return;
         }
         let blocks = room().div_ceil(BLOCK) as usize;
         streaming.blocks.resize_with(blocks, || None);
-        for load in streaming.pages.choose(room(), LOADS) {
+        let most = if streaming.at_once { usize::MAX } else { LOADS };
+        for load in streaming.pages.choose(room(), most) {
             let [number, page] = load.page;
             let (mesh, i) = streaming.parts[number as usize - 1];
             let pack = mesh.pack.blobs[usize::from(mesh.index)];
@@ -244,6 +279,7 @@ impl Renderer3d {
                 None => streaming.pages.broken(load),
             }
         }
+        streaming.release();
     }
 
     /// Draws a part in the detail that a camera picked, wherever its triangles are.
