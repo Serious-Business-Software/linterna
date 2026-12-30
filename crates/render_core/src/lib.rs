@@ -24,6 +24,8 @@ pub mod mesh;
 pub mod mesh3d_gen;
 pub mod mesh_textured;
 mod normal_table;
+#[cfg(feature = "d3")]
+pub mod pages3d;
 pub mod palette;
 #[cfg(feature = "d3")]
 pub mod particles3d;

@@ -19778,3 +19778,13 @@ Plan: `Page3d::read` checks and unpacks one page of a pack and touches no other 
 Results: with any byte of a page damaged that page is an error, and the one before it still reads. Numbers that no pack has are errors as well, and none panics.
 
 Gate flags: `--allow-protected-edits crates/assets3d/tests/l3d2_pages.rs`.
+
+### [SD-73] Which pages stay in memory
+
+Mode: DIRECT
+
+Plan: `Pages` in `render_core` keeps pages in slots. Cameras say what they need. The most needed that fit are chosen, those of them that are missing are loaded, up to a number for each frame, and take free slots or those of the pages that nothing chose for the longest time. After 300 frames without need a page is dropped. A damaged page is tried once.
+
+Results: what is chosen after 50 other frames is what a fresh one chooses. No page has two slots, no slot two pages, and less room or none is no error.
+
+Gate flags: none.
