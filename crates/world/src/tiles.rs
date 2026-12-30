@@ -265,9 +265,14 @@ impl TileMap {
 
     pub fn get(&self, coord: TileCoord) -> Tile {
         let (chunk, local) = coord.split();
+        self.read_chunk(chunk, |data| data.get(local).unwrap())
+    }
+
+    /// Borrow the effective chunk, including edits, without copying its tiles.
+    pub(crate) fn read_chunk<R>(&self, chunk: ChunkCoord, read: impl FnOnce(&Chunk) -> R) -> R {
         match self.edits.get(&chunk) {
-            Some(edited) => edited.get(local).unwrap(),
-            None => self.beneath(chunk, |below| below.get(local).unwrap()),
+            Some(edited) => read(edited),
+            None => self.beneath(chunk, read),
         }
     }
 

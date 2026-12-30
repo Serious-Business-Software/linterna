@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use crate::{TileCoord, TileMap, TileRect};
+use crate::{CHUNK_SIZE, TileCoord, TileMap, TileRect};
 
 /// The most tiles a flood fill or region search covers, bounding its memory.
 pub const MAX_REGION_CELLS: u64 = 1 << 22;
@@ -133,9 +133,42 @@ fn open_cells(map: &TileMap, area: TileRect) -> Vec<bool> {
         cells <= MAX_REGION_CELLS,
         "a region area holds at most {MAX_REGION_CELLS} tiles, got {cells}"
     );
-    (0..cells as usize)
-        .map(|i| at(area, i).is_some_and(|at| !map.get(at).solid))
-        .collect()
+    let mut open = vec![false; cells as usize];
+    if cells == 0 {
+        return open;
+    }
+    let [width, height] = area.size.map(|n| n as usize);
+    // Each chunk is borrowed once. Clip the first and last rows and
+    // columns to the rectangle, leaving out-of-space cells solid.
+    let mut y = 0;
+    while y < height {
+        let Some(first) = at(area, y * width) else {
+            break;
+        };
+        let top = usize::from(first.split().1[1]);
+        let rows = (CHUNK_SIZE - top).min(height - y);
+        let mut x = 0;
+        while x < width {
+            let Some(origin) = at(area, y * width + x) else {
+                break;
+            };
+            let (chunk, [local_x, _]) = origin.split();
+            let left = usize::from(local_x);
+            let cols = (CHUNK_SIZE - left).min(width - x);
+            map.read_chunk(chunk, |data| {
+                for row in 0..rows {
+                    let start = (y + row) * width + x;
+                    let tiles = &data.tiles[top + row][left..left + cols];
+                    for (dst, tile) in open[start..start + cols].iter_mut().zip(tiles) {
+                        *dst = !tile.solid;
+                    }
+                }
+            });
+            x += cols;
+        }
+        y += rows;
+    }
+    open
 }
 
 fn at(area: TileRect, i: usize) -> Option<TileCoord> {

@@ -114,3 +114,55 @@ fn regions_list_each_open_pocket_in_row_order() {
     assert_eq!(regions[1].len(), 5);
     assert!(map.regions(area(1, 1)).is_empty());
 }
+
+#[test]
+fn clipped_chunk_reads_match_individual_tiles_across_edits_and_world_edges() {
+    let mut map = TileMap::from_grid(0, 1, open, 19, &[WALL; 19 * 18]).with_chunk_cache(1);
+    for p in [
+        tile(-16, -16),
+        tile(-1, 17),
+        tile(19, 1),
+        tile(i32::MAX, i32::MAX),
+    ] {
+        map.set(p, WALL);
+    }
+    map.set(tile(16, 16), FLOOR);
+    for min in [
+        tile(-19, -17),
+        tile(i32::MAX - 18, i32::MAX - 19),
+        tile(i32::MIN, i32::MIN),
+    ] {
+        let rect = TileRect {
+            min,
+            size: [43, 39],
+        };
+        let mut expected = vec![];
+        for dy in 0..39 {
+            for dx in 0..43 {
+                if let (Some(x), Some(y)) = (min.x.checked_add(dx), min.y.checked_add(dy)) {
+                    let p = tile(x, y);
+                    if !map.get(p).solid {
+                        expected.push(p);
+                    }
+                }
+            }
+        }
+        let mut actual: Vec<_> = map.regions(rect).into_iter().flatten().collect();
+        actual.sort_by_key(|p| (p.y, p.x));
+        assert_eq!(actual, expected);
+    }
+    assert!(map.regions(area(0, u32::MAX)).is_empty());
+}
+
+#[test]
+fn fill_generates_each_intersected_chunk_once_with_a_one_chunk_cache() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let map = TileMap::new(0, 1, |_, _| {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        Chunk::filled(FLOOR)
+    })
+    .with_chunk_cache(1);
+    assert_eq!(map.reachable(tile(0, 0), area(33, 17)).len(), 33 * 17);
+    assert_eq!(CALLS.load(Ordering::Relaxed), 6);
+}

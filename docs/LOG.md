@@ -19332,3 +19332,11 @@ Plan. Switch from sparse storage once a bounded search spreads. Keep the origina
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared weighted and blocked terrain against a sparse reference with the same enclosed map, checking ordered costs and every predecessor path.
 
 Results. Budget 64 fell from 7.836 to 1.649 ms (4.75x) on open ground and 6.847 to 1.644 ms (4.16x) on mixed ground. Budget 8 improved 2.03x. The world release suite and Clippy passed.
+
+### [PR] Read each intersected chunk once for tile flood fills
+
+Plan. Borrow each effective chunk once and copy clipped walkability rows into the existing flood-fill grid. Retain edits, base tiles and generated tiles in precedence order.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared region membership with individual reads at negative offsets and both coordinate limits. Verified six generator calls for six chunks with cache capacity one.
+
+Results. 256 by 256 reachability fell from 1.997 to 0.658 ms (3.03x), mixed terrain from 1.977 to 0.829 ms (2.38x), and connected regions from 2.140 to 1.158 ms (1.85x). The world release suite and Clippy passed.
