@@ -4,10 +4,11 @@
 use crate::models3d_levels::{PartLevels, fit_levels};
 use crate::models3d_lod::DEFAULT_LOD_RATIOS;
 use crate::models3d_opt::optimize_submesh;
+use crate::models3d_pages::into_pages;
 use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins};
 use crate::models3d_tex::cook_textures;
 use assets3d::l3d2_meta::{L3d2Meta, L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc};
-use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_clusters};
+use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_clusters, encode_l3d2_with_pages};
 use assets3d::l3d2_rows::encode_texture_rows;
 use assets3d::l3d2_sim::{L3dSimBundle, encode_sim0};
 use assets3d::l3d2_types::{ChunkCodec, IndexWidth, L3d2Profile, MAX_RAW_CHUNK_BYTES};
@@ -16,7 +17,7 @@ use assets3d::verts::SubmeshAsset3d;
 use assets3d::wire::Asset3dError;
 use game::d3::AlphaMode3d;
 use miniz_oxide::deflate;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const DEFLATE_LEVEL: u8 = 6;
 
@@ -144,6 +145,7 @@ fn render_fingerprint(
     opts: &ModelPackOptions,
     max_tex: u32,
     more_detail: bool,
+    stream: bool,
 ) -> Result<[u8; 32], Asset3dError> {
     let mut buf = Vec::with_capacity(64);
     buf.extend_from_slice(&model.fingerprint);
@@ -162,6 +164,9 @@ fn render_fingerprint(
     }
     if more_detail {
         buf.push(2);
+    }
+    if stream {
+        buf.push(3);
     }
     sha256_bytes(&buf)
 }
@@ -184,6 +189,26 @@ pub fn cook_model_to_l3d2(
 pub fn cook_model_with_notes(
     model: &ModelAsset3d,
     opts: &ModelPackOptions,
+) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
+    cook(model, opts, false)
+}
+
+/// As [`cook_model_with_notes`], with the large parts in pages that are loaded when a camera needs them. `keep_edges` is
+/// an error, because the edges would be those of a mesh that is not there as a whole.
+pub fn cook_streamed_model(
+    model: &ModelAsset3d,
+    opts: &ModelPackOptions,
+) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
+    if opts.keep_edges {
+        return Err(Asset3dError::InvalidL3d("a streamed model with its edges"));
+    }
+    cook(model, opts, true)
+}
+
+fn cook(
+    model: &ModelAsset3d,
+    opts: &ModelPackOptions,
+    stream: bool,
 ) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
     let max_tex = validate_opts(opts)?;
     let (mut sim, mut skins, mut clips) =
@@ -244,7 +269,22 @@ pub fn cook_model_with_notes(
         (opt, PartLevels::new(opt, ratios, see_through))
     });
     let mut levels: Vec<_> = levels.collect();
-    let notes = fit_levels(&mut levels, MAX_RAW_CHUNK_BYTES);
+    let (mut pages, mut page_bytes, mut notes) = (Vec::new(), Vec::new(), Vec::new());
+    // The vertices of the coarse meshes, by part.
+    let mut coarse = BTreeMap::new();
+    if stream {
+        for (i, (opt, levels)) in (0..).zip(&mut levels) {
+            notes.extend(levels.stuck().map(|note| (i as usize, note)));
+            if let Some(clusters) = levels.clusters.take() {
+                let cut = into_pages(opt, &levels.indices, &clusters, &mut page_bytes)?;
+                pages.push((i, cut.part));
+                levels.lods[0].index_count = cut.indices.len() as u32;
+                levels.indices = cut.indices;
+                coarse.insert(i, cut.vertex_bytes);
+            }
+        }
+    }
+    notes.extend(fit_levels(&mut levels, MAX_RAW_CHUNK_BYTES));
     let whole = DEFAULT_LOD_RATIOS.len();
     let more = |l: &PartLevels| l.clusters.is_some() || l.lods.len() > whole;
     let more_detail = opts.lod_ratios.is_none() && levels.iter().any(|(_, l)| more(l));
@@ -261,7 +301,8 @@ pub fn cook_model_with_notes(
             vertex_bytes.push(0);
         }
         let vertex_offset = vertex_bytes.len() as u32;
-        vertex_bytes.extend_from_slice(&opt.vertex_bytes);
+        let vertices = coarse.get(&i).unwrap_or(&opt.vertex_bytes);
+        vertex_bytes.extend_from_slice(vertices);
         while !index_bytes.len().is_multiple_of(4) {
             index_bytes.push(0);
         }
@@ -304,7 +345,7 @@ pub fn cook_model_with_notes(
             bone_palette,
             vertex_format: opt.format,
             vertex_offset,
-            vertex_count: opt.vertex_count,
+            vertex_count: (vertices.len() / opt.format.byte_stride()) as u32,
             index_width: opt.index_width,
             index_byte_offset,
             lods: levels.lods,
@@ -323,7 +364,7 @@ pub fn cook_model_with_notes(
     };
     let input = L3d2CookedInput {
         profile: opts.profile,
-        render_fingerprint: render_fingerprint(model, opts, max_tex, more_detail)?,
+        render_fingerprint: render_fingerprint(model, opts, max_tex, more_detail, stream)?,
         sim: sim_bundle,
         meta: L3d2Meta {
             submeshes,
@@ -338,5 +379,9 @@ pub fn cook_model_with_notes(
         geometry_codec,
         tex_codec,
     };
-    Ok((encode_l3d2_with_clusters(&input, &clusters)?, notes))
+    let bytes = match pages.is_empty() {
+        true => encode_l3d2_with_clusters(&input, &clusters)?,
+        false => encode_l3d2_with_pages(&input, &pages, &page_bytes)?,
+    };
+    Ok((bytes, notes))
 }

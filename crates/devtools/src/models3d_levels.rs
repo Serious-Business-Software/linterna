@@ -120,7 +120,7 @@ impl PartLevels {
     }
 
     /// A message when even the simplest mix of clusters is a large share of the part.
-    fn stuck(&self) -> Option<String> {
+    pub fn stuck(&self) -> Option<String> {
         let clusters = self.clusters.as_ref()?.clusters.iter();
         let kept: u32 = clusters
             .filter(|c| c.used_by.is_none())

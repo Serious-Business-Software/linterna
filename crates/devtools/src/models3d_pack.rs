@@ -1,11 +1,13 @@
 use crate::assets::{is_generated, valid_name};
 use crate::models3d::prepare_model_for_pack;
-use crate::models3d_cook::{ModelPackOptions, cook_model_with_notes};
+use crate::models3d_cook::{ModelPackOptions, cook_model_with_notes, cook_streamed_model};
+use crate::models3d_levels::CLUSTER_MIN_TRIS;
 use crate::skel_assets::MAX_SOURCE;
 use anyhow::{Context, Result, bail, ensure};
 use assets3d::animation::RawEvent3d;
 pub use assets3d::l3d2_types::L3d2Profile;
 use assets3d::model::ModelAsset3d;
+use assets3d::{L3dView, PAGES_TAG};
 use clap::ValueEnum;
 use fixed::decimal_scaled;
 use serde::Deserialize;
@@ -88,6 +90,9 @@ pub struct DetailedModelSpec {
     pub lods: Option<LodSpec>,
     #[serde(default)]
     pub keep_edges: bool,
+    /// Whether its large parts are loaded piece by piece, as a camera needs them.
+    #[serde(default)]
+    pub stream: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -139,6 +144,11 @@ pub fn check_models(models: &BTreeMap<String, ModelSpec>) -> Result<()> {
                     "model {name}: lods ratios must be finite values in (0, 1]"
                 );
             }
+            let whole = matches!(d.lods, None | Some(LodSpec::Enabled(true))) && !d.keep_edges;
+            ensure!(
+                !d.stream || whole,
+                "model {name}: \"stream\" does not go with \"lods\" or \"keep_edges\""
+            );
         }
     }
     Ok(())
@@ -247,8 +257,19 @@ pub fn pack_models_with_profile(
             crate::models3d::place_static(mesh, world);
         }
         prepare_model_for_pack(&mut model).with_context(|| format!("model {name}"))?;
-        let (l3d, notes) = cook_model_with_notes(&model, &pack_opts)
-            .with_context(|| format!("model {name}: cook L3D2"))?;
+        let stream = matches!(spec, ModelSpec::Detailed(d) if d.stream);
+        let cook = if stream {
+            cook_streamed_model
+        } else {
+            cook_model_with_notes
+        };
+        let (l3d, notes) =
+            cook(&model, &pack_opts).with_context(|| format!("model {name}: cook L3D2"))?;
+        if stream && !L3dView::parse(&l3d).is_ok_and(|v| v.chunk_entry(PAGES_TAG).is_some()) {
+            warnings.push(format!(
+                "model {name}: \"stream\" changes nothing, because no part that keeps its shape and is not see-through has {CLUSTER_MIN_TRIS} triangles"
+            ));
+        }
         warnings.extend(notes.into_iter().map(|n| format!("model {name}: {n}")));
         out.push(PackedModel {
             name: name.clone(),

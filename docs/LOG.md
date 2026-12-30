@@ -19798,3 +19798,13 @@ Plan: `into_pages` turns a mesh in clusters into its coarse mesh and pages. The 
 Results: every cluster has the same triangles, vertex for vertex, and the same groups as before. Pages are more than three quarters full on average. The same mesh always gives the same bytes, and a group that fits in no page is an error.
 
 Gate flags: none.
+
+### [SD-75] A model asks to be loaded piece by piece
+
+Mode: DIRECT
+
+Plan: `"stream": true` on a model in `assets.json` packs its large parts in pages. Parts that move or are see-through, and small ones, are packed as before, and a model with no other part gets a warning. It does not go with `"lods"` or `"keep_edges"`. The renderer draws the coarse mesh of such a part until the next step.
+
+Results: a pack made twice is the same, the small and the moving parts and what the simulation reads are as in a pack that is loaded whole, and every page reads.
+
+Gate flags: none.
