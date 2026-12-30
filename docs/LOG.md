@@ -20012,3 +20012,15 @@ First failing test: `crates/skel3d/tests/spring_bones.rs` and `crates/skel3d/tes
 Results: a spring with a damping of 0.3 passes its goal by 37 %, as the formula says, and comes to rest on the clip bit for bit. 54 springs, one for every mix of the extreme settings, on bones from a thousandth of a unit to 40 units, stay in bounds for 10,000 ticks of a character that jumps about and then calm down. Two runs, and runs across a save in mid-swing, have the same hash in every tick, and the last one is pinned. Two mistakes that the long run found: a bound of 0 degrees kept the speed of a bone that cannot move, and damping counted from the spring alone let a loose heavy chain still swing after 50 seconds. It now counts from how fast the bone swings with gravity in it.
 
 Gate flags: none.
+
+### [JSP-7] What springs and limits cost
+
+Mode: DIRECT
+
+Plan: `crates/skel3d/examples/spring_cost.rs` measures them in a release build, on chains of four bones that hang on a spine of six, with a character that moves and turns every tick.
+
+First failing test: none, a measurement.
+
+Results, on an Apple M4 Pro, for each bone and tick: a spring takes 0.40 microseconds with 12 chains and 0.37 with 48, or 0.02 more with gravity. A lone chain takes 0.58, since the spine and the character's movement are worked out for four bones only. The clamp takes 0.33 for a bone within its cone and 0.50 for one that is held. An arm takes 4.0 microseconds with free IK and 6.2 within limits. So a hero with 12 chains, 48 bones, takes about 19 microseconds of a tick.
+
+Gate flags: `--no-test-reason "a measuring example, no engine behaviour"`.
