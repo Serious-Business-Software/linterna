@@ -19668,3 +19668,13 @@ Plan: a part on shine in the page on splats, known gaps, the changelog, and a ro
 Results: `cargo xtask docs check` finds no problem. On an M4 Pro in release a frame with a shiny cloud of 200,000 splats takes what one with a matt cloud does, within the noise of the measurement: 3.2 and 3.8 ms still, 4.5 and 3.6 ms moving.
 
 Gate flags: `--no-test-reason "docs, and one row in an example"`.
+
+### [SD-62] Meshes with a skin made while a game runs
+
+Mode: DIRECT
+
+Plan: the first step of `docs/superpowers/specs/2026-12-29-rigged-mesh-design.md`, which one adversarial review checked. `RiggedMesh3d` joins a `GeneratedMesh3d` and the joints and weights of each position, `SkinWeights3d`. It refuses weights that are too few, below 0 or all 0, and more than 64 joints in one mesh, also while a save is read. It is shared, compared and hashed as generated meshes are, whose saves and hashes stay. It knows the box around it in any pose.
+
+Results: five tests of what is refused, of equality, saves and the box, and one that poses 500 meshes with made-up skins and finds no position outside the box.
+
+Gate flags: none.

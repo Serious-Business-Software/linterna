@@ -380,8 +380,8 @@ pub mod prelude {
         Blob3, Camera3d, CellSize3, DrawItem3d, DrawList3d, Edges3, Effects3d, Emitter3d,
         Emitter3dConfig, Field3, FieldDef3, FieldEdit3, FieldError3, FieldLook3d, FieldPreview3,
         GeneratedMesh3d, Lighting3d, LookTracker, Material3d, Mesh3dId, MeshData3d, ModelPack,
-        PointerMode3d, Pose3d, Primitive3d, Projection3d, Shape3, SplatCloud3dId, SplatGloss3d,
-        SplatLight3d, SplatPack,
+        PointerMode3d, Pose3d, Primitive3d, Projection3d, RiggedMesh3d, Shape3, SkinWeights3d,
+        SplatCloud3dId, SplatGloss3d, SplatLight3d, SplatPack,
     };
     pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;

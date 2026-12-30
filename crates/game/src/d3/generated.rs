@@ -211,7 +211,7 @@ impl HashState for GeneratedMesh3d {
 }
 
 /// Reads a list and stops at the first item beyond `MOST`, so that a damaged or hostile save cannot fill the memory.
-struct AtMost<T, const MOST: usize>(PhantomData<T>);
+pub(super) struct AtMost<T, const MOST: usize>(pub PhantomData<T>);
 
 impl<'de, T: Deserialize<'de>, const MOST: usize> Visitor<'de> for AtMost<T, MOST> {
     type Value = Vec<T>;

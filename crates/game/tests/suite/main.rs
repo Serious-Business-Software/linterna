@@ -206,6 +206,8 @@ mod repro_review_fixes_r2;
 mod repro_review_fixes_r3;
 #[path = "../retune.rs"]
 mod retune;
+#[path = "../rigged_mesh_data.rs"]
+mod rigged_mesh_data;
 #[path = "../rumble_event.rs"]
 mod rumble_event;
 #[path = "../run_trace.rs"]
