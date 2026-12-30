@@ -37,6 +37,8 @@ pub enum Skel3dError {
     InvalidBoneTree,
     #[error("morph target count {count} exceeds max {MAX_MORPH_TARGETS}")]
     InvalidMorphCount { count: usize },
+    #[error("bone {bone} has a scale of 0 at rest, so nothing can be bound to it")]
+    FlatBone { bone: usize },
     #[error("model contains no skin")]
     NoSkin,
     #[error("animation track or tangent data is invalid")]
@@ -345,6 +347,16 @@ impl SkeletonData3d {
             world.push(w);
         }
         world
+    }
+
+    /// This skeleton with the `inverse_bind` of every bone worked out from the pose at rest, for a mesh that was made
+    /// around that pose, such as a [`RiggedMesh3d`](game::d3::RiggedMesh3d). Set the root transform before.
+    pub fn bound_at_rest(mut self) -> Result<Self, Skel3dError> {
+        let rest = self.setup_world_transforms();
+        for (bone, (data, at_rest)) in self.bones.iter_mut().zip(rest).enumerate() {
+            data.inverse_bind = at_rest.inverse().ok_or(Skel3dError::FlatBone { bone })?;
+        }
+        Ok(self)
     }
 
     pub fn skinning_matrices(&self, world_bones: &[Affine3]) -> Vec<Affine3> {

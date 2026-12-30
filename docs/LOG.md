@@ -19718,3 +19718,13 @@ Plan: the passes for depth, normals, names, lines, clusters and levels of detail
 Results: a cube that a bone moves and turns is in every pass where the same cube is when the item puts it there, each pass also as the first thing that a renderer does. Before the change it was in none.
 
 Gate flags: none.
+
+### [SD-67] A skeleton made in code is bound at rest
+
+Mode: DIRECT
+
+Plan: `SkeletonData3d::bound_at_rest` works out the `inverse_bind` of every bone from the pose at rest, so that a game which makes a skeleton for a mesh of its own writes no matrix by hand. A bone with a scale of 0 at rest has none, and is named in a new error, `Skel3dError::FlatBone`.
+
+Results: at rest nothing moves by more than 40 of 65,536 parts of a unit with bones that are turned and stretched, a turned bone turns around its joint, and a flat one is named.
+
+Gate flags: none.
