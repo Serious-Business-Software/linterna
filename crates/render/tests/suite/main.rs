@@ -188,6 +188,8 @@ mod d3_posed_splats_everywhere;
 mod d3_primitives_capture;
 #[path = "../d3_qtangent_shaders.rs"]
 mod d3_qtangent_shaders;
+#[path = "../d3_rigged_meshes.rs"]
+mod d3_rigged_meshes;
 #[path = "../d3_shadow_filter.rs"]
 mod d3_shadow_filter;
 #[path = "../d3_shadows.rs"]

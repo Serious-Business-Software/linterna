@@ -8,9 +8,9 @@ use assets3d::model::ModelAsset3d;
 use assets3d::verts::{L3dVertexWords, SubmeshAsset3d};
 use fixed::{Aabb3, Angle, Fx, QuatFx, Vec2Fx, Vec3Fx, WorldPos3};
 use game::d3::{
-    AlphaMode3d, Camera3d, DrawItem3d, DrawList3d, Environment3d, GeneratedMesh3d, Light3dKind,
-    Material3d, Mesh3dId, MeshData3d, ModelPack, PackedTextures3d, Pose3d, Primitive3d,
-    Projection3d, Tonemap3d,
+    AlphaMode3d, Camera3d, DrawItem3d, DrawList3d, DrawSlice3d, Environment3d, GeneratedMesh3d,
+    Light3dKind, Material3d, Mesh3dId, MeshData3d, ModelPack, PackedTextures3d, Pose3d,
+    Primitive3d, Projection3d, RiggedMesh3d, SkinWeights3d, Tonemap3d,
 };
 use game::{Color, DrawList, Rgba};
 use render::capture::Capturer;
@@ -222,6 +222,24 @@ fn a_mesh_borrows_the_textures_of_a_packed_model() {
         // The way across the textures is worked out here, and written down in the pack.
         let (_, most) = difference(&packed, &textured);
         assert!(most <= 1, "{mirrored}: {most}");
+        // One with a skeleton borrows them too.
+        let DrawItem3d::GeneratedMesh { pose, .. } = still(mesh.clone(), None) else {
+            panic!("a generated mesh")
+        };
+        let rigged = front(
+            &mut cap,
+            DrawItem3d::RiggedMesh {
+                pose,
+                scale: Vec3Fx::ONE,
+                mesh: RiggedMesh3d::new(mesh.clone(), vec![SkinWeights3d::one(0); 4]).unwrap(),
+                skin_pose: DrawSlice3d::default(),
+                material: Material3d::pbr(Color::White),
+                textures: Some(PackedTextures3d { model, submesh: 0 }),
+                cast_shadows: false,
+            },
+        );
+        assert_eq!(difference(&textured, &rigged), (0, 0));
+        let mut now = |textures| front(&mut cap, still(mesh.clone(), textures));
         // The mesh is still there when the pack has no such model or part.
         for (index, submesh) in [(9, 0), (0, 9)] {
             let model = Mesh3dId { index, ..model };

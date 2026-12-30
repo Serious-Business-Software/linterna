@@ -16,6 +16,7 @@ pub mod near;
 pub mod particles;
 mod pieces;
 pub mod pipelines;
+pub mod rigged;
 mod sight;
 pub mod skin;
 pub mod splat_facing;
@@ -361,7 +362,7 @@ impl Renderer3d {
             &mut sight,
             (&mut draws, &mut blend_draws),
         );
-        let (mut skin_jobs, skins) = self.pack_skinned(
+        let (mut skin_jobs, mut skins) = self.pack_skinned(
             gpu,
             curr_3d,
             f3d,
@@ -403,6 +404,9 @@ impl Renderer3d {
         }
         let out = (&mut draws, &mut blend_draws, &mut mesh_jobs);
         self.pack_generated(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
+        let posed = (&mut skin_jobs, &mut skins);
+        let out = (&mut draws, &mut blend_draws, posed);
+        self.pack_rigged(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
         let out = (&mut draws, &mut mesh_jobs);
         self.pack_fields(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
         let view = (f3d, camera);
@@ -738,8 +742,11 @@ fn dir_shadow_vp(
     let (mut min_b, mut max_b) = ([f32::MAX; 3], [f32::MIN; 3]);
     let mut any = false;
     for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
-        // The boxes of generated meshes and blobs are known, and are among `t_bounds`.
-        let known = matches!(inst.kind, DrawKind3d::GeneratedMesh | DrawKind3d::Blob(_));
+        // The boxes of what a game makes while it runs are known, and are among `t_bounds`.
+        let known = matches!(
+            inst.kind,
+            DrawKind3d::GeneratedMesh | DrawKind3d::RiggedMesh(_) | DrawKind3d::Blob(_)
+        );
         if !inst.cast_shadows || known {
             continue;
         }

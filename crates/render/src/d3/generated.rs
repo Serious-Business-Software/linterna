@@ -5,13 +5,16 @@ use super::cuts::Detail;
 use super::generated_corners::{corners, float};
 use super::models::{CachedModel3d, CachedSubmesh3d, MeshJob, ModelKey, gpu_buf, mesh_uniform};
 use super::pipelines::{DrawUniform3d, Renderer3d};
+use super::rigged::upload_rigged;
 use super::sight::{Jobs, Sight};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_meta::LodRange3d;
 use assets3d::l3d2_types::VertexFormatId;
 use fixed::{Fx, StateHash};
-use game::d3::{DrawItem3d, DrawList3d, GeneratedMesh3d, Mesh3dId, MeshData3d, PackedTextures3d};
+use game::d3::{
+    DrawItem3d, DrawList3d, GeneratedMesh3d, Mesh3dId, MeshData3d, PackedTextures3d, RiggedMesh3d,
+};
 use render_core::frame3d::{Frame3d, Instance3d};
 use render_core::view3d::Box3;
 use std::collections::{HashMap, HashSet};
@@ -23,8 +26,37 @@ pub(super) type GeneratedKey = ([u32; 2], u32);
 /// After this many frames in a row without a mesh, its memory is released.
 const KEPT_FRAMES: u8 = 2;
 
+/// What an uploaded mesh was made from.
+#[derive(Clone, PartialEq)]
+pub(super) enum Made {
+    Plain(GeneratedMesh3d),
+    Rigged(RiggedMesh3d),
+}
+
+impl From<RiggedMesh3d> for Made {
+    fn from(mesh: RiggedMesh3d) -> Made {
+        Made::Rigged(mesh)
+    }
+}
+
+impl Made {
+    fn id(&self) -> StateHash {
+        match self {
+            Made::Plain(mesh) => mesh.id(),
+            Made::Rigged(mesh) => mesh.id(),
+        }
+    }
+
+    fn data(&self) -> &MeshData3d {
+        match self {
+            Made::Plain(mesh) => mesh.data(),
+            Made::Rigged(mesh) => mesh.mesh().data(),
+        }
+    }
+}
+
 struct Entry {
-    mesh: GeneratedMesh3d,
+    made: Made,
     model: CachedModel3d,
     bytes: u64,
     /// Frames since it was last drawn.
@@ -56,22 +88,25 @@ impl GeneratedCache3d {
     }
 
     /// Uploads a mesh unless one with the same numbers is there. Nothing is ever dropped here, however many there are.
-    pub fn ensure(&mut self, gpu: &Gpu, mesh: &GeneratedMesh3d) -> GeneratedKey {
-        let StateHash { a, b } = mesh.id();
+    pub fn ensure(&mut self, gpu: &Gpu, made: Made) -> GeneratedKey {
+        let StateHash { a, b } = made.id();
         let mut key = ([a, b], 0);
         while let Some(entry) = self.entries.get_mut(&key) {
-            if entry.mesh == *mesh {
+            if entry.made == made {
                 // The game may have made an equal mesh again. Its own copy is quicker to know in the next frame.
-                entry.mesh.clone_from(mesh);
+                entry.made = made;
                 entry.unused = 0;
                 return key;
             }
             key.1 += 1;
         }
-        let (model, bytes) = upload(gpu, mesh.data());
+        let (model, bytes) = match &made {
+            Made::Plain(mesh) => upload(gpu, mesh.data()),
+            Made::Rigged(mesh) => upload_rigged(gpu, mesh),
+        };
         self.uploads += 1;
         let entry = Entry {
-            mesh: mesh.clone(),
+            made,
             model,
             bytes,
             unused: 0,
@@ -85,7 +120,7 @@ impl GeneratedCache3d {
         if let Some(entry) = self.entries.get_mut(&key) {
             let part = &mut entry.model.submeshes[0];
             if part.edge_buffer.is_none() {
-                part.set_edges(&gpu.device, &entry.mesh.data().indices);
+                part.set_edges(&gpu.device, &entry.made.data().indices);
             }
         }
     }
@@ -101,6 +136,17 @@ impl GeneratedCache3d {
 /// The mesh as a model with one part and no material, and how many bytes it takes.
 pub(super) fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
     let vertices = corners(data);
+    let (bytes, format) = (bytemuck::cast_slice(&vertices), VertexFormatId::Static32);
+    CachedModel3d::of_part(part_of(gpu, data, bytes, format))
+}
+
+/// The only part of a mesh with these vertices.
+pub(super) fn part_of(
+    gpu: &Gpu,
+    data: &MeshData3d,
+    vertices: &[u8],
+    vertex_format: VertexFormatId,
+) -> CachedSubmesh3d {
     let buffer = |bytes: &[u8], usage| gpu_buf(&gpu.device, bytes, usage);
     // The number 65,535 as a 16-bit index starts a new strip in WebGL2, which cannot be turned off there.
     let (index_buffer, index_format) = if data.positions.len() <= usize::from(u16::MAX) {
@@ -112,8 +158,8 @@ pub(super) fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
         (buffer(bytes, BufferUsages::INDEX), IndexFormat::Uint32)
     };
     let index_count = data.indices.len() as u32;
-    let part = CachedSubmesh3d {
-        vertex_buffer: buffer(bytemuck::cast_slice(&vertices), BufferUsages::VERTEX),
+    CachedSubmesh3d {
+        vertex_buffer: buffer(vertices, BufferUsages::VERTEX),
         index_buffer,
         index_format,
         edge_buffer: None,
@@ -129,7 +175,7 @@ pub(super) fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
         around: Box3::around(data.positions.iter().map(|v| [v.x, v.y, v.z].map(float)))
             .unwrap_or(Box3::EVERYWHERE),
         edge_count: 0,
-        vertex_format: VertexFormatId::Static32,
+        vertex_format,
         material: None,
         group: 0,
         bone_palette: Vec::new(),
@@ -137,14 +183,20 @@ pub(super) fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
         morph_targets: Vec::new(),
         moves: Default::default(),
         clusters: None,
-    };
-    let bytes = part.vertex_buffer.size() + part.index_buffer.size();
-    let model = CachedModel3d {
-        damage: None,
-        submeshes: vec![part],
-        materials: Vec::new(),
-    };
-    (model, bytes)
+    }
+}
+
+impl CachedModel3d {
+    /// A model with one part and no material, and how many bytes it takes.
+    pub(super) fn of_part(part: CachedSubmesh3d) -> (CachedModel3d, u64) {
+        let bytes = part.vertex_buffer.size() + part.index_buffer.size();
+        let model = CachedModel3d {
+            damage: None,
+            submeshes: vec![part],
+            materials: Vec::new(),
+        };
+        (model, bytes)
+    }
 }
 
 /// A ball around a mesh as it is drawn, with the room that the shadow map leaves around every item.
@@ -180,7 +232,11 @@ impl Renderer3d {
     }
 
     /// The material of a packed model whose textures a mesh looks up, or says once that there is none.
-    fn packed_textures(&mut self, gpu: &Gpu, t: PackedTextures3d) -> Option<(Mesh3dId, usize)> {
+    pub(super) fn packed_textures(
+        &mut self,
+        gpu: &Gpu,
+        t: PackedTextures3d,
+    ) -> Option<(Mesh3dId, usize)> {
         let part = usize::from(t.submesh);
         let found = self
             .ensure_model(gpu, t.model)
@@ -212,7 +268,9 @@ impl Renderer3d {
             return None;
         }
         self.ensure_model_pipes(gpu);
-        Some(ModelKey::Generated(self.generated.ensure(gpu, mesh)))
+        Some(ModelKey::Generated(
+            self.generated.ensure(gpu, Made::Plain(mesh.clone())),
+        ))
     }
 
     /// Uploads the generated meshes and blobs of a camera's picture and lists their draws, and the balls that cast shadows.

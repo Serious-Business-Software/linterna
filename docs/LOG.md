@@ -19698,3 +19698,13 @@ Plan: a skinned draw named a packed model and one of its materials. It now has t
 Results: all 285 `render` tests with `d3` in their name pass as before.
 
 Gate flags: `--no-test-reason "a private change of types, every picture test stays"`.
+
+### [SD-65] Meshes with a skeleton made while a game runs are drawn
+
+Mode: DIRECT
+
+Plan: a `RiggedMesh3d` is uploaded in the format of packed skinned models when it is first drawn, kept beside the generated meshes under the same rule, and drawn by the pipelines that packed models have. It lists the joints that it uses, so that up to 64 of a longer pose reach the card, and its weights are brought to 65,535 in all, since the shader does not divide by their sum. The camera and the shadow map take the box around it in its pose.
+
+Results: a strip on the joints 70, 3 and 9 looks like the same strip bent by hand, opaque, see-through and cut out, with and without `Lighting3d`, but for at most 25 of 19,200 pixels at edges. The same mesh plain, in one skin and in another are three uploads in one frame, and are given back. A pose 40 units away is seen and casts its shadow. Poses that are too short, flat or huge do no harm. Five deliberate mistakes in the code were each found by a test. All 290 tests with `d3` in their name pass.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_generated_mesh_surfaces.rs`.
