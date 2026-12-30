@@ -19728,3 +19728,13 @@ Plan: `SkeletonData3d::bound_at_rest` works out the `inverse_bind` of every bone
 Results: at rest nothing moves by more than 40 of 65,536 parts of a unit with bones that are turned and stretched, a turned bone turns around its joint, and a flat one is named.
 
 Gate flags: none.
+
+### [SD-68] The eel sample
+
+Mode: DIRECT
+
+Plan: an eel that is steered with the arrows, or finds its food by itself. What it eats goes down its body as a bulge and makes it larger and more striped. Its body is a `RiggedMesh3d` made in code, a new one at every tick while it digests, on a skeleton of 14 bones made in code too. The bones do not know of the body, so it swims on through each change.
+
+Results: in a minute it eats more than eight times and has a new body in each tick of digestion and in no other. Changing its size changes its body and no bone. A picture of it repeats exactly. I looked at pictures at four times of a run: the bends, bulges, stripes and shadows are right.
+
+Gate flags: `--allow-protected-edits crates/samples/tests/eel.rs`, since the file is part of the `d3` feature.

@@ -30,6 +30,8 @@ mod dig_preview;
 mod dodge;
 #[path = "../dodge_content.rs"]
 mod dodge_content;
+#[path = "../eel.rs"]
+mod eel;
 #[path = "../garden.rs"]
 mod garden;
 #[path = "../gatehouse.rs"]
