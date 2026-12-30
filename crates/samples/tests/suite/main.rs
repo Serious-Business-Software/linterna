@@ -24,6 +24,8 @@ mod burrow;
 mod default_configs;
 #[path = "../dig.rs"]
 mod dig;
+#[path = "../dig_preview.rs"]
+mod dig_preview;
 #[path = "../dodge.rs"]
 mod dodge;
 #[path = "../dodge_content.rs"]

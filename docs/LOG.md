@@ -19606,3 +19606,15 @@ First failing test: `crates/field3d/tests/preview_rim.rs` (fails on the parent: 
 Results: such a point is lifted along the ground's normal, and lies within 5 mm of the ground. Taking the ground's own point for the cell was tried first and gave a rim in steps. The near sides are also pulled a 64th of their distance nearer, not a 256th, since the triangles of the ground run the other way across some cells. Pictures of the `dig` sample from 2 to 4 metres were looked at before and after.
 
 Gate flags: none.
+
+### [SD-56] The dig sample shows what the drill would take
+
+Mode: DIRECT
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/dig_preview.rs` (does not compile on the parent: no `DigState::preview`).
+
+Results: the ground ahead of the drill is marked, and red when the edit would be refused, which a clone of the ground tells. Less than a cubic metre is not marked. Without that, slivers flickered in front of a drill at work. The state and its hash are as before.
+
+Gate flags: none.

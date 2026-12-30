@@ -80,10 +80,31 @@ impl DigState {
         }
     }
 
-    fn dig(&mut self) {
+    /// What the drill takes away from where the player is.
+    pub fn drill(&self) -> FieldEdit3 {
         let tip = self.eye.add_sat(self.ahead().scale_sat(REACH));
-        let hole = Shape3::capsule(self.eye, tip, DRILL);
-        match self.ground.edit(&FieldEdit3::carve(hole)) {
+        FieldEdit3::carve(Shape3::capsule(self.eye, tip, DRILL))
+    }
+
+    /// The ground that the drill would take now, for the picture: red when it is too hard. Less than a cubic metre is not
+    /// worth showing, and while the drill works there never is more.
+    pub fn preview(&self) -> Option<(FieldPreview3, Rgba)> {
+        let drill = self.drill();
+        let color = match self.ground.clone().edit(&drill) {
+            Ok(done) => {
+                let taken = [SOIL, ROCK, ORE].map(|material| done.taken(material));
+                if taken.into_iter().fold(Fx::ZERO, Fx::add_sat) < Fx::ONE {
+                    return None;
+                }
+                Rgba::new(255, 214, 120, 90)
+            }
+            Err(_) => Rgba::new(255, 50, 30, 110),
+        };
+        Some((self.ground.preview(&drill).ok()?, color))
+    }
+
+    fn dig(&mut self) {
+        match self.ground.edit(&self.drill()) {
             Ok(done) => {
                 self.ore += done.taken(ORE);
                 self.too_hard = false;
@@ -222,6 +243,9 @@ impl Game for Dig {
                 cast_shadows: true,
             },
         );
+        if let Some((preview, color)) = state.preview() {
+            out.push_field_preview(preview, Color::Rgba(color));
+        }
         let lamp = DrawItem3d::Light {
             kind: Light3dKind::Point {
                 pos: eye,
