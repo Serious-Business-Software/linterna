@@ -19904,3 +19904,15 @@ First failing test: `crates/skel3d/tests/large_skeletons.rs` (five of its seven,
 Results: rows of 65 and 300 bones play a clip, reach with two-bone and look-at IK, and hash the same twice. In rows of 1,100 and 65,536 bones a bone is exactly where one pass from the root puts it. In release on a busy M4 Pro, finding a bone at the end of a row takes 667 ns instead of 651 with 8 bones and 5,419 instead of 5,265 with 64.
 
 Gate flags: `--allow-protected-edits crates/devtools/tests/splat_skin.rs`.
+
+### [SKB-3] A track moves any bones of a large skeleton
+
+Mode: DIRECT
+
+Plan: `AnimState3d::set_track_bones(track, bones)` names the bones that a track moves, for skeletons whose bones do not fit in the 64 bits of `set_track_mask`. The bones past the 64th are kept in a list that is saved and hashed only when it is there.
+
+First failing test: `crates/skel3d/tests/track_bones.rs`, which does not compile on the parent (E0599, no `set_track_bones`).
+
+Results: a track moves what it was given and nothing else, also around bones 63 to 65 and with only the first 64. The same bones hash the same whether they came as a list or a mask. States without such a list are saved and hashed as before, which `large_skeletons.rs` pins.
+
+Gate flags: none.

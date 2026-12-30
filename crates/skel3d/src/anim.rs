@@ -43,6 +43,9 @@ struct TrackSlot {
     blend: LayerBlend3d,
     weight_q16: i32,
     bone_mask: u64,
+    /// A bit for each bone from the 65th on. Empty when the mask alone says which of them move: all or none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    more_bones: Vec<u64>,
     current: Option<ActiveClip>,
     prev: Option<ActiveClip>,
     mix_elapsed: u32,
@@ -55,6 +58,7 @@ impl TrackSlot {
             blend: LayerBlend3d::Replace,
             weight_q16: Fx::ONE.0,
             bone_mask: u64::MAX,
+            more_bones: Vec::new(),
             current: None,
             prev: None,
             mix_elapsed: 0,
@@ -62,12 +66,12 @@ impl TrackSlot {
         }
     }
 
-    /// Whether the track moves this bone. The mask has a bit for each of the first 64. The others have none, and move only
-    /// when every bone does.
     fn moves(&self, bone: usize) -> bool {
-        match bone {
-            0..64 => self.bone_mask >> bone & 1 == 1,
-            _ => self.bone_mask == u64::MAX,
+        let bit = |word: u64| word >> (bone % 64) & 1 == 1;
+        match (bone / 64).checked_sub(1) {
+            None => bit(self.bone_mask),
+            Some(_) if self.more_bones.is_empty() => self.bone_mask == u64::MAX,
+            Some(word) => self.more_bones.get(word).copied().is_some_and(bit),
         }
     }
 }
@@ -110,12 +114,30 @@ impl AnimState3d {
     }
 
     /// Which bones the track moves: bit 0 is bone 0. Of a skeleton with more than 64, the bones past those move with a mask
-    /// of all ones, which is what a track has at first, and stay still with any other.
+    /// of all ones, which is what a track has at first, and stay still with any other. [`Self::set_track_bones`] can name
+    /// them.
     pub fn set_track_mask(&mut self, track: u8, mask: u64) {
-        self.tracks
-            .entry(track)
-            .or_insert_with(TrackSlot::init)
-            .bone_mask = mask;
+        let s = self.tracks.entry(track).or_insert_with(TrackSlot::init);
+        (s.bone_mask, s.more_bones) = (mask, Vec::new());
+    }
+
+    /// The bones that the track moves, in any order, for a skeleton of any size.
+    pub fn set_track_bones(&mut self, track: u8, bones: impl IntoIterator<Item = Bone3dId>) {
+        let mut words = vec![0u64];
+        for Bone3dId(bone) in bones {
+            let (word, bit) = (usize::from(bone / 64), bone % 64);
+            if word >= words.len() {
+                words.resize(word + 1, 0);
+            }
+            words[word] |= 1 << bit;
+        }
+        let mask = words.remove(0);
+        if words.is_empty() && mask == u64::MAX {
+            // Without this it would mean every bone.
+            words.push(0);
+        }
+        let s = self.tracks.entry(track).or_insert_with(TrackSlot::init);
+        (s.bone_mask, s.more_bones) = (mask, words);
     }
 
     pub fn stop(&mut self, track: u8) {
@@ -214,7 +236,19 @@ impl AnimState3d {
             h.write_u32(s.bone_mask as u32);
             h.write_u32(s.mix_elapsed);
             h.write_u32(s.mix_ticks);
-            h.write_u32(u32::from(s.current.is_some()) | (u32::from(s.prev.is_some()) << 1));
+            let more = !s.more_bones.is_empty();
+            h.write_u32(
+                u32::from(s.current.is_some())
+                    | (u32::from(s.prev.is_some()) << 1)
+                    | (u32::from(more) << 2),
+            );
+            if more {
+                h.write_u32(s.more_bones.len() as u32);
+                for word in &s.more_bones {
+                    h.write_u32((word >> 32) as u32);
+                    h.write_u32(*word as u32);
+                }
+            }
             for a in [s.current, s.prev].into_iter().flatten() {
                 h.write_u32(u32::from(a.clip.0));
                 for v in [a.ticks, a.time_us] {
