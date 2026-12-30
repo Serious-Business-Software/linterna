@@ -192,6 +192,8 @@ mod d3_qtangent_shaders;
 mod d3_shadow_filter;
 #[path = "../d3_shadows.rs"]
 mod d3_shadows;
+#[path = "../d3_shiny_splats.rs"]
+mod d3_shiny_splats;
 #[path = "../d3_skin_pipeline_init.rs"]
 mod d3_skin_pipeline_init;
 #[path = "../d3_skinned_aov.rs"]

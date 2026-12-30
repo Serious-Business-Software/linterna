@@ -1,5 +1,6 @@
 // What `splats.wgsl` calls when a cloud takes the light of the scene or follows bones; `splat_live_gpu.rs` puts the two
 // together. `cloud.look` is how much of its own light shows, how strong that of the scene is, then 1 for lit and for posed.
+// `cloud.gloss` is 0 for matt or 1 for the same gloss all over, then its roughness and metal.
 // Texels at the places of the splats: which way each faces, its four joints, and the weights of the last three.
 @group(2) @binding(1) var extras: texture_2d<u32>;
 // Three texels to a joint: the rows of its matrix, from where the splats were captured to where they are.
@@ -9,6 +10,10 @@
 
 // How the splat that was read last is turned and stretched.
 var<private> turned: mat3x3<f32>;
+// What `light_on` leaves for a glossy splat: all of its light, which is not a multiple of its colour.
+var<private> shine: vec3<f32>;
+
+struct Gloss { on: bool, rough: f32, metal: f32, albedo: vec3<f32>, eye: vec3<f32> }
 
 fn extra(id: u32) -> vec4<u32> {
     return textureLoad(extras, vec2<u32>(id % 2048u, id / 2048u), 0);
@@ -76,7 +81,23 @@ fn takes(n: vec4<f32>, sure: f32, l: vec3<f32>) -> f32 {
     let side = dot(n.xyz, l);
     return mix(0.25, mix(max(-side, 0.0), max(side, 0.0), n.w), sure);
 }
-// The light on a splat, as a matt mesh takes it.
+fn gloss_of(s: Splat, eye: vec3<f32>) -> Gloss {
+    let g = cloud.gloss;
+    // The ways that the splats of a scan face are not even enough for a mirror.
+    return Gloss(g.x > 0.5, clamp(g.y, 0.3, 1.0), clamp(g.z, 0.0, 1.0), linear(s.color.rgb) * cloud.tint.rgb, eye);
+}
+// What a glossy splat sends to the eye of a light of strength `rad` from `l`, with sides as in `takes`. What faces no way
+// is matt.
+fn gleam(g: Gloss, n: vec4<f32>, sure: f32, l: vec3<f32>, rad: vec3<f32>) -> vec3<f32> {
+    let f0 = mix(vec3<f32>(0.04), g.albedo, g.metal);
+    let matt = g.albedo * rad / 3.14159265;
+    // Straight behind a splat there is no way between the light and the eye, so nothing shines.
+    if (dot(g.eye, l) < -0.999) { return matt * takes(n, sure, l); }
+    let back = eval_light(-n.xyz, g.eye, l, rad, g.albedo, f0, g.rough, g.metal, false);
+    let front = eval_light(n.xyz, g.eye, l, rad, g.albedo, f0, g.rough, g.metal, false);
+    return mix(matt * 0.25, mix(back, front, n.w), sure);
+}
+// The light on a splat as a matt mesh takes it, times which its colour is. That of a glossy one is 0 and goes to `shine`.
 fn light_on(id: u32, s: Splat) -> vec3<f32> {
     if (cloud.look.z < 0.5) { return vec3<f32>(1.0); }
     let at = s.at;
@@ -92,13 +113,17 @@ fn light_on(id: u32, s: Splat) -> vec3<f32> {
         return cloud.look.x + cloud.look.y * (env.dir_hemi[2].rgb * env.dir_hemi[2].w + vec3<f32>(soft));
     }
     let sky = mix(env.dir_hemi[3].rgb, env.dir_hemi[2].rgb, up * 0.5 + 0.5) * env.dir_hemi[2].w;
+    let g = gloss_of(s, eye);
     var sum = vec3<f32>(0.0);
+    var bright = vec3<f32>(0.0);
     if (env.dir_hemi[0].w > 0.5) {
         let l = normalize(-env.dir_hemi[0].xyz);
         let part = takes(n, sure, l);
-        if (part > 0.0) {
+        if (part > 0.0 || g.on) {
             let side = select(-n.xyz, n.xyz, dot(n.xyz, l) >= 0.0);
-            sum = env.dir_hemi[1].rgb * (env.dir_hemi[1].w * part * sun_on(s, side, l));
+            let sun = sun_on(s, side, l);
+            sum = env.dir_hemi[1].rgb * (env.dir_hemi[1].w * part * sun);
+            if (g.on) { bright = gleam(g, n, sure, l, env.dir_hemi[1].rgb * (env.dir_hemi[1].w * sun)); }
         }
     }
     for (var i: u32 = 0u; i < 8u; i = i + 1u) {
@@ -116,6 +141,14 @@ fn light_on(id: u32, s: Splat) -> vec3<f32> {
             near = near * clamp(inside / max(inner - outer, 1e-4), 0.0, 1.0);
         }
         sum = sum + env.point_color[i].rgb * (env.point_color[i].w * near * takes(n, sure, l));
+        if (g.on) { bright = bright + gleam(g, n, sure, l, env.point_color[i].rgb * (env.point_color[i].w * near)); }
+    }
+    if (g.on) {
+        let seen = select(-n.xyz, n.xyz, dot(n.xyz, eye) >= 0.0);
+        let mirrored = eval_ibl_spec(seen, eye, mix(vec3<f32>(0.04), g.albedo, g.metal), g.rough, 1.0) * sure;
+        let around = g.albedo * sky * (1.0 - g.metal * 0.75 * sure);
+        shine = g.albedo * cloud.look.x + cloud.look.y * (bright + around + mirrored);
+        return vec3<f32>(0.0);
     }
     return cloud.look.x + cloud.look.y * (sum / 3.14159265 + sky);
 }

@@ -19628,3 +19628,13 @@ Plan: a section on the digging page, and the changelog.
 Results: `cargo xtask docs check` finds no problem, and the example compiles.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [SD-58] Clouds of splats can shine
+
+Mode: DIRECT
+
+Plan: `SplatLight3d` gets `gloss`: as packed, matt, or the same roughness and metal all over. A glossy splat takes its lights and the sky through the functions of the shader of models, cut out of its text. A pack says nothing of gloss yet, so `Packed` is matt. The design is `docs/superpowers/specs/2026-12-29-shiny-splats-design.md`, checked by one round of review, which found the light straight behind a splat that would have been no number.
+
+Results: a ball of splats has its highlight within 3 pixels of that of a ball mesh and within an eighth of its strength, for sun, point and spot light, rough, smooth and metal, and mirrors the sky within 14 of 255. 36 pictures of matt clouds compared by hand with the parent commit: 32 are the same to the last bit, and 4 differ in one of 102,400 colour values, by 1 of 255.
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_lit_splats.rs --allow-protected-edits crates/render/tests/d3_many_lights_splats.rs --allow-protected-edits crates/render/tests/d3_splats_from_files.rs`.

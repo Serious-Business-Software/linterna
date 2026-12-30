@@ -143,6 +143,7 @@ fn it_takes_the_light_of_the_scene_as_it_is_bent() {
     let light = Some(SplatLight3d {
         baked: Fx::ZERO,
         strength: Fx::ONE,
+        ..SplatLight3d::default()
     });
     let lower = |i: &RgbaImage| i.pixel(80, 110)[1];
     let front = scan(90, light, way(0, 0, -100));

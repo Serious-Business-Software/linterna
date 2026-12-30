@@ -6,7 +6,9 @@ mod support {
 }
 use assets3d::SplatExtras3d;
 use fixed::Fx;
-use game::d3::{DrawItem3d, DrawList3d, Light3dKind, Lighting3d, SplatCloud3dId, SplatLight3d};
+use game::d3::{
+    DrawItem3d, DrawList3d, Light3dKind, Lighting3d, SplatCloud3dId, SplatGloss3d, SplatLight3d,
+};
 use render::capture::Capturer;
 use render::d3::lit::{Of, derive};
 use support::live_splats::*;
@@ -14,6 +16,7 @@ use support::live_splats::*;
 const LIT: Option<SplatLight3d> = Some(SplatLight3d {
     baked: Fx::ZERO,
     strength: Fx::ONE,
+    gloss: SplatGloss3d::Packed,
 });
 
 fn grey_wall() -> SplatCloud3dId {

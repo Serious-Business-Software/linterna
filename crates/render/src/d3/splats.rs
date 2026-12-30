@@ -10,7 +10,7 @@ use crate::gpu::Gpu;
 use assets3d::{SPLATS_IN_BLOCK, SplatCloudAsset3d};
 use bytemuck::Zeroable;
 use game::Color;
-use game::d3::{DrawItem3d, DrawList3d, SplatCloud3dId, SplatLight3d};
+use game::d3::{DrawItem3d, DrawList3d, SplatCloud3dId, SplatGloss3d, SplatLight3d};
 use render_core::frame3d::{Frame3d, SplatInstance3d};
 use render_core::palette::srgb_to_linear;
 use std::collections::HashMap;
@@ -466,6 +466,16 @@ impl Renderer3d {
                 let [baked, strength] =
                     [light.baked, light.strength].map(|v| v.0 as f32 / 65_536.0);
                 uniform.emissive = [baked, strength, 1.0, 0.0];
+                uniform.params = match light.gloss {
+                    SplatGloss3d::Packed | SplatGloss3d::Matt => [0.0; 4],
+                    SplatGloss3d::Even {
+                        roughness,
+                        metallic,
+                    } => {
+                        let [rough, metal] = [roughness, metallic].map(|v| v.0 as f32 / 65_536.0);
+                        [1.0, rough, metal, 0.0]
+                    }
+                };
                 // The splats around one cast a shadow on it, though they are one surface.
                 let wide = splats.scale.iter().fold(0.0f32, |a, v| a.max(v.abs()));
                 uniform.normal_cols[0][3] = cloud.places.typical * wide * SURFACE;

@@ -7,6 +7,17 @@ use std::sync::OnceLock;
 
 const LIVE_WGSL: &str = include_str!("splats_live.wgsl");
 
+/// What a glossy cloud takes from the shader of models, so that a change to how a material shines reaches both.
+const SHARED: [&str; 3] = ["eval_light", "sample_env_sky", "eval_ibl_spec"];
+
+/// The text of one function of a shader, which ends with the first brace that starts a line.
+fn function<'a>(shader: &'a str, name: &str) -> &'a str {
+    let start = shader.find(&format!("fn {name}("));
+    let text = start.map(|at| &shader[at..]);
+    let whole = text.and_then(|t| Some(&t[..t.find("\n}\n")? + 3]));
+    whole.unwrap_or_else(|| panic!("the shader of models has no `{name}`"))
+}
+
 /// The shader of plain clouds with light and bones put in, so that a change to how a splat looks reaches both.
 pub fn splats_live_wgsl() -> &'static str {
     static TEXT: OnceLock<String> = OnceLock::new();
@@ -16,7 +27,7 @@ pub fn splats_live_wgsl() -> &'static str {
                 "points: array<vec4<f32>, 32>",
                 "point_pos: array<vec4<f32>, 8>, point_color: array<vec4<f32>, 8>, spot_dir: array<vec4<f32>, 8>, spot_extra: array<vec4<f32>, 8>",
             ),
-            ("id: vec4<f32> }", "id: vec4<f32>, look: vec4<f32> }"),
+            ("id: vec4<f32> }", "id: vec4<f32>, look: vec4<f32>, gloss: vec4<f32> }"),
             (
                 "let m = mat3x3<f32>(cloud.model[0].xyz, cloud.model[1].xyz, cloud.model[2].xyz);",
                 "let bent = bend(id);
@@ -30,7 +41,7 @@ pub fn splats_live_wgsl() -> &'static str {
             (
                 "let rgb = mix(linear(s.color.rgb) * cloud.tint.rgb,",
                 "if (e.clip.z > e.clip.w) { return VsOut(e.clip, e.q, vec4<f32>(0.0)); }
-    let rgb = mix(linear(s.color.rgb) * cloud.tint.rgb * light_on(id, s),",
+    let rgb = mix(linear(s.color.rgb) * cloud.tint.rgb * light_on(id, s) + shine,",
             ),
         ];
         let mut text = SPLATS_3D_WGSL.to_owned();
@@ -39,7 +50,9 @@ pub fn splats_live_wgsl() -> &'static str {
             assert!(found == 1, "the splat shader has {found} of the 1 places with `{from}`");
             text = text.replace(from, to);
         }
-        text + LIVE_WGSL
+        text += LIVE_WGSL;
+        SHARED.iter().for_each(|name| text += function(super::PBR_TEXTURED_WGSL, name));
+        text
     })
 }
 

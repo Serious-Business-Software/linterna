@@ -10,7 +10,7 @@ use game::Color;
 use game::Rgba;
 use game::d3::{
     DrawItem3d, DrawList3d, Environment3d, Light3dKind, Material3d, Pose3d, Primitive3d, Sky3d,
-    SplatCloud3dId, SplatLight3d, Tonemap3d,
+    SplatCloud3dId, SplatGloss3d, SplatLight3d, Tonemap3d,
 };
 use render::capture::Capturer;
 use render::readback::RgbaImage;
@@ -20,6 +20,7 @@ const GREY: [u8; 4] = [180, 180, 180, 255];
 const LIT: Option<SplatLight3d> = Some(SplatLight3d {
     baked: Fx::ZERO,
     strength: Fx::ONE,
+    gloss: SplatGloss3d::Packed,
 });
 
 /// A disc that faces along `n`, which is one unit long.
@@ -231,7 +232,13 @@ fn its_own_light_can_be_kept() {
         list.push(2, item);
         picture(&mut cap, &list)
     };
-    let look = |baked, strength| Some(SplatLight3d { baked, strength });
+    let look = |baked, strength| {
+        Some(SplatLight3d {
+            baked,
+            strength,
+            ..SplatLight3d::default()
+        })
+    };
     let pos = at(0, 0, -300);
     let plain = shot(plain(id, pos));
     let baked = shot(live(id, pos, look(Fx::ONE, Fx::ZERO)));

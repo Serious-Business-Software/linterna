@@ -57,14 +57,29 @@ impl SplatCloud3dId {
     }
 }
 
-/// How the lights of a scene fall on a cloud of splats. Its colours are taken for those of a matt surface, though the light
-/// that the photographs were taken in is still part of them.
+/// How the lights of a scene fall on a cloud of splats. Its colours are taken for those of the surface, though the light that
+/// the photographs were taken in is still part of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SplatLight3d {
     /// How much of the photographs shows by itself, whatever the light: 0 for none, 1 for all, and more to glow.
     pub baked: Fx,
     /// How strong the light of the scene is on it: 1 as on other things.
     pub strength: Fx,
+    /// Whether the lights and the sky shine in it, as in a polished thing.
+    pub gloss: SplatGloss3d,
+}
+
+/// How a cloud of splats shines. Roughness and metal are from 0 to 1 and mean what they do in [`Material3d`](super::Material3d),
+/// but a cloud is never quite a mirror: below a roughness of 0.3 it stays there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SplatGloss3d {
+    /// As its pack says for each splat, and matt when it says nothing.
+    #[default]
+    Packed,
+    /// Not at all, whatever the pack says.
+    Matt,
+    /// The same all over.
+    Even { roughness: Fx, metallic: Fx },
 }
 
 impl Default for SplatLight3d {
@@ -72,6 +87,7 @@ impl Default for SplatLight3d {
         SplatLight3d {
             baked: Fx::ZERO,
             strength: Fx::ONE,
+            gloss: SplatGloss3d::Packed,
         }
     }
 }
