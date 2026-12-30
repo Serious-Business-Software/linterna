@@ -19858,3 +19858,13 @@ Plan: `crates/render/examples/streaming.rs` runs over a ground of 4.1 million tr
 Results: on a busy M4 Pro, 1280x720, release, with reading the picture back: loaded whole, 158.3 MiB are always on the graphics card, the first frame takes 421 ms and a later one 2.7 ms in the middle. Piece by piece, 0.3 MiB are always there, with up to 64 MiB of pages. The first frame takes 24 ms and a later one 3.2 ms, where it took 4.5 ms before this step. At four pages a frame all that fits is there after 89 frames. The file grows from 62.3 to 104.6 MiB, since each page is packed on its own. The camera on foot needs 536 pages, also behind it, of which 356 fit.
 
 Gate flags: `--no-test-reason "an example, and a faster way to the same choice, which the picture tests of SD-77 and SD-79 check"`.
+
+### [SD-82] Docs for models that are loaded piece by piece
+
+Mode: DIRECT
+
+Plan: a section "Stream a huge model" in `docs/site/3d/drawing.md` says how to ask for it, what it saves as measured in SD-81, and what it does not do, above all in a browser. The page about models, known gaps, `docs/GUIDE.md` and `CHANGELOG.md` follow.
+
+Results: `cargo xtask docs check` has no problems.
+
+Gate flags: `--no-test-reason "docs only"`.

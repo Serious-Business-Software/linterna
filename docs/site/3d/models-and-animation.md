@@ -34,6 +34,7 @@ This writes `packed/models/*.l3d` and `src/models.rs`, which has a constant for 
 A packed model is much smaller than its `.glb`: textures and triangles are compressed. Models packed for a phone or a computer carry the smaller sizes of their textures with them. Models packed for the browser do not, to keep the download small, and the engine makes those sizes when it loads the model. A part of 500 triangles or more also gets simpler versions, with half and a quarter of the triangles, that are drawn when it is small on the screen. From 4,000 triangles there is one with an eighth, and from 8,000 one with a sixteenth. A part of 20,000 or more that does not move with bones or morphs is cut into [clusters](drawing.md#large-models) instead, so that its near side has all its detail and its far side less. Two settings change that, beside `path`:
 
 - `"lods": false` keeps only the full version, and `"lods": [1.0, 0.4]` chooses the shares of triangles yourself. Either one also turns clusters off for that model.
+- `"stream": true` loads large still parts piece by piece as the cameras come near. See [Stream a huge model](drawing.md#stream-a-huge-model).
 - `"max_texture_size": 1024` shrinks larger textures.
 
 Neither changes the rig, the clips or the colliders, so a replay plays the same. Files packed by an engine before %%ENGINE_VERSION%% still load: run the step again to make them smaller.

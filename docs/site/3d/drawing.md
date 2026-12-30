@@ -329,10 +329,57 @@ To see the clusters and how much detail each place gets, capture the [`clusters`
 Not covered:
 
 - A part with bones, morphs or a see-through material has whole simpler versions, not clusters, and a cluster model with a see-through `material_override` is drawn in full. A [mesh made while the game runs](generated-meshes.md) has no simpler versions.
-- A model is loaded whole. It is not streamed from disk piece by piece, and its simpler clusters need graphics memory too. A model that would be too large for the format gets fewer versions, and the step says so.
+- A model is loaded whole unless you [stream it](#stream-a-huge-model), and its simpler clusters need graphics memory too. A model that would be too large for the format gets fewer versions, and the step says so.
 - A pack holds about 5.5 million triangles. Cut something larger into several models.
 - What is far from the camera has the same simple shape in the shadow map, so a long shadow from a far thing onto near ground can be a little plainer.
 - The shadow map of the sun takes a packed model for as large as its `scale`, not as its triangles. A ground that is one large model has shadows on it, but its own hills cast none far from its origin. Turn its `cast_shadows` off.
+
+### Stream a huge model
+
+A model that is too large to keep in graphics memory can be loaded piece by piece, as the cameras come near. Ask for it in `assets.json`, then run `cargo xtask assets <game>`:
+
+```json
+{
+  "models": {
+    "valley": { "path": "art/valley.glb", "stream": true }
+  }
+}
+```
+
+You draw the model as any other. A coarse mesh of all of it is always there. In each frame the engine asks which finer pieces the cameras need, loads up to four of those that are missing, and draws the rest coarser until they are there. So there is never a hole, but after a sudden jump you can see the detail arrive. What was not needed for 300 frames is dropped.
+
+All streamed models together get 64 MiB of graphics memory for their pieces. A game can choose another amount, up to 4096, with every list it draws:
+
+```rust
+use linterna::prelude::*;
+
+fn draw_the_valley(out: &mut DrawList3d) {
+    out.set_streaming_memory(256);
+}
+```
+
+When it is too little, the pieces in view that matter most come first and the others stay coarser. Changing the number loads everything again, so choose it once.
+
+A picture that an agent or a test captures waits until all that it needs is loaded and uses nothing else, so the same scene always gives the same picture. `Renderer3d::streaming()` tells how many pieces were needed, fit and are loaded.
+
+Measured with a ground of 4,147,200 triangles on an M4 Pro, at 1280 by 720, running over it on foot:
+
+| | Loaded whole | Streamed |
+|---|---|---|
+| Graphics memory for its triangles | 158 MiB | 0.3 MiB, and up to 64 MiB of pieces |
+| The first frame | 421 ms | 24 ms |
+| A later frame, in the middle | 2.7 ms | 3.2 ms |
+| Its file | 62 MiB | 105 MiB |
+
+With 64 MiB, everything that fits was there after 89 frames. To measure it yourself, run `cargo run --release -p render --features d3 --example streaming`.
+
+What it does not do:
+
+- It saves graphics memory and the time to unpack a model, not the download. Packed models are part of the program. A program on a computer reads each piece from its file when it is first needed. A browser downloads all of it before the game starts, and keeps it in memory.
+- Only still, solid parts of 20,000 triangles or more are streamed. Parts with bones, morphs or see-through materials, smaller parts and all textures are loaded whole. The step warns you when `"stream"` changes nothing.
+- With a see-through `material_override` a streamed part is drawn as its coarse mesh, also close by. The wireframe picture shows that mesh too.
+- It does not go together with `"lods": false`, with shares of triangles in `"lods"`, or with `"keep_edges"`.
+- It has not been tried on a phone, in a browser or with OpenGL ES yet.
 
 ## Limits
 
