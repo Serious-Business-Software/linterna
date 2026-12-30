@@ -19502,3 +19502,15 @@ Results: place, turn and shapes are blended between two ticks. A blob whose numb
 Design changed: the item has `colors`, a color for each material number, since the design gave parts a material and no way to say how it looks.
 
 Gate flags: none.
+
+### [SD-48] Blobs share a number of cells
+
+Mode: DIRECT
+
+Hypothesis: a rule that looks only at the frames and the list can keep many blobs within a fixed number of cells, and leave the nearest as fine as they asked to be.
+
+First failing test: `crates/render_core/tests/blob_cells_3d.rs` (does not compile on the parent: no `blob_cells`).
+
+Results: a quarter of the cells along a side is set aside for every blob first, then each blob, from near to far, gets all it asked for if there is room, or else half. Of 100 blobs that ask for 32, the nearest keep 32, a few have 16 and the rest 8, within 262,144 cells. Blobs behind the camera come last, as only their shadow can show. With more than one camera the nearest counts. A blob always has at least 4 cells along it, so very many blobs can go past the number.
+
+Gate flags: none.

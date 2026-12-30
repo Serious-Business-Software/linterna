@@ -4,7 +4,9 @@ use crate::frame3d::{fx_f, vec_f};
 use crate::view3d::Box3;
 use game::d3::Blob3;
 
+mod budget;
 mod skin;
+pub use budget::blob_cells;
 pub use skin::BlobMesh3d;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

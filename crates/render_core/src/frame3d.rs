@@ -128,7 +128,7 @@ fn slerp_f(a: [f32; 4], mut b: [f32; 4], t: f32) -> [f32; 4] {
     let l = out.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-8);
     out.map(|v| v / l)
 }
-fn quat_mat([x, y, z, w]: [f32; 4]) -> [[f32; 4]; 4] {
+pub(crate) fn quat_mat([x, y, z, w]: [f32; 4]) -> [[f32; 4]; 4] {
     let (x2, y2, z2) = (x * 2.0, y * 2.0, z * 2.0);
     let [xx, yy, zz, xy, xz, yz, wx, wy, wz] = [
         x * x2,
