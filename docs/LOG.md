@@ -19540,3 +19540,17 @@ First failing test: `crates/samples/tests/slime.rs` (does not compile on the par
 Results: a slime of ten balls crouches, hops and stays in one piece for 15 seconds. A scripted player who turns to it and shoots splits it until the small ones burst, and a new one falls. The balls of a split are all accounted for. Halves that are left alone hop to each other and melt into one slime of ten balls. The same inputs give the same hash. The picture is the next step.
 
 Gate flags: none.
+
+### [SD-51] The slime sample on the screen
+
+Mode: DIRECT
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/slime_picture.rs` (fails on the parent: the sample draws nothing).
+
+Results: the slime is a blob with 32 cells and casts a shadow, and its eyes are placed with rays at its own skin. A picture taken twice is the same, byte for byte. Twelve pictures of a hop, a shot, a split and a melting were looked at. The slime is solid: the engine draws no shadow for see-through things, and without one it seems to float.
+
+Run it with `cargo run -p samples --bin slime --features d3`.
+
+Gate flags: none.

@@ -2,6 +2,7 @@
 //! bursts, and halves that meet again melt back together. Each slime is a [`Blob3`]: a few balls on springs, with one
 //! skin.
 
+use linterna::d3::{Environment3d, Light3dKind, Sky3d, Tonemap3d};
 use linterna::fixed::Ray3;
 use linterna::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -291,5 +292,104 @@ impl Game for Slimes {
         h.write_i32(state.pitch);
         state.look.hash_into(h);
         write(h, state.shot);
+    }
+
+    fn pointer_3d(_: &SlimeState) -> Option<PointerMode3d> {
+        Some(PointerMode3d::LockedLook)
+    }
+
+    fn draw_3d(state: &SlimeState, out: &mut DrawList3d) {
+        let rgb = |r, g, b| Color::Rgba(Rgba::rgb(r, g, b));
+        let still = |at: Vec3Fx| Pose3d {
+            pos: WorldPos3::ORIGIN.offset(at),
+            rot: QuatFx::IDENTITY,
+        };
+        out.set_camera(Camera3d {
+            eye: still(EYE).pos,
+            orientation: state.turn(),
+            projection: Projection3d::Perspective {
+                fov_y: Angle::from_degrees(50),
+                near: Fx::ratio(1, 10),
+                far: Fx::from_int(120),
+            },
+            viewport: Viewport::FULL,
+        });
+        out.set_environment(Environment3d {
+            sky: Sky3d::Gradient {
+                zenith: rgb(70, 110, 170),
+                horizon: rgb(226, 206, 190),
+                nadir: rgb(110, 90, 84),
+            },
+            ambient_intensity: Fx::ratio(2, 5),
+            tonemap: Tonemap3d::Aces,
+            ..Environment3d::default()
+        });
+        let sun = DrawItem3d::Light {
+            kind: Light3dKind::Directional {
+                direction: v(-600, -1000, -500),
+            },
+            color: rgb(255, 240, 214),
+            intensity: Fx::from_int(3),
+            shadows: true,
+        };
+        out.push(1, sun);
+        let solid = |at, size, shape, color| DrawItem3d::Primitive {
+            pose: still(at),
+            scale: Vec3Fx::splat(mm(size)),
+            shape,
+            material: Material3d::pbr(color),
+            cast_shadows: true,
+        };
+        let floor = [rgb(150, 116, 92), rgb(170, 134, 104)];
+        for i in 0..36 {
+            let at = v((i % 6) * 4000 - 10_000, -2000, (i / 6) * 4000 - 14_000);
+            let color = floor[((i + i / 6) % 2) as usize];
+            out.push(10 + i as u32, solid(at, 4000, Primitive3d::Box, color));
+        }
+        for slime in &state.slimes {
+            let (id, middle, blob) = (slime.id * 8, slime.middle(), slime.blob());
+            // The eyes lie on the skin, on the side of the player.
+            let to_eye = EYE.sub_sat(middle).normalize_or_zero();
+            let aside = to_eye.cross(Vec3Fx::Y).normalize_or_zero();
+            for side in 0..2 {
+                let across = aside.scale_sat(mm(side * 400 - 200)).add_sat(v(0, 180, 0));
+                let from = to_eye.scale_sat(Fx::from_int(3)).add_sat(across);
+                let ray = Ray3::new(from, to_eye.neg(), Fx::from_int(3));
+                if let Some(hit) = ray.and_then(|ray| blob.raycast(ray)) {
+                    let (at, id) = (middle.add_sat(hit.point), id + 2 * side as u32);
+                    let white = solid(at, 260, Primitive3d::Sphere, rgb(250, 250, 244));
+                    out.push(id + 1, white);
+                    let at = at.add_sat(to_eye.scale_sat(mm(85)));
+                    let black = solid(at, 130, Primitive3d::Sphere, rgb(24, 26, 30));
+                    out.push(id + 2, black);
+                }
+            }
+            let green = [rgb(96, 214, 92), rgb(60, 196, 150), rgb(150, 214, 70)];
+            let jelly = DrawItem3d::Blob {
+                pose: still(middle),
+                blob,
+                colors: vec![green[slime.id as usize % 3]],
+                material: Material3d {
+                    roughness: 50,
+                    ..Material3d::pbr(Color::White)
+                },
+                cells: 32,
+                cast_shadows: true,
+            };
+            out.push(id, jelly);
+        }
+        if state.reload > 12 {
+            let spark = solid(state.shot, 240, Primitive3d::Sphere, rgb(255, 220, 90));
+            out.push(2, spark);
+        }
+    }
+
+    fn draw(_: &SlimeState, out: &mut DrawList) {
+        let dot = DrawItem::Circle {
+            center: WorldPos::from_units(Fx::from_int(640), Fx::from_int(360)),
+            radius: Fx::from_int(5),
+            color: Color::White,
+        };
+        out.push_in(Space::Screen, 1, false, dot);
     }
 }
