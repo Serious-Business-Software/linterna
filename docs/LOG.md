@@ -19708,3 +19708,13 @@ Plan: a `RiggedMesh3d` is uploaded in the format of packed skinned models when i
 Results: a strip on the joints 70, 3 and 9 looks like the same strip bent by hand, opaque, see-through and cut out, with and without `Lighting3d`, but for at most 25 of 19,200 pixels at edges. The same mesh plain, in one skin and in another are three uploads in one frame, and are given back. A pose 40 units away is seen and casts its shadow. Poses that are too short, flat or huge do no harm. Five deliberate mistakes in the code were each found by a test. All 290 tests with `d3` in their name pass.
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_generated_mesh_surfaces.rs`.
+
+### [SD-66] Captures for agents show meshes with a skeleton
+
+Mode: DIRECT
+
+Plan: the passes for depth, normals, names, lines, clusters and levels of detail draw a `RiggedMesh` in its pose, through the draws that packed skinned models have there.
+
+Results: a cube that a bone moves and turns is in every pass where the same cube is when the item puts it there, each pass also as the first thing that a renderer does. Before the change it was in none.
+
+Gate flags: none.

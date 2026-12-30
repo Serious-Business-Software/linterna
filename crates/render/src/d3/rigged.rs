@@ -10,7 +10,7 @@ use super::skin::{PartMoves, SkinUniform3d, SkinnedJob, build_skin_uniform};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_types::{L3dSkinnedVertex, VertexFormatId};
-use game::d3::{DrawItem3d, DrawList3d, PackedTextures3d, RiggedMesh3d, SkinWeights3d};
+use game::d3::{DrawItem3d, DrawList3d, Mesh3dId, PackedTextures3d, RiggedMesh3d, SkinWeights3d};
 use render_core::frame3d::{DrawKind3d, Frame3d, Instance3d};
 use render_core::view3d::Box3;
 
@@ -77,6 +77,27 @@ pub(super) struct Posed {
     textures: Option<PackedTextures3d>,
 }
 
+impl Posed {
+    /// Its draw, with the uniform and the bones at these places.
+    pub fn job(
+        &self,
+        (draw_idx, skin_idx): (u32, u32),
+        mat: Option<(Mesh3dId, usize)>,
+        dbl: bool,
+    ) -> SkinnedJob {
+        SkinnedJob {
+            draw_idx,
+            skin_idx,
+            morph_key: None,
+            mesh: self.key,
+            submesh: 0,
+            lod_idx: 0,
+            mat,
+            dbl,
+        }
+    }
+}
+
 impl Renderer3d {
     /// Uploads the mesh of an item unless it is there, or gives `None` when it is another kind or has no triangles.
     pub(super) fn ensure_posed(
@@ -140,16 +161,7 @@ impl Renderer3d {
             if shown.nowhere() {
                 continue;
             }
-            let job = SkinnedJob {
-                draw_idx: draws.len() as u32,
-                skin_idx: skins.len() as u32,
-                morph_key: None,
-                mesh: posed.key,
-                submesh: 0,
-                lod_idx: 0,
-                mat,
-                dbl,
-            };
+            let job = posed.job((draws.len() as u32, skins.len() as u32), mat, dbl);
             draws.push(uniform);
             skins.push(posed.skin);
             if blend {

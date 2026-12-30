@@ -402,7 +402,21 @@ impl Renderer3d {
                             draws.push(du);
                         }
                     }
-                    DrawKind3d::RiggedMesh(_) => {}
+                    DrawKind3d::RiggedMesh(_) => {
+                        let Some(posed) = self.ensure_posed(gpu, list_3d, &f3d, inst) else {
+                            continue;
+                        };
+                        if !sight.shows(&posed.around.placed(&model), false).seen {
+                            continue;
+                        }
+                        let mut du = DrawUniform3d::zeroed();
+                        (du.model, du.normal_cols, du.emissive) =
+                            (model, normal_cols, [r, g, b, 1.0]);
+                        let at = (draws.len() as u32, skins.len() as u32);
+                        s_jobs.push(posed.job(at, None, inst.material.double_sided));
+                        draws.push(du);
+                        skins.push(posed.skin);
+                    }
                     DrawKind3d::SkinnedMesh { .. } => {
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =
