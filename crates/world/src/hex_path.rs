@@ -123,8 +123,33 @@ pub fn hex_move_range(
     let budget = u64::from(budget);
     let mut cells = BTreeMap::from([(from, (0, from))]);
     let mut frontier = BinaryHeap::from([Reverse((0u64, from))]);
+    // Every step costs at least one and changes q and r by at most one.
+    // Only allocate a square for bounded searches that actually spread.
+    let width = if budget <= 128 {
+        2 * budget as usize + 1
+    } else {
+        0
+    };
+    let radius = (width / 2) as i64;
+    let index = |at: Hex| {
+        let q = i64::from(at.q) - i64::from(from.q) + radius;
+        let r = i64::from(at.r) - i64::from(from.r) + radius;
+        q as usize * width + r as usize
+    };
+    let mut dense = Vec::new();
     while let Some(Reverse((cost, at))) = frontier.pop() {
-        if cells[&at].0 != cost {
+        if width > 0 && dense.is_empty() && cells.len() >= (width * width / 128).max(16) {
+            dense.resize(width * width, (u64::MAX, from));
+            for (point, entry) in std::mem::take(&mut cells) {
+                dense[index(point)] = entry;
+            }
+        }
+        let known = if dense.is_empty() {
+            cells[&at].0
+        } else {
+            dense[index(at)].0
+        };
+        if known != cost || cost == budget {
             continue;
         }
         for next in at.neighbors() {
@@ -132,11 +157,36 @@ pub fn hex_move_range(
                 continue;
             };
             let cost = cost + step;
-            if cost <= budget && cells.get(&next).is_none_or(|&(known, _)| cost < known) {
-                cells.insert(next, (cost, at));
-                frontier.push(Reverse((cost, next)));
+            if cost > budget {
+                continue;
             }
+            if dense.is_empty() {
+                if cells.get(&next).is_some_and(|&(known, _)| known <= cost) {
+                    continue;
+                }
+                cells.insert(next, (cost, at));
+            } else {
+                let entry = &mut dense[index(next)];
+                if entry.0 <= cost {
+                    continue;
+                }
+                *entry = (cost, at);
+            }
+            frontier.push(Reverse((cost, next)));
         }
+    }
+    if !dense.is_empty() {
+        // Iterate q first, then r, so the ordered result is built in key order.
+        cells = dense
+            .into_iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.0 != u64::MAX)
+            .map(|(i, entry)| {
+                let q = i64::from(from.q) + (i / width) as i64 - radius;
+                let r = i64::from(from.r) + (i % width) as i64 - radius;
+                (Hex::new(q as i32, r as i32), entry)
+            })
+            .collect();
     }
     HexRange { from, cells }
 }

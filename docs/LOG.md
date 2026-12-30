@@ -19324,3 +19324,11 @@ Plan. Sample up to 32 projected intervals and swap the sweep axes when vertical 
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added both diagonals around the cutoff, equal-depth ordering and a wall constraint in a vertical layout.
 
 Results. 2048 tiles along the slow diagonal fell from 1.847 ms to 90.8 us (20.33x). The other diagonal took 90.8 vs 93 us and a square map 1.361 vs 1.369 ms. The world release suite and Clippy passed.
+
+### [PR] Use dense scratch storage for bounded hex movement ranges
+
+Plan. Switch from sparse storage once a bounded search spreads. Keep the original priority and predecessor tie rules and skip expansion at the budget limit.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared weighted and blocked terrain against a sparse reference with the same enclosed map, checking ordered costs and every predecessor path.
+
+Results. Budget 64 fell from 7.836 to 1.649 ms (4.75x) on open ground and 6.847 to 1.644 ms (4.16x) on mixed ground. Budget 8 improved 2.03x. The world release suite and Clippy passed.

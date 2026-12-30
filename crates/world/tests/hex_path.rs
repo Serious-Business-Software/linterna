@@ -141,3 +141,19 @@ fn a_move_range_holds_what_the_budget_reaches() {
     let on_wall = hex_move_range(&rough, grid(), hex(-1, 0), 0, cost);
     assert_eq!(on_wall.cells().collect::<Vec<_>>(), vec![(hex(-1, 0), 0)]);
 }
+
+#[test]
+fn bounded_range_matches_sparse_costs_paths_and_ties() {
+    let start = hex(-17, 21);
+    let walls = start.ring(11);
+    let rough = map(&walls, &[hex(-16, 21), hex(-17, 20), hex(-15, 21)]);
+    let sparse = hex_move_range(&rough, grid(), start, u32::MAX, cost);
+    for budget in [8, 12, 128, 129] {
+        let range = hex_move_range(&rough, grid(), start, budget, cost);
+        let expected: Vec<_> = sparse.cells().filter(|&(_, c)| c <= budget).collect();
+        assert_eq!(range.cells().collect::<Vec<_>>(), expected);
+        for (at, _) in expected {
+            assert_eq!(range.path_to(at), sparse.path_to(at));
+        }
+    }
+}
