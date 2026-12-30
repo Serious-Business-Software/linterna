@@ -19916,3 +19916,15 @@ First failing test: `crates/skel3d/tests/track_bones.rs`, which does not compile
 Results: a track moves what it was given and nothing else, also around bones 63 to 65 and with only the first 64. The same bones hash the same whether they came as a list or a mask. States without such a list are saved and hashed as before, which `large_skeletons.rs` pins.
 
 Gate flags: none.
+
+### [SKB-4] A mesh can hang on any bones of a large skeleton
+
+Mode: DIRECT
+
+Plan: a vertex numbers its bones with a byte, so a `.glb` with a vertex on the 257th joint or a later one was refused. The import now cuts such a mesh into pieces of at most 256 joints, each with its own list, and the packer cuts those into parts of 64 as it does any other. A joint without weight moves nothing, so its number no longer matters. `build_submesh_vertices` keeps its error, since it has no way to give the pieces back.
+
+First failing test: `crates/assets3d/tests/wide_joints.rs`, all four with `InvalidSkin("joint index > 255")`, and `a_model_on_300_bones_is_drawn_where_they_put_it` in `crates/render/tests/d3_large_skeletons.rs` with the same. The case of 65 and 200 bones in that file passes on the parent, since [SKB-2] was enough for it.
+
+Results: packed models of squares on 65, 200 and 300 bones are drawn with their bones turned and moved, and match a model without bones whose corners were moved on the CPU, but for at most one pixel in 500 of those that they cover. With 65 and 200 bones no pixel differs at rest, and 2 of 3,159 and 12 of 9,880 do once posed. The same with OpenGL ES was skipped on this Mac, which has no such adapter. A mesh that uses more than 256 joints and has no normals gets them for each piece alone, so that its shading can show the cuts.
+
+Gate flags: none.

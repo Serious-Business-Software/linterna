@@ -19,6 +19,7 @@ pub mod material;
 pub mod model;
 pub mod morph;
 pub mod pages;
+mod pieces;
 pub mod schema;
 pub mod splat_extras;
 pub mod splats;

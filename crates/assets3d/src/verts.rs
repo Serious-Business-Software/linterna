@@ -2,6 +2,7 @@ use crate::accessor::ParsedGlb;
 use crate::animation::fx_word;
 use crate::forward::AuthoredForward;
 use crate::morph::MorphTargetAsset3d;
+use crate::pieces::weight;
 use crate::schema::GlbPrimitive;
 use crate::wire::Asset3dError;
 use fixed::Fx;
@@ -146,8 +147,14 @@ fn read_colors(glb: &ParsedGlb<'_>, idx: Option<u32>, vc: usize) -> Result<Vec<u
     Ok(out)
 }
 
-fn read_joints(glb: &ParsedGlb<'_>, idx: Option<u32>, vc: usize) -> Result<Vec<u32>, Asset3dError> {
-    let Some(i) = idx else { return Ok(vec![0; vc]) };
+fn read_joints(
+    glb: &ParsedGlb<'_>,
+    idx: Option<u32>,
+    vc: usize,
+) -> Result<Vec<[u16; 4]>, Asset3dError> {
+    let Some(i) = idx else {
+        return Ok(vec![[0; 4]; vc]);
+    };
     let acc = glb.accessor(i)?;
     if acc.kind != "VEC4" {
         return Err(Asset3dError::InvalidSkin("JOINTS_0 must be VEC4"));
@@ -157,19 +164,12 @@ fn read_joints(glb: &ParsedGlb<'_>, idx: Option<u32>, vc: usize) -> Result<Vec<u
     match ct {
         5121 => Ok(raw
             .chunks_exact(4)
-            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .map(|c| [c[0], c[1], c[2], c[3]].map(u16::from))
             .collect()),
-        5123 => raw
+        5123 => Ok(raw
             .chunks_exact(8)
-            .map(|c| {
-                let mut b = [0u8; 4];
-                for (dst, p) in b.iter_mut().zip(c.chunks_exact(2)) {
-                    *dst = u8::try_from(u16::from_le_bytes([p[0], p[1]]))
-                        .map_err(|_| Asset3dError::InvalidSkin("joint index > 255"))?;
-                }
-                Ok(u32::from_le_bytes(b))
-            })
-            .collect(),
+            .map(|c| [0, 2, 4, 6].map(|k| u16::from_le_bytes([c[k], c[k + 1]])))
+            .collect()),
         _ => Err(Asset3dError::InvalidSkin("JOINTS_0 must be u8 or u16")),
     }
 }
@@ -230,12 +230,28 @@ fn read_weights(
     }
 }
 
+/// The vertices and indices of a mesh. It is an error if a joint past the 256th of the skin moves one of them.
 pub fn build_submesh_vertices(
     glb: &ParsedGlb<'_>,
     prim: &GlbPrimitive,
     fwd: AuthoredForward,
     skinned: bool,
 ) -> Result<(Vec<L3dVertexWords>, Vec<u32>), Asset3dError> {
+    match build_vertices(glb, prim, fwd, skinned)? {
+        (vertices, indices, None) => Ok((vertices, indices)),
+        _ => Err(Asset3dError::InvalidSkin("joint index > 255")),
+    }
+}
+
+/// The vertices, the indices, and the joints of each vertex if some of them do not fit in it.
+type WideVertices = (Vec<L3dVertexWords>, Vec<u32>, Option<Vec<[u16; 4]>>);
+
+pub(crate) fn build_vertices(
+    glb: &ParsedGlb<'_>,
+    prim: &GlbPrimitive,
+    fwd: AuthoredForward,
+    skinned: bool,
+) -> Result<WideVertices, Asset3dError> {
     let &pos_idx = prim
         .attributes
         .get("POSITION")
@@ -261,7 +277,7 @@ pub fn build_submesh_vertices(
             tangent: tan[i],
             color_rgba8: col[i],
             uv1: uv1[i],
-            joints_u8x4: jnt[i],
+            joints_u8x4: u32::from_le_bytes(jnt[i].map(|j| u8::try_from(j).unwrap_or(0))),
             weights_unorm16x4: wgt[i],
         })
         .collect();
@@ -269,5 +285,7 @@ pub fn build_submesh_vertices(
         Some(idx) => glb.read_indices(idx)?,
         None => (0..vc as u32).collect(),
     };
-    Ok((verts, indices))
+    let moves = |(j, w): (&[u16; 4], &[u32; 2])| (0..4).any(|s| j[s] > 255 && weight(*w, s) > 0);
+    let wide = skinned && jnt.iter().zip(&wgt).any(moves);
+    Ok((verts, indices, wide.then_some(jnt)))
 }

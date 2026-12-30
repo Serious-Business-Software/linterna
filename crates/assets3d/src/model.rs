@@ -6,8 +6,9 @@ use crate::material::{
     DecodedTexture3d, ImportDiagnostics, MaterialAsset3d, extract_materials_and_diagnostics,
 };
 use crate::morph::extract_morph_targets;
+use crate::pieces;
 use crate::validate::parse_and_validate_glb;
-use crate::verts::{SubmeshAsset3d, build_submesh_vertices};
+use crate::verts::{SubmeshAsset3d, build_vertices};
 use crate::wire::Asset3dError;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -78,7 +79,7 @@ impl ModelAsset3d {
         let glb = parse_and_validate_glb(bytes)?;
         let mut placements = Vec::new();
         let collect = packing && glb.root.animations.is_empty() && glb.root.skins.is_empty();
-        let sim = extract_with_placements(&glb, collect.then_some(&mut placements))?;
+        let mut sim = extract_with_placements(&glb, collect.then_some(&mut placements))?;
         let fwd = sim.authored_forward;
         let (materials, textures, mut diag) =
             extract_materials_and_diagnostics(&glb, strict_extensions)?;
@@ -120,14 +121,13 @@ impl ModelAsset3d {
                 continue;
             };
             let skin = node.skin.map(|s| s as u16);
-            let palette: Vec<u16> = skin
-                .map(|s| (0..skins[s as usize].joints.len() as u16).collect())
-                .unwrap_or_default();
+            let joints = skin.map_or(0, |s| skins[usize::from(s)].joints.len());
+            let palette: Vec<u16> = (0..joints).map(|j| j as u16).collect();
             for (pi, prim) in glb.root.meshes[mi as usize].primitives.iter().enumerate() {
                 if prim.mode != 4 {
                     continue;
                 }
-                let (vertices, indices) = build_submesh_vertices(&glb, prim, fwd, skin.is_some())?;
+                let (vertices, indices, wide) = build_vertices(&glb, prim, fwd, skin.is_some())?;
                 let ex = prim.extras.as_ref();
                 let name = ex
                     .and_then(|e| e.render_part_name.clone())
@@ -135,7 +135,7 @@ impl ModelAsset3d {
                     .unwrap_or_else(|| format!("part_{sub_i}"));
                 let (morph_targets, default_morph_weights) =
                     morph_map.remove(&(ni, pi as u32)).unwrap_or_default();
-                submeshes.push(SubmeshAsset3d {
+                let whole = SubmeshAsset3d {
                     name,
                     part_order: ex.and_then(|e| e.render_part_order),
                     group: sim.submesh_groups[sub_i],
@@ -146,9 +146,16 @@ impl ModelAsset3d {
                     indices,
                     morph_targets,
                     default_morph_weights,
-                });
+                };
+                match wide {
+                    Some(wide) => submeshes.extend(pieces::split(&whole, &wide, joints)?),
+                    None => submeshes.push(whole),
+                }
                 sub_i += 1;
             }
+        }
+        if submeshes.len() > sub_i {
+            sim.submesh_groups = submeshes.iter().map(|s| s.group).collect();
         }
         let fingerprint: [u8; 32] = Sha256::digest(bytes).into();
         Ok((
