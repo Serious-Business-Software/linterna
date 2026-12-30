@@ -19658,3 +19658,13 @@ Plan: `"gloss": true` for a cloud in `assets.json` reads `roughness` and `metall
 Results: 800 shuffled splats whose gloss goes with their colour keep it, with a gap in the cloud. Numbers before a sigmoid are known and said, other types refused, and a file with neither is refused. Packs without the setting have the bytes they had.
 
 Gate flags: none.
+
+### [SD-61] Docs for clouds that shine
+
+Mode: DIRECT
+
+Plan: a part on shine in the page on splats, known gaps, the changelog, and a row for a shiny cloud in the measuring example.
+
+Results: `cargo xtask docs check` finds no problem. On an M4 Pro in release a frame with a shiny cloud of 200,000 splats takes what one with a matt cloud does, within the noise of the measurement: 3.2 and 3.8 ms still, 4.5 and 3.6 ms moving.
+
+Gate flags: `--no-test-reason "docs, and one row in an example"`.

@@ -16,7 +16,7 @@ use devtools::splat_ply::PlySplat;
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::d3::{
     Camera3d, DrawItem3d, DrawList3d, DrawSlice3d, Environment3d, Light3dKind, Material3d, Pose3d,
-    Primitive3d, Projection3d, Sky3d, SplatCloud3dId, SplatLight3d, SplatPack,
+    Primitive3d, Projection3d, Sky3d, SplatCloud3dId, SplatGloss3d, SplatLight3d, SplatPack,
 };
 use game::{Color, DrawList, Rgba};
 use render::capture::Capturer;
@@ -295,12 +295,20 @@ fn measure(count: usize) -> Result<()> {
     let cloud = figure(count, true)?;
     let mut cap = Capturer::new()?;
     let lit = Some(SplatLight3d::default());
+    let shiny = Some(SplatLight3d {
+        gloss: SplatGloss3d::Even {
+            roughness: Fx::ratio(35, 100),
+            metallic: Fx::ZERO,
+        },
+        ..SplatLight3d::default()
+    });
     // The same cloud as an ordinary one, which has neither.
     let plain = figure(count, false)?;
     for (name, light, posed) in [
         ("ordinary", None, false),
         ("in its own colours", None, false),
         ("lit", lit, false),
+        ("shiny", shiny, false),
         ("posed", None, true),
         ("lit and posed", lit, true),
     ] {

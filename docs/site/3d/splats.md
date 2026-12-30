@@ -139,11 +139,29 @@ fn statue(id: u32, cloud: SplatCloud3dId, pos: WorldPos3, out: &mut DrawList3d) 
 
 The sun and its shadows, the sky, and the first 8 point and spot lights fall on it, or up to 128 in each view with [`Lighting3d`](lighting.md). It is as bright as a rough mesh of the same colour beside it.
 
-**The light of the photographs stays.** A scan has the light and the shadows of its photographs in its colours. Nothing can take them out again, and the light of the game multiplies them: a side that was dark in the photographs stays dark under your lamp. A scan made under flat, even light, such as an overcast sky, works best. `SplatLight3d` has two numbers to balance the two. `baked` is how much of the photographs shows by itself, 0 unless you set it, and more than 1 glows. `strength` is how strong the light of the scene is, 1 unless you set it.
+**The light of the photographs stays.** A scan has the light and the shadows of its photographs in its colours. Nothing can take them out again, and the light of the game multiplies them: a side that was dark in the photographs stays dark under your lamp. A scan made under flat, even light, such as an overcast sky, works best. Two numbers of `SplatLight3d` balance the two. `baked` is how much of the photographs shows by itself, 0 unless you set it, and more than 1 glows. `strength` is how strong the light of the scene is, 1 unless you set it.
 
 **Which way a splat faces.** A splat is a flat ellipse, and faces along its thinnest side. With `lit` the packer smooths this over the splats near it. Without `lit` a cloud still takes light, but looks speckled. Round splats face no way, so they take the mean of the light from all sides: hair, leaves and smoke look soft. A splat is lit on the side that you see, so a thin sheet seen from behind is lit from behind.
 
-A cloud is matt: no roughness, metal or shine. Only the sun has shadows, as everywhere in Linterna, and the light between near surfaces of `Lighting3d` leaves clouds out.
+**Shine.** A cloud is matt unless something says otherwise. `gloss` of `SplatLight3d` gives it highlights from the sun, point and spot lights and a reflection of the sky, about as a mesh of the same material has them:
+
+```rust
+use linterna::prelude::*;
+
+/// Wet stone: the same all over the cloud.
+fn wet() -> SplatLight3d {
+    SplatLight3d {
+        gloss: SplatGloss3d::Even { roughness: Fx::ratio(35, 100), metallic: Fx::ZERO },
+        ..SplatLight3d::default()
+    }
+}
+```
+
+Some training tools write a `roughness` and a `metallic` for each splat into the `.ply`. Set `"gloss": true` for the cloud in `assets.json` to keep them. `SplatGloss3d::Packed`, the default, then uses them, and `Matt` leaves them out. The packer refuses the setting for a file that has neither. If the numbers are not from 0 to 1, it takes them for trained numbers before a sigmoid and prints that.
+
+Below a roughness of 0.3 a cloud stays at 0.3, because its splats do not face evenly enough for a sharp reflection. Round splats stay matt. A scan already has the highlights of its photographs in its colours, and the new ones come on top.
+
+Only the sun has shadows, as everywhere in Linterna, and the light between near surfaces of `Lighting3d` leaves clouds out.
 
 ## A cloud that follows a skeleton
 
@@ -231,7 +249,7 @@ A cloud takes 16 bytes a splat in graphics memory and about as much again in the
 - The importer has been tried only with files made by code, not with a real scan.
 - A `SplatCloud` takes no light or shadow of the game, only a `LiveSplatCloud` does. Reflections and the light between near surfaces leave both out.
 - The light of the photographs cannot be taken out of the colours.
-- A lit cloud is matt, and has no settings for roughness, metal or glow of a part.
+- A lit cloud has no setting for the glow of a part, and shines no sharper than at a roughness of 0.3. Shine has been tried only with clouds made by code, and not on a phone or in a browser.
 - Colour that changes with the direction you look from is left out.
 - A cloud bends only with the skeleton of a packed model of the same thing, of up to 64 bones. Morph targets do not move it.
 - Where a scan bends far, its splats spread, and gaps can show at the outside of a joint.
