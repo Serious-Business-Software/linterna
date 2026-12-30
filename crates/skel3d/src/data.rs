@@ -1,7 +1,7 @@
 use crate::timeline::{BoneTrs3d, ClipData3d, Event3dId};
 use assets3d::{
-    L3dSimBundle, MAX_MORPH_TARGETS, ModelAsset3d, ModelSimData, RawClipAsset3d, SkinBindAsset3d,
-    Socket3d,
+    L3dSimBundle, MAX_MORPH_TARGETS, MAX_SKIN_JOINTS, ModelAsset3d, ModelSimData, RawClipAsset3d,
+    SkinBindAsset3d, Socket3d,
 };
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
 use game::StateHasher;
@@ -9,7 +9,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeSet;
 use thiserror::Error;
 
-pub const MAX_BONES_3D: usize = 64;
+/// The most bones of a skeleton: as many as a [`Bone3dId`] can number. It only refuses broken files. The graphics card takes
+/// 64 bones at a time, and packing a model cuts it into parts that need no more.
+pub const MAX_BONES_3D: usize = MAX_SKIN_JOINTS;
+const _: () = assert!(MAX_BONES_3D == u16::MAX as usize + 1);
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,

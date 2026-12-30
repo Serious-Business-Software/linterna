@@ -123,7 +123,10 @@ fn models_that_cannot_move_a_cloud_are_refused_by_what_is_wrong() {
             },
             "joint \"upper\" of its model is squashed flat",
         ),
-        (Arm { more: 63, ..ARM }, "65 bones"),
+        (
+            Arm { more: 255, ..ARM },
+            "257 bones, and a cloud can follow one of at most 256",
+        ),
     ];
     for (arm, wanted) in tries {
         let (model, _) = ModelAsset3d::from_glb_bytes(&arm.glb()).unwrap();

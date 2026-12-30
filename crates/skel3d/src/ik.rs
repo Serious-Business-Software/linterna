@@ -2,6 +2,11 @@ use crate::anim::Pose3dEval;
 use crate::data::{Bone3dId, MAX_BONES_3D, SkeletonData3d};
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx};
 
+/// How many bones of a row are looked at together. As many such stretches make the longest row that there can be, so that
+/// two short lists on the stack are enough for any skeleton and asking where a bone is allocates nothing.
+const STRETCH: usize = 256;
+const _: () = assert!(STRETCH * STRETCH == MAX_BONES_3D);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TwoBoneIk3d {
     pub upper: Bone3dId,
@@ -30,22 +35,32 @@ impl Pose3dEval {
     }
 
     pub(crate) fn world_trs(&self, id: Bone3dId) -> (Affine3, QuatFx) {
-        let mut chain = [0usize; MAX_BONES_3D];
-        let (mut len, mut cur) = (0usize, Some(id));
-        while let Some(Bone3dId(i)) = cur {
-            let ui = usize::from(i);
-            if ui >= self.local.len() || len >= chain.len() {
-                break;
+        // Rounding depends on the order, so the matrices are joined from the root down, but bones only know the way up.
+        // One walk up marks every so many bones, and then each stretch is walked again, the one at the root first.
+        let there = |id: Bone3dId| Some(id).filter(|b| usize::from(b.0) < self.local.len());
+        let up = |id: Bone3dId| self.parents.get(usize::from(id.0)).copied().flatten();
+        let mut marks = [Bone3dId(0); STRETCH];
+        let (mut len, mut cur) = (0usize, there(id));
+        // More bones above one than there are would be a ring, which only a broken save has.
+        while let Some(bone) = cur.filter(|_| len < self.local.len().min(MAX_BONES_3D)) {
+            if len.is_multiple_of(STRETCH) {
+                marks[len / STRETCH] = bone;
             }
-            chain[len] = ui;
             len += 1;
-            cur = self.parents.get(ui).copied().flatten();
+            cur = up(bone).and_then(there);
         }
         let (mut aff, mut rot) = (Affine3::IDENTITY, QuatFx::IDENTITY);
-        for &ui in chain[..len].iter().rev() {
-            let l = self.local[ui];
-            aff = aff.then(Affine3::from_trs(l.pos, l.rot, l.scale));
-            rot = rot.mul(l.rot);
+        for k in (0..len.div_ceil(STRETCH)).rev() {
+            let mut stretch = [marks[k]; STRETCH];
+            let count = (len - k * STRETCH).min(STRETCH);
+            for i in 1..count {
+                stretch[i] = up(stretch[i - 1]).unwrap_or_default();
+            }
+            for bone in stretch[..count].iter().rev() {
+                let l = self.local[usize::from(bone.0)];
+                aff = aff.then(Affine3::from_trs(l.pos, l.rot, l.scale));
+                rot = rot.mul(l.rot);
+            }
         }
         (aff, rot)
     }

@@ -19892,3 +19892,15 @@ First failing test: `crates/assets3d/tests/skin_joint_cap.rs`, which does not co
 Results: a skin of 65,536 joints is read back as it was from all three kinds of file, one of 65,537 is refused, and so is a claim of 4,294,967,295 in a file of a few hundred bytes. The nodes are visited in the same order as before.
 
 Gate flags: none.
+
+### [SKB-2] A skeleton can have 65,536 bones
+
+Mode: DIRECT
+
+Plan: `MAX_BONES_3D` is `MAX_SKIN_JOINTS`. To find where a bone is, two lists of 256 on the stack take the place of one of 64: a walk up marks every 256th bone, and each stretch is walked again from the root down, so nothing is allocated and the matrices are joined in the same order. A track's mask was shifted by the number of the bone, which panics or starts again at the 65th. The bones past the 64th now move with a mask of all ones, as a new track has, and with no other. A cloud of splats was held to 64 bones by the skeleton alone. It can now follow as many as its file numbers, 256, and more is an error that says so.
+
+First failing test: `crates/skel3d/tests/large_skeletons.rs` (five of its seven, first `the_end_of_a_long_row_reaches_its_target`, with `TooManyBones { count: 65, limit: 64 }`). `a_row_of_64_bones_moves_as_it_did_when_64_was_the_limit` pins a hash, a place and a saved state that were taken from the parent, and passes on both. `crates/devtools/tests/splat_skin_large.rs` fails for the same reason, and the changed line of `splat_skin.rs`, which had 65 bones as an error, by the new message.
+
+Results: rows of 65 and 300 bones play a clip, reach with two-bone and look-at IK, and hash the same twice. In rows of 1,100 and 65,536 bones a bone is exactly where one pass from the root puts it. In release on a busy M4 Pro, finding a bone at the end of a row takes 667 ns instead of 651 with 8 bones and 5,419 instead of 5,265 with 64.
+
+Gate flags: `--allow-protected-edits crates/devtools/tests/splat_skin.rs`.

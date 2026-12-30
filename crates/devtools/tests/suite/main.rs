@@ -128,6 +128,8 @@ mod splat_placing;
 mod splat_ply;
 #[path = "../splat_skin.rs"]
 mod splat_skin;
+#[path = "../splat_skin_large.rs"]
+mod splat_skin_large;
 #[path = "../storekit_file.rs"]
 mod storekit_file;
 #[path = "../tex_encode_bcn.rs"]

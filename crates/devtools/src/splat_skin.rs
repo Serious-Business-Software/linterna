@@ -7,7 +7,8 @@ use crate::splat_facings::places;
 use crate::splat_near::{Box3, BoxTree};
 use anyhow::{Result, anyhow, ensure};
 use assets3d::{
-    ModelAsset3d, SPLAT_WEIGHT, SplatBones3d, SplatCloudAsset3d, SplatSkin3d, SubmeshAsset3d,
+    MAX_SPLAT_JOINTS, ModelAsset3d, SPLAT_WEIGHT, SplatBones3d, SplatCloudAsset3d, SplatSkin3d,
+    SubmeshAsset3d,
 };
 use fixed::Affine3;
 use rayon::prelude::*;
@@ -109,6 +110,11 @@ pub fn hang(cloud: &SplatCloudAsset3d, model: &[u8]) -> Result<(SplatSkin3d, Opt
     let model = ModelAsset3d::decode_l3d(model)?;
     ensure!(!model.skins.is_empty(), "its model has no skin");
     let rig = SkeletonData3d::from_model(&model)?;
+    let bones = rig.bones().len();
+    ensure!(
+        bones <= MAX_SPLAT_JOINTS,
+        "its model has a skeleton of {bones} bones, and a cloud can follow one of at most {MAX_SPLAT_JOINTS}"
+    );
     let rest = rig.skinning_matrices(&rig.setup_world_transforms());
     let rest: Vec<Matrix> = rest.iter().map(matrix).collect();
     let (mut all, mut tris) = (Vec::new(), Vec::new());

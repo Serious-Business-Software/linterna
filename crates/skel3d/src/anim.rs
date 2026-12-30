@@ -61,6 +61,15 @@ impl TrackSlot {
             mix_ticks: 0,
         }
     }
+
+    /// Whether the track moves this bone. The mask has a bit for each of the first 64. The others have none, and move only
+    /// when every bone does.
+    fn moves(&self, bone: usize) -> bool {
+        match bone {
+            0..64 => self.bone_mask >> bone & 1 == 1,
+            _ => self.bone_mask == u64::MAX,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +109,8 @@ impl AnimState3d {
         s.weight_q16 = weight.0.clamp(0, Fx::ONE.0);
     }
 
+    /// Which bones the track moves: bit 0 is bone 0. Of a skeleton with more than 64, the bones past those move with a mask
+    /// of all ones, which is what a track has at first, and stay still with any other.
     pub fn set_track_mask(&mut self, track: u8, mask: u64) {
         self.tracks
             .entry(track)
@@ -161,7 +172,7 @@ impl AnimState3d {
             }
             let w = Fx(slot.weight_q16);
             for (bi, (dst, src)) in local.iter_mut().zip(&tl).enumerate() {
-                if (slot.bone_mask >> bi) & 1 == 0 {
+                if !slot.moves(bi) {
                     continue;
                 }
                 match slot.blend {
