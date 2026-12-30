@@ -8,6 +8,8 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: collision with ground that players dig. `FixedPhysics3d::add_field` gives a `Field3` to the physics world and `edit_field` digs in it. Balls, boxes, capsules, hulls and characters rest on it, fall when it is dug away, are stopped by its walls and ceilings, and come out of new soil.
 - Added: `Field3::raycast`, `triangles_in`, `way_out` and `material_near`.
 - Added: the `burrow` sample, a hill to dig in and walk through, for one or two players.
+- Added: more shapes, `Shape3::cylinder`, `cone`, `torus` and `hills`, and `grown` and `shell` to change one.
+- Added: `Shape3::to_mesh` makes a mesh of a shape, with sharp or round edges, and `MeshData3d::from_shape` makes it ready to draw. It fits a `TriMesh3` collider too. The `gatehouse` sample is made this way.
 
 ## 0.19.1 (preview)
 

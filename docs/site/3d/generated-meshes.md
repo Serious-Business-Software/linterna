@@ -7,7 +7,7 @@ engine_version: "%%ENGINE_VERSION%%"
 
 A game can make its own 3D shapes while it runs: ground that players dig, a rope, a ship's hull from a slider, a level from a seed. Fill a `MeshData3d` with numbers, turn it into a `GeneratedMesh3d`, and push it in `draw_3d`. It is drawn like a packed model, with the same light, shadows, fog and materials.
 
-Use something ready where it fits. A box or a ball is a `Primitive`, ground over a grid of heights is a [`HeightField`](drawing.md#terrain), and a shape that never changes is better as a [`.glb` model](models-and-animation.md), which gets simpler versions for the distance.
+Use something ready where it fits. A box or a ball is a `Primitive`, a thing cut from simple solids is [a mesh from shapes](#a-mesh-from-shapes), ground over a grid of heights is a [`HeightField`](drawing.md#terrain), and a shape that never changes is better as a [`.glb` model](models-and-animation.md), which gets simpler versions for the distance.
 
 ## Make a mesh
 
@@ -57,6 +57,41 @@ fn draw_ribbon(mesh: &GeneratedMesh3d, pos: WorldPos3, out: &mut DrawList3d) {
 For a hard edge, as on a box, give each face positions of its own. Triangles that share a position are shaded smoothly across it.
 
 `GeneratedMesh3d::new` checks the numbers and gives back a `MeshError3d` that says what is wrong: an index without a position, lists of different lengths, too many positions. When the numbers come from a player, a file or a mod, handle that error instead of using `expect`.
+
+## A mesh from shapes
+
+A [`Shape3`](digging.md#shapes) is a solid made of balls, blocks, cylinders and what you cut from them. `to_mesh` turns one into a mesh, so an arch takes a few lines and no 3D program:
+
+```rust
+use linterna::prelude::*;
+
+fn arch() -> GeneratedMesh3d {
+    let m = Fx::from_int;
+    let v = |x, y, z| Vec3Fx::new(m(x), m(y), m(z));
+    let on_its_side = QuatFx::from_axis_angle(Vec3Fx::X, Angle::from_degrees(90));
+    let wall = Shape3::block(v(3, 2, 1), Fx::ZERO).at(v(0, 2, 0));
+    let bow = Shape3::cylinder(m(2), m(2)).turned(on_its_side).at(v(0, 1, 0));
+    let door = Shape3::block(v(2, 1, 2), Fx::ZERO);
+    let shape = wall.subtract(bow, Fx::ZERO).subtract(door, Fx::ZERO);
+
+    let mesh = shape.to_mesh(CellSize3::Eighth, Edges3::Sharp).expect("an arch has an end");
+    let look = FieldLook3d::colors(&[Color::White]);
+    GeneratedMesh3d::new(MeshData3d::from_shape(&mesh, &look)).expect("a small mesh")
+}
+```
+
+- **The cells decide the detail.** A part thinner than about two cells can go missing. The smallest cell is an eighth of a metre, so make a small thing larger and draw it with a smaller `scale`.
+- **`Edges3::Sharp`** keeps edges and corners where they are, and shades surfaces apart that meet at more than about 40 degrees. **`Edges3::Round`** cuts them off within a cell and shades everything smoothly, for hills and creatures.
+- **Colours** come from `made_of(number)` on the parts, by their place in `FieldLook3d::colors`. The roughness of the look is not used here. Set it on the material.
+- **To make it solid**, give the same mesh to a collider: `TriMesh3::build(mesh.points, mesh.triangles)`. Use it for a still body, and balls, boxes and hulls for things that fall.
+- **A shape without an end** (`ground`, `hills`) is refused. Cut a piece out with `intersect` and a block. So is one that takes more than 256 cells along a side. The `ShapeError3` says which.
+- **Make it once.** On a busy M4 Pro in a release build, a cube of 2 metres took 3 ms, a gear with 3,072 points 35 ms, and a ball with 271,280 points 2.4 seconds. A debug build is many times slower. The result is the same on every device, so keep the mesh out of the state and out of saves, for example in a `LazyLock`.
+
+`crates/samples/src/gatehouse.rs` in the engine checkout makes an arch, a gate, two gears and the hills behind them this way:
+
+```sh
+cargo run -p samples --features d3 --bin gatehouse
+```
 
 ## Keep it, change it, drop it
 

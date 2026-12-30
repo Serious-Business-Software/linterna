@@ -109,10 +109,14 @@ A `Shape3` is a small value made of solids. Positions are metres from the zero p
 
 | To | Write |
 |---|---|
-| Make a solid | `ball(radius)`, `block(half, round)`, `capsule(a, b, radius)`, `ground(height)` |
+| Make a solid | `ball(radius)`, `block(half, round)`, `capsule(a, b, radius)`, `cylinder(radius, half)` upright around its middle, `cone(radius, height)` that stands on its base, `torus(ring, tube)` lying flat |
+| Make a land | `ground(height)`, or `hills(seed, high, wide)` for smooth hills up to `high`, about `wide` from one to the next. Neither has an end |
 | Join two | `a.union(b, blend)`, `a.subtract(b, blend)`, `a.intersect(b, blend)`. A `blend` above zero melts them together over about that distance |
 | Move one | `at(by)`, `turned(rotation)`, `scaled(by)` |
+| Change one | `grown(by)` makes it larger all around and rounds its corners. `shell(wall)` leaves a wall of it and keeps its outer size, for a pipe or a room |
 | Say what it is made of | `made_of(number)`, and `inlay(vein)` for ore inside the ground. A `union` would not show it, since deep in the ground the ground is nearer |
+
+A shape can also become [a mesh of its own](generated-meshes.md#a-mesh-from-shapes), with sharp edges, for an arch, a gear or any other thing that is not dug.
 
 ## Dig, fill and paint
 
@@ -245,7 +249,7 @@ A body that sleeps costs nothing, so let crates sleep. The time grows with the n
 - At most 2,048 chunks can be dug, and 4,096 can have a surface before anyone digs. `Field3::new` refuses more, and says which.
 - The whole field lies within 16,384 metres of the zero point of the world.
 - An edit has at most 16 solids and joins, and the formula of the ground 1,024.
-- A detail smaller than about two cells is lost. Edges and corners come out slightly round.
+- A detail smaller than about two cells is lost. Edges and corners of the ground come out slightly round.
 - It has one colour for each material, and no textures.
 - There is no path finding and no simpler version for the distance yet.
 - In a physics world the ground does not move or turn, is no sensor, and has its body for itself. The physics world begins within 16,384 metres of the zero point of the world.

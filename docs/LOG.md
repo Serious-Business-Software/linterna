@@ -19440,3 +19440,13 @@ First failing test: `crates/samples/tests/gatehouse.rs` (does not compile on the
 Results: holding right winds a gate up through a stone arch with two gears that mesh, and letting go lets it down. The teeth pass each other with at most 2.5 cm of overlap in the picture. Gears are made at twice their size and drawn at half, so that a tooth is a few cells wide. All five meshes together have about 38,000 points. They are made once, the first time a picture is drawn, which took about half a minute in a debug build on a Mac that was very busy. The picture was looked at in three places of the gate.
 
 Gate flags: none.
+
+### [SD-43] Docs for shapes and meshes of them
+
+Mode: DIRECT
+
+Docs only: the new solids and changes in the table of shapes, a section on making a mesh from shapes with an example that the docs check compiles, the changelog, and the smallest cell under known gaps.
+
+Results: `cargo xtask docs check` and the 47 tests of `cargo test -p xtask --locked docs_` pass. The whole suite of `field3d` passes on this commit.
+
+Gate flags: `--no-test-reason "docs only"`.
