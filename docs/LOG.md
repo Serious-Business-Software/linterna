@@ -19392,3 +19392,15 @@ First failing test: `crates/field3d/tests/mesh_cells.rs` (does not compile on th
 Results: both tests pass.
 
 Gate flags: none.
+
+### [SD-39] A shape as a mesh
+
+Plan: `Shape3::to_mesh(cell, edges)` gives a `ShapeMesh3`: points, a material for each, triangles, and a normal for each corner of a triangle. It is the method of the ground, a point in each cell that the surface passes through, but it asks the formula itself, so nothing is rounded to a 64th of a cell. The points are named once each, so a collider made from them knows which triangles meet. This step has `Edges3::Round`, which cuts edges off within a cell. A square between four points is cut along the side that lies nearer to the surface, unless a half would be flat or face back.
+
+Hypothesis: none, no speed is claimed.
+
+First failing test: `crates/field3d/tests/shape_mesh.rs` (does not compile on the parent: no `to_mesh`).
+
+Results: 60 random shapes close, every edge with its partner, and face outward. A ball of 3 metres at a quarter of a metre has all points within an eightieth of a metre of it and 99% of its volume.
+
+Gate flags: none.

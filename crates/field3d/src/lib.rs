@@ -37,7 +37,7 @@ mod surface;
 pub use def::{CellSize3, FieldDef3, FieldError3};
 pub use edit::{Edited3, FieldEdit3};
 pub use field::Field3;
-pub use mesh::ShapeError3;
+pub use mesh::{Edges3, ShapeError3, ShapeMesh3};
 pub use near::FieldTri3;
 pub use shape::Shape3;
 pub use surface::Surface3;
