@@ -302,6 +302,7 @@ impl Renderer3d {
         self.views.stats = Default::default();
         let frames = build_frames_3d(list_3d, list_3d, 1.0, size);
         self.begin_blob_frame(list_3d, &frames);
+        self.stream(gpu, list_3d, &frames, false);
         for f3d in frames {
             for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
                 match inst.kind {
@@ -377,9 +378,12 @@ impl Renderer3d {
                                 } else {
                                     let (part, cuts) = (&cm.submeshes[si], &mut self.cuts);
                                     let whole = pass_kind.shows_pieces() && is_blended(cm, si, own);
-                                    lod_view.detail((part, whole), &model, cuts, |place| {
-                                        sight.sees(place)
-                                    })
+                                    lod_view.detail(
+                                        (part, whole),
+                                        &model,
+                                        (cuts, &self.streaming),
+                                        |place| sight.sees(place),
+                                    )
                                 };
                                 let key = ModelKey::Packed(mesh);
                                 m_jobs.push((draws.len() as u32, key, si, dbl, detail));
@@ -570,11 +574,7 @@ impl Renderer3d {
                             [&ap.model_cull[fi], &ap.model_nocull[fi]][usize::from(dbl)],
                         );
                         p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                        p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
-                        p.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
-                        for range in self.cuts.ranges(sm, detail) {
-                            p.draw_indexed(range, 0, 0..1);
-                        }
+                        self.draw_part(&mut p, sm, detail);
                     }
                 }
                 if let Some(sp) = &self.skin_pipes {

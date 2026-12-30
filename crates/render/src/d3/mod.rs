@@ -40,7 +40,7 @@ pub use pieces::{ONE_PIECE_RGB, cluster_rgb, detail_level_rgb};
 pub use pipelines::*;
 pub use sight::ViewStats3d;
 pub use skin::*;
-pub use streaming::StreamedPart3d;
+pub use streaming::{StreamedPart3d, StreamingStats3d};
 pub use tex_decode::decode_block_mip;
 pub use upload::*;
 
@@ -257,6 +257,7 @@ impl Renderer3d {
         }
         self.begin_splat_frame();
         self.begin_blob_frame(frame.curr_3d, &frames);
+        self.stream(gpu, frame.curr_3d, &frames, reduced);
         for (i, f3d) in frames.iter().enumerate() {
             let quality = (s_res, reduced);
             let lists = [frame.prev_3d, frame.curr_3d];

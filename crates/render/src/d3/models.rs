@@ -607,6 +607,10 @@ impl ModelCache3d {
         self.entries.get_mut(&key).and_then(Option::as_mut)
     }
 
+    pub(super) fn say(&mut self, message: String) {
+        self.messages.push(message);
+    }
+
     pub(super) fn take_messages(&mut self) -> Vec<String> {
         std::mem::take(&mut self.messages)
     }
@@ -1139,7 +1143,8 @@ impl super::Renderer3d {
                 if shown.nowhere() {
                     continue;
                 }
-                let detail = lod_view.detail((sm, is_blend), &mm, &mut self.cuts, |place| {
+                let choice = (&mut self.cuts, &self.streaming);
+                let detail = lod_view.detail((sm, is_blend), &mm, choice, |place| {
                     shown.seen && sight.sees(place)
                 });
                 shown.seen &= !detail.is_empty();
@@ -1183,9 +1188,5 @@ pub(super) fn draw_mesh_pass(
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
-    pass.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
-    pass.set_index_buffer(sm.index_buffer.slice(..), sm.index_format);
-    for range in r.cuts.ranges(sm, job.detail) {
-        pass.draw_indexed(range, 0, 0..1);
-    }
+    r.draw_part(pass, sm, job.detail);
 }

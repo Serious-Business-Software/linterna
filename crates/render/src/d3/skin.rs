@@ -633,7 +633,7 @@ impl super::Renderer3d {
                 let draw_idx = draws.len() as u32;
                 draws.push(du);
                 let Some(bones) = bones else {
-                    let cuts = &mut self.cuts;
+                    let cuts = (&mut self.cuts, &self.streaming);
                     let detail = lod_view.detail((sm, is_blend), &mm, cuts, |place| {
                         shown.seen && sight.sees(place)
                     });
@@ -754,7 +754,7 @@ impl super::Renderer3d {
                 let detail = if force_lod0 {
                     Detail::Level(0)
                 } else {
-                    let cuts = &mut self.cuts;
+                    let cuts = (&mut self.cuts, &self.streaming);
                     let whole = pass.shows_pieces() && is_blended(cm, si, ov);
                     lod_view.detail((sm, whole), &mm, cuts, |place| sight.sees(place))
                 };

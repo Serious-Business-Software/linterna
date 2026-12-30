@@ -19818,3 +19818,13 @@ Plan: The renderer reads the list of pages, picks among all clusters of such a p
 Results: the box is that of the model that is loaded whole, and a pack with a damaged list still shows the coarse mesh. Loading comes next.
 
 Gate flags: none.
+
+### [SD-77] A model is loaded piece by piece
+
+Mode: DIRECT
+
+Plan: Before a frame or a diagnostic picture is listed, every camera says which pages it needs. The most needed ones are chosen into 64 MiB of graphics memory, and up to four that are missing are unpacked and uploaded in a frame. Pages have places of a fixed size in shared buffers, 32 to a buffer, and a draw changes buffers where its triangles do. What is not there yet is drawn coarser. `Renderer3d::streaming()` tells what was chosen and what is loaded.
+
+Results: when all is loaded the picture is the one of the model that is loaded whole, but for up to 8 of 38,400 pixels where two triangles are equally near, with the same triangles, from 27 cameras. While it loads there is no hole and the triangles only grow. A damaged page leaves its place coarser and is told once. The test with OpenGL ES is skipped on this Mac, which has none.
+
+Gate flags: none.

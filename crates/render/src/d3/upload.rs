@@ -322,6 +322,7 @@ pub fn upload_l3d2_model(
         .map(|e| format!("has damaged clusters and is drawn in full at every distance: {e}"))
         .or_else(|| paged.as_ref().err().map(pages));
     let paged = paged.unwrap_or_default();
+    let start = paged.start;
     let mut paged = paged.parts.into_iter().peekable();
     let mut submeshes = Vec::with_capacity(meta.submeshes.len());
     for (si, sm) in meta.submeshes.iter().enumerate() {
@@ -353,7 +354,7 @@ pub fn upload_l3d2_model(
             None => (None, Cow::Borrowed(i_slice)),
         };
         let streamed = paged.next_if(|p| p.0 as usize == si);
-        let streamed = streamed.and_then(|p| StreamedPart3d::new(p.1, index_count));
+        let streamed = streamed.and_then(|p| StreamedPart3d::new(p.1, start, index_count));
         let (streamed, clusters) = match streamed {
             Some((part, tree)) => (Some(part), Some(tree)),
             None => (None, clusters),

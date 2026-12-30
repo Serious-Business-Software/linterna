@@ -2,6 +2,7 @@
 
 use super::models::{CachedSubmesh3d, LodView, MeshJob, lod_draw_range};
 use super::sight::CastView;
+use super::streaming::Streaming;
 use super::{DrawUniform3d, Renderer3d};
 use assets3d::{ClusteredPart3d, L3d2Meta, L3dView};
 use render_core::clusters3d::{Cluster, ClusterTree, DetailView};
@@ -116,12 +117,13 @@ impl LodView {
         &self,
         (part, see_through): (&CachedSubmesh3d, bool),
         model: &[[f32; 4]; 4],
-        cuts: &mut Cuts,
+        (cuts, streaming): (&mut Cuts, &Streaming),
         shows: impl Fn(&PlacedBox) -> bool,
     ) -> Detail {
         match &part.clusters {
             Some(tree) if !see_through => {
-                let loaded = |_| part.streamed.is_none();
+                let streamed = part.streamed.as_ref();
+                let loaded = |group| streamed.is_none_or(|s| streaming.has(s, group));
                 cuts.add((tree, &self.errors, model), loaded, shows)
             }
             _ => Detail::Level(self.pick(part, model, &[])),
