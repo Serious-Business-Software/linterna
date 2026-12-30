@@ -62,6 +62,8 @@ mod samples_gate2_fixes;
 mod skel_demo;
 #[path = "../skel_demo_imported.rs"]
 mod skel_demo_imported;
+#[path = "../slime.rs"]
+mod slime;
 #[path = "../tactics.rs"]
 mod tactics;
 #[path = "../tactics_and_portrait_a11y_snapshots.rs"]

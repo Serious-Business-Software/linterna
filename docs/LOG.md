@@ -19528,3 +19528,15 @@ Results: a blob with one ball looks like the engine's own ball, up to its edge a
 The cells that blobs share are 262,144 at full detail and 131,072, 65,536 and 32,768 below it. The three lower numbers are chosen, not measured on a phone.
 
 Gate flags: none.
+
+### [SD-50] Slimes that hop, split and melt together
+
+Mode: DIRECT
+
+Hypothesis: a few balls on springs are enough of a body for a slime, and `Blob3::raycast` is enough to shoot at its skin.
+
+First failing test: `crates/samples/tests/slime.rs` (does not compile on the parent: no `samples::slime`).
+
+Results: a slime of ten balls crouches, hops and stays in one piece for 15 seconds. A scripted player who turns to it and shoots splits it until the small ones burst, and a new one falls. The balls of a split are all accounted for. Halves that are left alone hop to each other and melt into one slime of ten balls. The same inputs give the same hash. The picture is the next step.
+
+Gate flags: none.
