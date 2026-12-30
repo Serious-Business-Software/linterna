@@ -19618,3 +19618,13 @@ First failing test: `crates/samples/tests/dig_preview.rs` (does not compile on t
 Results: the ground ahead of the drill is marked, and red when the edit would be refused, which a clone of the ground tells. Less than a cubic metre is not marked. Without that, slivers flickered in front of a drill at work. The state and its hash are as before.
 
 Gate flags: none.
+
+### [SD-57] Docs for previews of digs
+
+Mode: DIRECT
+
+Plan: a section on the digging page, and the changelog.
+
+Results: `cargo xtask docs check` finds no problem, and the example compiles.
+
+Gate flags: `--no-test-reason "docs only"`.

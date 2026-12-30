@@ -1,7 +1,7 @@
 ---
 title: "Ground that players dig"
 weight: 29
-description: "Ground made of shapes that a game can dig, fill and paint while it runs: a cave in one file, what digging gives back, characters and crates that stand in it, colours, saves and replays, what it costs, and its limits."
+description: "Ground made of shapes that a game can dig, fill and paint while it runs: a cave in one file, what digging gives back, how to show a dig before it is made, characters and crates that stand in it, colours, saves and replays, what it costs, and its limits."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -128,6 +128,32 @@ A shape can also become [a mesh of its own](generated-meshes.md#a-mesh-from-shap
 - **Filling where the ground is deep changes nothing there**, not even the material.
 
 Ask the ground with `distance(place)`, negative inside it, and `material_at(place)`, `None` in the air. Both are quick. A distance goes no further than two cells: more than that is only "far".
+
+## Show a dig before it is made
+
+`field.preview(&edit)` takes the edit that `edit` takes, and gives the outside of what it would change: the ground that would go, that would come, or that would be painted. Draw it over the ground in `draw_3d`:
+
+```rust
+use linterna::prelude::*;
+
+fn show_drill(ground: &Field3, drill: &FieldEdit3, out: &mut DrawList3d) {
+    let Ok(preview) = ground.preview(drill) else { return };
+    // A clone is cheap, and tells whether the ground would refuse.
+    let color = match ground.clone().edit(drill) {
+        Ok(_) => Rgba::new(255, 214, 120, 90),
+        Err(_) => Rgba::new(255, 50, 30, 110),
+    };
+    out.push_field_preview(preview, Color::Rgba(color));
+}
+```
+
+The alpha of the colour says how strong it is. The walls of the hole show through the ground at half of that, and through anything else in front of them. It has no light, shadow or fog. The field stays as it is, and so does its hash: a preview is for the picture, so do not keep it in the state.
+
+- **An empty preview** means that nothing would change.
+- **While a drill works** there are only slivers left to take, and they flicker. The `dig` sample shows a preview from one cubic metre on, by `taken` of the edited clone.
+- **A list has room** for 131,072 triangles of previews. One that would be too many is left out.
+
+A preview of a drill 2.5 metres wide in cells of a quarter metre takes about 0.6 ms on a busy M4 Pro, and the clone and its edit 0.4 ms more.
 
 ## Stand in it
 
