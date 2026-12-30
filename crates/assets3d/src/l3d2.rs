@@ -2,6 +2,7 @@ use crate::l3d::Enc;
 use crate::l3d_dec::Dec;
 use crate::l3d2_rows::{decode_texture_rows, encode_texture_rows, level_count};
 use crate::l3d2_types::*;
+use crate::pages::PAGES_TAG;
 use crate::wire::Asset3dError;
 use miniz_oxide::{deflate, inflate};
 use sha2::{Digest, Sha256};
@@ -196,7 +197,9 @@ impl<'a> L3dView<'a> {
             let end = add(off, stored_len as usize)?;
             ensure(off.is_multiple_of(1usize << align_log2), "chunk alignment")?;
             ensure(off >= dir_end && end <= body_end, "chunk bounds")?;
-            ensure(crc32_ieee(&bytes[off..end]) == crc32, "crc32 mismatch")?;
+            // Pages have their own checksums, so that a pack can be opened without reading them.
+            let known = tag == PAGES_TAG || crc32_ieee(&bytes[off..end]) == crc32;
+            ensure(known, "crc32 mismatch")?;
             ranges.push((off, end));
             entries.push(ChunkEntry {
                 tag,

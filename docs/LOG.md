@@ -19758,3 +19758,13 @@ Plan: `ClusterTree::pick_loaded` picks clusters when only some groups are loaded
 Results: with any part of the groups loaded every place of a long wall is drawn exactly once in 2,000 views, nothing is picked that is not there, and the wanted groups alone give the best picture. Leaving any one of them out changes it.
 
 Gate flags: none.
+
+### [SD-71] A pack can hold a mesh in pages
+
+Mode: DIRECT
+
+Plan: two new chunks. `PDIR` lists the pages of a part, the groups with the page each needs, and the clusters with their boxes. `PAGE` holds the pages. The vertices and indices of such a part are its coarse mesh, so that a reader that knows no pages gets a whole, coarse model. `PAGE` may be 1 GiB, and its checksum is not checked when a pack is opened, since each page has its own: opening a pack must not read them all.
+
+Results: pages come back as they were, 17 kinds of wrong lists are refused, a damaged page does not stop the rest, and packs without pages have the same bytes as before.
+
+Gate flags: none.

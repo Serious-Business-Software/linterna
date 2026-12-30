@@ -4,13 +4,13 @@ pub const L3D2_MAGIC: [u8; 4] = *b"L3D2";
 pub const L3D2_VERSION: u16 = 2;
 pub const MAX_RAW_CHUNK_BYTES: usize = 64 * 1024 * 1024;
 /// The limit for `TEXD`, which holds every texture and mip of a model: a dozen full sets of 2048 px textures stored
-/// uncompressed.
+/// uncompressed. The pages of a mesh that is loaded piece by piece may be as large.
 pub const MAX_RAW_TEXTURE_BYTES: usize = 1024 * 1024 * 1024;
 
 /// The most bytes that the chunk `tag` may hold once inflated.
 pub const fn max_raw_chunk_bytes(tag: [u8; 4]) -> usize {
     match &tag {
-        b"TEXD" => MAX_RAW_TEXTURE_BYTES,
+        b"TEXD" | b"PAGE" => MAX_RAW_TEXTURE_BYTES,
         _ => MAX_RAW_CHUNK_BYTES,
     }
 }

@@ -18,6 +18,7 @@ pub mod l3d_dec;
 pub mod material;
 pub mod model;
 pub mod morph;
+pub mod pages;
 pub mod schema;
 pub mod splat_extras;
 pub mod splats;
@@ -49,6 +50,10 @@ pub use material::{
 };
 pub use model::ModelAsset3d;
 pub use morph::{MAX_MORPH_TARGETS, MeshMorphTargets3d, MorphTargetAsset3d, extract_morph_targets};
+pub use pages::{
+    PAGE_INDICES, PAGE_LIST_TAG, PAGE_VERTEX_BYTES, PAGES_TAG, Page3d, Paged3d, PagedCluster3d,
+    PagedPart3d,
+};
 pub use schema::*;
 pub use splat_extras::*;
 pub use splats::*;

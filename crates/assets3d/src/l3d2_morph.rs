@@ -4,6 +4,7 @@ use crate::l3d_dec::Dec;
 use crate::l3d2::{L3dView, write_l3d2_container};
 use crate::l3d2_meta::{L3d2Meta, ensure, validate_meta};
 use crate::l3d2_sim::{L3dSimBundle, encode_sim0};
+use crate::pages::{PAGE_LIST_TAG, PAGES_TAG, PagedPart3d, enc_pages};
 use crate::{
     Asset3dError, Asset3dError::InvalidL3d, ChunkCodec, L3d2ChunkSpec, L3d2Header, L3d2Profile,
     SkinBindAsset3d,
@@ -157,6 +158,27 @@ pub fn encode_l3d2_with_clusters(
     i: &L3d2CookedInput,
     clusters: &[(u32, ClusteredPart3d)],
 ) -> Result<Vec<u8>, Asset3dError> {
+    encode(i, clusters, None)
+}
+
+/// As [`encode_l3d2`], with pages for some of the parts, of which the vertices and indices are the coarse mesh. Each comes
+/// with the number of its part, in rising order. `bytes` are those of all pages.
+pub fn encode_l3d2_with_pages(
+    i: &L3d2CookedInput,
+    parts: &[(u32, PagedPart3d)],
+    bytes: &[u8],
+) -> Result<Vec<u8>, Asset3dError> {
+    encode(i, &[], (!parts.is_empty()).then_some((parts, bytes)))
+}
+
+/// The parts that have pages, and the bytes of all pages.
+type Pages<'a> = (&'a [(u32, PagedPart3d)], &'a [u8]);
+
+fn encode(
+    i: &L3d2CookedInput,
+    clusters: &[(u32, ClusteredPart3d)],
+    pages: Option<Pages<'_>>,
+) -> Result<Vec<u8>, Asset3dError> {
     let (vl, il, tl) = (i.vertex_bytes.len(), i.index_bytes.len(), i.tex_bytes.len());
     validate_meta(&i.meta, vl, il, tl)?;
     validate_skins(&i.meta, &i.sim.skins)?;
@@ -171,6 +193,9 @@ pub fn encode_l3d2_with_clusters(
     };
     let clus = (!clusters.is_empty())
         .then(|| enc_clusters(&i.meta, clusters))
+        .transpose()?;
+    let list = pages
+        .map(|(parts, bytes)| enc_pages(&i.meta, parts, bytes.len()))
         .transpose()?;
     let (sim, meta, gc) = (encode_sim0(&i.sim), enc_meta(&i.meta), i.geometry_codec);
     let spec = |tag, codec, raw| L3d2ChunkSpec {
@@ -189,6 +214,10 @@ pub fn encode_l3d2_with_clusters(
     chunks.extend(mrph.as_deref().map(|m| spec(*b"MRPH", gc, m)));
     chunks.push(spec(*b"TEXD", i.tex_codec, &i.tex_bytes));
     chunks.extend(clus.as_deref().map(|c| spec(CLUSTER_TAG, gc, c)));
+    if let (Some(list), Some((_, bytes))) = (&list, pages) {
+        chunks.push(spec(PAGE_LIST_TAG, gc, list));
+        chunks.push(spec(PAGES_TAG, ChunkCodec::Raw, bytes));
+    }
     chunks.extend(i.debug_edges.as_deref().map(|e| spec(*b"EDGE", gc, e)));
     let h = L3d2Header {
         header_flags: u16::from(i.debug_edges.is_some()),
