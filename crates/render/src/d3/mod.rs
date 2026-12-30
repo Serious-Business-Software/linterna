@@ -1,6 +1,7 @@
 //! 3D wgpu rendering state, pipelines, and frame draw recording.
 
 pub mod aov;
+pub mod blobs;
 mod cuts;
 pub mod detail;
 pub mod fields;
@@ -28,6 +29,7 @@ pub mod terrain;
 pub mod tex_decode;
 pub mod upload;
 pub use aov::*;
+pub use blobs::BlobStats3d;
 pub use fields::FieldStats3d;
 pub use generated::GeneratedStats3d;
 pub use lighting::LightingStats3d;
@@ -191,6 +193,7 @@ impl Renderer3d {
     pub(crate) fn finish_generated_frame(&mut self) {
         self.generated.finish_frame();
         self.fields.finish_frame();
+        self.blobs.finish_frame();
     }
 
     fn draw_bbs(&self, pass: &mut wgpu::RenderPass<'_>, p: usize, list: &[(u32, usize)]) {
@@ -250,6 +253,7 @@ impl Renderer3d {
             None => self.release_lighting(),
         }
         self.begin_splat_frame();
+        self.begin_blob_frame(frame.curr_3d, &frames);
         for (i, f3d) in frames.iter().enumerate() {
             let quality = (s_res, reduced);
             let lists = [frame.prev_3d, frame.curr_3d];
@@ -734,8 +738,9 @@ fn dir_shadow_vp(
     let (mut min_b, mut max_b) = ([f32::MAX; 3], [f32::MIN; 3]);
     let mut any = false;
     for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
-        // The box of a generated mesh is known, and is among `t_bounds`.
-        if !inst.cast_shadows || inst.kind == DrawKind3d::GeneratedMesh {
+        // The boxes of generated meshes and blobs are known, and are among `t_bounds`.
+        let known = matches!(inst.kind, DrawKind3d::GeneratedMesh | DrawKind3d::Blob(_));
+        if !inst.cast_shadows || known {
             continue;
         }
         any = true;

@@ -12,7 +12,7 @@ use assets3d::l3d2_meta::LodRange3d;
 use assets3d::l3d2_types::VertexFormatId;
 use fixed::{Fx, StateHash};
 use game::d3::{DrawItem3d, DrawList3d, GeneratedMesh3d, Mesh3dId, MeshData3d, PackedTextures3d};
-use render_core::frame3d::Frame3d;
+use render_core::frame3d::{Frame3d, Instance3d};
 use render_core::view3d::Box3;
 use std::collections::{HashMap, HashSet};
 use wgpu::{BufferUsages, IndexFormat};
@@ -195,10 +195,18 @@ impl Renderer3d {
         Some((t.model, usize::from(found?)))
     }
 
-    /// The uploaded form of an item, or `None` when it is not a generated mesh or has no triangles.
-    pub(super) fn ensure_generated(&mut self, gpu: &Gpu, item: &DrawItem3d) -> Option<ModelKey> {
-        let DrawItem3d::GeneratedMesh { mesh, .. } = item else {
-            return None;
+    /// The uploaded form of a generated mesh or a blob, or `None` when it is neither or has no triangles.
+    pub(super) fn ensure_made(
+        &mut self,
+        gpu: &Gpu,
+        list: &DrawList3d,
+        f3d: &Frame3d,
+        inst: &Instance3d,
+    ) -> Option<ModelKey> {
+        let mesh = match &list.items()[inst.item_index as usize].2 {
+            DrawItem3d::GeneratedMesh { mesh, .. } => mesh,
+            DrawItem3d::Blob { colors, .. } => return self.ensure_blob(gpu, f3d, inst, colors),
+            _ => return None,
         };
         if mesh.data().indices.is_empty() {
             return None;
@@ -207,7 +215,7 @@ impl Renderer3d {
         Some(ModelKey::Generated(self.generated.ensure(gpu, mesh)))
     }
 
-    /// Uploads the generated meshes of a camera's picture and lists their draws, and the balls that cast shadows.
+    /// Uploads the generated meshes and blobs of a camera's picture and lists their draws, and the balls that cast shadows.
     pub(super) fn pack_generated(
         &mut self,
         gpu: &Gpu,
@@ -223,10 +231,12 @@ impl Renderer3d {
     ) {
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             let item = &list.items()[inst.item_index as usize].2;
-            let DrawItem3d::GeneratedMesh { mesh, textures, .. } = item else {
-                continue;
+            let textures = match item {
+                DrawItem3d::GeneratedMesh { textures, .. } => *textures,
+                DrawItem3d::Blob { .. } => None,
+                _ => continue,
             };
-            let Some(key) = self.ensure_generated(gpu, item) else {
+            let Some(key) = self.ensure_made(gpu, list, f3d, inst) else {
                 continue;
             };
             let mat = textures.and_then(|t| self.packed_textures(gpu, t));
@@ -234,10 +244,13 @@ impl Renderer3d {
             let cached = mat.and_then(|(id, i)| self.model_cache.get(id)?.materials.get(i));
             let (uniform, dbl, blend) =
                 mesh_uniform(model, normal, cached, Some(inst.material), false);
-            if inst.cast_shadows {
-                bounds.extend(ball(mesh, &model, inst.scale));
-            }
             let around = self.uploaded(key).map(|m| m.submeshes[0].around);
+            if inst.cast_shadows {
+                bounds.extend(match item {
+                    DrawItem3d::GeneratedMesh { mesh, .. } => ball(mesh, &model, inst.scale),
+                    _ => around.map(|around| ball_around(around, &model, inst.scale)),
+                });
+            }
             let place = around.unwrap_or(Box3::EVERYWHERE).placed(&model);
             let shown = sight.shows(&place, inst.cast_shadows && !blend);
             if blend && !shown.seen {

@@ -70,6 +70,8 @@ mod custom_post_passes_read_their_parameters_and_textures;
 mod d3_alpha_blend;
 #[path = "../d3_billboard_25d.rs"]
 mod d3_billboard_25d;
+#[path = "../d3_blobs.rs"]
+mod d3_blobs;
 #[path = "../d3_clusters.rs"]
 mod d3_clusters;
 #[path = "../d3_clusters_in_view.rs"]

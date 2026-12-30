@@ -300,7 +300,9 @@ impl Renderer3d {
         let (near, far) = cam_near_far(list_3d);
         let id_col = |idx: u32| [0, 8, 16].map(|s| ((idx >> s) & 255) as f32 / 255.0);
         self.views.stats = Default::default();
-        for f3d in build_frames_3d(list_3d, list_3d, 1.0, size) {
+        let frames = build_frames_3d(list_3d, list_3d, 1.0, size);
+        self.begin_blob_frame(list_3d, &frames);
+        for f3d in frames {
             for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
                 match inst.kind {
                     DrawKind3d::Mesh { mesh, .. } => {
@@ -382,9 +384,8 @@ impl Renderer3d {
                             }
                         }
                     }
-                    DrawKind3d::GeneratedMesh => {
-                        let item = &list_3d.items()[inst.item_index as usize].2;
-                        if let Some(key) = self.ensure_generated(gpu, item) {
+                    DrawKind3d::GeneratedMesh | DrawKind3d::Blob(_) => {
+                        if let Some(key) = self.ensure_made(gpu, list_3d, &f3d, inst) {
                             let mesh = self.uploaded(key);
                             let around = mesh.map_or(Box3::EVERYWHERE, |m| m.submeshes[0].around);
                             if !sight.shows(&around.placed(&model), false).seen {
@@ -398,7 +399,6 @@ impl Renderer3d {
                             draws.push(du);
                         }
                     }
-                    DrawKind3d::Blob(_) => {}
                     DrawKind3d::SkinnedMesh { .. } => {
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =
@@ -493,6 +493,10 @@ impl Renderer3d {
                         }
                         ModelKey::Field(key, block) => {
                             self.fields.ensure_edges(gpu, key, block);
+                            continue;
+                        }
+                        ModelKey::Blob(key) => {
+                            self.blobs.ensure_edges(gpu, key);
                             continue;
                         }
                     };

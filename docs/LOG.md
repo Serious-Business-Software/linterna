@@ -19514,3 +19514,17 @@ First failing test: `crates/render_core/tests/blob_cells_3d.rs` (does not compil
 Results: a quarter of the cells along a side is set aside for every blob first, then each blob, from near to far, gets all it asked for if there is room, or else half. Of 100 blobs that ask for 32, the nearest keep 32, a few have 16 and the rest 8, within 262,144 cells. Blobs behind the camera come last, as only their shadow can show. With more than one camera the nearest counts. A blob always has at least 4 cells along it, so very many blobs can go past the number.
 
 Gate flags: none.
+
+### [SD-49] Blobs on the screen
+
+Mode: DIRECT
+
+Hypothesis: a skin that is uploaded as a model with one part is lit, shadowed, fogged, sorted and left out like every other model, so blobs need no pipeline of their own.
+
+First failing test: `crates/render/tests/d3_blobs.rs` (does not compile on the parent: no `BlobStats3d`).
+
+Results: a blob with one ball looks like the engine's own ball, up to its edge and shine. A blob whose shapes, colors and cells did not change uploads nothing, also when it moves or turns. A see-through blob shows the sky behind it. The depth, normal, id and wireframe passes show blobs. A skin is made once for all cameras of a picture. All 273 tests of 3D in `render` pass.
+
+The cells that blobs share are 262,144 at full detail and 131,072, 65,536 and 32,768 below it. The three lower numbers are chosen, not measured on a phone.
+
+Gate flags: none.

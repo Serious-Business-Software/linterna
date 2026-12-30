@@ -968,6 +968,7 @@ pub(super) enum ModelKey {
     Packed(Mesh3dId),
     Generated(super::generated::GeneratedKey),
     Field(super::fields::FieldKey, [u32; 3]),
+    Blob(super::blobs::BlobKey),
 }
 
 #[derive(Clone, Copy)]
@@ -1080,6 +1081,7 @@ impl super::Renderer3d {
             ModelKey::Packed(id) => self.model_cache.get(id),
             ModelKey::Generated(key) => self.generated.get(key),
             ModelKey::Field(key, block) => self.fields.get(key, block),
+            ModelKey::Blob(key) => self.blobs.get(key),
         }
     }
 

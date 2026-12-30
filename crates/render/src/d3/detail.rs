@@ -20,14 +20,16 @@ pub struct DetailCost {
     pub particles: u32,
     /// The most splats of one cloud. The largest stay, and are drawn a little larger.
     pub splats: usize,
+    /// The cells that all blobs of a picture share. A blob with 32 along its longest side takes up to 32,768.
+    pub blob_cells: u64,
 }
 
 pub fn detail_cost(detail: Detail) -> DetailCost {
-    let (pixels, shadow_map, glow, particles, splats) = match detail {
-        Detail::Full => (100, 2048, true, 100, 1_000_000),
-        Detail::High => (85, 1024, true, 100, 400_000),
-        Detail::Medium => (70, 1024, false, 60, 200_000),
-        Detail::Low => (50, 512, false, 35, 100_000),
+    let (pixels, shadow_map, glow, particles, splats, blob_cells) = match detail {
+        Detail::Full => (100, 2048, true, 100, 1_000_000, 262_144),
+        Detail::High => (85, 1024, true, 100, 400_000, 131_072),
+        Detail::Medium => (70, 1024, false, 60, 200_000, 65_536),
+        Detail::Low => (50, 512, false, 35, 100_000, 32_768),
     };
     DetailCost {
         pixels,
@@ -35,6 +37,7 @@ pub fn detail_cost(detail: Detail) -> DetailCost {
         glow,
         particles,
         splats,
+        blob_cells,
     }
 }
 
