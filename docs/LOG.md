@@ -19554,3 +19554,15 @@ Results: the slime is a blob with 32 cells and casts a shadow, and its eyes are 
 Run it with `cargo run -p samples --bin slime --features d3`.
 
 Gate flags: none.
+
+### [SD-52] Docs for blobs
+
+Mode: DIRECT
+
+Plan: a page on blobs, the table of detail levels with their cells, the changelog and the known gaps.
+
+Results: `cargo xtask docs check` finds no problem, and the examples of the page compile.
+
+Measured in a release build on a busy M4 Pro, with a picture of 64 by 48 pixels: 8 blobs of 10 balls and 32 cells that all change take 5.4 ms more than 8 that stay the same, so 0.7 ms each. 24 of them take 6.7 ms, because they share the cells. Blobs that stay the same cost nothing that can be measured.
+
+Gate flags: `--no-test-reason "docs only"`.

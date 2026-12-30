@@ -10,6 +10,8 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: the `burrow` sample, a hill to dig in and walk through, for one or two players.
 - Added: more shapes, `Shape3::cylinder`, `cone`, `torus` and `hills`, and `grown` and `shell` to change one.
 - Added: `Shape3::to_mesh` makes a mesh of a shape, with sharp or round edges, and `MeshData3d::from_shape` makes it ready to draw. It fits a `TriMesh3` collider too. The `gatehouse` sample is made this way.
+- Added: soft bodies, `Blob3` and `DrawItem3d::Blob`: up to 32 balls and capsules that melt into one skin while they move, with rays that hit it. The `slime` sample hops, splits and melts together. Not tried on a phone or in a browser yet.
+- Changed: `DrawItem3d` has a new kind, `Blob`, so a `match` on it that lists every kind needs one more arm.
 
 ## 0.19.1 (preview)
 

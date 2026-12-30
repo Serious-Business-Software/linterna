@@ -186,7 +186,7 @@ The mesh is kept between frames by the item's id and `revision`. Raise `revision
 
 ## Shapes made in code
 
-`DrawItem3d::GeneratedMesh` draws a shape that your game builds from positions and triangles while it runs, and changes when it likes. See [Meshes made while the game runs](generated-meshes.md). For ground that players dig there is `DrawItem3d::Field`, see [Ground that players dig](digging.md).
+`DrawItem3d::GeneratedMesh` draws a shape that your game builds from positions and triangles while it runs, and changes when it likes. See [Meshes made while the game runs](generated-meshes.md). For ground that players dig there is `DrawItem3d::Field`, see [Ground that players dig](digging.md). For balls that melt into one skin, such as a slime, there is `DrawItem3d::Blob`, see [Slimes and other soft bodies](blobs.md).
 
 ## Debug lines
 
@@ -217,12 +217,12 @@ The game ticks at its own rate and the screen may be faster. The renderer blends
 
 A 3D frame is drawn at one of four levels of detail. The engine starts at `Full`, on every platform:
 
-| Level | Pixels along each side | Shadow map | Glow of `Agx` and `Aces` | Particles drawn | Most splats of a cloud |
-|---|---|---|---|---|---|
-| `Full` | 100% | 2048 | yes | 100% | 1,000,000 |
-| `High` | 85% | 1024 | yes | 100% | 400,000 |
-| `Medium` | 70% | 1024 | no | 60% | 200,000 |
-| `Low` | 50% | 512 | no | 35% | 100,000 |
+| Level | Pixels along each side | Shadow map | Glow of `Agx` and `Aces` | Particles drawn | Most splats of a cloud | Blob cells |
+|---|---|---|---|---|---|---|
+| `Full` | 100% | 2048 | yes | 100% | 1,000,000 | 262,144 |
+| `High` | 85% | 1024 | yes | 100% | 400,000 | 131,072 |
+| `Medium` | 70% | 1024 | no | 60% | 200,000 | 65,536 |
+| `Low` | 50% | 512 | no | 35% | 100,000 | 32,768 |
 
 The 3D picture is enlarged to the screen, and the HUD and other 2D parts are always drawn at full size.
 

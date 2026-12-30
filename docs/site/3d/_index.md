@@ -1,7 +1,7 @@
 ---
 title: "Make a 3D game"
 weight: 35
-description: "Everything for a 3D or 2.5D game: a complete first game, drawing, particles, Gaussian splats, meshes made in code, ground that players dig, models, animation, physics, scenes, navigation, and how an agent checks what a 3D scene looks like."
+description: "Everything for a 3D or 2.5D game: a complete first game, drawing, particles, Gaussian splats, meshes made in code, ground that players dig, models, slimes, animation, physics, scenes, navigation, and how an agent checks what a 3D scene looks like."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -15,6 +15,7 @@ Everything for a 3D or 2.5D game. A 3D game is an ordinary Linterna game with on
 - [Meshes made while the game runs](generated-meshes.md): Build a 3D shape in code from positions, triangles and colours, draw it like a packed model, change it at any time, and what it costs.
 - [Ground that players dig](digging.md): Ground made of shapes that a game can dig, fill and paint while it runs: a cave in one file, what digging gives back, characters and crates that stand in it, colours, saves and replays, what it costs, and its limits.
 - [Models and animation](models-and-animation.md): Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use inverse kinematics, morphs, equipment and sockets.
+- [Slimes and other soft bodies](blobs.md): Balls and capsules that melt into one skin while they move: a slime in a few lines, how to shoot at it, how it splits and melts together, what it costs, and its limits.
 - [Physics and characters](physics.md): Deterministic 3D rigid bodies in your game state: bodies, colliders, joints, sensors, ray and shape casts, and a character controller for slopes, steps and moving platforms.
 - [Scenes and levels](scenes.md): Keep a level as JSON with named nodes, prefabs, landmarks and models, or block one out in code from rooms, corridors, stairs and ramps, then draw it and describe it to agents.
 - [Find a way in 3D](navigation.md): Build a 3D navigation mesh from your level, find paths over several floors, add jumps and ladders as links, and steer agents and crowds along them.

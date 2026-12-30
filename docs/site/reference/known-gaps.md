@@ -40,9 +40,10 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Ground that players dig has no path finding, so nothing finds its own way through a cave yet. Bodies and characters stand in it only when a physics world owns it, and a ball does not roll on it as evenly as on a height field. A fast box with `ccd: true` can start to spin when it hits the ground flat, as it can on any other floor. It has one colour for each material, no textures, and no simpler version for the distance. See [Limits](../3d/digging.md#limits).
 - Clouds of Gaussian splats have been tried only with files made by code, not with a real scan. A lit cloud is always matt, and only a `LiveSplatCloud` takes light from the game. See [Limits](../3d/splats.md#limits).
 - Meshes made while the game runs have no simpler versions for the distance, no skeleton and no morphs. One made from a shape has cells of an eighth of a metre at the smallest. See [Limits](../3d/generated-meshes.md#limits).
-- Splats, ground that players dig, meshes made while the game runs and debug lines have not been tried on a phone or in a browser.
+- Blobs, the soft bodies whose balls melt together, are no colliders, have no textures and cast no shadow when they are see-through. See [Limits](../3d/blobs.md#limits).
+- Splats, ground that players dig, blobs, meshes made while the game runs and debug lines have not been tried on a phone or in a browser.
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
-- There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter, ground that players dig or a mesh made while the game runs. Make the emitter in `init`, and push the others in `draw_3d`.
+- There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter, ground that players dig, a blob or a mesh made while the game runs. Make the emitter in `init`, and push the others in `draw_3d`.
 - 3D particles have a hard edge where they meet anything but their own flat floor, and neither cast nor take shadows. Their look on a phone has not been checked, and Safari has not been tried. See [Limits](../3d/particles.md#limits).
 - `spatial_check` uses bounding boxes, not exact shapes. Its reachability rules take a height and a radius of your own, but the step height and the slope are fixed at 0.35 and 45 degrees.
 
