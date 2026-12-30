@@ -19368,3 +19368,15 @@ First failing test: `crates/field3d/tests/round_solids.rs` and `crates/field3d/t
 Results: the rule holds over 54,000 pairs of points on round solids and 36,000 on hills, up to 1,024 metres high and wide and out to the ends of the number range. The hash of a field with all four, `5baa2b9dcb5ed7b0`, is the same on arm64 and in WebAssembly under Node.
 
 Gate flags: none.
+
+### [SD-37] Shapes that are larger or hollow
+
+Plan: `grown(by)` makes a shape larger with round corners, and `shell(wall)` leaves a wall of it, measured inward, so that it stays as large as it was. Both are nodes that change the shape before them. The box around a shape is now worked out from how far out each part can be solid: near a sharp rim, where two parts meet, a formula says less than the distance to the rim, so a growth or a blend reaches farther there than its own width. Adding that width to the box of the whole shape, as blends did, can leave out a piece.
+
+Hypothesis: none, no speed is claimed.
+
+First failing test: `crates/field3d/tests/grown_and_shell.rs` (does not compile on the parent: no `grown`).
+
+Results: the rule and the box hold over random trees with every solid, join and change. Ground made from such a shape, and ground filled with it, have at every sample the distance that the formula says. The older tests pass unchanged, the pinned hashes among them.
+
+Gate flags: none.

@@ -53,6 +53,26 @@ impl Part {
 enum Node {
     Part(Part),
     Join(Join),
+    /// Changes the shape before it: larger by `by`, with round corners.
+    Grown {
+        #[serde(with = "raw::blend")]
+        by: Fx,
+    },
+    /// Leaves only a wall of the shape before it, measured inward from its surface.
+    Shell {
+        #[serde(with = "raw::blend")]
+        wall: Fx,
+    },
+}
+
+/// The sample of a shape after [`Node::Grown`] or [`Node::Shell`]. Neither changes faster than the shape does.
+fn changed(node: &Node, (d, material): Sample) -> Sample {
+    let d = match *node {
+        Node::Grown { by } => d.sub_sat(by),
+        Node::Shell { wall } => d.max(Fx::ZERO.sub_sat(d.add_sat(wall))),
+        Node::Part(_) | Node::Join(_) => d,
+    };
+    (d, material)
 }
 
 /// A smooth 3D shape made from formulas, in metres: solids, and how they are joined. It is a value: clone it, keep it
@@ -62,7 +82,7 @@ enum Node {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<Node>", into = "Vec<Node>")]
 pub struct Shape3 {
-    /// Each join stands after the two shapes it takes. Moving, turning and scaling change the parts themselves, so
+    /// Each join stands after the two shapes it takes, and each change after its one. Moving, turning and scaling change the parts themselves, so
     /// they cost nothing when a distance is asked.
     nodes: Vec<Node>,
 }
@@ -77,6 +97,8 @@ impl TryFrom<Vec<Node>> for Shape3 {
                 Node::Part(_) => open + 1,
                 Node::Join(_) if open >= 2 => open - 1,
                 Node::Join(_) => return Err("a join needs two shapes before it"),
+                Node::Grown { .. } | Node::Shell { .. } if open >= 1 => open,
+                _ => return Err("a change needs a shape before it"),
             };
         }
         match open {
@@ -190,6 +212,21 @@ impl Shape3 {
         self.joined(vein, How::Inlay, Fx::ZERO)
     }
 
+    fn then(mut self, node: Node) -> Shape3 {
+        self.nodes.push(node);
+        self
+    }
+
+    /// The shape made larger by `by` on every side. Its outer corners become round.
+    pub fn grown(self, by: Fx) -> Shape3 {
+        self.then(Node::Grown { by: size(by) })
+    }
+
+    /// The shape made hollow, with a wall this thick. It is as large as before.
+    pub fn shell(self, wall: Fx) -> Shape3 {
+        self.then(Node::Shell { wall: size(wall) })
+    }
+
     fn each_part(mut self, change: impl Fn(&mut Part)) -> Shape3 {
         for node in &mut self.nodes {
             if let Node::Part(part) = node {
@@ -216,7 +253,7 @@ impl Shape3 {
         })
     }
 
-    /// The shape made larger or smaller around the zero point, blends included.
+    /// The shape made larger or smaller around the zero point, with its blends, growths and walls.
     pub fn scaled(self, by: Fx) -> Shape3 {
         let by = size(by);
         let mut out = self.each_part(|part| {
@@ -224,8 +261,11 @@ impl Shape3 {
             part.solid = part.solid.scaled(by);
         });
         for node in &mut out.nodes {
-            if let Node::Join(join) = node {
-                join.blend = join.blend.mul_sat(by);
+            match node {
+                Node::Part(_) => {}
+                Node::Join(Join { blend: v, .. })
+                | Node::Grown { by: v }
+                | Node::Shell { wall: v } => *v = v.mul_sat(by),
             }
         }
         out
@@ -236,7 +276,7 @@ impl Shape3 {
         self.each_part(|part| part.material = material)
     }
 
-    /// How many solids and joins the shape has. A distance costs about this much.
+    /// How many solids, joins and changes the shape has. A distance costs about this much.
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
@@ -252,6 +292,10 @@ impl Shape3 {
                     let none = (Fx(i32::MAX), 0); // never used: every join has its two shapes
                     join.apply(first.unwrap_or(none), second.unwrap_or(none))
                 }
+                Node::Grown { .. } | Node::Shell { .. } => match open.pop() {
+                    Some(sample) => changed(node, sample),
+                    None => continue, // cannot be: every change has its shape
+                },
             };
             open.push(sample);
         }
@@ -266,12 +310,20 @@ impl Shape3 {
         let mut kept: Vec<Node> = Vec::new();
         let mut open: Vec<(Sample, usize)> = Vec::new(); // a shape's sample, and where its nodes begin
         for node in &self.nodes {
-            let Node::Join(join) = node else {
-                if let Node::Part(part) = node {
+            let join = match node {
+                Node::Part(part) => {
                     open.push((part.sample(p), kept.len()));
                     kept.push(*node);
+                    continue;
                 }
-                continue;
+                Node::Join(join) => join,
+                Node::Grown { .. } | Node::Shell { .. } => {
+                    if let Some((sample, _)) = open.last_mut() {
+                        *sample = changed(node, *sample);
+                        kept.push(*node);
+                    }
+                    continue;
+                }
             };
             let (Some((second, middle)), Some((first, start))) = (open.pop(), open.pop()) else {
                 break; // cannot be: every join has its two shapes
@@ -306,24 +358,50 @@ impl Shape3 {
         Some(Aabb3 { min, max })
     }
 
+    /// How far out from each part the shape can be solid. A blend or a growth takes in what lies a little off a shape.
+    /// It is asked of each part and not of the box of the shape, since off the sharp rim where two parts meet a formula
+    /// says less than the distance to the rim.
+    fn reaches(&self) -> Vec<i64> {
+        let (mut reaches, mut open) = (alloc::vec![0; self.nodes.len()], alloc::vec![0]);
+        // From the end, each node comes before the shapes it takes.
+        for (node, reach) in self.nodes.iter().zip(&mut reaches).rev() {
+            let asked = open.pop().unwrap_or(0);
+            *reach = asked;
+            match node {
+                Node::Part(_) => {}
+                Node::Join(join) if join.how == How::Union => {
+                    let blend = i64::from(join.blend.0);
+                    let more = if blend > 0 { blend / 4 + 1 } else { 0 };
+                    open.extend([asked + more; 2]);
+                }
+                Node::Join(_) => open.extend([asked; 2]),
+                Node::Grown { by } => open.push(asked + i64::from(by.0)),
+                Node::Shell { .. } => open.push(asked),
+            }
+        }
+        reaches
+    }
+
     pub(crate) fn raw_bounds(&self) -> Option<Bounds> {
         let mut open: Vec<Option<Bounds>> = Vec::new();
-        for node in &self.nodes {
+        for (node, reach) in self.nodes.iter().zip(self.reaches()) {
             let bounds = match node {
-                Node::Part(part) => part.bounds(),
+                Node::Part(part) => part
+                    .bounds()
+                    .map(|[low, high]| [low.map(|v| v - reach), high.map(|v| v + reach)]),
                 Node::Join(join) => {
                     let (second, first) = (open.pop().flatten(), open.pop().flatten());
-                    let grow = i64::from(join.blend.0) / 4 + 1;
                     match (join.how, first, second) {
                         (How::Union, Some([al, ah]), Some([bl, bh])) => Some([
-                            [0, 1, 2].map(|i| al[i].min(bl[i]) - grow),
-                            [0, 1, 2].map(|i| ah[i].max(bh[i]) + grow),
+                            [0, 1, 2].map(|i| al[i].min(bl[i])),
+                            [0, 1, 2].map(|i| ah[i].max(bh[i])),
                         ]),
                         (How::Union, ..) => None,
                         (How::Intersect, None, second) => second,
                         _ => first,
                     }
                 }
+                Node::Grown { .. } | Node::Shell { .. } => continue,
             };
             open.push(bounds);
         }
@@ -334,7 +412,7 @@ impl Shape3 {
     pub(crate) fn one_material(&self) -> Option<u8> {
         let mut parts = self.nodes.iter().filter_map(|node| match node {
             Node::Part(part) => Some(part.material),
-            Node::Join(_) => None,
+            _ => None,
         });
         let first = parts.next()?;
         parts.all(|m| m == first).then_some(first)
