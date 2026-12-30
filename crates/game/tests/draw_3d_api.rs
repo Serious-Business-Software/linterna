@@ -141,3 +141,17 @@ fn draw_list_3d_empty_cameras_environment_and_snapping() {
     list.clear();
     assert!(list.is_empty());
 }
+
+#[test]
+fn the_memory_for_streamed_models_is_set_for_a_frame() {
+    let mut list = DrawList3d::new();
+    assert_eq!(list.streaming_memory(), 64);
+    for (asked, given) in [(0, 0), (200, 200), (u32::MAX, 4096)] {
+        list.set_streaming_memory(asked);
+        assert_eq!(list.streaming_memory(), given);
+        assert!(!list.is_empty());
+    }
+    list.clear();
+    assert!(list.is_empty());
+    assert_eq!(list.streaming_memory(), 64);
+}

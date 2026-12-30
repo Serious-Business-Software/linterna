@@ -380,6 +380,7 @@ pub struct DrawList3d {
     environment: Option<Environment3d>,
     effects: Effects3d,
     lighting: Option<Lighting3d>,
+    streaming_memory: Option<u32>,
     items: Vec<(u32, bool, DrawItem3d)>,
     skin_matrices: Vec<Affine3>,
     morph_weights: Vec<(u16, Fx)>,
@@ -398,6 +399,7 @@ impl DrawList3d {
         environment: None,
         effects: Effects3d::ALL,
         lighting: None,
+        streaming_memory: None,
         items: Vec::new(),
         skin_matrices: Vec::new(),
         morph_weights: Vec::new(),
@@ -417,6 +419,7 @@ impl DrawList3d {
             && !self.linear_model_factors
             && self.environment.is_none()
             && self.lighting.is_none()
+            && self.streaming_memory.is_none()
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
             && self.debug_lines.is_empty()
@@ -457,6 +460,15 @@ impl DrawList3d {
     }
     pub fn lighting(&self) -> Option<Lighting3d> {
         self.lighting
+    }
+    /// How much graphics memory the finer parts of all streamed models may take together, up to 4096 MiB. Without it, it
+    /// is 64 for this frame. What does not fit is drawn coarser, and with 0 everything streamed is. Another number than
+    /// in the last frame loads all of it again.
+    pub fn set_streaming_memory(&mut self, mebibytes: u32) {
+        self.streaming_memory = Some(mebibytes.min(4096));
+    }
+    pub fn streaming_memory(&self) -> u32 {
+        self.streaming_memory.unwrap_or(64)
     }
     pub fn push(&mut self, id: u32, item: DrawItem3d) {
         self.items.push((id, false, item));

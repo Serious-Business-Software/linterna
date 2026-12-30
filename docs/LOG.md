@@ -19838,3 +19838,13 @@ Plan: A `Capturer` loads all that a picture needs before it draws, and leaves ou
 Results: a capture after others is equal, pixel for pixel, to that of a new renderer, in color and in detail levels. A renderer that loads a few pages a frame gets to the same picture. After 300 frames without the model no graphics memory is left for pages.
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_streaming.rs`.
+
+### [SD-80] A game says how much memory streamed models take
+
+Mode: DIRECT
+
+Plan: `DrawList3d::set_streaming_memory(mebibytes)`, 64 without it and up to 4096. `streaming()` also tells how many pages were needed, so that too little memory can be seen. `inspect_3d` looks at a target alone with the same memory, which has no test of its own.
+
+Results: with 0, 1 and 64 MiB the ball gets finer each time and has no hole, and never takes more. A capture after other settings is the same as that of a new renderer.
+
+Gate flags: `--allow-protected-edits crates/game/tests/draw_3d_api.rs --allow-protected-edits crates/render/tests/d3_streaming.rs`.

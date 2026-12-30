@@ -218,3 +218,41 @@ fn a_capture_is_the_same_whatever_was_drawn_before() {
         assert!(pass(&mut one, list, levels) == fresh, "scene {i}");
     }
 }
+
+fn within(memory: u32) -> DrawList3d {
+    let mut list = alone(BOTH[0], camera([0, 0, 130], [0, 0, 0], 60), Shading3d::Pbr);
+    list.set_streaming_memory(memory);
+    list
+}
+
+#[test]
+fn too_little_memory_makes_the_model_coarser_and_no_hole() {
+    let mut cap = Capturer::new().unwrap();
+    let mut triangles = Vec::new();
+    for memory in [0, 1, 64] {
+        let list = within(memory);
+        triangles.push(draw(&mut cap, &list).1.triangles);
+        let now = stats(&mut cap);
+        assert!(no_hole(&pass(&mut cap, &list, CapturePass3d::ObjectId)));
+        assert_eq!(now.chosen, now.ready);
+        assert!(now.bytes <= u64::from(memory) << 20, "{now:?}");
+        // A page and what it is drawn with take 184 KiB.
+        assert_eq!(now.chosen, now.wanted.min(memory * 1024 / 184), "{now:?}");
+        assert!(now.wanted > 5);
+    }
+    assert!(triangles[0] > 0);
+    assert!(triangles.is_sorted_by(|a, b| a < b), "{triangles:?}");
+}
+
+#[test]
+fn another_memory_is_the_same_as_having_had_it_all_along() {
+    let mut cap = Capturer::new().unwrap();
+    let mut running = live();
+    for memory in [64, 1, 7, 0, 64, 1] {
+        let list = within(memory);
+        let fresh = draw(&mut Capturer::new().unwrap(), &list);
+        assert!(draw(&mut cap, &list) == fresh, "{memory}");
+        settle(&mut running, &list);
+        assert!(draw(&mut running, &list) == fresh, "{memory}");
+    }
+}

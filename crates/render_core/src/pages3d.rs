@@ -34,6 +34,7 @@ pub struct Pages {
     places: BTreeMap<PageId, u32>,
     needs: BTreeMap<PageId, Need>,
     chosen: Vec<PageId>,
+    wanted: usize,
     /// Pages that cannot be loaded.
     broken: Vec<PageId>,
 }
@@ -50,6 +51,7 @@ impl Pages {
     pub fn choose(&mut self, room: u32, most: usize) -> Vec<Load> {
         let mut needs: Vec<_> = std::mem::take(&mut self.needs).into_iter().collect();
         needs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        self.wanted = needs.len();
         self.chosen.clear();
         self.chosen
             .extend(needs.iter().take(room as usize).map(|n| n.0));
@@ -128,6 +130,11 @@ impl Pages {
     /// The pages that the last frame was given room for, the most needed first.
     pub fn chosen(&self) -> &[PageId] {
         &self.chosen
+    }
+
+    /// How many pages the last frame needed, also those without room.
+    pub fn wanted(&self) -> usize {
+        self.wanted
     }
 
     /// How many pages are loaded.

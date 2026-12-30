@@ -158,6 +158,7 @@ pub fn inspect_session_3d(
     for &target_id in targets {
         let mut solo = DrawList3d::new();
         solo.set_camera(cam);
+        solo.set_streaming_memory(draw_3d.streaming_memory());
         for (id, _, it) in draw_3d.items() {
             if *id == target_id {
                 solo.push(*id, it.clone());

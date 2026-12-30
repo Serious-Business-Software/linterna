@@ -25,7 +25,6 @@ const BLOCK: u32 = 32;
 const APART: u32 = PAGE_INDICES as u32 + 3;
 /// How many pages are loaded in a frame at most.
 const LOADS: usize = 4;
-const MEMORY: u64 = 64 << 20;
 
 /// What is needed to load the pages of a part.
 pub struct StreamedPart3d {
@@ -92,7 +91,9 @@ struct Block {
 /// What a frame needed of streamed models, and what is there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StreamingStats3d {
-    /// The pages that the cameras needed and that fit in the memory, and how many of them are loaded.
+    /// The pages that the cameras needed. More than `chosen` when the memory is too small.
+    pub wanted: u32,
+    /// Those that fit in the memory, and how many of them are loaded.
     pub chosen: u32,
     pub ready: u32,
     /// Also those that were needed before.
@@ -107,13 +108,11 @@ pub(super) struct Streaming {
     /// The parts by their numbers.
     parts: Vec<(Mesh3dId, usize)>,
     blocks: Vec<Option<Block>>,
+    /// How many slots there are.
+    room: u32,
     ran: bool,
     /// Whether a picture waits for all that it needs and uses nothing else, so that it is always the same.
     at_once: bool,
-}
-
-fn room() -> u32 {
-    (MEMORY / SLOT_BYTES) as u32
 }
 
 impl Streaming {
@@ -129,7 +128,7 @@ impl Streaming {
     /// Puts a page into its slot. Its indices count from the start of the block.
     fn fill(&mut self, gpu: &Gpu, load: Load, page: &PageMesh3d, stride: usize) {
         let (block, slot) = (load.slot / BLOCK, load.slot % BLOCK);
-        let slots = u64::from(BLOCK.min(room() - block * BLOCK));
+        let slots = u64::from(BLOCK.min(self.room - block * BLOCK));
         let buffer = |bytes, usage| {
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("d3_pages"),
@@ -152,6 +151,18 @@ impl Streaming {
         gpu.queue.write_buffer(&block.indices, at, indices);
     }
 
+    /// Makes slots for this much memory. The last block can be smaller than the others, so all are made anew.
+    fn resize(&mut self, mebibytes: u32) {
+        let room = ((u64::from(mebibytes) << 20) / SLOT_BYTES) as u32;
+        if room != self.room {
+            self.pages.choose(0, 0);
+            self.room = room;
+            self.blocks.clear();
+            let blocks = room.div_ceil(BLOCK) as usize;
+            self.blocks.resize_with(blocks, || None);
+        }
+    }
+
     /// Gives back the memory of blocks without pages.
     fn release(&mut self) {
         for (b, block) in (0..).zip(&mut self.blocks) {
@@ -164,7 +175,7 @@ impl Streaming {
     /// Counts frames without 3D too.
     pub fn finish_frame(&mut self) {
         if !std::mem::take(&mut self.ran) && self.pages.loaded() > 0 {
-            self.pages.choose(room(), 0);
+            self.pages.choose(self.room, 0);
             self.release();
         }
     }
@@ -177,6 +188,7 @@ impl Renderer3d {
         let blocks = self.streaming.blocks.iter().flatten();
         let ready = pages.chosen().iter().filter(|p| pages.slot(**p).is_some());
         StreamingStats3d {
+            wanted: pages.wanted() as u32,
             chosen: pages.chosen().len() as u32,
             ready: ready.count() as u32,
             loaded: pages.loaded() as u32,
@@ -198,6 +210,7 @@ impl Renderer3d {
         frames: &[Frame3d],
         reduced: bool,
     ) {
+        self.streaming.resize(list.streaming_memory());
         for f3d in frames {
             let sight = self.sight(f3d, None);
             let camera = LodView::new(f3d, reduced).errors;
@@ -255,10 +268,8 @@ impl Renderer3d {
         if streaming.parts.is_empty() {
             return;
         }
-        let blocks = room().div_ceil(BLOCK) as usize;
-        streaming.blocks.resize_with(blocks, || None);
         let most = if streaming.at_once { usize::MAX } else { LOADS };
-        for load in streaming.pages.choose(room(), most) {
+        for load in streaming.pages.choose(streaming.room, most) {
             let [number, page] = load.page;
             let (mesh, i) = streaming.parts[number as usize - 1];
             let pack = mesh.pack.blobs[usize::from(mesh.index)];
