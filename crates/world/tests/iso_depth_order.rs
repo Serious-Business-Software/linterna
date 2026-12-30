@@ -114,3 +114,28 @@ fn intersecting_boxes_still_get_a_fixed_order() {
     assert_eq!(sorted, vec![0, 1, 2]);
     assert_eq!(iso_depth_order(grid(), &boxes), order);
 }
+
+#[test]
+fn both_diagonals_keep_depth_and_input_ties() {
+    for n in [31, 32, 65, 256] {
+        let vertical: Vec<_> = (0..n).rev().map(|i| block(i, i)).collect();
+        let horizontal: Vec<_> = (0..n).rev().map(|i| block(i, -i)).collect();
+        let ids: Vec<_> = (0..vertical.len()).collect();
+        assert_eq!(iso_depth_order(grid(), &horizontal), ids);
+        assert_eq!(
+            iso_depth_order(grid(), &vertical),
+            ids.into_iter().rev().collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn sweeping_vertically_keeps_wall_constraints() {
+    let mut boxes = vec![
+        unit(12, 12, 0),
+        IsoBox::tiles(tile(5, 0), tile(0, 0), Fx::ZERO, Fx::ONE),
+    ];
+    boxes.extend((20..120).map(|i| block(i, i)));
+    let order = iso_depth_order(grid(), &boxes);
+    assert_eq!(&order[..2], &[1, 0]);
+}

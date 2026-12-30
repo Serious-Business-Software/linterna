@@ -89,10 +89,29 @@ impl IsoBox {
 /// one wholly behind the other on some axis (`x`, `y` or elevation) draws first. Boxes that do
 /// not constrain each other draw nearer the top of the map first, then lower first, then in
 /// input order. Boxes that intersect cannot be ordered correctly; they still get a fixed order.
-/// The sweep can still take quadratic time when all horizontal spans overlap.
+/// The sweep can still take quadratic time when all spans on the chosen axis overlap.
 pub fn iso_depth_order(grid: IsoGrid, boxes: &[IsoBox]) -> Vec<usize> {
     let n = boxes.len();
-    let bounds: Vec<[i128; 4]> = boxes.iter().map(|b| b.draw_bounds(grid)).collect();
+    let mut bounds: Vec<[i128; 4]> = boxes.iter().map(|b| b.draw_bounds(grid)).collect();
+    // A diagonal row can project to a single column. Estimate spread
+    // from a bounded sample so ordinary maps need no extra full pass.
+    // The choice affects pruning only. Both intervals are still checked.
+    if n >= 32 {
+        let mut low = [i128::MAX; 2];
+        let mut high = [i128::MIN; 2];
+        for b in bounds.iter().step_by(n.div_ceil(32)) {
+            for (axis, v) in [b[0], b[2]].into_iter().enumerate() {
+                low[axis] = low[axis].min(v);
+                high[axis] = high[axis].max(v);
+            }
+        }
+        if high[1] - low[1] > high[0] - low[0] {
+            for b in &mut bounds {
+                b.swap(0, 2);
+                b.swap(1, 3);
+            }
+        }
+    }
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut waiting = vec![0u32; n];
     overlapping_pairs(&bounds, |a, b| {
@@ -131,7 +150,7 @@ pub fn iso_depth_order(grid: IsoGrid, boxes: &[IsoBox]) -> Vec<usize> {
     order
 }
 
-// Sweep by left edge. A later box can never end before the current
+// Sweep by the first interval. A later box can never end before the current
 // box starts. A shared edge still constrains the drawing order.
 fn overlapping_pairs(bounds: &[[i128; 4]], mut visit: impl FnMut(usize, usize)) {
     let mut indices: Vec<_> = (0..bounds.len()).collect();

@@ -19316,3 +19316,11 @@ Results. Both regressions failed on the parent when a seek restored an unedited 
 Adversarial review. A new regression failed when an edit at the starting tick left an automatic snapshot above the byte budget. Thinning now lets the edit anchor the history and drops that automatic snapshot. The game suite passes with that regression and a branch test that checks byte totals after saturation. The API docs and guide clarify that edits become checkpoints in recorded sessions.
 
 Follow-up review. A mixed history left a 128 MiB automatic snapshot where the previous byte thinning kept only a 1 MiB snapshot. Byte thinning now keeps chronological spacing where that removes an automatic snapshot and falls back to alternating automatic snapshots where edits occupy those slots. The guide describes one checkpoint per edited tick.
+
+### [PR] Choose the isometric depth sweep axis from projected spread
+
+Plan. Sample up to 32 projected intervals and swap the sweep axes when vertical spread is greater. Preserve inclusive overlaps and the original draw order rules.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Added both diagonals around the cutoff, equal-depth ordering and a wall constraint in a vertical layout.
+
+Results. 2048 tiles along the slow diagonal fell from 1.847 ms to 90.8 us (20.33x). The other diagonal took 90.8 vs 93 us and a square map 1.361 vs 1.369 ms. The world release suite and Clippy passed.
