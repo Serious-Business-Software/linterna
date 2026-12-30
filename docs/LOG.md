@@ -19678,3 +19678,13 @@ Plan: the first step of `docs/superpowers/specs/2026-12-29-rigged-mesh-design.md
 Results: five tests of what is refused, of equality, saves and the box, and one that poses 500 meshes with made-up skins and finds no position outside the box.
 
 Gate flags: none.
+
+### [SD-63] Draw lists carry meshes with a skeleton
+
+Mode: DIRECT
+
+Plan: `DrawItem3d::RiggedMesh` holds a `RiggedMesh3d` and the pose of its bones. Between two ticks the bones are blended when there are as many of them in both, also if another mesh took the place of the first, so a new body does not make the motion jump. An agent's cameras and checks take the mesh for as large as it is in its pose. Nothing draws it yet.
+
+Results: a test of the blending, with a swap, another number of bones and an item that was placed anew, and one of an agent's framing with an arm that is raised.
+
+Gate flags: none.

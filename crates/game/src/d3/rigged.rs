@@ -1,4 +1,5 @@
-//! Meshes with a skeleton that a game makes while it runs, such as a creature that grows.
+//! Meshes with a skeleton that a game makes while it runs, such as a creature that grows:
+//! [`DrawItem3d::RiggedMesh`](crate::d3::DrawItem3d::RiggedMesh) draws them in any pose.
 
 use super::generated::{AtMost, GeneratedMesh3d};
 use crate::prelude::*;
@@ -128,7 +129,7 @@ impl RiggedMesh3d {
     }
 
     /// Two opposite corners of an upright box around the mesh in a pose, whose matrices are those of
-    /// a skeleton. It can be larger than needed, but nothing sticks
+    /// [`DrawItem3d::RiggedMesh`](crate::d3::DrawItem3d::RiggedMesh). It can be larger than needed, but nothing sticks
     /// out. A joint that the pose does not have stays where it was.
     pub fn bounds(&self, pose: &[Affine3]) -> Option<[Vec3Fx; 2]> {
         let mut around: Option<[Vec3Fx; 2]> = None;

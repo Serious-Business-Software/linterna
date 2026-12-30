@@ -24,6 +24,8 @@ pub enum DrawKind3d {
     },
     /// The mesh is in the item at `item_index`.
     GeneratedMesh,
+    /// Which of [`Frame3d::skin_palettes`] moves it. The mesh is in the item at `item_index`.
+    RiggedMesh(u32),
     /// Which of [`Frame3d::blobs`] it is. Colors and cells are in the item at `item_index`.
     Blob(u32),
 }
@@ -201,6 +203,13 @@ fn geom(it: &DrawItem3d) -> Option<(DrawKind3d, Pose3d, Vec3Fx, Material3d, bool
             cast_shadows: c,
             ..
         } => Some((K::GeneratedMesh, p, s, m, c)),
+        DrawItem3d::RiggedMesh {
+            pose: p,
+            scale: s,
+            material: m,
+            cast_shadows: c,
+            ..
+        } => Some((K::RiggedMesh(0), p, s, m, c)),
         DrawItem3d::Blob {
             pose: p,
             material: m,
@@ -262,6 +271,25 @@ fn splat_bones(
         }
         _ => now.iter().copied().map(affine_rows).collect(),
     })
+}
+/// The bones of a mesh that the game made. Another mesh since the last tick is another body on the same skeleton, so its
+/// motion goes on.
+fn rigged_bones(
+    [pl, cl]: [&DrawList3d; 2],
+    before: Option<&DrawItem3d>,
+    now: DrawSlice3d,
+    t: f32,
+) -> Vec<BoneMat3x4> {
+    let now = cl.skin_slice(now);
+    let before = match before {
+        Some(DrawItem3d::RiggedMesh { skin_pose, .. }) => pl.skin_slice(*skin_pose),
+        _ => &[],
+    };
+    if before.len() == now.len() {
+        lerp_bones(before, now, t)
+    } else {
+        now.iter().copied().map(affine_rows).collect()
+    }
 }
 fn lerp_bones(before: &[Affine3], now: &[Affine3], t: f32) -> Vec<BoneMat3x4> {
     let pairs = before.iter().zip(now);
@@ -421,6 +449,12 @@ fn build_one(
                 *morph_index = morph_batches.len() as u32;
                 skin_palettes.push(pal);
                 morph_batches.push(morphs);
+            }
+            if let (DrawKind3d::RiggedMesh(index), DrawItem3d::RiggedMesh { skin_pose, .. }) =
+                (&mut kind, item)
+            {
+                *index = skin_palettes.len() as u32;
+                skin_palettes.push(rigged_bones([pl, cl], p_it, *skin_pose, t));
             }
             if let (DrawKind3d::Blob(index), DrawItem3d::Blob { blob, .. }) = (&mut kind, item) {
                 *index = blobs.len() as u32;

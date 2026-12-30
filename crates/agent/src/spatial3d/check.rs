@@ -113,6 +113,13 @@ fn item_bounds(d3: &DrawList3d, sp: &SpatialWorld3d) -> BTreeMap<u32, Aabb3> {
                 ref mesh,
                 ..
             } => mesh.box_at(pose.pos, pose.rot, scale),
+            DrawItem3d::RiggedMesh {
+                pose,
+                scale,
+                ref mesh,
+                skin_pose,
+                ..
+            } => mesh.box_at(d3.skin_slice(skin_pose), pose.pos, pose.rot, scale),
             DrawItem3d::Field { ref field, .. } => {
                 let found = field.bounds();
                 let middle = WorldPos3::ORIGIN.offset(found.center());

@@ -138,6 +138,18 @@ pub fn scene_bounds(
                     grow(&mut lo, &mut hi, corner, 0.0);
                 }
             }
+            DrawItem3d::RiggedMesh {
+                pose,
+                scale,
+                mesh,
+                skin_pose,
+                ..
+            } => {
+                let bones = list.skin_slice(*skin_pose);
+                for corner in corners(mesh.box_at(bones, pose.pos, pose.rot, *scale)) {
+                    grow(&mut lo, &mut hi, corner, 0.0);
+                }
+            }
             DrawItem3d::Field { field, .. } => {
                 let found = field.bounds();
                 let middle = WorldPos3::ORIGIN.offset(found.center());

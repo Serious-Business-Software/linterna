@@ -312,7 +312,10 @@ impl Renderer3d {
                         self.ensure_model(gpu, mesh);
                         self.ensure_skin_pipelines(gpu);
                     }
-                    DrawKind3d::Primitive(_) | DrawKind3d::GeneratedMesh | DrawKind3d::Blob(_) => {}
+                    DrawKind3d::Primitive(_)
+                    | DrawKind3d::GeneratedMesh
+                    | DrawKind3d::RiggedMesh(_)
+                    | DrawKind3d::Blob(_) => {}
                 }
             }
             self.cuts.clear();
@@ -399,6 +402,7 @@ impl Renderer3d {
                             draws.push(du);
                         }
                     }
+                    DrawKind3d::RiggedMesh(_) => {}
                     DrawKind3d::SkinnedMesh { .. } => {
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =

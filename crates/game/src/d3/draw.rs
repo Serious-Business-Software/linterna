@@ -2,6 +2,7 @@ use crate::d3::camera::Camera3d;
 use crate::d3::field::{Blob3, Field3, FieldLook3d, FieldPreview3};
 use crate::d3::generated::GeneratedMesh3d;
 use crate::d3::particles::ParticleCloud3d;
+use crate::d3::rigged::RiggedMesh3d;
 use crate::d3::splats::{SplatCloud3dId, SplatLight3d};
 use crate::draw::{Color, Rgba, SpriteId};
 use crate::prelude::*;
@@ -306,6 +307,18 @@ pub enum DrawItem3d {
         mesh: GeneratedMesh3d,
         material: Material3d,
         /// Where the uvs of the mesh look up colour, shape and shine, each multiplied by that of `material`.
+        textures: Option<PackedTextures3d>,
+        cast_shadows: bool,
+    },
+    /// The same with a skeleton, in the pose of `skin_pose`, which comes from [`DrawList3d::alloc_skin_pose`]. Another mesh
+    /// at any tick is another body in the same pose. Joints that the pose does not have stay where the mesh was made.
+    RiggedMesh {
+        pose: Pose3d,
+        scale: Vec3Fx,
+        mesh: RiggedMesh3d,
+        skin_pose: DrawSlice3d,
+        material: Material3d,
+        /// As for a [`GeneratedMesh`](DrawItem3d::GeneratedMesh).
         textures: Option<PackedTextures3d>,
         cast_shadows: bool,
     },
