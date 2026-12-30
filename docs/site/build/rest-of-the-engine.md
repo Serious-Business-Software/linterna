@@ -24,7 +24,7 @@ This page is an overview of what else the engine holds. Everything is reachable 
 | `linterna::d3` | What a 3D game draws with: cameras, shapes, materials, lights, terrain (the renderer needs the `d3` feature, off by default) |
 | `linterna::scene3d` | 3D levels as named nodes, from JSON or code (the `d3` feature) |
 | `linterna::assets3d` | Packed 3D models: meshes, materials, sockets, colliders, clips (the `d3` feature) |
-| `linterna::skel3d` | 3D skeletal animation, blending and inverse kinematics (the `skel3d` feature) |
+| `linterna::skel3d` | 3D skeletal animation, blending, inverse kinematics, joint limits and spring bones (the `skel3d` feature) |
 | `linterna::physics3d` | 3D rigid bodies, joints, casts and a character controller (the `physics3d` feature) |
 | `linterna::geom3d` | The convex shapes, triangle meshes and height fields that 3D physics uses (the `physics3d` or `nav3d` feature) |
 | `linterna::nav3d` | 3D navigation meshes, paths and steering (the `nav3d` feature) |

@@ -1,7 +1,7 @@
 ---
 title: "Models and animation"
 weight: 30
-description: "Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use inverse kinematics, morphs, equipment and sockets."
+description: "Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use inverse kinematics, joint limits, spring bones, morphs, equipment and sockets."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -163,6 +163,88 @@ fn adjust(hero: &mut Skeleton3d, rig: &SkeletonData3d, foot: Vec3Fx, eye: Vec3Fx
 ```
 
 Call it after `step`, which clears the last override. Turn a world place into the character's space with `root.rot.conjugate().rotate(root.pos.delta_to(place))`. Find the ground under a foot with a [physics ray](physics.md#ask-the-world). `arena_3d.rs` in the samples does both.
+
+## Joints that stop
+
+A joint limit says how far a bone may turn from its place at rest. An elbow or a knee is a `hinge`: it turns about one axis, between two angles. A shoulder or a neck is a `cone`: it leans up to one angle from its axis and turns about its own length up to another. A bone without a limit is free. Axes are directions in the bone's own space, and angles are in degrees.
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{JointLimit3d, JointLimits3d, Skel3dError, SkeletonData3d};
+
+/// Make them once, beside the rig.
+fn joints(rig: &SkeletonData3d) -> Result<JointLimits3d, Skel3dError> {
+    let limits = [
+        ("shin_l", JointLimit3d::hinge(Vec3Fx::X, -140, 0)),
+        // Down and forward, never up past the hip.
+        ("thigh_l", JointLimit3d::cone(Vec3Fx::Y, 80, 30)),
+    ];
+    let named = limits.into_iter().filter_map(|(name, limit)| Some((rig.bone_id(name)?, limit)));
+    JointLimits3d::new(rig, named)
+}
+```
+
+`limit.centered_on(direction)` moves the middle of a cone, for a shoulder that was modelled with its arm held out. Use the limits in two places:
+
+- `pose.apply_two_bone_ik_within(rig, &ik, &limits)` in place of `apply_two_bone_ik` reaches for the target with an elbow and a shoulder that respect them. When a limit is in the way, the hand stops short. The pole still decides which way the elbow points, so give one that the shoulder can follow.
+- `limits.clamp(rig, &mut pose)` brings every bone back within its limit. Call it last. It changes no bone that is within its limit already.
+
+## Hair, tails and coats that swing
+
+A spring bone follows its animation late, swings past it and comes to rest. Put one on each bone of a ponytail, a tail, an antenna or the hem of a coat, and leave their clips still or nearly so.
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{
+    JointLimits3d, Skel3dError, Skeleton3d, SkeletonData3d, SpringBone3d, SpringRig3d, SpringState3d,
+};
+
+/// Make it once, beside the rig. 60 is the game's tick rate.
+fn hair(rig: &SkeletonData3d) -> Result<SpringRig3d, Skel3dError> {
+    let bones = ["hair_1", "hair_2", "hair_3"].into_iter().filter_map(|name| rig.bone_id(name));
+    let springs = bones.map(|bone| SpringBone3d {
+        hertz: Fx::from_int(2),
+        damping: Fx::ratio(2, 5),
+        gravity: Fx::from_int(5),
+        ..SpringBone3d::new(bone)
+    });
+    SpringRig3d::new(rig, 60, springs)
+}
+
+/// After `hero.step`. `swing` is in your state, one for each character.
+fn follow(
+    hero: &mut Skeleton3d,
+    rig: &SkeletonData3d,
+    (hair, limits): (&SpringRig3d, &JointLimits3d),
+    swing: &mut SpringState3d,
+    root: Pose3d,
+) {
+    let mut pose = hero.evaluate(rig);
+    // Inverse kinematics goes here.
+    hair.step(swing, root, &mut pose);
+    limits.clamp(rig, &mut pose);
+    hero.set_pose_override(Some(pose));
+}
+```
+
+Keep to that order in every tick: clips, inverse kinematics, springs, limits. `root` is the place that you give to `draw`.
+
+| Setting | What it does |
+| --- | --- |
+| `hertz` | how stiff it is: how often it swings in a second. 1 to 2 for long hair, 4 and more for something firm |
+| `damping` | how soon it stops. It does not swing past from 1 on |
+| `gravity` | pulls the end down in the world, in units per second squared |
+| `max_angle` | how far it may get from its animated direction |
+| `drag` | how much of the character's own movement and turning it feels, from 0 to 1. Lower it when a fast character's hair lies flat |
+| `tail` | where the bone ends, if the skeleton does not show it |
+
+Any value is safe: those outside their range are brought into it. Save `SpringState3d` with your state and hash it with `swing.hash_into(h)`.
+
+- **A new clip** needs nothing. The bones swing over from where they are.
+- **A teleport:** call `swing.teleport(root)` with the new place, or the hair trails across the map.
+- **A character that appears** or changes completely: call `swing.reset()`, and everything starts at rest.
+
+Springs swing a bone but do not twist it, and they know nothing of the body: use `max_angle` and limits to keep a coat out of the legs. A bone that swung past its limit stays there until its spring comes back. If that shows, lower `max_angle`. A spring costs about 0.4 microseconds a tick on a recent Mac, so dozens of chains are fine.
 
 ## No models at all
 

@@ -20024,3 +20024,15 @@ First failing test: none, a measurement.
 Results, on an Apple M4 Pro, for each bone and tick: a spring takes 0.40 microseconds with 12 chains and 0.37 with 48, or 0.02 more with gravity. A lone chain takes 0.58, since the spine and the character's movement are worked out for four bones only. The clamp takes 0.33 for a bone within its cone and 0.50 for one that is held. An arm takes 4.0 microseconds with free IK and 6.2 within limits. So a hero with 12 chains, 48 bones, takes about 19 microseconds of a tick.
 
 Gate flags: `--no-test-reason "a measuring example, no engine behaviour"`.
+
+### [JSP-8] Docs for joint limits and spring bones
+
+Mode: DIRECT
+
+Plan: two sections in `docs/site/3d/models-and-animation.md` with the order of a tick, a line in the guide and in the list of crates, and the changelog.
+
+First failing test: none, docs only.
+
+Results: `cargo xtask docs check` finds 0 problems, and the new Rust blocks compile.
+
+Gate flags: `--no-test-reason "docs only"`.
