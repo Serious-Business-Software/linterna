@@ -19462,3 +19462,15 @@ First failing test: `crates/field3d/tests/blobs.rs` (does not compile on the par
 Results: a ray stops within two millimetres of the surface, and nothing solid lies before it, for some 290 random rays at blobs of 1 to 12 parts. One part past 32 is refused, also in a save. The box around a blob uses that any number of parts melt outward by less than the whole blend, which is much tighter than the box of the same shape for many parts. 200 rays give the hash `3549eed699df3010` on arm64 and in WebAssembly under Node.
 
 Gate flags: none.
+
+### [SD-45] The shapes of a blob between two ticks
+
+Mode: DIRECT
+
+Hypothesis: the shapes of a blob can be blended between two ticks before a skin is made, so that it moves as smoothly as other things.
+
+First failing test: `crates/render_core/tests/blob_shapes_3d.rs` (does not compile on the parent: no `render_core::blob3d`).
+
+Results: parts keep their order and are blended one by one. When their number changes, nobody knows which part became which, so the later shape shows at once. Two equal blobs give exactly the same shape at any moment between them, which lets a renderer keep the skin of a still blob.
+
+Gate flags: none.

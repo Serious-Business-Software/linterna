@@ -5,8 +5,8 @@ use crate::prelude::*;
 use crate::{Color, Rgba};
 use alloc::collections::BTreeMap;
 pub use field3d::{
-    CellSize3, Edges3, Edited3, Field3, FieldDef3, FieldEdit3, FieldError3, Shape3, ShapeError3,
-    ShapeMesh3, Surface3,
+    Blob3, BlobFull3, BlobPart3, CellSize3, Edges3, Edited3, Field3, FieldDef3, FieldEdit3,
+    FieldError3, Shape3, ShapeError3, ShapeMesh3, Surface3,
 };
 
 /// How much of ground made of shapes ([`DrawItem3d::Field`](crate::d3::DrawItem3d::Field)) shows where the game runs. A
