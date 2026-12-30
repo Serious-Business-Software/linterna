@@ -19380,3 +19380,15 @@ First failing test: `crates/field3d/tests/grown_and_shell.rs` (does not compile 
 Results: the rule and the box hold over random trees with every solid, join and change. Ground made from such a shape, and ground filled with it, have at every sample the distance that the formula says. The older tests pass unchanged, the pinned hashes among them.
 
 Gate flags: none.
+
+### [SD-38] How many cells a mesh of a shape takes
+
+Plan: the first part of making a mesh from a shape: the grid over it. `Shape3::mesh_cells(cell)` says how many cells each way a mesh would take, or why the shape cannot be one: it has no end, lies too far out, or needs more than 256 cells along a side. A level editor or an agent can ask before it spends the time.
+
+Hypothesis: none, no speed is claimed.
+
+First failing test: `crates/field3d/tests/mesh_cells.rs` (does not compile on the parent: no `mesh_cells`).
+
+Results: both tests pass.
+
+Gate flags: none.
