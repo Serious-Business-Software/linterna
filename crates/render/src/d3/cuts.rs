@@ -123,7 +123,13 @@ impl LodView {
         match &part.clusters {
             Some(tree) if !see_through => {
                 let streamed = part.streamed.as_ref();
-                let loaded = |group| streamed.is_none_or(|s| streaming.has(s, group));
+                let there = streamed.map(|s| (streaming.there(s), &s.group_pages));
+                let loaded = |group: u32| {
+                    let page = there
+                        .as_ref()
+                        .map(|(t, pages)| t[pages[group as usize] as usize]);
+                    page.unwrap_or(true)
+                };
                 cuts.add((tree, &self.errors, model), loaded, shows)
             }
             _ => Detail::Level(self.pick(part, model, &[])),

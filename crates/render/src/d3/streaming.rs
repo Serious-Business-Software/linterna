@@ -34,7 +34,7 @@ pub struct StreamedPart3d {
     start: usize,
     pub pages: Vec<Page3d>,
     /// The page with the clusters that each group replaces.
-    group_pages: Vec<u32>,
+    pub(super) group_pages: Vec<u32>,
     /// What the indices of the first page are counted from. Those of the coarse mesh come before.
     first: u32,
 }
@@ -116,13 +116,14 @@ pub(super) struct Streaming {
 }
 
 impl Streaming {
-    /// Whether the clusters that `group` replaces are loaded.
-    pub fn has(&self, part: &StreamedPart3d, group: u32) -> bool {
-        let page = [part.number, part.group_pages[group as usize]];
-        match self.at_once {
+    /// Which pages of a part can be drawn, by their numbers.
+    pub fn there(&self, part: &StreamedPart3d) -> Vec<bool> {
+        let pages = (0..part.pages.len() as u32).map(|page| [part.number, page]);
+        let there = pages.map(|page| match self.at_once {
             true => self.pages.in_use(page),
             false => self.pages.slot(page).is_some(),
-        }
+        });
+        there.collect()
     }
 
     /// Puts a page into its slot. Its indices count from the start of the block.
@@ -252,10 +253,16 @@ impl Renderer3d {
                         streamed.number = self.streaming.parts.len() as u32;
                     }
                     let shows = |b: &Box3| sight.sees(&b.placed(&matrix));
+                    let mut needs = vec![None; streamed.pages.len()];
                     tree.wants(&camera, &matrix, shows, |group, need| {
-                        let page = streamed.group_pages[group as usize];
-                        self.streaming.pages.need([streamed.number, page], need);
+                        let page = &mut needs[streamed.group_pages[group as usize] as usize];
+                        *page = (*page).max(Some(need));
                     });
+                    for (page, need) in (0..).zip(needs) {
+                        if let Some(need) = need {
+                            self.streaming.pages.need([streamed.number, page], need);
+                        }
+                    }
                 }
             }
         }

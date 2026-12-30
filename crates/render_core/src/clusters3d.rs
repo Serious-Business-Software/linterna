@@ -31,6 +31,15 @@ struct Ball {
     radius: f64,
 }
 
+impl Ball {
+    fn around(&self) -> Box3 {
+        Box3 {
+            middle: self.middle.map(|v| v as f32),
+            half: [self.radius as f32; 3],
+        }
+    }
+}
+
 /// The clusters of one mesh with what is needed to choose among them.
 #[derive(Clone, Debug)]
 pub struct ClusterTree {
@@ -192,7 +201,7 @@ impl ClusterTree {
             let first = makers.filter_map(|g| needs[g as usize]).max();
             let limit = place.limit(ball, false);
             let own = (!limit.allows(*error)).then(|| Need {
-                seen: uses.clone().any(|c| shows(&self.boxes[c])),
+                seen: shows(&ball.around()),
                 error: limit.times(*error),
             });
             needs[g] = first.max(own);

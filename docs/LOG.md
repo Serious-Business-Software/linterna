@@ -19848,3 +19848,13 @@ Plan: `DrawList3d::set_streaming_memory(mebibytes)`, 64 without it and up to 409
 Results: with 0, 1 and 64 MiB the ball gets finer each time and has no hole, and never takes more. A capture after other settings is the same as that of a new renderer.
 
 Gate flags: `--allow-protected-edits crates/game/tests/draw_3d_api.rs --allow-protected-edits crates/render/tests/d3_streaming.rs`.
+
+### [SD-81] What streaming costs, measured
+
+Mode: DIRECT
+
+Plan: `crates/render/examples/streaming.rs` runs over a ground of 4.1 million triangles that is loaded whole and piece by piece, or draws a picture of it in the first frame and when all is there. What a camera needs is asked for each group of clusters instead of each cluster, and what is loaded for each page once, which is faster.
+
+Results: on a busy M4 Pro, 1280x720, release, with reading the picture back: loaded whole, 158.3 MiB are always on the graphics card, the first frame takes 421 ms and a later one 2.7 ms in the middle. Piece by piece, 0.3 MiB are always there, with up to 64 MiB of pages. The first frame takes 24 ms and a later one 3.2 ms, where it took 4.5 ms before this step. At four pages a frame all that fits is there after 89 frames. The file grows from 62.3 to 104.6 MiB, since each page is packed on its own. The camera on foot needs 536 pages, also behind it, of which 356 fit.
+
+Gate flags: `--no-test-reason "an example, and a faster way to the same choice, which the picture tests of SD-77 and SD-79 check"`.
