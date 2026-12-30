@@ -6,6 +6,7 @@
 //! drawn, whatever the rounding.
 
 use crate::view3d::Box3;
+use std::cmp::Ordering;
 use std::ops::Range;
 
 /// Clusters out of view are drawn when no more than this many indices of them lie between two that are in view, since
@@ -58,12 +59,26 @@ impl ClusterTree {
         indices: &[u32],
         position: impl Fn(u32) -> [f32; 3],
     ) -> Option<ClusterTree> {
-        let mut boxes = Vec::with_capacity(clusters.len());
+        let place = |c: &Cluster| {
+            let own = indices.get(c.first as usize..c.first.checked_add(c.count)? as usize)?;
+            Box3::around(own.iter().map(|&v| position(v)))
+        };
+        let boxes = clusters.iter().map(place).collect::<Option<_>>()?;
+        Self::with_boxes(errors, clusters, boxes)
+    }
+
+    /// As [`ClusterTree::new`], with the box around each cluster.
+    pub fn with_boxes(
+        errors: &[f32],
+        clusters: Vec<Cluster>,
+        boxes: Vec<Box3>,
+    ) -> Option<ClusterTree> {
+        if boxes.len() != clusters.len() {
+            return None;
+        }
         let mut used: Vec<Vec<u32>> = vec![Vec::new(); errors.len()];
         let mut simplest = Vec::new();
         for (i, c) in (0..).zip(&clusters) {
-            let own = indices.get(c.first as usize..c.first.checked_add(c.count)? as usize)?;
-            boxes.push(Box3::around(own.iter().map(|&v| position(v)))?);
             match c.used_by {
                 Some(g) => used.get_mut(g as usize)?.push(i),
                 None => simplest.push(i),
@@ -103,13 +118,43 @@ impl ClusterTree {
         })
     }
 
+    /// The box around all clusters.
+    pub fn around(&self) -> Option<Box3> {
+        self.boxes.iter().copied().reduce(Box3::with)
+    }
+
     /// Puts the numbers of the clusters to draw in `out`, in the order of their indices.
     pub fn pick(&self, camera: &DetailView, model: &[[f32; 4]; 4], out: &mut Vec<u32>) {
+        self.pick_loaded(camera, model, |_| true, out);
+    }
+
+    /// As [`ClusterTree::pick`] when only some groups have the clusters that they replace `loaded`. Where those are
+    /// missing, simpler ones are picked. The simplest have to be there always.
+    pub fn pick_loaded(
+        &self,
+        camera: &DetailView,
+        model: &[[f32; 4]; 4],
+        loaded: impl Fn(u32) -> bool,
+        out: &mut Vec<u32>,
+    ) {
         out.clear();
         let place = Placed::new(camera, model);
         // Errors rise, so none before this is too coarse, even at the nearest point of the mesh.
         let whole = place.limit(&self.whole, true);
         let start = self.groups.partition_point(|g| whole.allows(g.0));
+        // What a group replaces can be drawn only when the same is true of each group that uses what it was made into.
+        // Those come later.
+        let mut ready = vec![true; self.groups.len()];
+        for (g, (_, _, uses)) in self.groups.iter().enumerate().skip(start).rev() {
+            ready[g] &= loaded(g as u32);
+            if !ready[g] {
+                for &c in &self.uses[uses.clone()] {
+                    if let Some(maker) = self.clusters[c as usize].made_by {
+                        ready[maker as usize] = false;
+                    }
+                }
+            }
+        }
         let mut coarse = vec![false; self.groups.len()];
         let finest = |c: u32, coarse: &[bool]| {
             let maker = self.clusters[c as usize].made_by;
@@ -117,14 +162,44 @@ impl ClusterTree {
         };
         for (g, (error, ball, uses)) in self.groups.iter().enumerate().skip(start) {
             let uses = &self.uses[uses.clone()];
-            coarse[g] = uses.iter().any(|&c| !finest(c, &coarse))
-                || !place.limit(ball, false).allows(*error);
+            coarse[g] = ready[g]
+                && (uses.iter().any(|&c| !finest(c, &coarse))
+                    || !place.limit(ball, false).allows(*error));
             if coarse[g] {
                 out.extend(uses.iter().filter(|&&c| finest(c, &coarse)));
             }
         }
         out.extend(self.simplest.iter().filter(|&&c| finest(c, &coarse)));
         out.sort_unstable();
+    }
+
+    /// Tells `out` each group that is too coarse, whatever is loaded, with how much what it replaces is needed.
+    pub fn wants(
+        &self,
+        camera: &DetailView,
+        model: &[[f32; 4]; 4],
+        shows: impl Fn(&Box3) -> bool,
+        mut out: impl FnMut(u32, Need),
+    ) {
+        let place = Placed::new(camera, model);
+        let whole = place.limit(&self.whole, true);
+        let start = self.groups.partition_point(|g| whole.allows(g.0));
+        let mut needs: Vec<Option<Need>> = vec![None; self.groups.len()];
+        for (g, (error, ball, uses)) in self.groups.iter().enumerate().skip(start) {
+            let uses = self.uses[uses.clone()].iter().map(|&c| c as usize);
+            // What a finer group was made into has to be there first.
+            let makers = uses.clone().filter_map(|c| self.clusters[c].made_by);
+            let first = makers.filter_map(|g| needs[g as usize]).max();
+            let limit = place.limit(ball, false);
+            let own = (!limit.allows(*error)).then(|| Need {
+                seen: uses.clone().any(|c| shows(&self.boxes[c])),
+                error: limit.times(*error),
+            });
+            needs[g] = first.max(own);
+            if let Some(need) = needs[g] {
+                out(g as u32, need);
+            }
+        }
     }
 
     /// How often each cluster was made simpler: 0 for those of the full mesh, else one more than the highest of the
@@ -172,6 +247,29 @@ impl ClusterTree {
                 unbroken = true;
             }
         }
+    }
+}
+
+/// How much a picture needs finer clusters: more when they are in view, and more the larger the error looks without them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Need {
+    pub seen: bool,
+    /// How many times the error that is allowed.
+    pub error: f64,
+}
+
+impl Eq for Need {}
+
+impl Ord for Need {
+    fn cmp(&self, other: &Need) -> Ordering {
+        let errors = self.error.total_cmp(&other.error);
+        self.seen.cmp(&other.seen).then(errors)
+    }
+}
+
+impl PartialOrd for Need {
+    fn partial_cmp(&self, other: &Need) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -230,6 +328,12 @@ impl Limit {
     /// Not a number is never allowed, which draws the full mesh.
     fn allows(&self, error: f64) -> bool {
         error * self.pixels <= self.distance
+    }
+
+    /// How many times too large an error is. One that is at no distance, or not a number, is endless.
+    fn times(&self, error: f64) -> f64 {
+        let times = error * self.pixels / self.distance;
+        if times.is_nan() { f64::INFINITY } else { times }
     }
 }
 

@@ -19748,3 +19748,13 @@ Plan: a part on skeletons in the page on meshes made while the game runs, with a
 Results: `cargo xtask docs check` finds no problem, and the 47 `docs_` tests pass. Measured on a busy M4 Pro in release: 10,000 positions take 0.4 ms to check and 100,000 take 3.8 to 3.9 ms, and a frame with 400 posed meshes of 256 positions takes what one with 400 unposed ones does, 2.6 to 3.1 ms.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [SD-70] Clusters are picked among those that are loaded
+
+Mode: DIRECT
+
+Plan: `ClusterTree::pick_loaded` picks clusters when only some groups are loaded, and `wants` says which groups a camera needs and how much. A tree can be made from boxes instead of vertices. The design of streaming is in `docs/superpowers/specs/2026-12-29-cluster-streaming-design.md`. A reviewer found nine things in it, all worked in: above all that a part must be culled by the box around all its clusters, not around its coarse mesh, and that what makes a group usable has to be needed at least as much as the group.
+
+Results: with any part of the groups loaded every place of a long wall is drawn exactly once in 2,000 views, nothing is picked that is not there, and the wanted groups alone give the best picture. Leaving any one of them out changes it.
+
+Gate flags: none.
