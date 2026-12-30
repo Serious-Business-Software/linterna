@@ -46,7 +46,7 @@ A material in a `.glb` can have a base colour and an emissive colour beside its 
 What the step reads from a `.glb`:
 
 - Meshes with several materials, PNG textures up to 4096 pixels, vertex normals and tangents (made for you when missing).
-- Skins of up to 64 bones per part, animation clips, and up to 256 morph targets.
+- Skeletons of up to 65,536 bones, animation clips, and up to 256 morph targets. The graphics card takes 64 bones at a time, so packing cuts a mesh that uses more into parts, and each part is one more thing to draw. Give a mesh with more than 256 bones its normals, or the cuts can show in its shading.
 - glTF's forward is `+z`; the engine's is `-z`. Models are turned to face `-z` unless the asset's or scene's extras say `"renderForward": "-Z"`.
 - A node named `socket:<name>` is a socket: a place to attach things.
 - A mesh node whose name ends in `-col`, `-convex`, `-trimesh` or `-trigger` is a collider, not something to draw.
@@ -113,7 +113,7 @@ fn draw(hero: &Skeleton3d, rig: &SkeletonData3d, mesh: Mesh3dId, root: Pose3d, o
 
 The packed bytes are `models::MODELS.blobs[usize::from(models::HERO.index)]`. Decode in `init`, not in `tick`. `L3dSimBundle` holds only what a tick needs: the rig, clips, colliders and sockets. To read triangles or textures yourself, `ModelAsset3d::decode_l3d` returns the whole model at full detail. Its normals, morph targets and compressed textures are close to the source, not exact, so read them for tools and drawing and take gameplay data from the bundle. Call `crossfade` only when the clip changes, since each call starts the clip from its beginning. Hash the character with `hero.hash_into(h)`.
 
-- **Layers.** Each track is a layer. Play an upper-body clip on track 1 and give it a bone mask with `anim.set_track_mask`. `anim.set_layer_blend(track, LayerBlend3d::Additive, weight)` adds a clip on top, for breathing or recoil.
+- **Layers.** Each track is a layer. Play an upper-body clip on track 1 and give it a bone mask with `anim.set_track_mask`, or name its bones with `anim.set_track_bones` if the skeleton has more than 64. `anim.set_layer_blend(track, LayerBlend3d::Additive, weight)` adds a clip on top, for breathing or recoil.
 - **Morphs.** `hero.set_morph(index, weight)` holds a morph target, such as a smile, over what the clip does.
 - **Equipment.** Parts that a model's extras group as `renderEquipment` can be shown or hidden with `set_equipment_group` and `set_equipment_sets`.
 - **A scan on the same bones.** `hero.skin_pose(rig, out)` hands the pose to a [cloud of Gaussian splats](splats.md#a-cloud-that-follows-a-skeleton) that was packed with the model.

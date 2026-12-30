@@ -388,7 +388,7 @@ What it does not do:
 | Directional lights | 1, with one shadow map |
 | Point and spot lights | 8 per frame, or up to 128 for each camera with [more light](lighting.md). No shadows |
 | Cameras | 4 |
-| Bones | 64 per skinned part of a mesh |
+| Bones | 64 per skinned part of a mesh. Packing cuts a model into such parts, so its skeleton can have more |
 | Morph targets | The 8 strongest per mesh are drawn, of up to 256 |
 | Anti-aliasing | Edge smoothing on the finished picture (FXAA), with `Agx` and `Aces`. Things thinner than a pixel can still flicker |
 | Reflections | The sky only |

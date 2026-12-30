@@ -4,7 +4,11 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
-Nothing yet.
+- Added: 3D skeletons can have more than 64 bones, up to 65,536. Packing a model cuts its meshes into parts of at most 64 bones, which is what the graphics card takes at a time. A file that claims more than 65,536 is refused before it is loaded.
+- Added: `AnimState3d::set_track_bones` names the bones that an animation track moves, for skeletons of more than 64.
+- Changed: a cloud of splats can follow a skeleton of up to 256 bones.
+- Changed: `Asset3dError` has a new kind, `TooManyJoints`, so a `match` on it that lists every kind needs one more arm.
+- Fixed: a `.glb` whose nodes hang in a very long row no longer overflows the stack.
 
 ## 0.20.0 (preview)
 

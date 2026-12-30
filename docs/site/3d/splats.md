@@ -251,7 +251,7 @@ A cloud takes 16 bytes a splat in graphics memory and about as much again in the
 - The light of the photographs cannot be taken out of the colours.
 - A lit cloud has no setting for the glow of a part, and shines no sharper than at a roughness of 0.3. Shine has been tried only with clouds made by code, and not on a phone or in a browser.
 - Colour that changes with the direction you look from is left out.
-- A cloud bends only with the skeleton of a packed model of the same thing, of up to 64 bones. Morph targets do not move it.
+- A cloud bends only with the skeleton of a packed model of the same thing, of up to 256 bones. Morph targets do not move it.
 - Where a scan bends far, its splats spread, and gaps can show at the outside of a joint.
 - 0.18.0 cannot load clouds. An engine that loads clouds but does not know `lit` and `skin` passes over them, and shows the cloud as it was scanned.
 - Splats are sorted by their middles, so large ones that cross each other can swap places as the camera turns.

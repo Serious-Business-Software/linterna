@@ -19928,3 +19928,15 @@ First failing test: `crates/assets3d/tests/wide_joints.rs`, all four with `Inval
 Results: packed models of squares on 65, 200 and 300 bones are drawn with their bones turned and moved, and match a model without bones whose corners were moved on the CPU, but for at most one pixel in 500 of those that they cover. With 65 and 200 bones no pixel differs at rest, and 2 of 3,159 and 12 of 9,880 do once posed. The same with OpenGL ES was skipped on this Mac, which has no such adapter. A mesh that uses more than 256 joints and has no normals gets them for each piece alone, so that its shading can show the cuts.
 
 Gate flags: none.
+
+### [SKB-5] Docs for large skeletons
+
+Mode: DIRECT
+
+Plan: the pages and the changelog that gave 64 bones as the limit of a skeleton say what holds now: any size up to 65,536, 64 for each part that is drawn, which packing takes care of, 256 for a cloud of splats, and 64 different bones in one mesh made while the game runs.
+
+First failing test: none, documentation only.
+
+Results: `cargo xtask docs check` passes.
+
+Gate flags: `--no-test-reason "docs only"`.

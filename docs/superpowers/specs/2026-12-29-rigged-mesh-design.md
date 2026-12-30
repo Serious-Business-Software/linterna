@@ -24,7 +24,7 @@ Everything that `GeneratedMesh3d::new` refuses, and, with an error that names th
 
 - a number of weights other than that of positions,
 - a weight below 0, or four that are all 0,
-- more than 64 different joints with a weight in one mesh. The graphics card is given 64 at a time, on WebGL2 too. The skeletons of the engine have at most 64 bones too, but a pose that the game makes itself can have more: the mesh lists the joints that it uses. The error says to split the mesh.
+- more than 64 different joints with a weight in one mesh. The graphics card is given 64 at a time, on WebGL2 too. A skeleton can have more: the mesh lists the joints that it uses. The error says to split the mesh.
 
 Weights need not add up to 1. They are taken in proportion: summed in 64 bits, brought to 65,535 together, and what rounding leaves goes to the largest, since the shader does not divide by their sum.
 
