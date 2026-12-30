@@ -42,6 +42,11 @@ pub enum Skel3dError {
     InvalidMorphCount { count: usize },
     #[error("bone {bone} has a scale of 0 at rest, so nothing can be bound to it")]
     FlatBone { bone: usize },
+    #[error("bone {} {problem}", bone.0)]
+    BadJoint {
+        bone: Bone3dId,
+        problem: &'static str,
+    },
     #[error("model contains no skin")]
     NoSkin,
     #[error("animation track or tangent data is invalid")]

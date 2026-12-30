@@ -19952,3 +19952,15 @@ First failing test: none, documentation only.
 Results: `cargo xtask docs check` passes.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [JSP-2] An elbow bends only as far as it may
+
+Mode: DIRECT
+
+Plan: `JointLimits3d` holds the limit of each bone that has one, and `clamp` brings a pose within them, after the clips and everything else that turns bones. The first kind is a hinge (contract JSP-1 to 3, 5 and 6). The new `q30` module has the functions on directions of length 1 that this and the next steps share.
+
+First failing test: `crates/skel3d/tests/joint_limits.rs`, which does not compile on the parent (E0432, no `JointLimit3d`).
+
+Results: a clip that turns an elbow every way for 480 ticks never gets it past its ends, measured with vectors and not with the code under test. One within its limit keeps its rotation bit for bit, and a second clamp changes nothing. The row of 64 bones that `large_skeletons.rs` pins to 0.20.0 has the same hash after a clamp without limits.
+
+Gate flags: none.
