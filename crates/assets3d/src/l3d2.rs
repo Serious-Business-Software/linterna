@@ -80,7 +80,7 @@ fn to_u32(v: usize) -> Result<u32, Asset3dError> {
 }
 
 /// Inflates `stored`, which must come to exactly `want` bytes.
-fn inflate_exact(stored: &[u8], want: usize) -> Result<Vec<u8>, Asset3dError> {
+pub(crate) fn inflate_exact(stored: &[u8], want: usize) -> Result<Vec<u8>, Asset3dError> {
     let out =
         inflate::decompress_to_vec_with_limit(stored, want).map_err(|_| err("inflate failed"))?;
     ensure(out.len() == want, "raw length mismatch")?;

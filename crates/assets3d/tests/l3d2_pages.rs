@@ -1,4 +1,4 @@
-//! The pages of a pack come back as they were written, and wrong ones are refused.
+//! The pages of a pack come back as they were written, are read one by one, and are refused when damaged.
 
 use assets3d::{
     AuthoredForward, ChunkCodec, ClusterGroup3d, IndexWidth, L3d2CookedInput, L3d2Meta,
@@ -119,7 +119,7 @@ fn encode(parts: &[(u32, PagedPart3d)], bytes: &[u8]) -> Result<Vec<u8>, assets3
 }
 
 #[test]
-fn pages_come_back_as_they_were() {
+fn pages_come_back_as_they_were_and_are_read_one_by_one() {
     let (part, bytes) = paged();
     let parts = vec![(0, part.clone()), (2, part.clone())];
     let pack = encode(&parts, &bytes).unwrap();
@@ -129,6 +129,9 @@ fn pages_come_back_as_they_were() {
     let paged = view.pages(&view.meta().unwrap()).unwrap();
     assert_eq!(paged.parts, parts);
     assert_eq!(pack[paged.start..][..bytes.len()], bytes);
+    let mesh = part.pages[1].read(&pack, paged.start, 32).unwrap();
+    assert_eq!(mesh.vertices, [9; 6 * 32]);
+    assert_eq!(mesh.indices, [0, 1, 2, 0, 2, 3, 3, 4, 5, 0, 4, 5]);
 }
 
 #[test]
@@ -210,13 +213,13 @@ fn wrong_pages_are_never_written() {
 }
 
 #[test]
-fn a_damaged_page_does_not_stop_the_rest_of_the_pack() {
+fn a_damaged_page_is_an_error_for_that_page_alone() {
     let (part, bytes) = paged();
     let good = encode(&[(0, part)], &bytes).unwrap();
     let view = L3dView::parse(&good).unwrap();
     let place = |tag| view.chunk_entry(tag).unwrap().byte_offset as usize;
     let paged = view.pages(&view.meta().unwrap()).unwrap();
-    let [_, second] = paged.parts[0].1.pages[..] else {
+    let [first, second] = paged.parts[0].1.pages[..] else {
         panic!("two pages");
     };
     for at in 0..second.stored as usize {
@@ -225,10 +228,47 @@ fn a_damaged_page_does_not_stop_the_rest_of_the_pack() {
         let view = L3dView::parse(&pack).unwrap();
         assert!(view.verify_full_sha256().is_err());
         assert_eq!(view.pages(&view.meta().unwrap()).unwrap(), paged);
+        assert!(first.read(&pack, paged.start, 32).is_ok());
+        assert!(second.read(&pack, paged.start, 32).is_err(), "byte {at}");
     }
     // The list has a checksum like every other chunk.
     let mut pack = good.clone();
     pack[place(PAGE_LIST_TAG)] ^= 1;
     assert!(L3dView::parse(&pack).is_err());
     assert_eq!(place(PAGES_TAG), paged.start);
+    // Numbers that no pack has are refused as well.
+    let wrong = [
+        Page3d {
+            first: u32::MAX,
+            ..second
+        },
+        Page3d {
+            stored: u32::MAX,
+            ..second
+        },
+        Page3d {
+            vertices: u32::MAX,
+            ..second
+        },
+        Page3d {
+            indices: u32::MAX,
+            ..second
+        },
+        Page3d {
+            vertices: 5,
+            ..second
+        },
+    ];
+    for page in wrong {
+        assert!(page.read(&good, paged.start, 32).is_err(), "{page:?}");
+    }
+    assert!(second.read(&good, usize::MAX, 32).is_err());
+    assert!(second.read(&good[..paged.start], paged.start, 32).is_err());
+}
+
+#[test]
+fn an_index_past_the_vertices_is_an_error() {
+    let mut bytes = Vec::new();
+    let page = page(&mut bytes, 3, 0, &[0, 1, 3]);
+    assert!(page.read(&bytes, 0, 32).is_err());
 }

@@ -19768,3 +19768,13 @@ Plan: two new chunks. `PDIR` lists the pages of a part, the groups with the page
 Results: pages come back as they were, 17 kinds of wrong lists are refused, a damaged page does not stop the rest, and packs without pages have the same bytes as before.
 
 Gate flags: none.
+
+### [SD-72] A page is read by itself
+
+Mode: DIRECT
+
+Plan: `Page3d::read` checks and unpacks one page of a pack and touches no other bytes of it.
+
+Results: with any byte of a page damaged that page is an error, and the one before it still reads. Numbers that no pack has are errors as well, and none panics.
+
+Gate flags: `--allow-protected-edits crates/assets3d/tests/l3d2_pages.rs`.

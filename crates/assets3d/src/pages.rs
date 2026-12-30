@@ -6,9 +6,10 @@
 use crate::clusters::ClusterGroup3d;
 use crate::l3d::Enc;
 use crate::l3d_dec::Dec;
-use crate::l3d2::L3dView;
+use crate::l3d2::{L3dView, crc32_ieee, inflate_exact};
 use crate::l3d2_meta::{L3d2Meta, L3d2SubmeshMeta, ensure};
 use crate::{Asset3dError, Asset3dError::InvalidL3d, VertexFormatId};
+use std::ops::Range;
 
 /// The most bytes of vertices in a page: those of eight clusters of 128 triangles that share no vertex.
 pub const PAGE_VERTEX_BYTES: usize = 122_880;
@@ -56,6 +57,14 @@ pub struct Paged3d {
     pub start: usize,
     /// Each with its number.
     pub parts: Vec<(u32, PagedPart3d)>,
+}
+
+/// The triangles of a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageMesh3d {
+    /// In the format of the part.
+    pub vertices: Vec<u8>,
+    pub indices: Vec<u16>,
 }
 
 /// The names of the chunk that says what is in the pages, and of the one that holds them.
@@ -237,5 +246,36 @@ impl L3dView<'_> {
             start: pages.byte_offset as usize,
             parts: out,
         })
+    }
+}
+
+impl Page3d {
+    /// Reads the page from a pack whose pages begin at `start`, with vertices of `stride` bytes. Only its own bytes are
+    /// touched.
+    pub fn read(
+        &self,
+        pack: &[u8],
+        start: usize,
+        stride: usize,
+    ) -> Result<PageMesh3d, Asset3dError> {
+        let at = start.checked_add(self.first as usize);
+        let range = at.and_then(|at| Some(at..at.checked_add(self.stored as usize)?));
+        let stored = range.and_then(|r: Range<usize>| pack.get(r));
+        let stored = stored.ok_or(InvalidL3d("page bounds"))?;
+        ensure(crc32_ieee(stored) == self.crc32, "page checksum")?;
+        let split = (self.vertices as usize).checked_mul(stride);
+        let split =
+            split.filter(|&s| s <= PAGE_VERTEX_BYTES && self.indices <= PAGE_INDICES as u32);
+        let split = split.ok_or(InvalidL3d("size of a page"))?;
+        let mut vertices = inflate_exact(stored, split + self.indices as usize * 2)?;
+        let short = |b: &[u8]| u16::from_le_bytes([b[0], b[1]]);
+        let indices: Vec<u16> = vertices
+            .split_off(split)
+            .chunks_exact(2)
+            .map(short)
+            .collect();
+        let inside = indices.iter().all(|&v| u32::from(v) < self.vertices);
+        ensure(inside, "page vertex")?;
+        Ok(PageMesh3d { vertices, indices })
     }
 }
