@@ -19880,3 +19880,15 @@ First failing test. None, documentation and version only.
 Results. `cargo xtask docs check` and the docs tests of `xtask` pass.
 
 Gate flags. `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [SKB-1] A file can have 65,536 joints and no more
+
+Mode: DIRECT
+
+Plan: the first of five steps that take away the limit of 64 bones for a skeleton. `MAX_SKIN_JOINTS` in `assets3d` is 65,536, as many as a `u16` numbers. A `.glb`, an `L3D1` or an `L3D2` file that claims more is refused with the new `Asset3dError::TooManyJoints`, before any room is made for them. The four walks over the nodes of a `.glb` no longer call themselves, since a long row of bones overflowed the stack.
+
+First failing test: `crates/assets3d/tests/skin_joint_cap.rs`, which does not compile on the parent (E0432, E0599).
+
+Results: a skin of 65,536 joints is read back as it was from all three kinds of file, one of 65,537 is refused, and so is a claim of 4,294,967,295 in a file of a few hundred bytes. The nodes are visited in the same order as before.
+
+Gate flags: none.

@@ -84,7 +84,12 @@ struct ExtractAcc<'a, 'p> {
 }
 
 impl<'a> ExtractAcc<'a, '_> {
-    fn visit(&mut self, idx: u32, parent_a: Affine3, parent_r: QuatFx) -> Result<(), Asset3dError> {
+    /// Takes in one node and gives where it is and how it is turned, for its children.
+    fn visit(
+        &mut self,
+        idx: u32,
+        (parent_a, parent_r): (Affine3, QuatFx),
+    ) -> Result<(Affine3, QuatFx), Asset3dError> {
         let node = &self.glb.root.nodes[idx as usize];
         let (lt, lr, ls) = node_local_trs(node)?;
         let world_a = parent_a.then(Affine3::from_trs(lt, lr, ls));
@@ -180,10 +185,7 @@ impl<'a> ExtractAcc<'a, '_> {
                 }
             }
         }
-        for &ch in &node.children {
-            self.visit(ch, world_a, world_r)?;
-        }
-        Ok(())
+        Ok((world_a, world_r))
     }
 }
 
@@ -222,8 +224,12 @@ pub(crate) fn extract_with_placements(
             .filter(|&i| !is_child[i as usize])
             .collect()
     };
-    for r in roots {
-        acc.visit(r, Affine3::IDENTITY, QuatFx::IDENTITY)?;
+    let still = (Affine3::IDENTITY, QuatFx::IDENTITY);
+    let mut next: Vec<_> = roots.into_iter().rev().map(|r| (r, still)).collect();
+    while let Some((node, parent)) = next.pop() {
+        let at = acc.visit(node, parent)?;
+        let children = glb.root.nodes[node as usize].children.iter().rev();
+        next.extend(children.map(|&c| (c, at)));
     }
     Ok(ModelSimData {
         authored_forward: fwd,

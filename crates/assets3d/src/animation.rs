@@ -4,6 +4,17 @@ use crate::wire::Asset3dError;
 use fixed::{Affine3, Fx, Ieee754Error, QuatFx, Vec3Fx, ieee754_u32_to_fx};
 use std::collections::BTreeMap;
 
+/// The most joints that one skin of a file can have, which is as many as a `u16` can number. It is there to refuse files
+/// that are broken or made to do harm, before any room is made for what they claim.
+pub const MAX_SKIN_JOINTS: usize = 65_536;
+
+pub(crate) fn check_joint_count(count: usize) -> Result<(), Asset3dError> {
+    if count > MAX_SKIN_JOINTS {
+        return Err(Asset3dError::TooManyJoints { count });
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JointAsset3d {
     pub name: String,
@@ -147,6 +158,7 @@ pub fn extract_skins(
     let turn_q_conj = turn_q.conjugate();
     let mut skins = Vec::with_capacity(glb.root.skins.len());
     for (si, sk) in glb.root.skins.iter().enumerate() {
+        check_joint_count(sk.joints.len())?;
         let mut node_to_joint = BTreeMap::new();
         for (ji, &node_idx) in sk.joints.iter().enumerate() {
             if node_idx as usize >= n {

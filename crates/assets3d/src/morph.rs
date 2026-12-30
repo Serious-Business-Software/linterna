@@ -143,9 +143,6 @@ fn visit_morphs(
             });
         }
     }
-    for &ch in &node.children {
-        visit_morphs(glb, ch, fwd, all_names, out)?;
-    }
     Ok(())
 }
 
@@ -169,8 +166,10 @@ pub fn extract_morph_targets(
     };
     let mut all_names = BTreeSet::new();
     let mut out = Vec::new();
-    for r in roots {
-        visit_morphs(glb, r, forward, &mut all_names, &mut out)?;
+    let mut next: Vec<u32> = roots.into_iter().rev().collect();
+    while let Some(node) = next.pop() {
+        visit_morphs(glb, node, forward, &mut all_names, &mut out)?;
+        next.extend(glb.root.nodes[node as usize].children.iter().rev());
     }
     Ok(out)
 }

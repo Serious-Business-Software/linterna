@@ -39,10 +39,12 @@ fn is_collider(node: &crate::schema::GlbNode) -> bool {
         })
 }
 
-fn collect_nodes(glb: &ParsedGlb<'_>, ni: u32, out: &mut Vec<u32>) {
-    out.push(ni);
-    for &c in &glb.root.nodes[ni as usize].children {
-        collect_nodes(glb, c, out);
+/// Parents come before their children. A row of bones can be too long for calls within calls.
+fn collect_nodes(glb: &ParsedGlb<'_>, root: u32, out: &mut Vec<u32>) {
+    let mut next = vec![root];
+    while let Some(ni) = next.pop() {
+        out.push(ni);
+        next.extend(glb.root.nodes[ni as usize].children.iter().rev());
     }
 }
 

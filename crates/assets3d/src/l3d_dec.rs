@@ -1,6 +1,6 @@
 use crate::animation::{
     JointAsset3d, RawClipAsset3d, RawEvent3d, RawInterp3d, RawTangentData3d, RawTangents3d,
-    RawTrack3d, RawTrackKind3d, SkinBindAsset3d,
+    RawTrack3d, RawTrackKind3d, SkinBindAsset3d, check_joint_count,
 };
 use crate::extract::{ColliderTag3d, EquipmentSet3d, ExtractedCollider3d, ModelSimData, Socket3d};
 use crate::forward::AuthoredForward;
@@ -280,6 +280,8 @@ pub(crate) fn dec_mat(d: &mut Dec<'_>) -> Result<MaterialAsset3d, Asset3dError> 
 pub(crate) fn dec_skin(d: &mut Dec<'_>) -> Result<SkinBindAsset3d, Asset3dError> {
     let name = d.str()?;
     let root_transform = d.aff()?;
+    // Looks at the count, which `vec` reads again.
+    check_joint_count(Dec(d.0).u32()? as usize)?;
     let joints = d.vec(93, |d| {
         Ok(JointAsset3d {
             name: d.str()?,

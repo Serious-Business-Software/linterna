@@ -29,8 +29,8 @@ pub mod wire;
 
 pub use accessor::ParsedGlb;
 pub use animation::{
-    JointAsset3d, RawClipAsset3d, RawEvent3d, RawInterp3d, RawTangentData3d, RawTangents3d,
-    RawTrack3d, RawTrackKind3d, SkinBindAsset3d, extract_skins,
+    JointAsset3d, MAX_SKIN_JOINTS, RawClipAsset3d, RawEvent3d, RawInterp3d, RawTangentData3d,
+    RawTangents3d, RawTrack3d, RawTrackKind3d, SkinBindAsset3d, extract_skins,
 };
 pub use clip::{extract_skins_and_clips, extract_skins_and_clips_with_diagnostics};
 pub use clusters::{CLUSTER_TAG, Cluster3d, ClusterGroup3d, ClusteredPart3d};

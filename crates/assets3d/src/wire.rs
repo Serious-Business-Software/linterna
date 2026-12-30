@@ -1,3 +1,4 @@
+use crate::animation::MAX_SKIN_JOINTS;
 use crate::schema::GlbJsonRoot;
 use thiserror::Error;
 
@@ -56,6 +57,8 @@ pub enum Asset3dError {
     InvalidTexture(String),
     #[error("too many morph targets ({count} exceeds 256)")]
     TooManyMorphTargets { count: usize },
+    #[error("a skin has {count} joints, and a file can have at most {MAX_SKIN_JOINTS} in one")]
+    TooManyJoints { count: usize },
     #[error("duplicate skin joint node {node}")]
     DuplicateJoint { node: u32 },
     #[error("animation keyframe times are not strictly increasing")]

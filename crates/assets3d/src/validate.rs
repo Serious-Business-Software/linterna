@@ -52,16 +52,26 @@ fn validate_meshes(parsed: &ParsedGlb<'_>) -> Result<(), Asset3dError> {
     Ok(())
 }
 
-fn dfs_cycle(nodes: &[GlbNode], u: usize, state: &mut [u8]) -> Result<(), Asset3dError> {
-    state[u] = 1;
-    for &v in &nodes[u].children {
-        match state[v as usize] {
+/// Marks what hangs on a node: 1 while it is on the way down, 2 when all below it is done.
+fn find_cycle(nodes: &[GlbNode], root: usize, state: &mut [u8]) -> Result<(), Asset3dError> {
+    state[root] = 1;
+    let mut way = vec![(root, nodes[root].children.iter())];
+    while let Some((node, children)) = way.last_mut() {
+        let Some(&child) = children.next() else {
+            state[*node] = 2;
+            way.pop();
+            continue;
+        };
+        let child = child as usize;
+        match state[child] {
             1 => return Err(Asset3dError::NodeCycle),
-            0 => dfs_cycle(nodes, v as usize, state)?,
+            0 => {
+                state[child] = 1;
+                way.push((child, nodes[child].children.iter()));
+            }
             _ => {}
         }
     }
-    state[u] = 2;
     Ok(())
 }
 
@@ -98,7 +108,7 @@ fn validate_nodes(root: &GlbJsonRoot) -> Result<(), Asset3dError> {
     let mut state = vec![0u8; n];
     for i in 0..n {
         if state[i] == 0 {
-            dfs_cycle(&root.nodes, i, &mut state)?;
+            find_cycle(&root.nodes, i, &mut state)?;
         }
     }
     Ok(())
