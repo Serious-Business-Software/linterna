@@ -17,6 +17,7 @@
 
 extern crate alloc;
 
+mod blob;
 mod changes;
 mod chunk;
 mod def;
@@ -34,6 +35,7 @@ mod shape;
 mod solid;
 mod surface;
 
+pub use blob::{Blob3, BlobFull3, BlobPart3};
 pub use def::{CellSize3, FieldDef3, FieldError3};
 pub use edit::{Edited3, FieldEdit3};
 pub use field::Field3;

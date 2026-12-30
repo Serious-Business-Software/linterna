@@ -19450,3 +19450,15 @@ Docs only: the new solids and changes in the table of shapes, a section on makin
 Results: `cargo xtask docs check` and the 47 tests of `cargo test -p xtask --locked docs_` pass. The whole suite of `field3d` passes on this commit.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [SD-44] Blobs of balls and capsules
+
+Mode: DIRECT
+
+Hypothesis: a list of up to 32 balls and capsules that melt together answers rays and distances in fixed point, with the formulas that shapes have already.
+
+First failing test: `crates/field3d/tests/blobs.rs` (does not compile on the parent: no `Blob3`).
+
+Results: a ray stops within two millimetres of the surface, and nothing solid lies before it, for some 290 random rays at blobs of 1 to 12 parts. One part past 32 is refused, also in a save. The box around a blob uses that any number of parts melt outward by less than the whole blend, which is much tighter than the box of the same shape for many parts. 200 rays give the hash `3549eed699df3010` on arm64 and in WebAssembly under Node.
+
+Gate flags: none.
