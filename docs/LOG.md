@@ -19976,3 +19976,15 @@ First failing test: `crates/skel3d/tests/joint_cones.rs`, which does not compile
 Results: a clip that turns a shoulder, an elbow and a wrist every way for 480 ticks gets none past its limit and never lifts the upper arm above the shoulder.
 
 Gate flags: none.
+
+### [JSP-4] An arm reaches within its limits
+
+Mode: DIRECT
+
+Plan: `Pose3dEval::apply_two_bone_ik_within` (contract JSP-7). An elbow with one hinge is folded about that hinge until the hand is as far away as the target, and the upper arm then points it there and rolls the elbow toward the pole. Clamping after ordinary IK would drop the part of the turn that is not about the hinge and miss.
+
+First failing test: `crates/skel3d/tests/ik_within_limits.rs`, which does not compile on the parent (E0599, no `apply_two_bone_ik_within`).
+
+Results: from 4 distances and 84 sides, an arm with a hinge reaches within 5 mm of an arm's length of 1.9 m, with the elbow where free IK has it. When a shoulder stops at its limit, the forearm makes up for a part of it: summed over the targets the hand misses by less than three quarters of what clamping afterwards leaves. Letting the two bones go on answering each other gets nearer, but the hand then jumped by more than a metre between targets half a degree apart, so it is done once.
+
+Gate flags: none.
