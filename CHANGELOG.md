@@ -4,6 +4,10 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.20.0 (preview)
+
 - Security: Linux builds with screen reader support use `zbus` 5.19.2 and `zvariant` 5.15.2, which fix RUSTSEC-2026-0724, RUSTSEC-2026-0740 and RUSTSEC-2026-0741.
 - Added: collision with ground that players dig. `FixedPhysics3d::add_field` gives a `Field3` to the physics world and `edit_field` digs in it. Balls, boxes, capsules, hulls and characters rest on it, fall when it is dug away, are stopped by its walls and ceilings, and come out of new soil.
 - Added: `Field3::raycast`, `triangles_in`, `way_out` and `material_near`.
@@ -15,8 +19,12 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: clouds of splats can shine. `SplatLight3d::gloss` gives a cloud roughness and metal, and `"gloss": true` in `assets.json` keeps those of its `.ply`. Clouds without it look as they did.
 - Added: meshes with a skeleton made while the game runs, `RiggedMesh3d` and `DrawItem3d::RiggedMesh`. A game can put another body on the same skeleton at any tick. `SkeletonData3d::bound_at_rest` fits a skeleton made in code to a mesh. The `eel` sample grows this way. Not tried on a phone or in a browser yet.
 - Added: huge 3D models can be loaded piece by piece. `"stream": true` on a model in `assets.json` keeps a coarse mesh of its large still parts loaded, and brings finer pieces as the cameras come near, into 64 MiB of graphics memory or what `DrawList3d::set_streaming_memory` says. It saves no download in a browser. Not tried on a phone or in a browser yet.
+- Added: a level file can place a packed cloud of splats with a `SplatCloud` node, and `Scene3d::draw_splats` draws them.
 - Changed: `SplatLight3d` has a new field, `gloss`. Where you write all its fields, add `..SplatLight3d::default()`.
 - Changed: `DrawItem3d` has two new kinds, `Blob` and `RiggedMesh`, so a `match` on it that lists every kind needs two more arms. `Skel3dError` has a new one, `FlatBone`.
+- Changed: `ColliderShape3d` has a new kind, `Field`, and `NodePayload` a new kind, `SplatCloud`, so a `match` on either that lists every kind needs one more arm.
+- Changed: polygon checks and repair, particle bursts, reordered 3D particle clouds, isometric draw order, reach on hex maps, and reach, sight and sound on endless tile maps take less time, with the same results.
+- Fixed: a session keeps the states that a test changed with `Session::with_state` when it thins out what it can go back to, so a long `seek` no longer loses the change.
 
 ## 0.19.1 (preview)
 

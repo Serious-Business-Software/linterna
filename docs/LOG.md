@@ -19868,3 +19868,15 @@ Plan: a section "Stream a huge model" in `docs/site/3d/drawing.md` says how to a
 Results: `cargo xtask docs check` has no problems.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [REL-20] Version 0.20.0
+
+Plan. Set the workspace version to 0.20.0, a minor bump for the new 3D features, and write the changelog and the release notes. The changelog gets the scene node for splats, the speed-ups and the kept session edits, which had no entry yet.
+
+Hypothesis. None.
+
+First failing test. None, documentation and version only.
+
+Results. `cargo xtask docs check` and the docs tests of `xtask` pass.
+
+Gate flags. `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
