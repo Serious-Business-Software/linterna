@@ -487,7 +487,7 @@ impl Renderer3d {
                 let wire_targets = m_jobs
                     .iter()
                     .map(|&(_, id, si, _, _)| (id, si))
-                    .chain(s_jobs.iter().map(|j| (ModelKey::Packed(j.mesh), j.submesh)));
+                    .chain(s_jobs.iter().map(|j| (j.mesh, j.submesh)));
                 for (key, si) in wire_targets {
                     let id = match key {
                         ModelKey::Packed(id) => id,

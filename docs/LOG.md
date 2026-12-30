@@ -19688,3 +19688,13 @@ Plan: `DrawItem3d::RiggedMesh` holds a `RiggedMesh3d` and the pose of its bones.
 Results: a test of the blending, with a swap, another number of bones and an item that was placed anew, and one of an agent's framing with an arm that is raised.
 
 Gate flags: none.
+
+### [SD-64] Skinned draws name their model as other draws do
+
+Mode: DIRECT
+
+Plan: a skinned draw named a packed model and one of its materials. It now has the general key that ordinary mesh draws have, and names the model that its material comes from, so that what a game makes while it runs can be drawn with bones next. Nothing looks different.
+
+Results: all 285 `render` tests with `d3` in their name pass as before.
+
+Gate flags: `--no-test-reason "a private change of types, every picture test stays"`.

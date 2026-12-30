@@ -117,7 +117,7 @@ impl super::Renderer3d {
             draw.emissive = flat(ONE_PIECE_RGB);
         }
         for job in skinned {
-            if let Some(model) = self.model_cache.get(job.mesh) {
+            if let Some(model) = self.uploaded(job.mesh) {
                 let part = &model.submeshes[job.submesh];
                 draws[job.draw_idx as usize].emissive = whole_color(pass, part, job.lod_idx);
             }

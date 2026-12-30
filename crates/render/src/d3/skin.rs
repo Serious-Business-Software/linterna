@@ -315,7 +315,7 @@ impl PartMoves {
     }
 
     /// A box around the part in this pose, in the model's own space.
-    fn posed(&self, skin: &SkinUniform3d, active: &[(u16, f32)]) -> Box3 {
+    pub(super) fn posed(&self, skin: &SkinUniform3d, active: &[(u16, f32)]) -> Box3 {
         let mut far = [0.0; 3];
         for &(target, weight) in active {
             let Some(most) = self.morphs.get(usize::from(target)) else {
@@ -660,10 +660,10 @@ impl super::Renderer3d {
                     draw_idx,
                     skin_idx,
                     morph_key,
-                    mesh,
+                    mesh: ModelKey::Packed(mesh),
                     submesh: si,
                     lod_idx: lod_view.pick(sm, &mm, pal),
-                    mat_idx: mi,
+                    mat: mi.map(|i| (mesh, i)),
                     dbl,
                 };
                 if is_blend {
@@ -768,14 +768,14 @@ impl super::Renderer3d {
                 draw_idx,
                 skin_idx,
                 morph_key,
-                mesh,
+                mesh: ModelKey::Packed(mesh),
                 submesh: si,
                 lod_idx: if force_lod0 {
                     0
                 } else {
                     lod_view.pick(sm, &mm, pal)
                 },
-                mat_idx: sm.material.map(usize::from),
+                mat: sm.material.map(|i| (mesh, usize::from(i))),
                 dbl,
             });
         }
@@ -853,10 +853,11 @@ pub(super) struct SkinnedJob {
     pub draw_idx: u32,
     pub skin_idx: u32,
     pub morph_key: Option<MorphKey>,
-    pub mesh: Mesh3dId,
+    pub mesh: ModelKey,
     pub submesh: usize,
     pub lod_idx: usize,
-    pub mat_idx: Option<usize>,
+    /// The packed model whose material it has, and which of its materials.
+    pub mat: Option<(Mesh3dId, usize)>,
     pub dbl: bool,
 }
 
@@ -888,7 +889,7 @@ fn draw_skinned_geom(
     wire: bool,
 ) {
     let (Some(cm), Some(mp), Some(sp)) = (
-        r.model_cache.get(job.mesh),
+        r.uploaded(job.mesh),
         r.model_pipes.as_ref(),
         r.skin_pipes.as_ref(),
     ) else {
@@ -899,8 +900,8 @@ fn draw_skinned_geom(
         return;
     };
     let bg = job
-        .mat_idx
-        .and_then(|i| cm.materials.get(i))
+        .mat
+        .and_then(|(id, i)| r.model_cache.get(id)?.materials.get(i))
         .map_or(&mp.default_mat_group, |c| &c.bind_group);
     let vb = job
         .morph_key

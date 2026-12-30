@@ -213,7 +213,7 @@ impl Renderer3d {
             Some(ranges.fold((0, 0), |(n, sum), r| (n + 1, sum + r.len() / 3)))
         };
         let skin = |job: &SkinnedJob| {
-            let part = &self.model_cache.get(job.mesh)?.submeshes[job.submesh];
+            let part = &self.uploaded(job.mesh)?.submeshes[job.submesh];
             Some((1, lod_draw_range(part, job.lod_idx)?.len() / 3))
         };
         let shape = |shape| (1, self.primitives[&shape].index_count as usize / 3);
