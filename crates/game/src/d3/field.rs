@@ -1,6 +1,6 @@
 //! Ground that a game can dig, as [`DrawItem3d::Field`](crate::d3::DrawItem3d::Field) draws it.
 
-use super::MeshData3d;
+use super::{MeshData3d, Pose3d};
 use crate::prelude::*;
 use crate::{Color, Rgba};
 use alloc::collections::BTreeMap;
@@ -8,6 +8,7 @@ pub use field3d::{
     Blob3, BlobFull3, BlobPart3, CellSize3, Edges3, Edited3, Field3, FieldDef3, FieldEdit3,
     FieldError3, Shape3, ShapeError3, ShapeMesh3, Surface3,
 };
+use fixed::{Aabb3, Fx, Vec3Fx, WorldPos3};
 
 /// How much of ground made of shapes ([`DrawItem3d::Field`](crate::d3::DrawItem3d::Field)) shows where the game runs. A
 /// game asks with [`DrawCtx::shapes_3d`](crate::progress::DrawCtx::shapes_3d), and can then draw something else, or say
@@ -50,6 +51,13 @@ impl FieldLook3d {
             ..color.rgba()
         }
     }
+}
+
+/// The middle and half the size of the upright box around a blob in this place, or none for a blob without parts.
+pub fn blob_box_at(blob: &Blob3, pose: Pose3d) -> Option<(WorldPos3, Vec3Fx)> {
+    let Aabb3 { min, max } = blob.bounds()?;
+    let scale = Vec3Fx::splat(Fx::ONE);
+    Some(super::splats::box_at([min, max], pose.pos, pose.rot, scale))
 }
 
 impl MeshData3d {

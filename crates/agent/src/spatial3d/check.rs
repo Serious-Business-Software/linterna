@@ -3,7 +3,9 @@
 use super::{CaptureCamera3d, err_bad, resolve_camera, to_fx};
 use crate::{AgentError, registry::DynSession};
 use fixed::{Aabb3, Angle, Frustum3, Fx, Ray3, Sat, Vec3Fx, WorldPos3};
-use game::d3::{ColliderRole3d, DrawItem3d, DrawList3d, Field3, Projection3d, SpatialWorld3d};
+use game::d3::{
+    ColliderRole3d, DrawItem3d, DrawList3d, Field3, Projection3d, SpatialWorld3d, blob_box_at,
+};
 use nav3d::{Nav3dError, NavAgent3d, NavMesh3d};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -116,6 +118,7 @@ fn item_bounds(d3: &DrawList3d, sp: &SpatialWorld3d) -> BTreeMap<u32, Aabb3> {
                 let middle = WorldPos3::ORIGIN.offset(found.center());
                 Some((middle, found.half_extents()))
             }
+            DrawItem3d::Blob { pose, ref blob, .. } => blob_box_at(blob, pose),
             _ => None,
         };
         if let Some((pos, h)) = pair {

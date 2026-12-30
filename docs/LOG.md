@@ -19488,3 +19488,17 @@ Results: for 40 blobs of 1 to 32 parts, every point of the skin at 32, 16 and 8 
 Medians on an M4 Pro busy with other work (load 11 to 20), for balls that overlap: 8 parts at 32 cells 0.46 to 0.59 ms, 12 parts 0.60 to 0.76 ms, 32 parts 1.4 to 1.8 ms, 32 parts at 48 cells 3.3 to 4.5 ms, 8 parts at 16 cells 0.13 to 0.17 ms.
 
 Gate flags: none.
+
+### [SD-47] Blobs as something to draw
+
+Mode: DIRECT
+
+Hypothesis: a blob can take the road of a generated mesh through the frame, sorted with solid or see-through things, when only its skin is made in another place.
+
+First failing test: `crates/render_core/tests/blobs_3d.rs` and `crates/agent/tests/blob_bounds_3d.rs` (do not compile on the parent: no `DrawItem3d::Blob`).
+
+Results: place, turn and shapes are blended between two ticks. A blob whose number of parts changed shows as it is now, place included, because its middle usually jumps with it. The agent's cameras frame it by the box around its parts, and its scene check knows that box. Nothing shows on the screen before the next step.
+
+Design changed: the item has `colors`, a color for each material number, since the design gave parts a material and no way to say how it looks.
+
+Gate flags: none.

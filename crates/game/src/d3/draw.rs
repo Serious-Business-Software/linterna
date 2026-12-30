@@ -1,5 +1,5 @@
 use crate::d3::camera::Camera3d;
-use crate::d3::field::{Field3, FieldLook3d};
+use crate::d3::field::{Blob3, Field3, FieldLook3d};
 use crate::d3::generated::GeneratedMesh3d;
 use crate::d3::particles::ParticleCloud3d;
 use crate::d3::splats::{SplatCloud3dId, SplatLight3d};
@@ -315,6 +315,23 @@ pub enum DrawItem3d {
     Field {
         field: Field3,
         look: FieldLook3d,
+        cast_shadows: bool,
+    },
+    /// Balls and capsules that melt together, such as a slime. Its shapes move smoothly between two ticks as long as it
+    /// keeps the same number of parts in the same order. When the number changes, the blob shows as it is now at once.
+    ///
+    /// The skin is made again in every picture in which the shapes moved, so keep them still for a blob that rests. A
+    /// blob that only moves or turns keeps its skin.
+    Blob {
+        pose: Pose3d,
+        blob: Blob3,
+        /// A color for each material number of the parts, times that of `material`. Numbers past the end have the last
+        /// color, and all is white without any.
+        colors: Vec<Color>,
+        material: Material3d,
+        /// How many cells the skin has along the longest side of the blob: 32 for a creature near the camera. It has 4 to
+        /// 48, whatever this says, and fewer far away when many blobs are in the list.
+        cells: u8,
         cast_shadows: bool,
     },
     TileExtrusion {

@@ -12,7 +12,7 @@ pub use inspect::{Blocker3d, PixelHit3d, PixelPick3d, TargetVisibility3d, inspec
 
 use crate::{AgentError, ErrorCode};
 use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
-use game::d3::{Camera3d, DrawItem3d, DrawList3d, Projection3d, SpatialWorld3d};
+use game::d3::{Camera3d, DrawItem3d, DrawList3d, Projection3d, SpatialWorld3d, blob_box_at};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -142,6 +142,11 @@ pub fn scene_bounds(
                 let found = field.bounds();
                 let middle = WorldPos3::ORIGIN.offset(found.center());
                 for corner in corners(Some((middle, found.half_extents()))) {
+                    grow(&mut lo, &mut hi, corner, 0.0);
+                }
+            }
+            DrawItem3d::Blob { pose, blob, .. } => {
+                for corner in corners(blob_box_at(blob, *pose)) {
                     grow(&mut lo, &mut hi, corner, 0.0);
                 }
             }

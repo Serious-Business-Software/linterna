@@ -1,5 +1,6 @@
 //! Camera-relative 3D frame interpolation.
 
+use crate::blob3d::BlobShape3d;
 use crate::debug_lines3d::DebugLines3d;
 use crate::particles3d::ParticleBatch3d;
 use fixed::{Affine3, Fx, QuatFx, Vec3Fx, WorldPos3};
@@ -23,6 +24,8 @@ pub enum DrawKind3d {
     },
     /// The mesh is in the item at `item_index`.
     GeneratedMesh,
+    /// Which of [`Frame3d::blobs`] it is. Colors and cells are in the item at `item_index`.
+    Blob(u32),
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Instance3d {
@@ -82,6 +85,7 @@ pub struct Frame3d {
     pub particles: Vec<ParticleBatch3d>,
     pub splats: Vec<SplatInstance3d>,
     pub fields: Vec<FieldInstance3d>,
+    pub blobs: Vec<BlobShape3d>,
     pub debug_lines: DebugLines3d,
     pub terrains: Vec<(u32, u32, [f32; 3], bool)>,
     pub lights: LightsUniform3d,
@@ -195,6 +199,12 @@ fn geom(it: &DrawItem3d) -> Option<(DrawKind3d, Pose3d, Vec3Fx, Material3d, bool
             cast_shadows: c,
             ..
         } => Some((K::GeneratedMesh, p, s, m, c)),
+        DrawItem3d::Blob {
+            pose: p,
+            material: m,
+            cast_shadows: c,
+            ..
+        } => Some((K::Blob(0), p, Vec3Fx::splat(Fx::ONE), m, c)),
         DrawItem3d::SkinnedMesh {
             pose: p,
             scale: s,
@@ -321,6 +331,15 @@ fn interp_skin(
     }
     (pal, morphs)
 }
+/// Whether a blob split or merged since the last tick. Its middle jumps with its parts, so neither is blended.
+fn other_parts(before: &DrawItem3d, now: &DrawItem3d) -> bool {
+    match (before, now) {
+        (DrawItem3d::Blob { blob: a, .. }, DrawItem3d::Blob { blob: b, .. }) => {
+            a.parts().len() != b.parts().len()
+        }
+        _ => false,
+    }
+}
 fn lpos(it: &DrawItem3d) -> Option<WorldPos3> {
     match *it {
         DrawItem3d::Light {
@@ -380,12 +399,14 @@ fn build_one(
         Vec::new(),
     );
     let (mut particles, mut splats, mut fields) = (Vec::new(), Vec::new(), Vec::new());
+    let mut blobs = Vec::new();
     for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
         let item_index = idx as u32;
         let prev_index = (!snap)
             .then(|| pmap.get(&(*id, discriminant(item))).copied())
             .flatten();
         let p_it = prev_index.map(|i| &pl.items()[i].2);
+        let p_it = p_it.filter(|before| !other_parts(before, item));
         if let Some((mut kind, pose, sc, material, cast_shadows)) = geom(item) {
             if let DrawKind3d::SkinnedMesh {
                 ref mut palette_index,
@@ -398,6 +419,15 @@ fn build_one(
                 *morph_index = morph_batches.len() as u32;
                 skin_palettes.push(pal);
                 morph_batches.push(morphs);
+            }
+            if let (DrawKind3d::Blob(index), DrawItem3d::Blob { blob, .. }) = (&mut kind, item) {
+                *index = blobs.len() as u32;
+                blobs.push(match p_it {
+                    Some(DrawItem3d::Blob { blob: before, .. }) => {
+                        BlobShape3d::between(before, blob, t)
+                    }
+                    _ => BlobShape3d::new(blob),
+                });
             }
             let (pp, pr, ps) = p_it.and_then(geom).map_or(
                 (pose.pos, quat_f(pose.rot), vec_f(sc)),
@@ -496,6 +526,7 @@ fn build_one(
         particles,
         splats,
         fields,
+        blobs,
         debug_lines: DebugLines3d::new([pl, cl], [pe, ce], t),
         terrains,
         lights: LightsUniform3d(lights),
