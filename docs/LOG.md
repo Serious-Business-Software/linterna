@@ -19940,3 +19940,15 @@ First failing test: none, documentation only.
 Results: `cargo xtask docs check` passes.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [JSP-1] The contract for joint limits and spring bones
+
+Mode: DIRECT
+
+Plan: `docs/superpowers/specs/2026-12-30-joint-limits-and-springs-contract.md` says what the two are, in which order they run after the clips, how they are kept, hashed and saved, and which tests hold them to it. A character study had to write both in its own viewer. The files of packed models have no place for them, so the game gives them in code.
+
+First failing test: none, documentation only.
+
+Results: `cargo xtask docs check` passes.
+
+Gate flags: `--no-test-reason "docs only"`.
