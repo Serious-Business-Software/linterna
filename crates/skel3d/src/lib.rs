@@ -7,6 +7,7 @@ mod ik_within;
 pub mod instance;
 pub mod limits;
 mod q30;
+pub mod springs;
 pub mod timeline;
 
 pub use anim::{AnimState3d, FiredEvent3d, LayerBlend3d, Pose3dEval};
@@ -14,6 +15,7 @@ pub use data::{Bone3dId, BoneData3d, Clip3dId, MAX_BONES_3D, Skel3dError, Skelet
 pub use ik::{LookAtIk3d, TwoBoneIk3d};
 pub use instance::{Skeleton3d, select_top_8_morphs};
 pub use limits::{JointLimit3d, JointLimits3d};
+pub use springs::{SpringBone3d, SpringRig3d};
 pub use timeline::{
     BoneTrs3d, ClipData3d, Event3dId, EventKey3d, Interp3d, Tangents3d, Track3d, TrackValues3d,
 };

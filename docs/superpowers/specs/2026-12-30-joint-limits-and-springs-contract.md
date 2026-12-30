@@ -58,7 +58,7 @@ struct SpringBone3d {
     tail: Vec3Fx,       // the end of the bone in its own space; ZERO asks the skeleton
     hertz: Fx,          // stiffness: how often it swings in a second; 0.1 to 20, and at most a quarter of the tick rate
     damping: Fx,        // 1 stops without swinging past; 0.05 to 4
-    gravity: Fx,        // units per second squared, down in the world; 0 is none, -200 to 200
+    gravity: Fx,        // units per second squared, down in the world; 0 is none, -200 to 200, at most a length in a tick
     max_angle: Angle,   // from the animated direction; at most half a turn
     drag: Fx,           // how much of the character's own movement it feels; 0 to 1
 }
@@ -80,7 +80,7 @@ impl SpringState3d {
 - **JSP-8.** A spring bone is a point on a stick. The stick starts where the bone does and keeps its length. The point is pulled to where the animation has the end of the bone, slowed in proportion to its own speed, and drawn down by gravity. It lives in the space of the character, not of its parent bone, so everything above it moves it: a wrist that stops lets the fingers swing on. The bone is then turned by the shortest way from the animated direction to the point, so its twist is the animation's.
 - **JSP-9.** Springs are stepped parents first, and each sees the result of those above it. The order in which they are given does not matter.
 - **JSP-10.** `root` is the place of the character this tick, as for `draw`. `drag` is the share of its movement and turning since the last step that the point feels: 1 trails like cloth in still air, 0 knows only the animation. Gravity is down in the world, whatever way the character is turned.
-- **JSP-11.** Integration. In lengths of the bone and ticks, `e` is the way from the goal (animated direction plus the sag of gravity, `gravity / ω²`) to the point and `v` its speed. One tick is 256 steps of the semi-implicit rule `v += -ω²h²e - 2ζωh·v; e += v`. That rule is linear, so `new` folds the 256 into one 2 by 2 matrix by squaring it eight times in 128-bit integers, and a tick costs one product. With the bounds above every step is far inside the rule's stable range, so the matrix shrinks what it is given.
+- **JSP-11.** Integration. In lengths of the bone and ticks, `e` is the way from the goal (animated direction plus the sag of gravity, `gravity / ω²`) to the point and `v` its speed. One tick is 256 steps of the semi-implicit rule `v += -ω²h²e - 2ζωₐh·v; e += v`. `ωₐ` is the square root of `ω² + gravity / length`, how fast the bone swings with gravity in it, so that a damping of 1 stops a loose chain as well as a stiff finger. That rule is linear, so `new` folds the 256 into one 2 by 2 matrix by squaring it eight times in 128-bit integers, and a tick costs one product. With the bounds above every step is far inside the rule's stable range, so the matrix shrinks what it is given. A tick follows the goal as it is at the tick's end, so a spring behind a steady movement is half a tick nearer than the formula for a flowing one says.
 - **JSP-12.** After the product the point is put back on the stick's length, brought within `max_angle`, and loses the speed that points along the stick, or outward at that bound. Speed is held to 2 lengths a tick in each axis. So the state is bounded for every input, and a spring at rest leaves the pose alone bit for bit.
 - **JSP-13.** Values outside the ranges are brought into them. `new` refuses a bone that is not there or is listed twice and a bone with no length, with `Skel3dError::BadJoint`. `tail: ZERO` means the first child's place at rest, or for a bone at the end, as far again as it is from its parent.
 - **JSP-14.** A new state, and one after `reset`, starts at rest: at the animated direction with the sag of gravity already in it and no speed, whatever pose comes next. So a character does not swing when it appears. `teleport` takes the new place of the character without its movement and keeps the swing. A changed clip needs neither: the point goes on from where it is.
@@ -105,8 +105,9 @@ impl SpringState3d {
 | `skel3d/tests/joint_limits.rs` | JSP-1 to 3, 5, 6, 18, 20: a clip that breaks the limit, nearest ends, bit-for-bit inside, refusals, the hash of 0.20.0 |
 | `skel3d/tests/joint_cones.rs` | JSP-4: the same for a shoulder and a wrist |
 | `skel3d/tests/ik_within_limits.rs` | JSP-7: targets all round an arm, in and out of reach, with weights; the same as before without limits |
-| `skel3d/tests/spring_bones.rs` | JSP-8 to 15: settles, lags and swings past within bounds, order, gravity, drag, reset, teleport |
-| `skel3d/tests/spring_bones_hold.rs` | JSP-11, 12, 16 to 18: extreme settings for 10,000 ticks, twice the same, the same across a save in mid-swing |
+| `skel3d/tests/spring_settings.rs` | JSP-13, 18: ranges, the end of a bone, refusals, any order, saved and hashed |
+| `skel3d/tests/spring_bones.rs` | JSP-8 to 12, 14: settles, lags and swings past within bounds, order, gravity, drag, reset, teleport |
+| `skel3d/tests/spring_bones_hold.rs` | JSP-11, 12, 15 to 18: extreme settings for 10,000 ticks, twice the same, the same across a save in mid-swing |
 
 ## Steps
 

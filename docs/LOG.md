@@ -19988,3 +19988,15 @@ First failing test: `crates/skel3d/tests/ik_within_limits.rs`, which does not co
 Results: from 4 distances and 84 sides, an arm with a hinge reaches within 5 mm of an arm's length of 1.9 m, with the elbow where free IK has it. When a shoulder stops at its limit, the forearm makes up for a part of it: summed over the targets the hand misses by less than three quarters of what clamping afterwards leaves. Letting the two bones go on answering each other gets nearer, but the hand then jumped by more than a metre between targets half a degree apart, so it is done once.
 
 Gate flags: none.
+
+### [JSP-5] Springs are worked out once for a skeleton
+
+Mode: DIRECT
+
+Plan: `SpringBone3d` and `SpringRig3d::new` (contract JSP-11, 13, 18). A tick of a spring is 256 small semi-implicit steps, which are the same linear step each time, so they are folded into one 2 by 2 matrix when the rig is made. The springs are put in rows from the top down, whatever order they are given in. The step that uses them is JSP-6.
+
+First failing test: `crates/skel3d/tests/spring_settings.rs`, which does not compile on the parent (E0432, no `SpringRig3d`).
+
+Results: settings far outside their ranges make the same rig as the ends of the ranges. A bone that is missing, listed twice or without a length is refused by name.
+
+Gate flags: none.
