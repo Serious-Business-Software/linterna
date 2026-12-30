@@ -313,6 +313,8 @@ pub struct CachedSubmesh3d {
     pub moves: PartMoves,
     /// What picks among the clusters of a large part.
     pub clusters: Option<ClusterTree>,
+    /// What of it is loaded only when a camera needs it.
+    pub streamed: Option<super::streaming::StreamedPart3d>,
 }
 
 pub struct CachedMaterial3d {
@@ -627,7 +629,7 @@ impl ModelCache3d {
                     let damage = model.as_ref().and_then(|m| m.damage.as_ref());
                     messages.extend(damage.map(|e| {
                         let index = id.index;
-                        format!("model {index} of a pack has damaged clusters and is drawn in full at every distance: {e}")
+                        format!("model {index} of a pack {e}")
                     }));
                     model
                 } else {
@@ -831,6 +833,7 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                 moves: PartMoves::new(&packed, vertex_format, &morph_targets),
                 morph_targets,
                 clusters: None,
+                streamed: None,
             }
         })
         .collect();

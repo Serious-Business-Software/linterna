@@ -19808,3 +19808,13 @@ Plan: `"stream": true` on a model in `assets.json` packs its large parts in page
 Results: a pack made twice is the same, the small and the moving parts and what the simulation reads are as in a pack that is loaded whole, and every page reads.
 
 Gate flags: none.
+
+### [SD-76] The renderer knows the pages of a model
+
+Mode: DIRECT
+
+Plan: The renderer reads the list of pages, picks among all clusters of such a part as if no page was there, and draws its coarse mesh. The part is as large as all its clusters together, so that nothing that stands out of the full mesh is taken for out of view. A damaged list is told once and leaves the coarse mesh.
+
+Results: the box is that of the model that is loaded whole, and a pack with a damaged list still shows the coarse mesh. Loading comes next.
+
+Gate flags: none.

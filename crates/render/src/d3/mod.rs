@@ -26,6 +26,7 @@ pub mod splat_live_gpu;
 pub mod splat_order;
 pub mod splat_pose;
 pub mod splats;
+mod streaming;
 pub mod terrain;
 pub mod tex_decode;
 pub mod upload;
@@ -39,6 +40,7 @@ pub use pieces::{ONE_PIECE_RGB, cluster_rgb, detail_level_rgb};
 pub use pipelines::*;
 pub use sight::ViewStats3d;
 pub use skin::*;
+pub use streaming::StreamedPart3d;
 pub use tex_decode::decode_block_mip;
 pub use upload::*;
 

@@ -47,9 +47,10 @@ impl Cuts {
     fn add(
         &mut self,
         (tree, camera, model): (&ClusterTree, &DetailView, &[[f32; 4]; 4]),
+        loaded: impl Fn(u32) -> bool,
         shows: impl Fn(&PlacedBox) -> bool,
     ) -> Detail {
-        tree.pick(camera, model, &mut self.one);
+        tree.pick_loaded(camera, model, loaded, &mut self.one);
         let from = self.picked.len() as u32;
         self.picked.append(&mut self.one);
         let picked = [from, self.picked.len() as u32];
@@ -119,7 +120,10 @@ impl LodView {
         shows: impl Fn(&PlacedBox) -> bool,
     ) -> Detail {
         match &part.clusters {
-            Some(tree) if !see_through => cuts.add((tree, &self.errors, model), shows),
+            Some(tree) if !see_through => {
+                let loaded = |_| part.streamed.is_none();
+                cuts.add((tree, &self.errors, model), loaded, shows)
+            }
             _ => Detail::Level(self.pick(part, model, &[])),
         }
     }

@@ -183,6 +183,7 @@ pub(super) fn part_of(
         morph_targets: Vec::new(),
         moves: Default::default(),
         clusters: None,
+        streamed: None,
     }
 }
 

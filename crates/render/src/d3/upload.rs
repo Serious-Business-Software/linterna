@@ -7,6 +7,7 @@ use super::models::{
 };
 use super::sight::vertex_box;
 use super::skin::PartMoves;
+use super::streaming::StreamedPart3d;
 use super::tex_decode::{compressed_info, decode_block_mip};
 use crate::gpu::Gpu;
 use assets3d::ClusteredPart3d;
@@ -315,6 +316,13 @@ pub fn upload_l3d2_model(
         .collect();
     let (clusters, damage) = clusters_of(view, &meta);
     let mut clusters = clusters.into_iter().peekable();
+    let paged = view.pages(&meta);
+    let pages = |e| format!("has damaged pages and is drawn coarse at every distance: {e}");
+    let damage = damage
+        .map(|e| format!("has damaged clusters and is drawn in full at every distance: {e}"))
+        .or_else(|| paged.as_ref().err().map(pages));
+    let paged = paged.unwrap_or_default();
+    let mut paged = paged.parts.into_iter().peekable();
     let mut submeshes = Vec::with_capacity(meta.submeshes.len());
     for (si, sm) in meta.submeshes.iter().enumerate() {
         let v_start = sm.vertex_offset as usize;
@@ -344,6 +352,15 @@ pub fn upload_l3d2_model(
             Some((_, part)) => with_clusters(&part, sm, v_slice, i_slice),
             None => (None, Cow::Borrowed(i_slice)),
         };
+        let streamed = paged.next_if(|p| p.0 as usize == si);
+        let streamed = streamed.and_then(|p| StreamedPart3d::new(p.1, index_count));
+        let (streamed, clusters) = match streamed {
+            Some((part, tree)) => (Some(part), Some(tree)),
+            None => (None, clusters),
+        };
+        let whole = clusters.as_ref().filter(|_| streamed.is_some());
+        // The coarse mesh can lack what stands out of the full one.
+        let around = whole.and_then(ClusterTree::around);
         let moves = PartMoves::new(v_slice, sm.vertex_format, &morph_targets);
         submeshes.push(CachedSubmesh3d {
             vertex_buffer: gpu_buf(dev, v_slice, Usages::VERTEX),
@@ -354,7 +371,7 @@ pub fn upload_l3d2_model(
             index_count,
             lods: sm.lods.clone(),
             center: vertex_center(v_slice, sm.vertex_format.byte_stride()),
-            around: vertex_box(v_slice, sm.vertex_format.byte_stride()),
+            around: around.unwrap_or_else(|| vertex_box(v_slice, sm.vertex_format.byte_stride())),
             edge_count: 0,
             vertex_format: sm.vertex_format,
             material: sm.material,
@@ -364,6 +381,7 @@ pub fn upload_l3d2_model(
             morph_targets,
             moves,
             clusters,
+            streamed,
         });
     }
     Some(CachedModel3d {

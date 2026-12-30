@@ -224,6 +224,8 @@ mod d3_splats_shader;
 mod d3_splats_shadow;
 #[path = "../d3_split_screen.rs"]
 mod d3_split_screen;
+#[path = "../d3_streaming_coarse.rs"]
+mod d3_streaming_coarse;
 #[path = "../d3_texture_mipmaps.rs"]
 mod d3_texture_mipmaps;
 #[path = "../d3_tile_extrusion.rs"]
