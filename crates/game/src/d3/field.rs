@@ -1,9 +1,12 @@
 //! Ground that a game can dig, as [`DrawItem3d::Field`](crate::d3::DrawItem3d::Field) draws it.
 
+use super::MeshData3d;
 use crate::prelude::*;
 use crate::{Color, Rgba};
+use alloc::collections::BTreeMap;
 pub use field3d::{
-    CellSize3, Edited3, Field3, FieldDef3, FieldEdit3, FieldError3, Shape3, Surface3,
+    CellSize3, Edges3, Edited3, Field3, FieldDef3, FieldEdit3, FieldError3, Shape3, ShapeError3,
+    ShapeMesh3, Surface3,
 };
 
 /// How much of ground made of shapes ([`DrawItem3d::Field`](crate::d3::DrawItem3d::Field)) shows where the game runs. A
@@ -46,5 +49,28 @@ impl FieldLook3d {
             a: 255,
             ..color.rgba()
         }
+    }
+}
+
+impl MeshData3d {
+    /// A shape that [`Shape3::to_mesh`] made into a mesh, in the colors of `look`. Its roughness is left to the material
+    /// of the draw item. Where the shape has an edge, a point is there once for each side.
+    pub fn from_shape(mesh: &ShapeMesh3, look: &FieldLook3d) -> MeshData3d {
+        let mut data = MeshData3d::default();
+        let mut made = BTreeMap::new();
+        for (triangle, normals) in mesh.triangles.iter().zip(&mesh.normals) {
+            for (&point, &n) in triangle.iter().zip(normals) {
+                let next = data.positions.len() as u32;
+                let index = *made.entry((point, n.x, n.y, n.z)).or_insert(next);
+                if index == next {
+                    data.positions.push(mesh.points[point as usize]);
+                    data.normals.push(n);
+                    let material = mesh.materials[point as usize];
+                    data.colors.push(look.color_of(material));
+                }
+                data.indices.push(index);
+            }
+        }
+        data
     }
 }

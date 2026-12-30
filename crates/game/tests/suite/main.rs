@@ -252,6 +252,8 @@ mod session_edit_snapshots;
 mod session_heavy_snapshots;
 #[path = "../session_resume.rs"]
 mod session_resume;
+#[path = "../shapes_as_meshes.rs"]
+mod shapes_as_meshes;
 #[path = "../shell_content.rs"]
 mod shell_content;
 #[path = "../shell_fingers.rs"]

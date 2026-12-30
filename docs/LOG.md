@@ -19416,3 +19416,15 @@ First failing test: `crates/field3d/tests/sharp_mesh.rs` (does not compile on th
 Results: the hypothesis holds for 40 cubes in the test and for 60 more in a trial of random turns (480 corners, none missed; before the last three of the four measures 86 were). Inner corners and drilled holes keep their edges too. In a random turn, up to about 1% of the area of a cube, slivers beside an edge, is off its side by more than 2.5 degrees. The hash of a gear, `e80287cd18f4b33c`, is the same on arm64 and in WebAssembly under Node. On an M4 Pro that was very busy (load 42), one run each: a cube of 2 metres at an eighth of a metre 3 ms, a gear of 3,072 points and 26 nodes 35 ms, a ball of 271,280 points 2.4 s.
 
 Gate flags: none.
+
+### [SD-41] Draw and collide with a mesh of a shape
+
+Mode: DIRECT
+
+Hypothesis: the mesh of a shape can be drawn with its hard edges and its materials' colors, and a physics world can take it as it is.
+
+First failing test: `crates/game/tests/shapes_as_meshes.rs` and `crates/physics3d/tests/shape_mesh_collider.rs` (the first does not compile on the parent: no `MeshData3d::from_shape`; the second passes there, since it only puts together what SD-39 and SD-40 made).
+
+Results: `MeshData3d::from_shape` gives a sharp edge one position for each side, so a cube has 24 at its corners. A ball lies on top of an arch, another passes under it, and a third is stopped by its side. A ball that lands harder, from two metres, drifts a metre along the flat top in three seconds, as balls do on triangles.
+
+Gate flags: `--refactor "shape_mesh_collider puts together what SD-39 and SD-40 made; shapes_as_meshes is a new API"`.
