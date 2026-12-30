@@ -19404,3 +19404,15 @@ First failing test: `crates/field3d/tests/shape_mesh.rs` (does not compile on th
 Results: 60 random shapes close, every edge with its partner, and face outward. A ball of 3 metres at a quarter of a metre has all points within an eightieth of a metre of it and 99% of its volume.
 
 Gate flags: none.
+
+### [SD-40] Meshes of shapes keep their edges
+
+Plan: `Edges3::Sharp`, the usual choice for a prop. Each crossing of a side of a cell gives a flat that touches the surface, and the point of a cell whose flats face different ways goes to where they meet, by least squares in fixed point. Four things that the plain method gets wrong are handled: a crossing on an edge itself knows neither side, so the others decide; a corner can have a side that crosses no side of its cell, so the formula is asked at the meeting place and a little along the edge; of the many places on an edge one in the cell is taken; and a tip that sticks out into a cell without a point of its own is kept there. Surfaces that meet at more than about 40 degrees are shaded apart.
+
+Hypothesis: a cube's corners lie within a 64th of a cell of the true ones, wherever it lies and however it is turned.
+
+First failing test: `crates/field3d/tests/sharp_mesh.rs` (does not compile on the parent: no `Edges3::Sharp`).
+
+Results: the hypothesis holds for 40 cubes in the test and for 60 more in a trial of random turns (480 corners, none missed; before the last three of the four measures 86 were). Inner corners and drilled holes keep their edges too. In a random turn, up to about 1% of the area of a cube, slivers beside an edge, is off its side by more than 2.5 degrees. The hash of a gear, `e80287cd18f4b33c`, is the same on arm64 and in WebAssembly under Node. On an M4 Pro that was very busy (load 42), one run each: a cube of 2 metres at an eighth of a metre 3 ms, a gear of 3,072 points and 26 nodes 35 ms, a ball of 271,280 points 2.4 s.
+
+Gate flags: none.

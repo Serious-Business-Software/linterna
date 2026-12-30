@@ -16,8 +16,10 @@ use geom3d::triangle_normal;
 /// What becomes of the edges and corners of a shape in a mesh.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Edges3 {
-    /// They are cut off within a cell and shaded smoothly, as on dug ground.
+    /// They are kept, as on a machine part. Surfaces that meet at more than about 40 degrees are shaded apart.
     #[default]
+    Sharp,
+    /// They are cut off within a cell and shaded smoothly, as on dug ground.
     Round,
 }
 
@@ -69,7 +71,9 @@ impl core::error::Error for ShapeError3 {}
 
 /// Cells a side of the cubes that are passed over at once.
 const CUBE: usize = 8;
-/// The length of a normal while it is worked with.
+/// The cosines of 30 and 40 degrees, for normals of the length [`ONE`].
+const ALIKE: i64 = (ONE * ONE) * 866 / 1000;
+const SMOOTH: i64 = (ONE * ONE) * 766 / 1000;
 const ONE: i64 = 1 << 14;
 
 /// A place where a side of a cell passes through the surface.
@@ -81,6 +85,19 @@ struct Crossing {
     outward: bool,
     at: [i64; 3],
     normal: [i64; 3],
+    /// Whether `normal` is that of one side of the shape, and not of an edge.
+    whole: bool,
+}
+
+fn dot(a: [i64; 3], b: [i64; 3]) -> i64 {
+    (0..3).map(|i| a[i] * b[i]).sum()
+}
+
+fn cross(a: [i64; 3], b: [i64; 3]) -> [i64; 3] {
+    [0, 1, 2].map(|i| {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        a[j] * b[k] - a[k] * b[j]
+    })
 }
 
 /// The same way, `long` long, or nothing for no way at all.
@@ -177,6 +194,32 @@ impl Grid {
         found
     }
 
+    /// Which way the distance grows, from two places on each axis, and whether that is the way of one side alone. Beside
+    /// an edge two sides mix, which shortens the slope.
+    fn slope(&self, at: [i64; 3], ask: &mut impl FnMut([i64; 3]) -> i64) -> ([i64; 3], bool) {
+        let mut best = ([0; 3], 0);
+        for finer in [0, 2, 4] {
+            let step = 1 << (self.shift - 5 - finer);
+            let slope = [0, 1, 2].map(|k| {
+                let mut side = |by: i64| {
+                    let mut p = at;
+                    p[k] += by;
+                    ask(p)
+                };
+                (side(step) - side(-step)) << finer
+            });
+            // Out of 128, where a whole slope is as long as the way between the two places.
+            let long = dot(slope, slope) >> (2 * (self.shift - 5) + 2 - 7);
+            if long > best.1 {
+                best = (slope, long);
+            }
+            if long >= 124 {
+                break;
+            }
+        }
+        (best.0, best.1 >= 124)
+    }
+
     fn crossing(
         &self,
         low: [usize; 3],
@@ -199,15 +242,7 @@ impl Grid {
             }
         }
         at[axis] = air;
-        let step = 1 << (self.shift - 5);
-        let slope = [0, 1, 2].map(|k| {
-            let mut side = |by: i64| {
-                let mut p = at;
-                p[k] += by;
-                ask(p)
-            };
-            side(step) - side(-step)
-        });
+        let (slope, whole) = self.slope(at, ask);
         let mut normal = unit(slope, ONE);
         if normal == [0; 3] {
             normal[axis] = if outward { ONE } else { -ONE };
@@ -218,6 +253,129 @@ impl Grid {
             outward,
             at,
             normal,
+            whole,
+        }
+    }
+}
+
+/// A flat that touches the surface: a place on it, and which way it faces.
+type Flat = ([i64; 3], [i64; 3]);
+
+/// The place that lies on all the flats, as near as there is one, looked for from `from`.
+fn meeting(flats: &[Flat], mut from: [i64; 3]) -> [i64; 3] {
+    // The least squares of the distances to the flats. A pull towards `from` decides where they leave it open, along an
+    // edge or on one flat. Each further time takes out most of what the pull cost before.
+    for _ in 0..4 {
+        let pull = ONE * ONE / 128;
+        let mut rows = [[pull, 0, 0], [0, pull, 0], [0, 0, pull]];
+        let mut right = [0; 3];
+        for (at, normal) in flats {
+            let off = dot(*normal, [0, 1, 2].map(|i| at[i] - from[i]));
+            for i in 0..3 {
+                right[i] += normal[i] * off;
+                for k in 0..3 {
+                    rows[i][k] += normal[i] * normal[k];
+                }
+            }
+        }
+        // The rows are the same as the columns, so either way round is the inverse.
+        let turned = [0, 1, 2].map(|i| cross(rows[(i + 1) % 3], rows[(i + 2) % 3]));
+        let times = |a: [i64; 3], b: [i64; 3]| -> i128 {
+            (0..3).map(|i| i128::from(a[i]) * i128::from(b[i])).sum()
+        };
+        let whole = times(rows[0], turned[0]).max(1);
+        from = [0, 1, 2].map(|i| from[i] + (times(turned[i], right) / whole) as i64);
+    }
+    from
+}
+
+impl Grid {
+    /// The point of a cell, from the places where its sides cross the surface.
+    fn point_of(&self, cell: [usize; 3], cells: &Cells, edges: Edges3, shape: &Shape3) -> Vec3Fx {
+        let mut flats: Vec<Flat> = cells[&cell]
+            .iter()
+            .map(|hit| (hit.at, hit.normal))
+            .collect();
+        let count = flats.len() as i64;
+        let middle = [0, 1, 2].map(|i| flats.iter().map(|f| f.0[i]).sum::<i64>().div_euclid(count));
+        let mut room = Vec::new();
+        let mut ask = |p: [i64; 3]| i64::from(shape.sample(point(p), &mut room).0.0);
+        let alike = flats
+            .iter()
+            .all(|a| flats.iter().all(|b| dot(a.1, b.1) >= ALIKE));
+        if edges == Edges3::Round || alike {
+            return point(middle);
+        }
+        // On an edge itself a crossing knows neither side. The others, or the formula below, know them better.
+        if cells[&cell].iter().any(|hit| hit.whole) {
+            let mut hits = cells[&cell].iter();
+            flats.retain(|_| hits.next().is_some_and(|hit| hit.whole));
+        }
+        let (low, size) = (self.place(cell), 1 << self.shift);
+        let held = |at: [i64; 3]| [0, 1, 2].map(|i| at[i].clamp(low[i], low[i] + size));
+        // The axis on which a place lies farthest out of the cell, and how far.
+        let out = |at: [i64; 3]| {
+            let far = [0, 1, 2].map(|i| (at[i] - held(at)[i]).abs());
+            (0..3).map(|i| (far[i], i)).max().unwrap_or_default()
+        };
+        let plain = meeting(&flats, middle);
+        let mut found = Vec::new();
+        // A corner can have a side that crosses no side of the cell. The formula knows it, if asked at the meeting place
+        // of the others and a little along the edge between them, both ways.
+        let edge = flats
+            .iter()
+            .map(|f| cross(flats[0].1, f.1))
+            .max_by_key(|c| dot(c.map(|v| v >> 14), c.map(|v| v >> 14)));
+        let along = unit(edge.unwrap_or_default(), size * 3 / 4);
+        for way in [0, 1, -1] {
+            let ask_at = [0, 1, 2].map(|i| plain[i] + way * along[i]);
+            let off = ask(ask_at);
+            if off.abs() > size >> 8 {
+                let normal = unit(self.slope(ask_at, &mut ask).0, ONE);
+                flats.push((
+                    [0, 1, 2].map(|i| ask_at[i] - ((off * normal[i]) >> 14)),
+                    normal,
+                ));
+                found.push(meeting(&flats, middle));
+                flats.pop();
+            }
+        }
+        found.push(plain);
+        // An edge has many places. One in the cell is best, so the sides that the nearest lies out of join the flats.
+        let (own, mut within) = (flats.len(), plain);
+        for _ in 0..2 {
+            if let (1.., axis) = out(within) {
+                let mut normal = [0; 3];
+                normal[axis] = ONE;
+                flats.push((held(within), normal));
+                within = meeting(&flats, middle);
+            }
+        }
+        found.push(within);
+        // The one that lies on the shape and in the cell, or nearest to them. A tip may stick out into a cell that has no
+        // point of its own.
+        let mut off = |at: [i64; 3]| {
+            let off = |f: &Flat| dot(f.1, [0, 1, 2].map(|i| at[i] - f.0[i])).abs() >> 14;
+            flats[..own].iter().map(off).fold(ask(at).abs(), i64::max) >> (self.shift - 8)
+        };
+        let past = |at: [i64; 3]| {
+            let other = [0, 1, 2].map(|i| cell[i] as i64 + ((at[i] - low[i]) >> self.shift));
+            let taken = cells.contains_key(&other.map(|v| v as usize));
+            if taken {
+                out(at).0 >> (self.shift - 8)
+            } else {
+                0
+            }
+        };
+        let on = found
+            .into_iter()
+            .map(|at| (off(at), at))
+            .filter(|(off, _)| *off <= 16);
+        let best = on.min_by_key(|(off, at)| past(*at) + 16 * *off);
+        match best {
+            Some((_, at)) if out(at).0 <= size => point(at),
+            _ if ask(held(plain)).abs() < ask(middle).abs() => point(held(plain)),
+            _ => point(middle),
         }
     }
 }
@@ -249,10 +407,9 @@ impl Shape3 {
         }
         let mut out = ShapeMesh3::default();
         let mut index = BTreeMap::new();
-        for (cell, hits) in &cells {
+        for cell in cells.keys() {
             index.insert(*cell, out.points.len() as u32);
-            let sum = |i: usize| hits.iter().map(|hit| hit.at[i]).sum::<i64>();
-            let p = point([0, 1, 2].map(|i| sum(i).div_euclid(hits.len() as i64)));
+            let p = grid.point_of(*cell, &cells, edges, self);
             out.points.push(p);
             out.materials.push(self.material_at(p));
         }
@@ -260,9 +417,7 @@ impl Shape3 {
             let square = around(hit.low, hit.axis).map(|cell| index[&cell]);
             out.square(self, square, hit);
         }
-        match edges {
-            Edges3::Round => out.face(),
-        }
+        out.face(edges);
         Ok(out)
     }
 }
@@ -306,8 +461,9 @@ impl ShapeMesh3 {
         }
     }
 
-    /// Finds which way each corner of each triangle faces: as the triangles around the point do, weighed by their area.
-    fn face(&mut self) {
+    /// Finds which way each corner of each triangle faces: as the triangles around the point do, weighed by their area,
+    /// of which sharp edges leave out those that face another way.
+    fn face(&mut self, edges: Edges3) {
         let areas: Vec<[i64; 3]> = self
             .triangles
             .iter()
@@ -325,6 +481,8 @@ impl ShapeMesh3 {
             .map(|(triangle, way)| {
                 triangle.map(|p| {
                     let near = around[p as usize].iter();
+                    let near =
+                        near.filter(|i| edges == Edges3::Round || dot(ways[**i], *way) >= SMOOTH);
                     let sum = near.fold([0; 3], |sum: [i64; 3], i| {
                         [0, 1, 2].map(|k| sum[k] + areas[*i][k])
                     });
