@@ -64,6 +64,18 @@ impl FieldEdit3 {
         self
     }
 
+    /// How far a sample is from the solid that the edit takes away, adds or paints: from what it is, what the shape is
+    /// there, and what it would become.
+    pub(crate) fn difference(&self, [was, new, now]: [(i8, u8); 3]) -> i8 {
+        match self.action {
+            Action::Carve => was.0.max(now.0.saturating_neg()),
+            Action::Fill => now.0.max(was.0.saturating_neg()),
+            // Ground that is made of the paint already is not painted.
+            Action::Paint if was.1 == now.1 => was.0.max(new.0).saturating_abs(),
+            Action::Paint => was.0.max(new.0),
+        }
+    }
+
     /// How far from the shape a stored distance can still change: two cells, the blend, and what rounding can add.
     fn margin(&self, cell_shift: u32) -> i64 {
         (2 << cell_shift) + i64::from(self.blend.0) + 4 + self.shape.node_count() as i64
@@ -146,8 +158,14 @@ impl Field3 {
         (x + nx * (y + ny * z)) as u32
     }
 
-    /// The chunk after the edit, `None` if it stays as it is.
-    fn changed(&self, edit: &FieldEdit3, chunk: [usize; 3], tally: &mut Tally) -> Option<Slot> {
+    /// Calls `see` for each sample of a chunk that `edit` may change: its place in the chunk, what it is, what the shape
+    /// is there, and what the edit would make of it.
+    pub(crate) fn each_sample(
+        &self,
+        edit: &FieldEdit3,
+        chunk: [usize; 3],
+        mut see: impl FnMut(usize, [usize; 3], [(i8, u8); 3]),
+    ) {
         let (def, corner) = (&self.base.def, self.base.corner);
         let shift = def.cell.shift();
         let how = if edit.action == Action::Fill {
@@ -159,11 +177,10 @@ impl Field3 {
             how,
             blend: edit.blend,
         };
-        let old = self.slot(self.place_of(chunk));
         let ground = |(d, material): (i8, u8)| (Fx(i32::from(d) << (shift - 6)), material);
         let (deepest, _) = ground((-FAR, 0));
-        let (mut distance, mut material) = old.samples();
-        let (mut room, mut changed) = (Vec::new(), false);
+        let (distance, material) = self.slot(self.place_of(chunk)).samples();
+        let mut room = Vec::new();
         let clear = cube_clear(shift, edit.margin(shift));
         let near = cubes(def, corner, chunk)
             .filter(|(middle, _)| i64::from(edit.shape.distance(*middle).0) <= clear);
@@ -184,8 +201,17 @@ impl Field3 {
                 // or it would change what deep ground is made of.
                 Action::Fill => stored(join.apply(ground(was), (new.0.max(deepest), new.1)), shift),
             };
+            see(i, at, [was, stored(new, shift), now]);
+        }
+    }
+
+    /// The chunk after the edit, `None` if it stays as it is.
+    fn changed(&self, edit: &FieldEdit3, chunk: [usize; 3], tally: &mut Tally) -> Option<Slot> {
+        let (mut distance, mut material) = self.slot(self.place_of(chunk)).samples();
+        let mut changed = false;
+        self.each_sample(edit, chunk, |i, at, [was, _, now]| {
             if now == was {
-                continue;
+                return;
             }
             (distance[i], material[i], changed) = (now.0, now.1, true);
             tally.low = [0, 1, 2].map(|i| tally.low[i].min(at[i]));
@@ -194,23 +220,29 @@ impl Field3 {
                 tally.cells[usize::from(was.1)].0 += u32::from(was.0 < 0);
                 tally.cells[usize::from(now.1)].1 += u32::from(now.0 < 0);
             }
-        }
+        });
         changed.then(|| Slot::of(Chunk::new(distance, material)))
     }
 
-    /// Digs, fills or paints. On an error the field is as it was.
-    pub fn edit(&mut self, edit: &FieldEdit3) -> Result<Edited3, FieldError3> {
-        let cell_shift = self.base.def.cell.shift();
+    /// The chunks that `edit` may change, or what is wrong with it.
+    pub(crate) fn checked(&self, edit: &FieldEdit3) -> Result<Vec<[usize; 3]>, FieldError3> {
         if edit.shape.node_count() > FieldEdit3::MOST_NODES {
             return Err(FieldError3::EditNodes(edit.shape.node_count()));
         }
-        if edit.blend.0 > 3 << (cell_shift - 1) {
+        if edit.blend.0 > 3 << (self.base.def.cell.shift() - 1) {
             return Err(FieldError3::Blend);
         }
         let reached = self.reached(edit);
         if reached.len() > FieldEdit3::MOST_CHUNKS {
             return Err(FieldError3::TooLarge(reached.len()));
         }
+        Ok(reached)
+    }
+
+    /// Digs, fills or paints. On an error the field is as it was.
+    pub fn edit(&mut self, edit: &FieldEdit3) -> Result<Edited3, FieldError3> {
+        let cell_shift = self.base.def.cell.shift();
+        let reached = self.checked(edit)?;
         let mut tally = Tally {
             low: [usize::MAX; 3],
             high: [0; 3],

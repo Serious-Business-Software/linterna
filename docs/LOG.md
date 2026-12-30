@@ -19566,3 +19566,19 @@ Results: `cargo xtask docs check` finds no problem, and the examples of the page
 Measured in a release build on a busy M4 Pro, with a picture of 64 by 48 pixels: 8 blobs of 10 balls and 32 cells that all change take 5.4 ms more than 8 that stay the same, so 0.7 ms each. 24 of them take 6.7 ms, because they share the cells. Blobs that stay the same cost nothing that can be measured.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [SD-53] What a dig would change, before it is made
+
+Mode: DIRECT
+
+Plan: `docs/superpowers/specs/2026-12-29-dig-preview-design.md`, checked by a second reader, who found that paint of the same material showed, that the far sides show through everything, and that the sample does not know its button.
+
+Hypothesis: the change of an edit is a solid of its own, made from the samples before and after it, so the function that makes the triangles of a field makes these too.
+
+First failing test: `crates/field3d/tests/preview.rs` (does not compile on the parent: no `Field3::preview`).
+
+Results: for a ball, a capsule, a block and a ball over the corner of eight chunks, a preview encloses what the edit then moves, within a tenth. More than nine in ten of its points lie on the ground before or after, and the rest along the rim. A dig made already, air to carve, air or painted ground to paint and ground to fill show nothing. Bad brushes give the errors of `edit`. The hash stays.
+
+Measured in a release build on a busy M4 Pro, a drill 2.5 metres wide in cells of a quarter metre: 0.56 ms for a preview of 1,128 triangles, 0.36 ms for the edit itself.
+
+Gate flags: none.
