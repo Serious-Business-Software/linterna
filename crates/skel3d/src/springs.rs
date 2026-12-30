@@ -1,10 +1,12 @@
 //! Bones that follow the animation late and swing past it (joint limits and springs contract, JSP-8 to JSP-18).
 
+use crate::anim::Pose3dEval;
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
 use crate::limits::{angle_serde, check_bones};
 use crate::q30::{self, Dir};
-use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx, isqrt_u128};
+use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx, WorldPos3, isqrt_u128};
 use game::StateHasher;
+use game::d3::Pose3d;
 use serde::{Deserialize, Serialize};
 
 /// How one bone swings. Values outside the ranges given here are brought into them.
@@ -204,4 +206,238 @@ fn in_rows(rig: &SkeletonData3d, springs: Vec<Spring>) -> Vec<Spring> {
         rows.push(springs[i]);
     }
     rows
+}
+
+/// What one spring keeps from tick to tick, in the skeleton's space.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Point {
+    /// From the start of the bone to its end, and the end's speed in lengths a tick, with 30 digits.
+    dir: Dir,
+    speed: [i32; 3],
+    #[serde(with = "game::serde_vec3")]
+    start: Vec3Fx,
+}
+
+/// How the springs of one character swing now. It belongs in the game's state, one for each character.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpringState3d {
+    started: bool,
+    #[serde(with = "game::serde_pos3")]
+    root_pos: WorldPos3,
+    #[serde(with = "game::serde_quat")]
+    root_rot: QuatFx,
+    points: Vec<Point>,
+}
+
+impl SpringState3d {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Lets every spring start again at rest in the next step, for a character that appears or changes completely.
+    pub fn reset(&mut self) {
+        self.started = false;
+    }
+
+    /// Tells that the character was put at `root` without moving there, so that nothing trails. The swing goes on.
+    pub fn teleport(&mut self, root: Pose3d) {
+        (self.root_pos, self.root_rot) = (root.pos, root.rot);
+    }
+
+    pub fn hash_into(&self, h: &mut StateHasher) {
+        h.write_u32(u32::from(self.started));
+        for i in 0..3 {
+            h.write_i32(self.root_pos.chunk[i]);
+            h.write_fx(self.root_pos.local[i]);
+        }
+        for c in self.root_rot.components_q30() {
+            h.write_i32(c);
+        }
+        h.write_u32(self.points.len() as u32);
+        for p in &self.points {
+            for c in p.dir.into_iter().chain(p.speed) {
+                h.write_i32(c);
+            }
+            for c in [p.start.x, p.start.y, p.start.z] {
+                h.write_fx(c);
+            }
+        }
+    }
+}
+
+/// How the character moved since the last step, as a spring with this `drag` feels it.
+struct Moved {
+    drag: Fx,
+    turn: Option<QuatFx>,
+    shift: Vec3Fx,
+}
+
+/// A bone's place, for the springs that hang on it.
+type Place = (Affine3, QuatFx);
+
+/// So near to rest, and so slow, a spring is at rest: 0.007 degrees, and a tenth of that in 240 ticks.
+const NEAR: i64 = 1 << 17;
+const SLOW: i64 = 1 << 13;
+
+fn add(a: [i64; 3], b: [i64; 3], times: i64) -> [i64; 3] {
+    std::array::from_fn(|i| a[i] + b[i] * times)
+}
+
+/// How far `v` goes along `dir`, and the rest of it.
+fn split(v: [i64; 3], dir: Dir) -> (i64, [i64; 3]) {
+    let sum: i128 = (0..3).map(|i| i128::from(v[i]) * i128::from(dir[i])).sum();
+    let along = (sum >> 30) as i64;
+    let part = dir.map(|d| ((i128::from(d) * i128::from(along)) >> 30) as i64);
+    (along, add(v, part, -1))
+}
+
+impl SpringRig3d {
+    /// Lets the springs follow `pose`, which has this tick's clips and inverse kinematics, and turns its bones to where
+    /// they swing. `root` is where the character is drawn. Call it once a tick, before [`JointLimits3d::clamp`].
+    ///
+    /// [`JointLimits3d::clamp`]: crate::JointLimits3d::clamp
+    pub fn step(&self, state: &mut SpringState3d, root: Pose3d, pose: &mut Pose3dEval) {
+        let fresh = !state.started || state.points.len() != self.springs.len();
+        if fresh {
+            state.points.clear();
+            state.points.resize(self.springs.len(), Point::default());
+            state.started = true;
+            state.teleport(root);
+        }
+        let upright = root.rot.conjugate();
+        let into_rig = |v: Vec3Fx| self.into_rig.apply_vector(upright.rotate(v));
+        let down = into_rig(Vec3Fx::Y.neg());
+        let shift = into_rig(state.root_pos.delta_to(root.pos));
+        let turn = (state.root_rot != root.rot).then(|| {
+            let turn = upright.mul(state.root_rot);
+            self.root_rot.conjugate().mul(turn).mul(self.root_rot)
+        });
+        state.teleport(root);
+        let felt = |drag: Fx| Moved {
+            drag,
+            turn: turn.map(|t| QuatFx::IDENTITY.slerp(t, drag)),
+            shift: shift.scale_sat(drag),
+        };
+        let mut moved = felt(Fx::ONE);
+        // The spring before this one, and the last bone that was looked up.
+        let mut before: Option<(Bone3dId, Place)> = None;
+        let mut above: Option<(Bone3dId, Place)> = None;
+        for (s, point) in self.springs.iter().zip(&mut state.points) {
+            let i = usize::from(s.bone.0);
+            let Some(&own) = pose.local.get(i) else {
+                continue;
+            };
+            let place = match pose.parents.get(i).copied().flatten() {
+                None => (Affine3::IDENTITY, QuatFx::IDENTITY),
+                Some(p) => match [before, above].into_iter().flatten().find(|b| b.0 == p) {
+                    Some((_, place)) => place,
+                    None => above.insert((p, pose.world_trs(p))).1,
+                },
+            };
+            if moved.drag != s.drag {
+                moved = felt(s.drag);
+            }
+            let aimed = place.1.mul(own.rot);
+            let start = place.0.apply(own.pos).add_sat(self.lift);
+            let aim = q30::rotate(aimed, s.out);
+            *point = s.swing(point, &moved, aim, start, down, fresh);
+            if (0..3).any(|k| point.dir[k] != aim[k]) {
+                let turned = q30::turn_between(aim, point.dir).mul(aimed);
+                pose.local[i].rot = place.1.conjugate().mul(turned);
+            }
+            if s.feeds {
+                let rot = pose.local[i].rot;
+                let own = Affine3::from_trs(own.pos, rot, own.scale);
+                before = Some((s.bone, (place.0.then(own), place.1.mul(rot))));
+            }
+        }
+    }
+}
+
+impl Spring {
+    fn within(&self, aim: Dir, dir: Dir) -> Option<Dir> {
+        let least = i64::from(self.max_angle.cos().0) << 14;
+        (q30::dot(aim, dir) < least).then(|| q30::at_angle(aim, dir, self.max_angle))
+    }
+
+    /// One tick of the point, whose bone starts at `start` now and is animated to point at `aim`.
+    fn swing(
+        &self,
+        was: &Point,
+        moved: &Moved,
+        aim: Dir,
+        start: Vec3Fx,
+        down: Vec3Fx,
+        fresh: bool,
+    ) -> Point {
+        let sag = [down.x, down.y, down.z].map(|c| {
+            let sag = (i128::from(c.0) * i128::from(self.sag)) >> 16;
+            sag.clamp(-MOST_LENGTHS, MOST_LENGTHS) as i64
+        });
+        let goal = add(aim.map(i64::from), sag, 1);
+        let rest = if self.sag == 0 {
+            aim
+        } else {
+            let dir = q30::unit(goal).unwrap_or(aim);
+            self.within(aim, dir).unwrap_or(dir)
+        };
+        if fresh {
+            return Point {
+                dir: rest,
+                speed: [0; 3],
+                start,
+            };
+        }
+        // A save may hold anything.
+        let mut dir = was.dir.map(|c| i64::from(c).clamp(-q30::ONE, q30::ONE));
+        let mut speed = was.speed.map(i64::from);
+        let mut from = was.start;
+        if let Some(turn) = moved.turn {
+            // Halved to stay in the range of an `Fx`.
+            let spin = |v: [i64; 3]| {
+                let v = turn.rotate(q30::as_vec(v.map(|c| (c >> 1) as i32)));
+                [v.x, v.y, v.z].map(|c| i64::from(c.0) << 1)
+            };
+            (dir, speed, from) = (spin(dir), spin(speed), turn.rotate(from));
+        }
+        // How far the start of the bone went, in lengths.
+        let went = start.sub_sat(from.sub_sat(moved.shift));
+        let length = i64::from(self.length.max(1));
+        let went = [went.x, went.y, went.z]
+            .map(|c| ((i64::from(c.0) << 30) / length).clamp(-(16 << 30), 16 << 30));
+        let off = add(add(dir, went, -1), goal, -1);
+        let row = |a: i32, b: i32| -> [i64; 3] {
+            std::array::from_fn(|i| {
+                let sum = i128::from(a) * i128::from(off[i]) + i128::from(b) * i128::from(speed[i]);
+                ((sum + (1 << 27)) >> 28) as i64
+            })
+        };
+        let [a, b, c, d] = self.tick;
+        let mut dir = q30::unit(add(goal, row(a, b), 1)).unwrap_or(aim);
+        // The speed seen from the start of the bone, without what would stretch the bone or leave the bound.
+        let mut speed = add(row(c, d), went, -1);
+        if let Some(edge) = self.within(aim, dir) {
+            dir = edge;
+            let cos = i64::from(self.max_angle.cos().0);
+            let outward =
+                std::array::from_fn(|i| ((i64::from(edge[i]) * cos) >> 16) - i64::from(aim[i]));
+            // A bound of 0 has no outward: nothing moves.
+            speed = match q30::unit(outward).map(|o| split(speed, o)) {
+                Some((along, _)) if along <= 0 => speed,
+                Some((_, inside)) => inside,
+                None => [0; 3],
+            };
+        }
+        speed = split(speed, dir).1;
+        let near = (0..3).all(|i| i64::from(dir[i]).abs_diff(i64::from(rest[i])) < NEAR as u64);
+        if near && speed.iter().all(|c| c.abs() < SLOW) {
+            (dir, speed) = (rest, [0; 3]);
+        }
+        let most = i64::from(i32::MAX);
+        Point {
+            dir,
+            speed: add(speed, went, 1).map(|c| c.clamp(-most, most) as i32),
+            start,
+        }
+    }
 }

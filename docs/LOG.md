@@ -20000,3 +20000,15 @@ First failing test: `crates/skel3d/tests/spring_settings.rs`, which does not com
 Results: settings far outside their ranges make the same rig as the ends of the ranges. A bone that is missing, listed twice or without a length is refused by name.
 
 Gate flags: none.
+
+### [JSP-6] Bones swing after the animation
+
+Mode: DIRECT
+
+Plan: `SpringRig3d::step` and `SpringState3d` (contract JSP-8 to 17). The state is a point on a stick for each bone, in the space of the character, with 30 digits, and the character's last place. Gravity shifts the goal, so it needs no second force in the matrix.
+
+First failing test: `crates/skel3d/tests/spring_bones.rs` and `crates/skel3d/tests/spring_bones_hold.rs`, which do not compile on the parent (E0432, no `SpringState3d`).
+
+Results: a spring with a damping of 0.3 passes its goal by 37 %, as the formula says, and comes to rest on the clip bit for bit. 54 springs, one for every mix of the extreme settings, on bones from a thousandth of a unit to 40 units, stay in bounds for 10,000 ticks of a character that jumps about and then calm down. Two runs, and runs across a save in mid-swing, have the same hash in every tick, and the last one is pinned. Two mistakes that the long run found: a bound of 0 degrees kept the speed of a bone that cannot move, and damping counted from the spring alone let a loose heavy chain still swing after 50 seconds. It now counts from how fast the bone swings with gravity in it.
+
+Gate flags: none.
