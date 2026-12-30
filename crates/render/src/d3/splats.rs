@@ -467,7 +467,8 @@ impl Renderer3d {
                     [light.baked, light.strength].map(|v| v.0 as f32 / 65_536.0);
                 uniform.emissive = [baked, strength, 1.0, 0.0];
                 uniform.params = match light.gloss {
-                    SplatGloss3d::Packed | SplatGloss3d::Matt => [0.0; 4],
+                    SplatGloss3d::Matt => [0.0; 4],
+                    SplatGloss3d::Packed => [2.0, 0.0, 0.0, 0.0],
                     SplatGloss3d::Even {
                         roughness,
                         metallic,

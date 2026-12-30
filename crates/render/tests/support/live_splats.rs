@@ -87,11 +87,11 @@ pub fn skin(bones: usize, of: impl Iterator<Item = u8>) -> SplatExtras3d {
         weights: [0; 3],
     };
     SplatExtras3d {
-        facings: Vec::new(),
         skin: Some(SplatSkin3d {
             from_rest: vec![STILL; bones],
             splats: of.map(alone).collect(),
         }),
+        ..SplatExtras3d::default()
     }
 }
 

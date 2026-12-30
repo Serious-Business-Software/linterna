@@ -19638,3 +19638,13 @@ Plan: `SplatLight3d` gets `gloss`: as packed, matt, or the same roughness and me
 Results: a ball of splats has its highlight within 3 pixels of that of a ball mesh and within an eighth of its strength, for sun, point and spot light, rough, smooth and metal, and mirrors the sky within 14 of 255. 36 pictures of matt clouds compared by hand with the parent commit: 32 are the same to the last bit, and 4 differ in one of 102,400 colour values, by 1 of 255.
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_lit_splats.rs --allow-protected-edits crates/render/tests/d3_many_lights_splats.rs --allow-protected-edits crates/render/tests/d3_splats_from_files.rs`.
+
+### [SD-59] A pack says how each splat shines
+
+Mode: DIRECT
+
+Plan: a chunk `SPLG` with the roughness and metal of each splat, which older engines pass over, and `Packed` reads it. The numbers go into the word of the texture of extras that was free.
+
+Results: what is written comes out, damage is named, and a pack without the chunk has the bytes it had. A wall whose left half is polished shines there and is as a matt one on the right.
+
+Gate flags: `--allow-protected-edits crates/assets3d/tests/splat_extras.rs --allow-protected-edits crates/render/tests/d3_lit_splats.rs --allow-protected-edits crates/render/tests/d3_live_splats_shader.rs --allow-protected-edits crates/render/tests/d3_shiny_splats.rs --allow-protected-edits crates/render/tests/support/live_splats.rs`.

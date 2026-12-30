@@ -8,7 +8,7 @@ use super::splat_order::SplatPlaces;
 use super::splat_pose::{Rows, from_capture};
 use super::splats::CloudKey;
 use crate::gpu::Gpu;
-use assets3d::{SplatCloudAsset3d, SplatFacing3d, SplatSkin3d};
+use assets3d::{SplatCloudAsset3d, SplatExtras3d, SplatFacing3d, SplatShine3d, SplatSkin3d};
 use game::d3::SplatCloud3dId;
 use std::collections::HashMap;
 
@@ -124,7 +124,18 @@ impl LivePipes {
         if let (true, Ok(cloud)) = (facings.is_empty(), SplatCloudAsset3d::decode(blob)) {
             facings = cloud.splats.iter().map(facing).collect();
         }
-        let texture = texture(gpu, extra_texels(&facings, skin.as_ref()));
+        let shines = SplatShine3d::decode(blob, count).unwrap_or_else(|e| {
+            let line = format!("render: splat cloud {} is matt: {e}", id.index);
+            self.messages.push(line);
+            Vec::new()
+        });
+        let extras = SplatExtras3d {
+            facings,
+            shines,
+            skin,
+        };
+        let texture = texture(gpu, extra_texels(&extras));
+        let skin = extras.skin;
         let none = super::lighting::texture(gpu, [1, 1], wgpu::TextureUsages::empty());
         let none = none.create_view(&Default::default());
         let group = self

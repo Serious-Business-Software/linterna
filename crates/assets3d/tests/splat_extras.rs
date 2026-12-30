@@ -1,10 +1,10 @@
-//! The way each splat of a cloud faces and the bones that move it: what goes in comes out, a pack without them is as it
+//! The way each splat of a cloud faces, how it shines and the bones that move it: what goes in comes out, a pack without them is as it
 //! was, and damage is named.
 
 use assets3d::{
     Asset3dError, ChunkCodec, L3d2ChunkSpec, L3d2Header, L3dView, SPLATS_IN_BLOCK, Splat3d,
-    SplatBlock3d, SplatBones3d, SplatCloudAsset3d, SplatExtras3d, SplatFacing3d, SplatSkin3d,
-    write_l3d2_container,
+    SplatBlock3d, SplatBones3d, SplatCloudAsset3d, SplatExtras3d, SplatFacing3d, SplatShine3d,
+    SplatSkin3d, write_l3d2_container,
 };
 use proptest::prelude::*;
 
@@ -23,6 +23,10 @@ fn extras(count: usize, joints: usize) -> SplatExtras3d {
         around: [byte(i, 3), byte(i, 5)],
         sure: byte(i, 7),
     };
+    let shine = |i| SplatShine3d {
+        rough: byte(i, 11),
+        metal: byte(i, 13),
+    };
     let bones = |i: usize| SplatBones3d {
         joints: [0, 1, 2, 3].map(|k| ((i + k) % joints) as u8),
         weights: [(i % 341) as u16, 341, 341],
@@ -30,6 +34,7 @@ fn extras(count: usize, joints: usize) -> SplatExtras3d {
     let row = |i: usize| [ONE, i as u32, 0, 0xBF80_0000];
     SplatExtras3d {
         facings: (0..count).map(facing).collect(),
+        shines: (0..count).map(shine).collect(),
         skin: Some(SplatSkin3d {
             from_rest: (0..joints).map(|j| [row(j), row(j + 1), row(7)]).collect(),
             splats: (0..count).map(bones).collect(),
@@ -72,20 +77,23 @@ fn with(raw: &[u8], at: usize, bytes: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn a_cloud_has_both_either_or_none() {
+fn a_cloud_has_any_of_them_or_none() {
     let cloud = cloud(300);
-    let both = extras(300, 256);
-    for (facings, skin) in [(true, true), (true, false), (false, true), (false, false)] {
+    let all = extras(300, 256);
+    for has in 0..8 {
+        let [facings, skin, shines] = [1, 2, 4].map(|bit| has & bit != 0);
         let extras = SplatExtras3d {
-            facings: both.facings.iter().copied().filter(|_| facings).collect(),
-            skin: both.skin.clone().filter(|_| skin),
+            facings: all.facings.iter().copied().filter(|_| facings).collect(),
+            shines: all.shines.iter().copied().filter(|_| shines).collect(),
+            skin: all.skin.clone().filter(|_| skin),
         };
         let bytes = cloud.encode_with(&extras).unwrap();
         assert_eq!(SplatCloudAsset3d::decode(&bytes).unwrap(), cloud);
         assert_eq!(SplatFacing3d::decode(&bytes, 300).unwrap(), extras.facings);
+        assert_eq!(SplatShine3d::decode(&bytes, 300).unwrap(), extras.shines);
         assert_eq!(SplatSkin3d::decode(&bytes, 300).unwrap(), extras.skin);
         let plain = bytes == cloud.encode().unwrap();
-        assert_eq!(plain, !facings && !skin);
+        assert_eq!(plain, has == 0);
     }
 }
 
@@ -96,6 +104,8 @@ fn the_words_have_a_fixed_place_for_each_part() {
         sure: 3,
     };
     assert_eq!(facing.word(), 0x0003_0201);
+    let mirror = SplatShine3d { rough: 0, metal: 9 };
+    assert_eq!(mirror.word(), 0x0001_0900);
     let bones = SplatBones3d {
         joints: [1, 2, 3, 255],
         weights: [1023, 0, 1],
@@ -144,12 +154,26 @@ fn damaged_facings_are_named() {
 }
 
 #[test]
+fn damaged_shines_are_named() {
+    let good = raw(&cloud(300).encode_with(&extras(300, 4)).unwrap(), *b"SPLG");
+    let bad = |raw: &[u8]| problem(SplatShine3d::decode(&container(*b"SPLG", raw), 300));
+    assert_eq!(bad(&with(&good, 0, &[9])), "splat shines version");
+    assert_eq!(bad(&with(&good, 4, &[9])), "splat shines count");
+    assert_eq!(bad(&with(&good, 15, &[9])), "reserved");
+    assert_eq!(bad(&good[..100]), "splat shines length");
+    assert_eq!(bad(&vec![0; 3 << 20]), "splat extras length");
+}
+
+#[test]
 fn extras_that_do_not_fit_the_cloud_are_not_written() {
     let refused = |extras: &SplatExtras3d| problem(cloud(300).encode_with(extras));
     let mut wrong = extras(300, 4);
     wrong.facings.pop();
     assert_eq!(refused(&wrong), "splat facings count");
     assert_eq!(refused(&extras(299, 4)), "splat facings count");
+    let mut wrong = extras(300, 4);
+    wrong.shines.pop();
+    assert_eq!(refused(&wrong), "splat shines count");
     let skin = |change: fn(&mut SplatSkin3d)| {
         let mut wrong = extras(300, 4);
         change(wrong.skin.as_mut().unwrap());
@@ -172,7 +196,7 @@ proptest! {
         shorten in any::<bool>(),
     ) {
         let whole = cloud(count).encode_with(&extras(count, 5)).unwrap();
-        for tag in [*b"SPLF", *b"SPLB"] {
+        for tag in [*b"SPLF", *b"SPLG", *b"SPLB"] {
             let mut bytes = raw(&whole, tag);
             for (at, value) in &edits {
                 let at = at.index(bytes.len());
@@ -190,6 +214,7 @@ proptest! {
                 prop_assert!(skin.splats.iter().all(there));
             }
             let _ = SplatFacing3d::decode(&bytes, count);
+            let _ = SplatShine3d::decode(&bytes, count);
         }
     }
 }

@@ -1,6 +1,8 @@
 //! The shader for clouds that take light and follow bones keeps to what WebGL2 has, and draws with the engine's layouts.
 
-use assets3d::{SPLATS_IN_BLOCK, SplatBones3d, SplatFacing3d, SplatSkin3d};
+use assets3d::{
+    SPLATS_IN_BLOCK, SplatBones3d, SplatExtras3d, SplatFacing3d, SplatShine3d, SplatSkin3d,
+};
 use render::d3::Renderer3d;
 use render::d3::splat_gpu::SPLATS_3D_WGSL;
 use render::d3::splat_live_gpu::{LiveSplatGpu, extra_texels, splats_live_wgsl};
@@ -44,13 +46,23 @@ fn what_is_known_of_a_splat_is_at_its_place() {
         from_rest: vec![[[0; 4]; 3]; 256],
         splats: (0..300).map(bones).collect(),
     };
-    let texels = extra_texels(&facings, Some(&skin));
+    let shine = |i: u32| SplatShine3d {
+        rough: i as u8,
+        metal: 7,
+    };
+    let mut extras = SplatExtras3d {
+        facings,
+        shines: (0..300).map(shine).collect(),
+        skin: Some(skin),
+    };
+    let texels = extra_texels(&extras);
     assert_eq!(texels.len(), 512);
     let nothing = [0; 4];
     // A block starts with a texel that is no splat.
     assert_eq!([texels[0], texels[256], texels[302]], [nothing; 3]);
-    assert_eq!(texels[255], [0x0009_01FE, 254, 254, 0]);
+    assert_eq!(texels[255], [0x0009_01FE, 254, 254, 0x0001_07FE]);
     let second = SPLATS_IN_BLOCK + 2;
-    assert_eq!(texels[second], [0x0009_01FF, 255, 255, 0]);
-    assert_eq!(extra_texels(&facings, None)[2], [0x0009_0101, 0, 0, 0]);
+    assert_eq!(texels[second], [0x0009_01FF, 255, 255, 0x0001_07FF]);
+    (extras.skin, extras.shines) = (None, Vec::new());
+    assert_eq!(extra_texels(&extras)[2], [0x0009_0101, 0, 0, 0]);
 }

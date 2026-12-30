@@ -1,7 +1,8 @@
 // What `splats.wgsl` calls when a cloud takes the light of the scene or follows bones; `splat_live_gpu.rs` puts the two
 // together. `cloud.look` is how much of its own light shows, how strong that of the scene is, then 1 for lit and for posed.
-// `cloud.gloss` is 0 for matt or 1 for the same gloss all over, then its roughness and metal.
-// Texels at the places of the splats: which way each faces, its four joints, and the weights of the last three.
+// `cloud.gloss` is 0 for matt, 1 for the same gloss all over or 2 for that of each splat, then the roughness and metal of 1.
+// Texels at the places of the splats: which way each faces, its four joints, the weights of the last three, and its
+// roughness, its metal and a 1, or 0 for one without.
 @group(2) @binding(1) var extras: texture_2d<u32>;
 // Three texels to a joint: the rows of its matrix, from where the splats were captured to where they are.
 @group(2) @binding(2) var bones: texture_2d<u32>;
@@ -81,8 +82,10 @@ fn takes(n: vec4<f32>, sure: f32, l: vec3<f32>) -> f32 {
     let side = dot(n.xyz, l);
     return mix(0.25, mix(max(-side, 0.0), max(side, 0.0), n.w), sure);
 }
-fn gloss_of(s: Splat, eye: vec3<f32>) -> Gloss {
-    let g = cloud.gloss;
+fn gloss_of(id: u32, s: Splat, eye: vec3<f32>) -> Gloss {
+    let word = extra(id).w;
+    let own = vec3<f32>(f32(word >> 16u), byte(word, 0u) / 255.0, byte(word, 8u) / 255.0);
+    let g = select(cloud.gloss.xyz, own, cloud.gloss.x > 1.5);
     // The ways that the splats of a scan face are not even enough for a mirror.
     return Gloss(g.x > 0.5, clamp(g.y, 0.3, 1.0), clamp(g.z, 0.0, 1.0), linear(s.color.rgb) * cloud.tint.rgb, eye);
 }
@@ -113,7 +116,7 @@ fn light_on(id: u32, s: Splat) -> vec3<f32> {
         return cloud.look.x + cloud.look.y * (env.dir_hemi[2].rgb * env.dir_hemi[2].w + vec3<f32>(soft));
     }
     let sky = mix(env.dir_hemi[3].rgb, env.dir_hemi[2].rgb, up * 0.5 + 0.5) * env.dir_hemi[2].w;
-    let g = gloss_of(s, eye);
+    let g = gloss_of(id, s, eye);
     var sum = vec3<f32>(0.0);
     var bright = vec3<f32>(0.0);
     if (env.dir_hemi[0].w > 0.5) {

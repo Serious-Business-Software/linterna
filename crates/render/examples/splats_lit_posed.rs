@@ -133,6 +133,7 @@ fn figure(count: usize, live: bool) -> Result<SplatCloud3dId> {
     let extras = SplatExtras3d {
         facings: facings(&made.cloud),
         skin: Some(skin),
+        ..SplatExtras3d::default()
     };
     let extras = if live {
         extras

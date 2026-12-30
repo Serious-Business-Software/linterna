@@ -3,7 +3,7 @@
 mod support {
     pub mod live_splats;
 }
-use assets3d::{Splat3d, SplatExtras3d, SplatFacing3d};
+use assets3d::{Splat3d, SplatExtras3d, SplatFacing3d, SplatShine3d};
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx};
 use game::d3::{
     DrawItem3d, DrawList3d, Environment3d, Light3dKind, Lighting3d, Material3d, Pose3d,
@@ -41,7 +41,7 @@ fn ball(sure: u8) -> SplatCloud3dId {
     };
     let extras = SplatExtras3d {
         facings: ways.iter().map(facing).collect(),
-        skin: None,
+        ..SplatExtras3d::default()
     };
     let splats: Vec<Splat3d> = ways
         .iter()
@@ -225,6 +225,38 @@ fn an_old_pack_is_matt() {
     let [old, matt] = [SplatLight3d::default().gloss, SplatGloss3d::Matt]
         .map(|gloss| shot(&mut cap, &scene, shiny(id, gloss)));
     assert!(old.pixels == matt.pixels);
+}
+
+#[test]
+fn each_splat_has_the_gloss_that_its_pack_gives_it() {
+    let mut cap = Capturer::new().unwrap();
+    let shine = |i: usize, rough: u8| SplatShine3d {
+        rough: if i % 40 < 20 { rough } else { 255 },
+        metal: 0,
+    };
+    let of = |shines: Vec<SplatShine3d>| {
+        let extras = SplatExtras3d {
+            shines,
+            ..SplatExtras3d::default()
+        };
+        pack(wall(40, 1.0, COLOR), &extras)
+    };
+    let half = of((0..1_600).map(|i| shine(i, 80)).collect());
+    let without = of(Vec::new());
+    let mut scene = dark();
+    scene.push(1, bulb(0, 0, 0, 20));
+    let mut sides = |id, gloss| {
+        let image = shot(&mut cap, &scene, shiny(id, gloss));
+        [74, 86].map(|x| image.pixel(x, 80)[1])
+    };
+    let own = sides(half, SplatGloss3d::Packed);
+    let all = sides(without, gloss(80, 0));
+    let rough = sides(without, gloss(255, 0));
+    let matt = sides(half, SplatGloss3d::Matt);
+    assert_eq!(own, [all[0], rough[1]]);
+    assert!(own[0] > own[1] + 30, "{own:?}");
+    assert_eq!(matt, sides(without, SplatGloss3d::Packed));
+    assert_eq!(sides(half, gloss(80, 0)), all);
 }
 
 #[test]

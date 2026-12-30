@@ -284,7 +284,7 @@ fn a_pack_can_say_which_way_its_splats_face() {
     };
     let extras = SplatExtras3d {
         facings: vec![half_right; 400],
-        skin: None,
+        ..SplatExtras3d::default()
     };
     let [lie, say] = [SplatExtras3d::default(), extras].map(|e| pack(wall(20, 1.0, GREY), &e));
     let mut lit = |id, direction| {

@@ -2,7 +2,7 @@
 //! only those have. A game without such a cloud makes none of this.
 
 use super::splat_gpu::{SPLATS_3D_WGSL, group_of, layout_of, pipeline};
-use assets3d::{SPLATS_IN_BLOCK, SplatFacing3d, SplatSkin3d};
+use assets3d::{SPLATS_IN_BLOCK, SplatExtras3d, SplatFacing3d};
 use std::sync::OnceLock;
 
 const LIVE_WGSL: &str = include_str!("splats_live.wgsl");
@@ -118,17 +118,19 @@ impl LiveSplatGpu {
 }
 
 /// What is known of each splat besides itself, at the same places as in the texture of splats.
-pub fn extra_texels(facings: &[SplatFacing3d], skin: Option<&SplatSkin3d>) -> Vec<[u32; 4]> {
+pub fn extra_texels(extras: &SplatExtras3d) -> Vec<[u32; 4]> {
     let block = |(b, facings): (usize, &[SplatFacing3d])| {
         std::array::from_fn::<_, { SPLATS_IN_BLOCK + 1 }, _>(|n| {
             let Some(facing) = n.checked_sub(1).and_then(|n| facings.get(n)) else {
                 return [0; 4];
             };
-            let bones = skin.and_then(|s| s.splats.get(b * SPLATS_IN_BLOCK + n - 1));
+            let i = b * SPLATS_IN_BLOCK + n - 1;
+            let bones = extras.skin.as_ref().and_then(|s| s.splats.get(i));
             let [joints, weights] = bones.map_or([0; 2], |b| b.words());
-            [facing.word(), joints, weights, 0]
+            let shine = extras.shines.get(i).map_or(0, |s| s.word());
+            [facing.word(), joints, weights, shine]
         })
     };
-    let blocks = facings.chunks(SPLATS_IN_BLOCK).enumerate();
+    let blocks = extras.facings.chunks(SPLATS_IN_BLOCK).enumerate();
     blocks.flat_map(block).collect()
 }

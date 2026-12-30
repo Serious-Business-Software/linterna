@@ -1,6 +1,6 @@
 //! What a cloud of Gaussian splats can have besides its splats: the way each one faces, for the light of a game (chunk
-//! `SPLF`), and the bones that move it (chunk `SPLB`). A pack has either, both or none, and a reader that does not know
-//! them passes over them.
+//! `SPLF`), how it shines in that light (chunk `SPLG`), and the bones that move it (chunk `SPLB`). A pack has any of them
+//! or none, and a reader that does not know them passes over them.
 
 use crate::l3d::Enc;
 use crate::l3d_dec::Dec;
@@ -16,10 +16,12 @@ pub const SPLAT_WEIGHT: u16 = 1023;
 const VERSION: u32 = 1;
 const FACINGS: [u8; 4] = *b"SPLF";
 const BONES: [u8; 4] = *b"SPLB";
+const SHINES: [u8; 4] = *b"SPLG";
 /// Bytes of a header, a matrix, and a splat's part in either chunk.
 const HEADER: usize = 16;
 const MATRIX: usize = 48;
 const FACING: usize = 3;
+const SHINE: usize = 2;
 const BONE: usize = 8;
 
 /// The way a splat faces, without which of its two sides is the outside.
@@ -35,6 +37,40 @@ impl SplatFacing3d {
     /// As the shaders read it.
     pub fn word(&self) -> u32 {
         u32::from_le_bytes([self.around[0], self.around[1], self.sure, 0])
+    }
+}
+
+/// What the surface of a splat is like, for the light that it throws back: 0 to 255 for 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplatShine3d {
+    /// 0 for a mirror and 255 for matt.
+    pub rough: u8,
+    pub metal: u8,
+}
+
+impl SplatShine3d {
+    /// As the shaders read it: never 0, which is a splat without any.
+    pub fn word(&self) -> u32 {
+        u32::from_le_bytes([self.rough, self.metal, 1, 0])
+    }
+
+    /// Reads how each of a cloud's `count` splats shines: nothing when the pack does not say.
+    pub fn decode(bytes: &[u8], count: usize) -> Result<Vec<SplatShine3d>, Asset3dError> {
+        let view = L3dView::parse(bytes)?;
+        let Some(raw) = chunk(&view, SHINES, HEADER, SHINE)? else {
+            return Ok(Vec::new());
+        };
+        let mut d = Dec(&raw);
+        ensure(d.u32()? == VERSION, "splat shines version")?;
+        ensure(d.u32()? as usize == count, "splat shines count")?;
+        ensure(d.u64()? == 0, "reserved")?;
+        let length = HEADER + SHINE * count;
+        ensure(raw.len() == length, "splat shines length")?;
+        let shine = |i| {
+            let [rough, metal] = splat(d.0, count, i);
+            SplatShine3d { rough, metal }
+        };
+        Ok((0..count).map(shine).collect())
     }
 }
 
@@ -83,6 +119,8 @@ pub struct SplatSkin3d {
 pub struct SplatExtras3d {
     /// Empty, or one for every splat of the cloud, in their order.
     pub facings: Vec<SplatFacing3d>,
+    /// Empty, or one for every splat of the cloud, in their order.
+    pub shines: Vec<SplatShine3d>,
     pub skin: Option<SplatSkin3d>,
 }
 
@@ -207,6 +245,12 @@ impl SplatCloudAsset3d {
             let bytes = |f: &SplatFacing3d| [f.around[0], f.around[1], f.sure];
             planes(&mut raw, extras.facings.iter().map(bytes));
             parts.push((FACINGS, raw.0));
+        }
+        if !extras.shines.is_empty() {
+            ensure(extras.shines.len() == count, "splat shines count")?;
+            let mut raw = header(count, 0);
+            planes(&mut raw, extras.shines.iter().map(|s| [s.rough, s.metal]));
+            parts.push((SHINES, raw.0));
         }
         if let Some(skin) = &extras.skin {
             skin.check(count)?;
