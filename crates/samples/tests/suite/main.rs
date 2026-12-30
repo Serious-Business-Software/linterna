@@ -30,6 +30,8 @@ mod dodge;
 mod dodge_content;
 #[path = "../garden.rs"]
 mod garden;
+#[path = "../gatehouse.rs"]
+mod gatehouse;
 #[path = "../phone.rs"]
 mod phone;
 #[path = "../phone_fingers.rs"]

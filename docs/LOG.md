@@ -19428,3 +19428,15 @@ First failing test: `crates/game/tests/shapes_as_meshes.rs` and `crates/physics3
 Results: `MeshData3d::from_shape` gives a sharp edge one position for each side, so a cube has 24 at its corners. A ball lies on top of an arch, another passes under it, and a third is stopped by its side. A ball that lands harder, from two metres, drifts a metre along the flat top in three seconds, as balls do on triangles.
 
 Gate flags: `--refactor "shape_mesh_collider puts together what SD-39 and SD-40 made; shapes_as_meshes is a new API"`.
+
+### [SD-42] The gatehouse sample
+
+Mode: DIRECT
+
+Hypothesis: an arch, a gate and gears take a few lines each, and look like machine parts.
+
+First failing test: `crates/samples/tests/gatehouse.rs` (does not compile on the parent: no such sample).
+
+Results: holding right winds a gate up through a stone arch with two gears that mesh, and letting go lets it down. The teeth pass each other with at most 2.5 cm of overlap in the picture. Gears are made at twice their size and drawn at half, so that a tooth is a few cells wide. All five meshes together have about 38,000 points. They are made once, the first time a picture is drawn, which took about half a minute in a debug build on a Mac that was very busy. The picture was looked at in three places of the gate.
+
+Gate flags: none.

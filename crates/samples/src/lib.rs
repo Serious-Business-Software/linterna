@@ -9,6 +9,7 @@ pub mod burrow;
 pub mod dig;
 pub mod dodge;
 pub mod garden;
+pub mod gatehouse;
 pub mod models;
 pub mod phone;
 pub mod platformer;
