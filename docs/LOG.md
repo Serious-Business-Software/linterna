@@ -19964,3 +19964,15 @@ First failing test: `crates/skel3d/tests/joint_limits.rs`, which does not compil
 Results: a clip that turns an elbow every way for 480 ticks never gets it past its ends, measured with vectors and not with the code under test. One within its limit keeps its rotation bit for bit, and a second clamp changes nothing. The row of 64 bones that `large_skeletons.rs` pins to 0.20.0 has the same hash after a clamp without limits.
 
 Gate flags: none.
+
+### [JSP-3] A shoulder leans and turns only as far as it may
+
+Mode: DIRECT
+
+Plan: the second kind of limit, a cone round any direction and a range for the turn about the bone's own length (contract JSP-4). A cone round "down" is an arm that never rises above its shoulder, however it was modelled.
+
+First failing test: `crates/skel3d/tests/joint_cones.rs`, which does not compile on the parent (E0599, no `cone`).
+
+Results: a clip that turns a shoulder, an elbow and a wrist every way for 480 ticks gets none past its limit and never lifts the upper arm above the shoulder.
+
+Gate flags: none.
