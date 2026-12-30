@@ -19738,3 +19738,13 @@ Plan: an eel that is steered with the arrows, or finds its food by itself. What 
 Results: in a minute it eats more than eight times and has a new body in each tick of digestion and in no other. Changing its size changes its body and no bone. A picture of it repeats exactly. I looked at pictures at four times of a run: the bends, bulges, stripes and shadows are right.
 
 Gate flags: `--allow-protected-edits crates/samples/tests/eel.rs`, since the file is part of the `d3` feature.
+
+### [SD-69] Docs for meshes with a skeleton
+
+Mode: DIRECT
+
+Plan: a part on skeletons in the page on meshes made while the game runs, with an example, what is refused and what it costs, and the known gaps, the changelog, the guide and three links.
+
+Results: `cargo xtask docs check` finds no problem, and the 47 `docs_` tests pass. Measured on a busy M4 Pro in release: 10,000 positions take 0.4 ms to check and 100,000 take 3.8 to 3.9 ms, and a frame with 400 posed meshes of 256 positions takes what one with 400 unposed ones does, 2.6 to 3.1 ms.
+
+Gate flags: `--no-test-reason "docs only"`.

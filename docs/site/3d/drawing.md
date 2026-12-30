@@ -186,7 +186,7 @@ The mesh is kept between frames by the item's id and `revision`. Raise `revision
 
 ## Shapes made in code
 
-`DrawItem3d::GeneratedMesh` draws a shape that your game builds from positions and triangles while it runs, and changes when it likes. See [Meshes made while the game runs](generated-meshes.md). For ground that players dig there is `DrawItem3d::Field`, see [Ground that players dig](digging.md). For balls that melt into one skin, such as a slime, there is `DrawItem3d::Blob`, see [Slimes and other soft bodies](blobs.md).
+`DrawItem3d::GeneratedMesh` draws a shape that your game builds from positions and triangles while it runs, and changes when it likes, and `DrawItem3d::RiggedMesh` one that a skeleton bends. See [Meshes made while the game runs](generated-meshes.md). For ground that players dig there is `DrawItem3d::Field`, see [Ground that players dig](digging.md). For balls that melt into one skin, such as a slime, there is `DrawItem3d::Blob`, see [Slimes and other soft bodies](blobs.md).
 
 ## Debug lines
 

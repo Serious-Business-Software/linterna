@@ -13,8 +13,9 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: soft bodies, `Blob3` and `DrawItem3d::Blob`: up to 32 balls and capsules that melt into one skin while they move, with rays that hit it. The `slime` sample hops, splits and melts together. Not tried on a phone or in a browser yet.
 - Added: `Field3::preview` and `DrawList3d::push_field_preview` show what a dig would change before it is made, over the ground and through it. The `dig` sample uses them. Not tried on a phone or in a browser yet.
 - Added: clouds of splats can shine. `SplatLight3d::gloss` gives a cloud roughness and metal, and `"gloss": true` in `assets.json` keeps those of its `.ply`. Clouds without it look as they did.
+- Added: meshes with a skeleton made while the game runs, `RiggedMesh3d` and `DrawItem3d::RiggedMesh`. A game can put another body on the same skeleton at any tick. `SkeletonData3d::bound_at_rest` fits a skeleton made in code to a mesh. The `eel` sample grows this way. Not tried on a phone or in a browser yet.
 - Changed: `SplatLight3d` has a new field, `gloss`. Where you write all its fields, add `..SplatLight3d::default()`.
-- Changed: `DrawItem3d` has a new kind, `Blob`, so a `match` on it that lists every kind needs one more arm.
+- Changed: `DrawItem3d` has two new kinds, `Blob` and `RiggedMesh`, so a `match` on it that lists every kind needs two more arms. `Skel3dError` has a new one, `FlatBone`.
 
 ## 0.19.1 (preview)
 

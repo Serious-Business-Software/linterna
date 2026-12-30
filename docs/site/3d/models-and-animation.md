@@ -116,6 +116,7 @@ The packed bytes are `models::MODELS.blobs[usize::from(models::HERO.index)]`. De
 - **Morphs.** `hero.set_morph(index, weight)` holds a morph target, such as a smile, over what the clip does.
 - **Equipment.** Parts that a model's extras group as `renderEquipment` can be shown or hidden with `set_equipment_group` and `set_equipment_sets`.
 - **A scan on the same bones.** `hero.skin_pose(rig, out)` hands the pose to a [cloud of Gaussian splats](splats.md#a-cloud-that-follows-a-skeleton) that was packed with the model.
+- **A body made in code.** The same pose bends a [mesh that your game made](generated-meshes.md#a-mesh-with-a-skeleton), which can be another one at any tick.
 - **Sockets.** `hero.socket_world_pose(rig, root, "hand_r")` gives the place of a socket in the world this tick, for a sword or a muzzle flash.
 
 ## Feet on the ground, eyes on a target
