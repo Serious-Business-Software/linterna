@@ -1,18 +1,22 @@
-//! Debug lines: one pixel wide, over everything else a camera draws, hidden by solid things or not.
+//! Debug lines: one pixel wide, over everything else a camera draws, hidden by solid things or not. And what a dig would
+//! change, which is drawn under them in the same way.
 
 use super::pipelines::Renderer3d;
 use crate::gpu::Gpu;
-use render_core::debug_lines3d::{DebugLineVert3d, DebugLines3d};
+use render_core::debug_lines3d::DebugLineVert3d;
+use render_core::frame3d::Frame3d;
 use wgpu::vertex_attr_array;
 
 pub const LINES_3D_WGSL: &str = include_str!("lines.wgsl");
 const ATTRIBUTES: [wgpu::VertexAttribute; 2] = vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
 const VERTEX: u64 = size_of::<DebugLineVert3d>() as u64;
 
-/// Made when a game first draws a line.
+/// Made when a game first draws a line or the preview of a dig.
 pub(super) struct LinePipes {
     depth_tested: wgpu::RenderPipeline,
     xray: wgpu::RenderPipeline,
+    /// The far sides of previews, then the near ones.
+    previews: [wgpu::RenderPipeline; 2],
     buffer: wgpu::Buffer,
 }
 
@@ -47,7 +51,11 @@ impl LinePipes {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &ATTRIBUTES,
         })];
-        let pipeline = |compare| {
+        let pipeline = |compare, cull: Option<wgpu::Face>| {
+            let (topology, entry) = match cull {
+                None => (wgpu::PrimitiveTopology::LineList, "fs_main"),
+                Some(_) => (wgpu::PrimitiveTopology::TriangleList, "fs_preview"),
+            };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("d3_lines"),
                 layout: Some(&layout),
@@ -59,12 +67,13 @@ impl LinePipes {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(entry),
                     compilation_options: Default::default(),
                     targets: &targets,
                 }),
                 primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::LineList,
+                    topology,
+                    cull_mode: cull,
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -80,8 +89,12 @@ impl LinePipes {
             })
         };
         LinePipes {
-            depth_tested: pipeline(wgpu::CompareFunction::LessEqual),
-            xray: pipeline(wgpu::CompareFunction::Always),
+            depth_tested: pipeline(wgpu::CompareFunction::LessEqual, None),
+            xray: pipeline(wgpu::CompareFunction::Always, None),
+            previews: [
+                pipeline(wgpu::CompareFunction::Always, Some(wgpu::Face::Front)),
+                pipeline(wgpu::CompareFunction::LessEqual, Some(wgpu::Face::Back)),
+            ],
             buffer: vertex_buffer(gpu, 1024),
         }
     }
@@ -92,10 +105,10 @@ impl Renderer3d {
         self.line_pipes.is_some()
     }
 
-    /// Uploads the lines of one camera. `DrawList3d::MAX_DEBUG_LINES` keeps the buffer within what WebGL2 allows.
-    pub(super) fn upload_lines(&mut self, gpu: &Gpu, lines: &DebugLines3d) {
-        let first = lines.depth_tested.len();
-        let count = first + lines.xray.len();
+    /// Uploads the lines and previews of one camera. The limits of `DrawList3d` keep the buffer within what WebGL2 allows.
+    pub(super) fn upload_lines(&mut self, gpu: &Gpu, frame: &Frame3d) {
+        let parts = parts_of(frame);
+        let count = parts.iter().map(|part| part.len()).sum::<usize>();
         if count == 0 {
             return;
         }
@@ -104,30 +117,41 @@ impl Renderer3d {
         if count as u64 * VERTEX > pipes.buffer.size() {
             pipes.buffer = vertex_buffer(gpu, count.next_power_of_two());
         }
-        let write = |at: usize, part: &[DebugLineVert3d]| {
+        let mut at = 0;
+        for part in parts {
             let bytes = bytemuck::cast_slice(part);
             gpu.queue
                 .write_buffer(&pipes.buffer, at as u64 * VERTEX, bytes);
-        };
-        write(0, &lines.depth_tested);
-        write(first, &lines.xray);
+            at += part.len();
+        }
         self.line_pipes = Some(pipes);
     }
 
-    /// Draws the lines last uploaded, which are `lines`.
-    pub(super) fn draw_lines(&self, pass: &mut wgpu::RenderPass<'_>, lines: &DebugLines3d) {
+    /// Draws the previews and then the lines last uploaded, which are those of `frame`.
+    pub(super) fn draw_lines(&self, pass: &mut wgpu::RenderPass<'_>, frame: &Frame3d) {
         let Some(pipes) = &self.line_pipes else {
             return;
         };
-        let first = lines.depth_tested.len() as u32;
-        let end = first + lines.xray.len() as u32;
-        for (pipeline, part) in [(&pipes.depth_tested, 0..first), (&pipes.xray, first..end)] {
-            if !part.is_empty() {
+        let [previews, lines, xray] = parts_of(frame).map(|part| part.len() as u32);
+        let [far, near] = &pipes.previews;
+        for (pipeline, start, count) in [
+            (far, 0, previews),
+            (near, 0, previews),
+            (&pipes.depth_tested, previews, lines),
+            (&pipes.xray, previews + lines, xray),
+        ] {
+            if count > 0 {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &self.frame_group, &[]);
                 pass.set_vertex_buffer(0, pipes.buffer.slice(..));
-                pass.draw(part, 0..1);
+                pass.draw(start..start + count, 0..1);
             }
         }
     }
+}
+
+/// What goes into the buffer, one after the other.
+fn parts_of(frame: &Frame3d) -> [&[DebugLineVert3d]; 3] {
+    let lines = &frame.debug_lines;
+    [&frame.field_previews, &lines.depth_tested, &lines.xray]
 }

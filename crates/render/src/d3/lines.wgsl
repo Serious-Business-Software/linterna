@@ -20,6 +20,12 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VsOut 
     return VsOut(clip, vec4<f32>(linear(color.rgb), color.a));
 }
 
+// What a dig would change. Its far sides are the walls of the hole, and show through the ground.
+@fragment
+fn fs_preview(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return vec4<f32>(in.color.rgb, in.color.a * select(0.5, 1.0, front));
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return in.color;

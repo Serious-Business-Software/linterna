@@ -1,5 +1,5 @@
 use crate::d3::camera::Camera3d;
-use crate::d3::field::{Blob3, Field3, FieldLook3d};
+use crate::d3::field::{Blob3, Field3, FieldLook3d, FieldPreview3};
 use crate::d3::generated::GeneratedMesh3d;
 use crate::d3::particles::ParticleCloud3d;
 use crate::d3::splats::{SplatCloud3dId, SplatLight3d};
@@ -371,10 +371,13 @@ pub struct DrawList3d {
     skin_matrices: Vec<Affine3>,
     morph_weights: Vec<(u16, Fx)>,
     debug_lines: Vec<(u32, DebugLine3d)>,
+    field_previews: Vec<(FieldPreview3, Color)>,
 }
 impl DrawList3d {
     /// The most debug lines a list keeps.
     pub const MAX_DEBUG_LINES: usize = 1 << 18;
+    /// The most triangles that the previews of a list have together.
+    pub const MAX_PREVIEW_TRIANGLES: usize = 1 << 17;
     pub const EMPTY: DrawList3d = DrawList3d {
         linear_model_factors: false,
         shadow_radius_texels: 0,
@@ -386,6 +389,7 @@ impl DrawList3d {
         skin_matrices: Vec::new(),
         morph_weights: Vec::new(),
         debug_lines: Vec::new(),
+        field_previews: Vec::new(),
     };
     pub const fn new() -> DrawList3d {
         Self::EMPTY
@@ -403,6 +407,7 @@ impl DrawList3d {
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
             && self.debug_lines.is_empty()
+            && self.field_previews.is_empty()
     }
     pub fn set_camera(&mut self, cam: Camera3d) {
         if self.cameras.is_empty() {
@@ -459,6 +464,21 @@ impl DrawList3d {
     }
     pub fn debug_lines(&self) -> &[(u32, DebugLine3d)] {
         &self.debug_lines
+    }
+    /// Shows what an edit of a [`Field3`](crate::d3::Field3) would change, see-through by the alpha of `color`, over the
+    /// picture: get it from [`Field3::preview`](crate::d3::Field3::preview). The sides that face the eye are hidden by
+    /// what is in front of them, and the far ones show through everything at half the strength, so that a hole can be
+    /// seen before it is dug. It has no light, shadow or fog, and is not in the depth, normal, id and wireframe passes.
+    /// A preview that would take the list past [`Self::MAX_PREVIEW_TRIANGLES`] is left out.
+    pub fn push_field_preview(&mut self, preview: FieldPreview3, color: Color) {
+        let mine = self.field_previews.iter().map(|(p, _)| p.triangles.len());
+        let count = mine.sum::<usize>() + preview.triangles.len();
+        if !preview.triangles.is_empty() && count <= Self::MAX_PREVIEW_TRIANGLES {
+            self.field_previews.push((preview, color));
+        }
+    }
+    pub fn field_previews(&self) -> &[(FieldPreview3, Color)] {
+        &self.field_previews
     }
     pub fn alloc_skin_pose(&mut self, mats: &[Affine3]) -> DrawSlice3d {
         let offset = self.skin_matrices.len() as u32;

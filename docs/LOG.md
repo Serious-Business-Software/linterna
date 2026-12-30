@@ -19582,3 +19582,15 @@ Results: for a ball, a capsule, a block and a ball over the corner of eight chun
 Measured in a release build on a busy M4 Pro, a drill 2.5 metres wide in cells of a quarter metre: 0.56 ms for a preview of 1,128 triangles, 0.36 ms for the edit itself.
 
 Gate flags: none.
+
+### [SD-54] A preview of a dig on the screen
+
+Mode: DIRECT
+
+Hypothesis: what a dig would change can be drawn as the debug lines are, from a list beside the items, with their shader and their buffer.
+
+First failing test: `crates/render/tests/d3_dig_preview.rs` (does not compile on the parent: no `push_field_preview`).
+
+Results: seen from above, the ground that a ball would take is marked and nothing beside it. A hole that would be wholly under the ground shows through it, and is weaker. An addition shows above the ground, and paint on it. Pictures repeat, and the depth and id passes are as without it. A list keeps 131,072 triangles and leaves out a preview that is too many. The debug lines look as before.
+
+Gate flags: none.

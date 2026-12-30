@@ -378,9 +378,10 @@ pub mod prelude {
     pub use game::SpriteId;
     pub use game::d3::{
         Blob3, Camera3d, CellSize3, DrawItem3d, DrawList3d, Edges3, Effects3d, Emitter3d,
-        Emitter3dConfig, Field3, FieldDef3, FieldEdit3, FieldError3, FieldLook3d, GeneratedMesh3d,
-        Lighting3d, LookTracker, Material3d, Mesh3dId, MeshData3d, ModelPack, PointerMode3d,
-        Pose3d, Primitive3d, Projection3d, Shape3, SplatCloud3dId, SplatLight3d, SplatPack,
+        Emitter3dConfig, Field3, FieldDef3, FieldEdit3, FieldError3, FieldLook3d, FieldPreview3,
+        GeneratedMesh3d, Lighting3d, LookTracker, Material3d, Mesh3dId, MeshData3d, ModelPack,
+        PointerMode3d, Pose3d, Primitive3d, Projection3d, Shape3, SplatCloud3dId, SplatLight3d,
+        SplatPack,
     };
     pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;

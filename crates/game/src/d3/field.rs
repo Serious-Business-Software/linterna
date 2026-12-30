@@ -6,7 +6,7 @@ use crate::{Color, Rgba};
 use alloc::collections::BTreeMap;
 pub use field3d::{
     Blob3, BlobFull3, BlobPart3, CellSize3, Edges3, Edited3, Field3, FieldDef3, FieldEdit3,
-    FieldError3, Shape3, ShapeError3, ShapeMesh3, Surface3,
+    FieldError3, FieldPreview3, Shape3, ShapeError3, ShapeMesh3, Surface3,
 };
 use fixed::{Aabb3, Fx, Vec3Fx, WorldPos3};
 

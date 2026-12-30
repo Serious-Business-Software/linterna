@@ -11,6 +11,8 @@ pub mod clusters3d;
 #[cfg(feature = "d3")]
 pub mod debug_lines3d;
 pub mod draw_list;
+#[cfg(feature = "d3")]
+mod field_previews;
 pub mod frame;
 #[cfg(feature = "d3")]
 pub mod frame3d;
