@@ -109,7 +109,7 @@ fn neighbours(clusters: &[&[[u32; 3]]], place: &[u32]) -> BTreeMap<[u32; 2], u32
 }
 
 /// Where a place lies along a curve that fills space, so that what is near on the curve is near in space.
-fn along_curve(at: [f64; 3], low: [f64; 3], size: f64) -> u64 {
+pub(crate) fn along_curve(at: [f64; 3], low: [f64; 3], size: f64) -> u64 {
     (0..3).fold(0, |key, k| {
         let step = ((at[k] - low[k]) / size.max(1e-300) * 1023.0).clamp(0.0, 1023.0) as u64;
         (0..10).fold(key, |key, bit| key | (step >> bit & 1) << (3 * bit + k))

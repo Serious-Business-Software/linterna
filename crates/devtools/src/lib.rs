@@ -30,6 +30,7 @@ pub mod models3d_lod;
 mod models3d_lod_attrs;
 pub mod models3d_opt;
 pub mod models3d_pack;
+pub mod models3d_pages;
 pub mod models3d_qem;
 pub mod models3d_qtangent;
 pub mod models3d_sim_opt;

@@ -64,6 +64,8 @@ mod models3d_lod;
 mod models3d_lod_pinned;
 #[path = "../models3d_opt.rs"]
 mod models3d_opt;
+#[path = "../models3d_pages.rs"]
+mod models3d_pages;
 #[path = "../models3d_partition.rs"]
 mod models3d_partition;
 #[path = "../models3d_stage_build.rs"]

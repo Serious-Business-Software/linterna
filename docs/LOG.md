@@ -19788,3 +19788,13 @@ Plan: `Pages` in `render_core` keeps pages in slots. Cameras say what they need.
 Results: what is chosen after 50 other frames is what a fresh one chooses. No page has two slots, no slot two pages, and less room or none is no error.
 
 Gate flags: none.
+
+### [SD-74] A mesh is cut into pages
+
+Mode: DIRECT
+
+Plan: `into_pages` turns a mesh in clusters into its coarse mesh and pages. The groups fill pages from the coarsest level down, and along a curve through space within a level, so that a page holds neighbours and comes after what it needs. Vertices are copied into each page that uses them.
+
+Results: every cluster has the same triangles, vertex for vertex, and the same groups as before. Pages are more than three quarters full on average. The same mesh always gives the same bytes, and a group that fits in no page is an error.
+
+Gate flags: none.
