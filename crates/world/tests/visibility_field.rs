@@ -165,3 +165,43 @@ fn even_the_largest_radius_stops_at_surrounding_walls() {
         .collect();
     assert_eq!(seen.iter().collect::<Vec<_>>(), room);
 }
+
+#[test]
+fn bitmap_matches_sparse_visibility_for_an_enclosed_room() {
+    let mut map = TileMap::new(0, 0, empty);
+    for i in -44..=44 {
+        for p in [tile(-44, i), tile(44, i), tile(i, -44), tile(i, 44)] {
+            map.set(p, WALL);
+        }
+    }
+    for y in -30..20 {
+        map.set(tile(7, y), WALL);
+    }
+    let eye = tile(-2, 3);
+    let sparse = sight(&map, eye, 257);
+    assert!(sparse.iter().count() > 64);
+    assert_eq!(sight(&map, eye, 256), sparse);
+    assert_eq!(sight(&map, eye, 96), sparse);
+}
+
+#[test]
+fn bitmap_columns_clip_at_world_limits_without_wrapping() {
+    let map = TileMap::new(0, 0, empty);
+    for eye in [
+        tile(i32::MIN, i32::MAX),
+        tile(i32::MAX, i32::MIN),
+        tile(-12, 3),
+    ] {
+        let mut expected = vec![];
+        for x in -65i32..=65 {
+            for y in -65i32..=65 {
+                if x * x + y * y <= 65 * 65
+                    && let (Some(x), Some(y)) = (eye.x.checked_add(x), eye.y.checked_add(y))
+                {
+                    expected.push(tile(x, y));
+                }
+            }
+        }
+        assert_eq!(sight(&map, eye, 65).iter().collect::<Vec<_>>(), expected);
+    }
+}

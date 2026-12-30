@@ -19348,3 +19348,11 @@ Plan. Track queued loudness and settled tiles in a bounded grid when the stronge
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared all sources and volumes in enclosed terrain with ties, repeated events and material damping against the sparse path.
 
 Results. 128 by 128 open terrain fell from 37.786 to 12.251 ms (3.08x) and mixed terrain from 46.005 to 14.099 ms (3.26x). The world release suite and Clippy passed.
+
+### [PR] Collect bounded tile visibility in column bitmaps
+
+Plan. After 64 entries, mark visible cells in a column bitmap for radii up to 256. Enumerate set bits in coordinate order. Keep sparse sorting for larger radii and small results.
+
+First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared a walled room on both sides of the bitmap cutoff and checked entire circles clipped at signed coordinate limits.
+
+Results. Radius 128 open visibility fell from 3.360 to 2.050 ms (1.64x). Mixed terrain took 217 vs 194 us. Open radius 64 improved 2.12x. The world release suite and Clippy passed.

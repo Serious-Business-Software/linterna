@@ -29,6 +29,23 @@ pub fn visible_tiles(
     opaque: &impl Fn(Tile) -> bool,
 ) -> VisibilitySet {
     let mut tiles = vec![eye];
+    // One bit per cell, grouped by column for TileCoord order. Defer
+    // allocation until enough tiles are visible to justify the scan.
+    // Large radii keep the sparse path even if the view is unobstructed.
+    let side = if radius <= 256 {
+        radius as usize * 2 + 1
+    } else {
+        0
+    };
+    let stride = side.div_ceil(64);
+    let mut bits = Vec::<u64>::new();
+    let left = i64::from(eye.x) - i64::from(radius);
+    let top = i64::from(eye.y) - i64::from(radius);
+    let mark = |bits: &mut [u64], at: TileCoord| {
+        let x = (i64::from(at.x) - left) as usize;
+        let y = (i64::from(at.y) - top) as usize;
+        bits[x * stride + y / 64] |= 1u64 << (y % 64);
+    };
     let mut pending = Vec::new();
     let radius_squared = u64::from(radius).pow(2);
 
@@ -52,7 +69,17 @@ pub fn visible_tiles(
                     && column.unsigned_abs().pow(2) <= lateral_squared
                     && (wall || row.contains_center(column))
                 {
-                    tiles.push(at);
+                    if side == 0 || tiles.len() < 64 {
+                        tiles.push(at);
+                    } else {
+                        if bits.is_empty() {
+                            bits.resize(side * stride, 0);
+                            for &seen in &tiles {
+                                mark(&mut bits, seen);
+                            }
+                        }
+                        mark(&mut bits, at);
+                    }
                 }
 
                 match (previous_wall, wall) {
@@ -70,8 +97,26 @@ pub fn visible_tiles(
             }
         }
     }
-    tiles.sort_unstable();
-    tiles.dedup();
+    if bits.is_empty() {
+        tiles.sort_unstable();
+        tiles.dedup();
+    } else {
+        tiles.clear();
+        for (x, column) in bits.chunks_exact(stride).enumerate() {
+            for (word, &mask) in column.iter().enumerate() {
+                let mut remaining = mask;
+                while remaining != 0 {
+                    let y = word * 64 + remaining.trailing_zeros() as usize;
+                    remaining &= remaining - 1;
+                    // Only coordinates accepted by tile_coord were marked.
+                    tiles.push(TileCoord {
+                        x: (left + x as i64) as i32,
+                        y: (top + y as i64) as i32,
+                    });
+                }
+            }
+        }
+    }
     VisibilitySet { tiles }
 }
 
