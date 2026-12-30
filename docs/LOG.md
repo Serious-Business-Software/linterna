@@ -19356,3 +19356,15 @@ Plan. After 64 entries, mark visible cells in a column bitmap for radii up to 25
 First failing test. No initial correctness failure. The release benchmark exposed repeated work. Compared a walled room on both sides of the bitmap cutoff and checked entire circles clipped at signed coordinate limits.
 
 Results. Radius 128 open visibility fell from 3.360 to 2.050 ms (1.64x). Mixed terrain took 217 vs 194 us. Open radius 64 improved 2.12x. The world release suite and Clippy passed.
+
+### [SD-36] Cylinders, cones, rings and hills
+
+Plan: four more solids of the design. `cylinder(radius, half)` stands around the zero point, `cone(radius, height)` stands on it, `torus(ring, tube)` lies flat around it, and `hills(seed, high, wide)` is flat ground with hills up to `high`. The design wrote `hills` as something done to a `ground`. It is a solid here, as in the design's own table, since hills on a ball would mean nothing. Hills are three sizes of random bumps, each on a grid that is turned against the one before by the triangle 3, 4, 5, so that nothing is rounded and no ridge follows an axis. Their height over the ground is divided by the steepest slope they can have, which keeps the rule that no formula claims to be farther than it is.
+
+Hypothesis: none, no speed is claimed.
+
+First failing test: `crates/field3d/tests/round_solids.rs` and `crates/field3d/tests/hills.rs` (neither compiles on the parent: no `cylinder`, no `hills`).
+
+Results: the rule holds over 54,000 pairs of points on round solids and 36,000 on hills, up to 1,024 metres high and wide and out to the ends of the number range. The hash of a field with all four, `5baa2b9dcb5ed7b0`, is the same on arm64 and in WebAssembly under Node.
+
+Gate flags: none.

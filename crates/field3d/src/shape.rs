@@ -31,8 +31,8 @@ impl Part {
     fn bounds(&self) -> Option<Bounds> {
         let mut bounds = self.solid.bounds()?;
         if !straight(&self.turn) {
-            // Only blocks turn, and those lie even around their zero point: a box around the ball they turn in.
-            let reach = bounds[1].iter().sum::<i64>();
+            // A box around a ball that the solid turns in.
+            let reach = (0..3).map(|i| bounds[1][i].max(-bounds[0][i])).sum::<i64>();
             bounds = [[-reach; 3], [reach; 3]];
         }
         let at = [self.at.x, self.at.y, self.at.z].map(|c| i64::from(c.0));
@@ -136,6 +136,32 @@ impl Shape3 {
         Shape3::of(Vec3Fx::new(Fx::ZERO, height, Fx::ZERO), Solid::Ground)
     }
 
+    /// A cylinder around the zero point that stands upright, `half` of its height each way.
+    pub fn cylinder(radius: Fx, half: Fx) -> Shape3 {
+        let (radius, half) = (size(radius), size(half));
+        Shape3::of(Vec3Fx::ZERO, Solid::Cylinder { radius, half })
+    }
+
+    /// A cone that stands on the zero point: a round base there, and its tip `height` above.
+    pub fn cone(radius: Fx, height: Fx) -> Shape3 {
+        let (radius, height) = (size(radius), size(height));
+        Shape3::of(Vec3Fx::ZERO, Solid::Cone { radius, height })
+    }
+
+    /// A ring that lies flat around the zero point: `ring` from there to the middle of the tube, whose radius is
+    /// `tube`.
+    pub fn torus(ring: Fx, tube: Fx) -> Shape3 {
+        let (ring, tube) = (size(ring), size(tube));
+        Shape3::of(Vec3Fx::ZERO, Solid::Torus { ring, tube })
+    }
+
+    /// Flat ground at the height zero with hills on it, from a `seed`. The tops come near `high`, and `wide` is about how
+    /// far it is from one hill to the next. Both count as at most 1,024 metres.
+    pub fn hills(seed: u32, high: Fx, wide: Fx) -> Shape3 {
+        let (high, wide) = (size(high), size(wide));
+        Shape3::of(Vec3Fx::ZERO, Solid::Hills { seed, high, wide })
+    }
+
     fn joined(mut self, other: Shape3, how: How, blend: Fx) -> Shape3 {
         let blend = size(blend);
         self.nodes.extend(other.nodes);
@@ -185,7 +211,7 @@ impl Shape3 {
             match &mut part.solid {
                 Solid::Ball { .. } => {}
                 Solid::Capsule { along, .. } => *along = by.rotate(*along),
-                Solid::Block { .. } | Solid::Ground => part.turn = by.mul(part.turn),
+                _ => part.turn = by.mul(part.turn),
             }
         })
     }
