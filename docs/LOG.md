@@ -19474,3 +19474,17 @@ First failing test: `crates/render_core/tests/blob_shapes_3d.rs` (does not compi
 Results: parts keep their order and are blended one by one. When their number changes, nobody knows which part became which, so the later shape shows at once. Two equal blobs give exactly the same shape at any moment between them, which lets a renderer keep the skin of a still blob.
 
 Gate flags: none.
+
+### [SD-46] The skin of a blob
+
+Mode: DIRECT
+
+Hypothesis: the surface-nets method of the ground, in plain floats and with groups of 4 by 4 by 4 cells passed over, gives a skin within half a cell of the surface that the game asks about.
+
+First failing test: `crates/render_core/tests/blob_meshes_3d.rs` (does not compile on the parent: no `BlobShape3d::mesh`).
+
+Results: for 40 blobs of 1 to 32 parts, every point of the skin at 32, 16 and 8 cells lies within half a cell of the fixed-point surface, and so do the middles of all triangles at 32 and 16 cells. With 8 cells a triangle can cut across a thin place. The skin closes and faces out. Each point is moved onto the surface along the slope, which the design did not have: without it the skin would shiver while the grid slides over a moving blob. A ball at 24 cells is round to a thousandth.
+
+Medians on an M4 Pro busy with other work (load 11 to 20), for balls that overlap: 8 parts at 32 cells 0.46 to 0.59 ms, 12 parts 0.60 to 0.76 ms, 32 parts 1.4 to 1.8 ms, 32 parts at 48 cells 3.3 to 4.5 ms, 8 parts at 16 cells 0.13 to 0.17 ms.
+
+Gate flags: none.

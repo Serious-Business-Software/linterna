@@ -1,8 +1,11 @@
-//! The shapes of a [`Blob3`] in one picture, between two ticks.
+//! The shapes of a [`Blob3`] in one picture, between two ticks. [`BlobShape3d::mesh`] makes its skin.
 
 use crate::frame3d::{fx_f, vec_f};
 use crate::view3d::Box3;
 use game::d3::Blob3;
+
+mod skin;
+pub use skin::BlobMesh3d;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Part {
