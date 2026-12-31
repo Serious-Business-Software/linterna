@@ -4,6 +4,7 @@ pub mod accessor;
 pub mod animation;
 pub mod body_rules;
 pub mod clip;
+mod cloth_extras;
 pub mod cloth_rules;
 pub mod clusters;
 pub mod extract;

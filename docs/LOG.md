@@ -20625,3 +20625,15 @@ First failing test: `crates/assets3d/tests/cloth_chunk.rs`, which does not compi
 Results: lengths and caps are checked before anything is reserved. A chunk does not have the skeleton, so it can only say that 1,024 points are at most 512 rows. The rest of that cap is checked where the skeleton is, when packing and when a game builds the rig.
 
 Gate flags: none.
+
+### [CLO-step-11] Cloth in the extras of a glTF file
+
+Mode: DIRECT
+
+Plan: CLO-29: `ClothRules3d::from_glb` reads `cloth` from the joints of the first skin: the sheet and row of each, `out`, `tail` and the settings, of which `radius` and `back` have no default.
+
+First failing test: `crates/assets3d/tests/cloth_extras.rs`, which does not compile on the parent (no `from_glb` for `ClothRules3d`).
+
+Results: a `tail` on a joint that is not the last of its row is an error, which the contract implies and does not say. A `tail` that is left out, or is `[0, 0, 0]`, stays 0 in the pack, as with springs, and is worked out from the skeleton when a game builds the rig.
+
+Gate flags: none.

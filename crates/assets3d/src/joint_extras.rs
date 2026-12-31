@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 
-type Three = [JsonDecimal; 3];
+pub(crate) type Three = [JsonDecimal; 3];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,16 +53,16 @@ struct ColliderExtras {
     groups: Option<Vec<u32>>,
 }
 
-fn read<T: DeserializeOwned>(raw: &RawValue) -> Result<T, String> {
+pub(crate) fn read<T: DeserializeOwned>(raw: &RawValue) -> Result<T, String> {
     serde_json::from_str(raw.get()).map_err(|e| e.to_string())
 }
 
-fn number(name: &str, v: &JsonDecimal) -> Result<Fx, String> {
+pub(crate) fn number(name: &str, v: &JsonDecimal) -> Result<Fx, String> {
     v.to_fx().map_err(|e| format!("{name}: {e}"))
 }
 
 /// Degrees from `least` to 180 as the nearest [`Angle`].
-fn angle(name: &str, v: &JsonDecimal, least: i64) -> Result<Angle, String> {
+pub(crate) fn angle(name: &str, v: &JsonDecimal, least: i64) -> Result<Angle, String> {
     let turn = 1i64 << 32;
     let v = v.to_scaled(turn).map_err(|e| format!("{name}: {e}"))?;
     if !(least * turn..=180 * turn).contains(&v) {
@@ -71,7 +71,7 @@ fn angle(name: &str, v: &JsonDecimal, least: i64) -> Result<Angle, String> {
     Ok(Angle((v + 180).div_euclid(360) as u32))
 }
 
-fn turned(name: &str, v: &Three, forward: AuthoredForward) -> Result<Vec3Fx, String> {
+pub(crate) fn turned(name: &str, v: &Three, forward: AuthoredForward) -> Result<Vec3Fx, String> {
     let [x, y, z] = [
         number(name, &v[0])?,
         number(name, &v[1])?,
@@ -81,7 +81,7 @@ fn turned(name: &str, v: &Three, forward: AuthoredForward) -> Result<Vec3Fx, Str
 }
 
 /// A bit for each of the groups.
-fn bits(groups: &[u32]) -> Result<u32, String> {
+pub(crate) fn bits(groups: &[u32]) -> Result<u32, String> {
     groups.iter().try_fold(0, |bits, &g| {
         let bit = 1u32.checked_shl(g);
         let bit = bit.ok_or_else(|| format!("groups: {g} is not from 0 to 31"))?;

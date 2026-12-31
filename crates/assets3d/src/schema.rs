@@ -164,6 +164,8 @@ pub struct GlbLinternaExtras {
     /// How far the joint bends and how it swings, which only [`crate::BodyRules3d::from_glb`] looks into.
     pub limit: Option<Box<RawValue>>,
     pub spring: Option<Box<RawValue>>,
+    /// Its place in a sheet of cloth, which only [`crate::ClothRules3d::from_glb`] looks into.
+    pub cloth: Option<Box<RawValue>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
