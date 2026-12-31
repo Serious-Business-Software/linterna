@@ -1,9 +1,11 @@
-//! The points of a sheet of cloth, solved in small steps (cloth contract, CLO-9 to CLO-11).
+//! The points of a sheet of cloth and what ties them, solved in small steps (cloth contract, CLO-9 to CLO-14).
 //!
 //! Places have 24 digits after the point and speeds are ways in a small step. Products are rounded to the nearest, halves up.
 
 use crate::cloth::Sheet;
+use crate::cloth_ties::{Tie, ties};
 use crate::q30;
+use fixed::isqrt_u64;
 
 pub(crate) type V = [i64; 3];
 pub(crate) const UNIT: i64 = 1 << 24;
@@ -11,6 +13,8 @@ pub(crate) const UNIT: i64 = 1 << 24;
 pub(crate) const STEPS: i64 = 4;
 /// No point is further than this from the root on an axis, and nothing adds more than this to a speed in a small step.
 const EDGE: i64 = 32 * UNIT;
+/// The most units that a point goes in a second.
+const FASTEST: i64 = 24;
 /// 2 pi with 44 digits.
 const FULL_TURN: i128 = 110_534_964_875_444;
 
@@ -20,6 +24,10 @@ pub(crate) fn add(a: V, b: V) -> V {
 
 pub(crate) fn sub(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] - b[i])
+}
+
+pub(crate) fn dot(a: V, b: V) -> i64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// `v` times `by`, which has this many digits.
@@ -44,6 +52,7 @@ struct Knot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Net {
     knots: Vec<Knot>,
+    ties: Vec<Tie>,
     /// The share of its speed that a point keeps in a small step, with 30 digits.
     keep: i64,
     /// Small steps in a second.
@@ -88,6 +97,7 @@ impl Net {
         let lost = (i64::from(feel.damping.0) << 14) / rate;
         Self {
             knots,
+            ties: ties(sheet),
             keep: (q30::ONE - lost).max(0),
             rate,
         }
@@ -101,6 +111,17 @@ impl Net {
     pub(crate) fn pushed(&self, push: V) -> V {
         let small = (self.rate * self.rate) << 8;
         push.map(|c| ((c + small / 2).div_euclid(small)).clamp(-EDGE, EDGE))
+    }
+
+    /// Brings a speed under the bound.
+    pub(crate) fn slowed(&self, speed: V) -> V {
+        let most = FASTEST * UNIT / self.rate;
+        let square = dot(speed, speed);
+        if square <= most * most {
+            return speed;
+        }
+        let fast = i64::from(isqrt_u64(square as u64)) + 1;
+        speed.map(|c| c * most / fast)
     }
 
     /// One tick. `push` is what each point gains in speed in a small step.
@@ -117,8 +138,12 @@ impl Net {
                 let next = inside(add(t.at[i], add(kept, push)));
                 t.at[i] = inside(add(next, times(sub(t.goal[i], next), knot.pull, 30)));
             }
+            for tie in &self.ties {
+                let pins = tie.ends.map(|i| self.knots[i].pin);
+                tie.hold(pins, &mut t.at);
+            }
             for (i, speed) in t.speed.iter_mut().enumerate() {
-                *speed = sub(t.at[i], t.was[i]);
+                *speed = self.slowed(sub(t.at[i], t.was[i]));
             }
         }
     }

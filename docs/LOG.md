@@ -20421,3 +20421,15 @@ First failing test: `crates/skel3d/tests/cloth_points.rs`, which does not compil
 Results: 20 hertz without damping never swings up and damping 60 never turns a speed at 1, 30, 60 and 1,000 ticks a second. A ribbon sinks as far at 30, 60, 120 and 240, within 0.005 units. At 1,000 gravity 3 is 3 of the smallest units in a small step, and it is within 0.02. The speed is rounded toward 0 when it is slowed: to the nearest, a slow point would never lose any at that rate.
 
 Gate flags: none.
+
+### [CLO-step-2] The ties of a cloth
+
+Mode: DIRECT
+
+Plan: CLO-11, 12 and 14: lengths, neighbours, diagonals and joints as ties between two points, solved once in a small step in the order of the listing, and the bound on speed.
+
+First failing test: `crates/skel3d/tests/cloth_ties.rs`, whose assertions fail on the parent (nothing ties the points).
+
+Results: a second solver in the test, in floats and written from the listing alone, stays within 0.001 units of the engine's over 30 ticks of shaking a curtain, a ring and a ring with uneven rows. With the rows taken the other way round it is over 0.1 units off.
+
+Gate flags: none.

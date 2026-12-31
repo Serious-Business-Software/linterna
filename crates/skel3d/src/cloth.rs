@@ -185,6 +185,9 @@ impl From<Saved> for ClothRig3d {
         let tick_rate = saved.tick_rate.clamp(1, 1000);
         for sheet in &mut sheets {
             sheet.feel = sheet.feel.in_range();
+            for row in &mut sheet.rows {
+                row.rest.resize(row.given.bones.len() + 1, [0; 3]);
+            }
         }
         Self {
             nets: sheets.iter().map(|s| Net::new(s, tick_rate)).collect(),

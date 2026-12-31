@@ -108,7 +108,7 @@ impl ClothRig3d {
                 let wide = |v: [i32; 3]| v.map(i64::from);
                 let at = own.iter().map(|p| inside(wide(p.at)));
                 threads.at.extend(at);
-                let speed = own.iter().map(|p| inside(wide(p.speed)));
+                let speed = own.iter().map(|p| net.slowed(wide(p.speed)));
                 threads.speed.extend(speed);
             }
             let gravity = i64::from(sheet.feel.gravity.0);

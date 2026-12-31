@@ -4,6 +4,7 @@ pub mod anim;
 pub mod cloth;
 mod cloth_net;
 pub mod cloth_state;
+mod cloth_ties;
 pub mod collide;
 pub mod data;
 pub mod ik;
