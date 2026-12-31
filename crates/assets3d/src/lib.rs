@@ -4,6 +4,7 @@ pub mod accessor;
 pub mod animation;
 pub mod body_rules;
 pub mod clip;
+pub mod cloth_rules;
 pub mod clusters;
 pub mod extract;
 pub mod forward;
@@ -38,6 +39,7 @@ pub use animation::{
 };
 pub use body_rules::{BodyRules3d, ColliderRule3d, FeelRule3d, RulesView3d};
 pub use clip::{extract_skins_and_clips, extract_skins_and_clips_with_diagnostics};
+pub use cloth_rules::{CLOTH_TAG, ClothFeelRule3d, ClothRowRule3d, ClothRules3d, ClothSheetRule3d};
 pub use clusters::{CLUSTER_TAG, Cluster3d, ClusterGroup3d, ClusteredPart3d};
 pub use extract::{
     ColliderTag3d, EquipmentSet3d, ExtractedCollider3d, ModelSimData, Socket3d, extract_model_sim,

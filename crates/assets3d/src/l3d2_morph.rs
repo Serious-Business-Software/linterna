@@ -1,4 +1,5 @@
 use crate::body_rules::RulesView3d;
+use crate::cloth_rules::{CLOTH_TAG, ClothRules3d};
 use crate::clusters::{CLUSTER_TAG, ClusteredPart3d, enc_clusters};
 use crate::joint_rules::{JOINT_RULES_TAG, JointRules3d};
 use crate::l3d::{Enc, enc_mat};
@@ -185,6 +186,17 @@ pub fn encode_l3d2_with_rules<'a>(
     pages: Option<Pages<'_>>,
     rules: impl Into<RulesView3d<'a>>,
 ) -> Result<Vec<u8>, Asset3dError> {
+    encode_l3d2_with_cloth(i, clusters, pages, rules, &ClothRules3d::default())
+}
+
+/// As [`encode_l3d2_with_rules`], with the cloth of the first skin.
+pub fn encode_l3d2_with_cloth<'a>(
+    i: &L3d2CookedInput,
+    clusters: &[(u32, ClusteredPart3d)],
+    pages: Option<Pages<'_>>,
+    rules: impl Into<RulesView3d<'a>>,
+    cloth: &ClothRules3d,
+) -> Result<Vec<u8>, Asset3dError> {
     let rules = rules.into();
     let (vl, il, tl) = (i.vertex_bytes.len(), i.index_bytes.len(), i.tex_bytes.len());
     validate_meta(&i.meta, vl, il, tl)?;
@@ -204,8 +216,8 @@ pub fn encode_l3d2_with_rules<'a>(
     let list = pages
         .map(|(parts, bytes)| enc_pages(&i.meta, parts, bytes.len()))
         .transpose()?;
+    let joints = i.sim.skins.first().map(|s| s.joints.len());
     let rules = (!rules.is_empty()).then(|| {
-        let joints = i.sim.skins.first().map(|s| s.joints.len());
         ensure(
             joints == Some(rules.joints.joints as usize),
             "joint rule skin",
@@ -213,6 +225,11 @@ pub fn encode_l3d2_with_rules<'a>(
         rules.encode()
     });
     let rules = rules.transpose()?;
+    let cloth = (!cloth.is_empty()).then(|| {
+        ensure(joints == Some(cloth.joints as usize), "cloth skin")?;
+        cloth.encode()
+    });
+    let cloth = cloth.transpose()?;
     let (sim, meta, gc) = (encode_sim0(&i.sim), enc_meta(&i.meta), i.geometry_codec);
     let spec = |tag, codec, raw| L3d2ChunkSpec {
         tag,
@@ -236,6 +253,8 @@ pub fn encode_l3d2_with_rules<'a>(
     }
     let rules = rules.as_deref();
     chunks.extend(rules.map(|r| spec(JOINT_RULES_TAG, ChunkCodec::Raw, r)));
+    let cloth = cloth.as_deref();
+    chunks.extend(cloth.map(|c| spec(CLOTH_TAG, ChunkCodec::Raw, c)));
     chunks.extend(i.debug_edges.as_deref().map(|e| spec(*b"EDGE", gc, e)));
     let h = L3d2Header {
         header_flags: u16::from(i.debug_edges.is_some()),

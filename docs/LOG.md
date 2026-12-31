@@ -20613,3 +20613,15 @@ First failing test: `crates/skel3d/tests/cloth_pins.rs`, which does not compile 
 Results: the coat of the study has more than half of its pins in the thighs at a `radius` of 0.1 and none at 0.02.
 
 Gate flags: none.
+
+### [CLO-step-10] A pack holds the cloth of its model
+
+Mode: DIRECT
+
+Plan: CLO-30: the chunk `CLTH`, version 1, with types of its own in `assets3d` (`ClothRules3d`), written by `encode_l3d2_with_cloth` and read by `ClothRules3d::decode`. A reader that does not know the chunk skips it.
+
+First failing test: `crates/assets3d/tests/cloth_chunk.rs`, which does not compile on the parent (no `ClothRules3d`).
+
+Results: lengths and caps are checked before anything is reserved. A chunk does not have the skeleton, so it can only say that 1,024 points are at most 512 rows. The rest of that cap is checked where the skeleton is, when packing and when a game builds the rig.
+
+Gate flags: none.
