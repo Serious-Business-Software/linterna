@@ -177,6 +177,24 @@ impl Solid {
         [on, there]
     }
 
+    /// Which way the part of `v` leads that is square to `way` and to the middle line: along those two nothing gets out. Nothing
+    /// if that part is under 2^-20 of a unit, which may be no more than what was rounded off.
+    fn aside(&self, v: V, way: V) -> Option<Dir> {
+        let along = q30::unit(way).unwrap_or_default();
+        let both = q30::cross(along, self.axis);
+        // Side by side, or a sphere, or a way without length: there is one line at most to be square to.
+        let beside = both.iter().all(|c| c.abs() < ONE >> 15);
+        let part = if beside {
+            let line = if along == [0; 3] { self.axis } else { along };
+            let line = line.map(i64::from);
+            sub(v, times(line, dot(v, line) >> 30, 30))
+        } else {
+            let square = q30::unit(both)?.map(i64::from);
+            times(square, dot(v, square) >> 30, 30)
+        };
+        q30::unit(part).filter(|_| dot(part, part) >= 16 * 16)
+    }
+
     /// How far the ends of a way go so that it is out of this, if it touched it. `out` leads away from the body.
     fn push(&self, was: [V; 2], now: [V; 2], pins: [bool; 2], out: Dir) -> Option<[V; 2]> {
         // A way that is pinned inside is kept a little less far out than its pin, or it would swing from side to side for ever.
@@ -201,7 +219,7 @@ impl Solid {
         let far = i64::from(isqrt_u64(square as u64));
         let by = if far < 16 {
             // Too near to say which way is out, so it goes back to where it came from.
-            let dir = q30::unit(before).unwrap_or(out);
+            let dir = self.aside(before, sub(now[1], now[0])).unwrap_or(out);
             let dir = Some(dir).filter(|d| *d != [0; 3]);
             times(dir.unwrap_or([ONE as i32, 0, 0]).map(i64::from), reach, 30)
         } else {

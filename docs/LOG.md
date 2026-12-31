@@ -20541,3 +20541,15 @@ First failing test: none of its own: the pinned hash of `crates/skel3d/tests/clo
 Results: the shroud of 53 sheets takes 310 microseconds a tick in place of 657, next to 247 for the prototype on the same busy machine.
 
 Gate flags: none.
+
+### [CLO-step-8] A bar in the plane of a cloth lets go of it
+
+Mode: DIRECT
+
+Plan: CLO-18 as changed after the first eight steps: where the nearest points of a way and a collider are one, the way goes along the part of the last gap that is square to both, then along `out`, then along X.
+
+First failing test: `crates/skel3d/tests/cloth_in_plane.rs`, whose three assertions fail on the parent (the bar stays 0.0015 units from the middle of a way).
+
+Results: bars across and aslant in the plane of a cloth that falls or is slid along itself end 0.18 units or more from it. No pinned hash changed.
+
+Gate flags: none.
