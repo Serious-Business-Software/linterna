@@ -20493,3 +20493,15 @@ First failing test: `crates/skel3d/tests/cloth_contacts.rs`, whose assertions fa
 Results: balls and bars end within 0.01 units of touching, a capsule 65,000 units long too. A bar that lies exactly in the plane of a cloth that falls stays in it: the way that the points came (`f` of CLO-18) is then the fall, which leads along the cloth and not out.
 
 Gate flags: none.
+
+### [CLO-step-6] Boxes for a cloth and its colliders
+
+Mode: DIRECT
+
+Plan: CLO-32: a way and a collider are only looked at when their boxes, with where they go in the tick, meet. A bit for each pair takes the place of a list, so its size does not depend on how many meet.
+
+First failing test: `crates/skel3d/tests/cloth_boxes.rs`, whose first assertion fails on the parent, where every pair is looked at.
+
+Results: a hundred colliders of which one is near give the bits that this one gives alone.
+
+Gate flags: none.

@@ -87,9 +87,12 @@ pub(crate) struct Threads {
     pub was: Vec<V>,
     /// Which of the world's colliders count, by their keys.
     pub found: Vec<(u64, usize)>,
-    /// All colliders of this tick, and those near this sheet.
+    /// All colliders of this tick, those near this sheet, and a bit for each of these and each way that could meet, in so many
+    /// words for a way.
     pub bodies: Vec<Body>,
     pub solids: Vec<Solid>,
+    pub pairs: Vec<u64>,
+    pub words: usize,
 }
 
 /// `s / (1 + s)` with 30 digits, `s` being the square of the angle that this many swings a second go through in a small step.
@@ -163,7 +166,7 @@ impl Net {
     /// touches, and it hardly would, it is left as it was and at rest.
     pub(crate) fn solve(&self, t: &mut Threads, moved: bool) {
         t.from.clone_from(&t.at);
-        t.meet(self.thickness, self.groups);
+        t.meet(&self.ways, self.thickness, self.groups);
         for left in (1..=STEPS).rev() {
             t.solids.iter_mut().for_each(|s| s.go(STEPS + 1 - left));
             t.was.clone_from(&t.at);

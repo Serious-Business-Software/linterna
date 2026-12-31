@@ -1,6 +1,6 @@
-//! Colliders that push the ways between the points of a cloth (cloth contract, CLO-17, CLO-18 and CLO-31).
+//! Colliders that push the ways between the points of a cloth (cloth contract, CLO-17, CLO-18, CLO-31 and CLO-32).
 
-use crate::cloth_net::{EDGE, STEPS, Threads, V, add, dot, inside, sub, times};
+use crate::cloth_net::{EDGE, STEPS, Threads, UNIT, V, add, dot, inside, sub, times};
 use crate::q30::{self, Dir, ONE};
 use fixed::{Fx, isqrt_u64};
 
@@ -28,6 +28,8 @@ pub(crate) struct Solid {
     /// Which way it runs after the small step and how far. A sphere has none of it.
     axis: Dir,
     span: i64,
+    /// Holds it, thickness and all, in both places.
+    size: [V; 2],
 }
 
 /// The first end and the way to the other one, with 16 digits.
@@ -88,11 +90,15 @@ impl Solid {
             [Some(a), Some(b)] => [a[0].min(b[0]), a[1].max(b[1])],
             [a, b] => a.or(b)?,
         };
-        let from = cut(was, shares);
+        let (from, to) = (cut(was, shares), cut(given.ends, shares));
         Some(Self {
+            size: around(
+                [from[0], from[1], to[0], to[1]],
+                i64::from(given.radius.0) << 8,
+            ),
             reach: reach << 8,
             from,
-            to: cut(given.ends, shares),
+            to,
             was: from,
             now: from,
             axis: [0; 3],
@@ -176,19 +182,50 @@ impl Solid {
     }
 }
 
+/// The box with `room` round these places.
+fn around(places: [V; 4], room: i64) -> [V; 2] {
+    let side = |i: usize| places.map(|p| p[i]);
+    let far = |i: usize| side(i).into_iter().max().unwrap_or(0) + room;
+    let near = |i: usize| side(i).into_iter().min().unwrap_or(0) - room;
+    [std::array::from_fn(near), std::array::from_fn(far)]
+}
+
 impl Threads {
-    /// Finds what of the bodies could push a sheet of these `groups` and this `thickness`.
-    pub(crate) fn meet(&mut self, thickness: Fx, groups: u32) {
+    /// Finds what of the bodies could push a sheet of these `groups` and this `thickness`, and which of its `ways`: those whose
+    /// box, with where they are headed in this tick, meets that of the solid.
+    pub(crate) fn meet(&mut self, ways: &[[usize; 2]], thickness: Fx, groups: u32) {
         self.solids.clear();
         let mine = |b: &&Body| b.groups & groups != 0 && b.radius > Fx::ZERO;
         let bodies = self.bodies.iter().filter(mine);
         (self.solids).extend(bodies.filter_map(|b| Solid::new(b, b.ends, thickness)));
+        self.pairs.clear();
+        self.words = self.bodies.len().div_ceil(64);
+        self.pairs.resize(ways.len() * self.words, 0);
+        if self.solids.is_empty() {
+            return;
+        }
+        let room = (i64::from(thickness.0) << 8) + UNIT / 16;
+        for (w, ends) in ways.iter().enumerate() {
+            let [a, b] = ends.map(|i| self.at[i]);
+            let then = |i: usize| add(self.at[i], self.speed[i].map(|c| c * STEPS));
+            let [least, most] = around([a, b, then(ends[0]), then(ends[1])], room);
+            for (s, solid) in self.solids.iter().enumerate() {
+                let [low, high] = solid.size;
+                if (0..3).all(|i| least[i] <= high[i] && low[i] <= most[i]) {
+                    self.pairs[w * self.words + s / 64] |= 1 << (s % 64);
+                }
+            }
+        }
     }
 
     /// Pushes the ways out of what they touch, after the small step that brought the solids where they are now.
     pub(crate) fn push_out(&mut self, ways: &[[usize; 2]], is_pin: impl Fn(usize) -> bool) {
-        for ends in ways {
-            for solid in &self.solids {
+        for (w, ends) in ways.iter().enumerate() {
+            let words = &self.pairs[w * self.words..][..self.words];
+            for (s, solid) in self.solids.iter().enumerate() {
+                if words[s / 64] >> (s % 64) & 1 == 0 {
+                    continue;
+                }
                 let was = ends.map(|i| self.was[i]);
                 let now = ends.map(|i| self.at[i]);
                 let out = self.out[ends[1]];
