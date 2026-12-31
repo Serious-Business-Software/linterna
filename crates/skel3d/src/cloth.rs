@@ -3,6 +3,7 @@
 use crate::anim::Pose3dEval;
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d};
 use crate::limits::angle_serde;
+use crate::springs::SpringRig3d;
 use fixed::{Angle, Fx, Vec3Fx};
 use game::StateHasher;
 use serde::{Deserialize, Serialize};
@@ -160,6 +161,7 @@ pub(crate) struct Sheet {
 /// The cloth of one skeleton, worked out for one tick rate. Keep it beside the [`SkeletonData3d`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClothRig3d {
+    /// Every sheet after those that it hangs on.
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) tick_rate: u32,
 }
@@ -180,9 +182,9 @@ impl ClothRig3d {
         if sheets.len() > MOST_SHEETS {
             return bad(any, "is in a skeleton with more than 128 sheets of cloth");
         }
-        let mut taken = vec![false; rig.bones().len()];
+        let mut owner = vec![None; rig.bones().len()];
         let mut points = 0;
-        for sheet in &sheets {
+        for (i, sheet) in sheets.iter().enumerate() {
             if sheet.rows.is_empty() {
                 return bad(any, "stands for a sheet of cloth that has no rows");
             }
@@ -202,7 +204,7 @@ impl ClothRig3d {
                     let Some(data) = rig.bones().get(usize::from(bone.0)) else {
                         return bad(bone, "is not in the skeleton");
                     };
-                    if std::mem::replace(&mut taken[usize::from(bone.0)], true) {
+                    if owner[usize::from(bone.0)].replace(i).is_some() {
                         return bad(bone, "is in a cloth twice");
                     }
                     if over.is_some() && data.parent != over {
@@ -212,19 +214,31 @@ impl ClothRig3d {
                 }
             }
         }
+        let order = in_order(rig, &sheets, &owner)?;
         let rest = rig.setup_pose_eval();
-        let made = sheets.iter().map(|sheet| {
-            let rows = sheet.rows.iter().map(|row| Row::new(&rest, row));
+        let made = order.into_iter().map(|i| {
+            let rows = sheets[i].rows.iter().map(|row| Row::new(&rest, row));
             Ok(Sheet {
                 rows: rows.collect::<Result<_, Skel3dError>>()?,
-                closed: sheet.closed,
-                feel: sheet.feel.in_range(),
+                closed: sheets[i].closed,
+                feel: sheets[i].feel.in_range(),
             })
         });
         Ok(Self {
             sheets: made.collect::<Result<_, Skel3dError>>()?,
             tick_rate: tick_rate.clamp(1, 1000),
         })
+    }
+
+    pub(crate) fn rows(&self) -> impl Iterator<Item = &Row> {
+        self.sheets.iter().flat_map(|s| &s.rows)
+    }
+
+    /// Refuses a bone that is in a row and has a spring too: both would turn it, and the cloth would have the last word.
+    pub fn refuse_springs(&self, springs: &SpringRig3d) -> Result<(), Skel3dError> {
+        let mut bones = self.rows().flat_map(|r| &r.given.bones);
+        let both = bones.find(|b| springs.springs.iter().any(|s| s.bone == **b));
+        both.map_or(Ok(()), |&b| bad(b, "is in a cloth and has a spring too"))
     }
 
     /// What only depends on the skeleton is left to the hash of that.
@@ -261,4 +275,40 @@ impl Row {
             rest: rest.iter().map(|p| [p.x.0, p.y.0, p.z.0]).collect(),
         })
     }
+}
+
+/// Puts each sheet after those that its rows hang on, and else leaves them as they are. `owner` has the sheet of each bone.
+fn in_order(
+    rig: &SkeletonData3d,
+    sheets: &[ClothSheet3d],
+    owner: &[Option<usize>],
+) -> Result<Vec<usize>, Skel3dError> {
+    let up = |b: &Bone3dId| rig.bones()[usize::from(b.0)].parent;
+    // The sheets above each, with the bone that hangs there.
+    let mut above = vec![Vec::new(); sheets.len()];
+    for (i, sheet) in sheets.iter().enumerate() {
+        for first in sheet.rows.iter().map(|r| r.bones[0]) {
+            for bone in std::iter::successors(up(&first), up) {
+                match owner[usize::from(bone.0)] {
+                    Some(own) if own == i => return bad(first, "hangs on its own sheet of cloth"),
+                    Some(other) => above[i].push(other),
+                    None => {}
+                }
+            }
+        }
+    }
+    let mut order = Vec::with_capacity(sheets.len());
+    while order.len() < sheets.len() {
+        let ready = |i: &usize| !order.contains(i) && above[*i].iter().all(|a| order.contains(a));
+        let Some(next) = (0..sheets.len()).find(ready) else {
+            let left = (0..sheets.len()).find(|i| !order.contains(i));
+            let bone = left.map_or(Bone3dId(0), |i| sheets[i].rows[0].bones[0]);
+            return bad(
+                bone,
+                "is in a sheet of cloth that hangs on itself through others",
+            );
+        };
+        order.push(next);
+    }
+    Ok(order)
 }

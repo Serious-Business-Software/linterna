@@ -20397,3 +20397,15 @@ First failing test: `crates/skel3d/tests/cloth_settings.rs`, which does not comp
 Results: every refusal names its bone, the caps hold to the last point, row and sheet, and each setting changes the hash. An error about a sheet or a row without any bones names bone 0, since `BadJoint` needs one.
 
 Gate flags: none.
+
+### [CLO-step-1] The order of the sheets
+
+Mode: DIRECT
+
+Plan: CLO-4 and the rest of CLO-2: a sheet comes after those that its rows hang on, a row on its own sheet and sheets that hang on each other are refused, and `refuse_springs` finds a bone that is in a cloth and has a spring.
+
+First failing test: `crates/skel3d/tests/cloth_order.rs`, which does not compile on the parent (no `refuse_springs`).
+
+Results: three sheets that hang on each other end in one order however they are given, also with a bone between them that is in none.
+
+Gate flags: none.
