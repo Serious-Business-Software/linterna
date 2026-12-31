@@ -1,7 +1,7 @@
-//! Bones that follow the animation late and swing past it (joint limits and springs contract, JSP-8 to JSP-18).
+//! Bones that follow the animation late and swing past it (joint limits and springs contract, JSP-8 to JSP-18, JSP-40 to JSP-42).
 
 use crate::anim::Pose3dEval;
-use crate::collide::SpringCollider3d;
+use crate::collide::{Room, Solid, SpringCollider3d};
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
 use crate::limits::{angle_serde, check_bones, twist};
 use crate::q30::{self, Dir};
@@ -299,6 +299,8 @@ pub struct SpringState3d {
     /// One for each spring, or none if no spring may twist.
     #[serde(default)]
     rolls: Vec<Roll>,
+    #[serde(skip)]
+    room: Room,
 }
 
 impl SpringState3d {
@@ -349,6 +351,13 @@ struct Moved {
     shift: Vec3Fx,
 }
 
+/// What is around the character in this tick, in the skeleton's space.
+struct Around<'a> {
+    down: Vec3Fx,
+    solids: &'a [Solid],
+    touches: &'a [u32],
+}
+
 /// A bone's place, for the springs that hang on it.
 type Place = (Affine3, QuatFx);
 
@@ -359,6 +368,10 @@ const SLOW: i64 = 1 << 13;
 const NEAR_ROLL: i64 = 1 << 16;
 const SLOW_ROLL: i64 = 1 << 12;
 const NO_ROLL: i64 = 1 << 14;
+/// An end that lies on a collider and moves less than this in a tick, half a millionth of its length, lies still.
+const STILL: u64 = 1 << 9;
+/// How often an end is brought out of its colliders and back within its bound, one after the other, until it is both.
+const ROUNDS: usize = 4;
 
 fn add(a: [i64; 3], b: [i64; 3], times: i64) -> [i64; 3] {
     std::array::from_fn(|i| a[i] + b[i] * times)
@@ -425,13 +438,18 @@ impl SpringRig3d {
         }
         let upright = root.rot.conjugate();
         let into_rig = |v: Vec3Fx| self.into_rig.apply_vector(upright.rotate(v));
-        let down = into_rig(Vec3Fx::Y.neg());
+        self.place(pose, &mut state.room.0);
+        let around = Around {
+            down: into_rig(Vec3Fx::Y.neg()),
+            solids: &state.room.0,
+            touches: &self.touches,
+        };
         let shift = into_rig(state.root_pos.delta_to(root.pos));
         let turn = (state.root_rot != root.rot).then(|| {
             let turn = upright.mul(state.root_rot);
             self.root_rot.conjugate().mul(turn).mul(self.root_rot)
         });
-        state.teleport(root);
+        (state.root_pos, state.root_rot) = (root.pos, root.rot);
         let felt = |drag: Fx| Moved {
             drag,
             turn: turn.map(|t| QuatFx::IDENTITY.slerp(t, drag)),
@@ -471,7 +489,7 @@ impl SpringRig3d {
                     *point = point.carried(taken, start, s.parent_drag);
                 }
             }
-            *point = s.swing(point, &moved, aim, start, down, fresh);
+            *point = s.swing(point, &moved, aim, start, &around, fresh);
             let mut off = 0;
             if let Some(roll) = roll.filter(|_| s.max_twist != Angle::ZERO) {
                 let was = taken.mul(loaded(roll.was));
@@ -499,6 +517,57 @@ impl Spring {
     fn within(&self, aim: Dir, dir: Dir) -> Option<Dir> {
         let least = i64::from(self.max_angle.cos().0) << 14;
         (q30::dot(aim, dir) < least).then(|| q30::at_angle(aim, dir, self.max_angle))
+    }
+
+    /// Brings the end within `max_angle` and takes the speed away that points out of it.
+    fn bound(&self, aim: Dir, dir: &mut Dir, speed: &mut [i64; 3]) {
+        let Some(edge) = self.within(aim, *dir) else {
+            return;
+        };
+        *dir = edge;
+        let cos = i64::from(self.max_angle.cos().0);
+        let outward =
+            std::array::from_fn(|i| ((i64::from(edge[i]) * cos) >> 16) - i64::from(aim[i]));
+        // A bound of 0 has no outward: nothing moves.
+        *speed = match q30::unit(outward).map(|o| split(*speed, o)) {
+            Some((along, _)) if along <= 0 => *speed,
+            Some((_, inside)) => inside,
+            None => [0; 3],
+        };
+    }
+
+    /// Brings the end out of the colliders and takes the speed away that points into them. The bound has the last word.
+    /// Says whether it touches any.
+    fn keep_out(
+        &self,
+        around: &Around<'_>,
+        (aim, start): (Dir, Vec3Fx),
+        dir: &mut Dir,
+        speed: &mut [i64; 3],
+    ) -> bool {
+        let [from, to] = self.touches.map(|i| i as usize);
+        let mine = around.touches.get(from..to).unwrap_or_default();
+        let stick = (start, i64::from(self.length.max(1)));
+        for round in 0..ROUNDS {
+            // What a round leaves is rounding, or another collider that is nearly as near.
+            let slack = (round > 0).then_some(1 << 12);
+            let mut pushed = false;
+            for solid in mine.iter().filter_map(|&i| around.solids.get(i as usize)) {
+                let Some((edge, out)) = solid.push(stick, self.radius, *dir, slack) else {
+                    continue;
+                };
+                (*dir, pushed) = (edge, true);
+                let (along, beside) = split(*speed, out);
+                if along < 0 {
+                    *speed = beside;
+                }
+            }
+            if !pushed {
+                return round > 0;
+            }
+            self.bound(aim, dir, speed);
+        }
+        true
     }
 
     /// One tick of the turn about the bone's length, which the animation took from `before` to `aimed`.
@@ -540,9 +609,10 @@ impl Spring {
         moved: &Moved,
         aim: Dir,
         start: Vec3Fx,
-        down: Vec3Fx,
+        around: &Around<'_>,
         fresh: bool,
     ) -> Point {
+        let down = around.down;
         let sag = [down.x, down.y, down.z].map(|c| {
             let sag = (i128::from(c.0) * i128::from(self.sag)) >> 16;
             sag.clamp(-MOST_LENGTHS, MOST_LENGTHS) as i64
@@ -555,8 +625,10 @@ impl Spring {
             self.within(aim, dir).unwrap_or(dir)
         };
         if fresh {
+            let mut dir = rest;
+            self.keep_out(around, (aim, start), &mut dir, &mut [0; 3]);
             return Point {
-                dir: rest,
+                dir,
                 speed: [0; 3],
                 start,
             };
@@ -573,6 +645,7 @@ impl Spring {
         let length = i64::from(self.length.max(1));
         let went = [went.x, went.y, went.z]
             .map(|c| ((i64::from(c.0) << 30) / length).clamp(-(16 << 30), 16 << 30));
+        let before = dir;
         let off = add(add(dir, went, -1), goal, -1);
         let row = |a: i32, b: i32| -> [i64; 3] {
             std::array::from_fn(|i| {
@@ -584,21 +657,16 @@ impl Spring {
         let mut dir = q30::unit(add(goal, row(a, b), 1)).unwrap_or(aim);
         // The speed seen from the start of the bone, without what would stretch the bone or leave the bound.
         let mut speed = add(row(c, d), went, -1);
-        if let Some(edge) = self.within(aim, dir) {
-            dir = edge;
-            let cos = i64::from(self.max_angle.cos().0);
-            let outward =
-                std::array::from_fn(|i| ((i64::from(edge[i]) * cos) >> 16) - i64::from(aim[i]));
-            // A bound of 0 has no outward: nothing moves.
-            speed = match q30::unit(outward).map(|o| split(speed, o)) {
-                Some((along, _)) if along <= 0 => speed,
-                Some((_, inside)) => inside,
-                None => [0; 3],
-            };
-        }
+        self.bound(aim, &mut dir, &mut speed);
+        let touching = self.keep_out(around, (aim, start), &mut dir, &mut speed);
         speed = split(speed, dir).1;
         let near = (0..3).all(|i| i64::from(dir[i]).abs_diff(i64::from(rest[i])) < NEAR as u64);
-        if near && speed.iter().all(|c| c.abs() < SLOW) {
+        if touching {
+            // Without this the rounding of a tick could turn an end that is pressed on a collider to and fro for ever.
+            if went == [0; 3] && (0..3).all(|i| before[i].abs_diff(i64::from(dir[i])) < STILL) {
+                (dir, speed) = (before.map(|c| c as i32), [0; 3]);
+            }
+        } else if near && speed.iter().all(|c| c.abs() < SLOW) {
             (dir, speed) = (rest, [0; 3]);
         }
         let most = i64::from(i32::MAX);

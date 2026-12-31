@@ -1,9 +1,11 @@
 //! Bodies that push spring bones out (joint limits and springs contract, JSP-37 to JSP-43, JSP-47).
 
+use crate::anim::Pose3dEval;
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d};
 use crate::limits::check_bones;
+use crate::q30::{self, Dir};
 use crate::springs::SpringRig3d;
-use fixed::{Affine3, Fx, Vec3Fx};
+use fixed::{Affine3, Fx, Vec3Fx, isqrt_u64, isqrt_u128};
 use game::StateHasher;
 use serde::{Deserialize, Serialize};
 
@@ -160,5 +162,107 @@ impl SpringRig3d {
             h.write_fx(c.radius);
             h.write_u32(c.groups);
         }
+    }
+
+    /// Works out where the colliders are in `pose`.
+    pub(crate) fn place(&self, pose: &Pose3dEval, solids: &mut Vec<Solid>) {
+        solids.clear();
+        if self.touches.is_empty() {
+            return;
+        }
+        let mut last: Option<(Bone3dId, Affine3)> = None;
+        for c in &self.colliders {
+            let there = usize::from(c.bone.0) < pose.local.len();
+            let place = match last.filter(|l| l.0 == c.bone) {
+                Some(l) => l.1,
+                None => last.insert((c.bone, pose.world_trs(c.bone).0)).1,
+            };
+            let [from, to] = [c.from, c.to].map(|p| place.apply(p).add_sat(self.lift));
+            let way = fine(to.sub_sat(from));
+            solids.push(Solid {
+                from,
+                way,
+                square: dot(way, way),
+                radius: if there { c.radius } else { Fx::ZERO },
+            });
+        }
+    }
+}
+
+/// A collider where it is in this tick, in the skeleton's space.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Solid {
+    from: Vec3Fx,
+    /// To the other end, with 30 digits, and the square of that.
+    way: [i64; 3],
+    square: i128,
+    radius: Fx,
+}
+
+/// Room for the colliders of a tick, kept so that a step need not allocate. It says nothing about the state.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Room(pub(crate) Vec<Solid>);
+
+impl PartialEq for Room {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Room {}
+
+/// A place or a way with 30 digits.
+fn fine(v: Vec3Fx) -> [i64; 3] {
+    [v.x, v.y, v.z].map(|c| i64::from(c.0) << 14)
+}
+
+fn dot(a: [i64; 3], b: [i64; 3]) -> i128 {
+    (0..3).map(|i| i128::from(a[i]) * i128::from(b[i])).sum()
+}
+
+impl Solid {
+    /// Where a stick from `start` that points along `dir` into this has to point to end on its surface, by the shortest way,
+    /// and which way that is. Nothing if it ends outside, or at most a part in `slack` of the way to the middle inside.
+    pub(crate) fn push(
+        &self,
+        (start, length): (Vec3Fx, i64),
+        radius: Fx,
+        dir: Dir,
+        slack: Option<i64>,
+    ) -> Option<(Dir, Dir)> {
+        let reach = (i64::from(self.radius.0) + i64::from(radius.0)) << 14;
+        if self.radius <= Fx::ZERO || reach <= 0 {
+            return None;
+        }
+        let end = dir.map(|d| (i64::from(d) * length) >> 16);
+        let mut middle = fine(self.from.sub_sat(start));
+        if self.square > 0 {
+            let along = dot(std::array::from_fn(|i| end[i] - middle[i]), self.way);
+            let share = (along.clamp(0, self.square) << 30) / self.square;
+            for (m, way) in middle.iter_mut().zip(self.way) {
+                *m += ((i128::from(way) * share) >> 30) as i64;
+            }
+        }
+        let gap: [i64; 3] = std::array::from_fn(|i| end[i] - middle[i]);
+        let least = i128::from(reach - slack.map_or(0, |part| reach / part));
+        if dot(gap, gap) >= least * least {
+            return None;
+        }
+        // The stick, the way to the middle and the reach are a triangle, which has this angle at the start of the stick.
+        let toward = q30::unit(middle)?;
+        let away = dot(middle, middle);
+        let [long, reach] = [length << 14, reach].map(i128::from);
+        let sides = 2 * long * i128::from(isqrt_u128(away as u128));
+        let cos = ((long * long + away - reach * reach) << 30).checked_div(sides)?;
+        let one = i128::from(q30::ONE);
+        let cos = cos.clamp(-one, one) as i64;
+        let sin = i64::from(isqrt_u64((q30::ONE * q30::ONE - cos * cos) as u64));
+        let side = q30::unit(q30::beside(dir, toward)).unwrap_or_else(|| q30::square_to(toward));
+        let mix = |a: i64, b: i64| {
+            q30::unit(std::array::from_fn(|i| {
+                i64::from(toward[i]) * a + i64::from(side[i]) * b
+            }))
+        };
+        Some((mix(cos, sin)?, mix(-sin, cos)?))
     }
 }

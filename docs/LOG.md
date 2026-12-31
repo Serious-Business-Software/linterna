@@ -20204,3 +20204,15 @@ First failing test: `crates/skel3d/tests/spring_collider_settings.rs`, which doe
 Results: both calls give the same rig in either order, a rig without colliders and feels has the hash that it had, and one saved before there were any loads.
 
 Gate flags: none.
+
+### [JSP-23] The end of a spring stays out of the colliders of its groups
+
+Mode: DIRECT
+
+Plan: JSP-39 to 43. At the start of a step the colliders are placed in the pose of the clips and inverse kinematics, into room that the state keeps. After the spring's own tick and its bound, the end is turned to the surface: stick, distance and reach are the three sides of a triangle, whose angle at the start of the stick is where the surface is, so a sphere takes one turn and a capsule a few. An end that touches and hardly moves gets the direction it had.
+
+First failing test: `crates/skel3d/tests/spring_colliders.rs`. On the parent, where the colliders are only settings, five of its ten tests fail: ends go into the ball and the leg, the arm swings through, a slow ball gets past, groups change nothing and a reset starts inside.
+
+Results: a row of four links next to a ball, a leg, a bed, between two capsules and in all of them at once comes to rest after 281 to 654 ticks and then keeps every bit, also with joint limits and a bound that want it elsewhere. Without the rule for ends that lie still, the links between two capsules still moved after 3,000 ticks. A ball that comes at 0.9 of its radius a tick never gets past from any of 40 distances, and at 2.2 some go through, as the contract says. All tests from before pass, the pinned hashes too.
+
+Gate flags: none.
