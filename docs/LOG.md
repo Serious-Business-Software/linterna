@@ -20240,3 +20240,15 @@ First failing test: `crates/skel3d/tests/spring_wind.rs`, which does not compile
 Results: A spring that feels nothing and one in still air keep their bits, a wind down is as good as gravity, one from the side leans a bone the same way in the world however the character is turned, and a cloth that it presses on a leg lies still. All pinned hashes from before are as they were.
 
 Gate flags: none.
+
+### [JSP-26] The chunk of the joint rules has room for colliders and what springs feel
+
+Mode: DIRECT
+
+Plan: JSP-48 and 49. `BodyRules3d` is `JointRules3d` with two more lists, since that type is built as a whole by tests and games. The chunk's second version has them, and is written only when there is something in them. `JointRules3d::decode` reads both versions and leaves the new lists out.
+
+First failing test: `crates/assets3d/tests/body_rules_chunk.rs`, which does not compile on the parent (E0432, no `BodyRules3d`).
+
+Results: The bytes are those of the format page, written out by hand. A chunk without the new lists has the bytes of the first version. Every cut and every single flipped bit is refused or reads as rules with those same bytes, and lengths of 2^32 - 1 are refused before anything is reserved.
+
+Gate flags: none.

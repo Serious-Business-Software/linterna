@@ -2,11 +2,10 @@
 //! it (joint limits and springs contract, JSP-31 to JSP-36).
 
 use crate::animation::MAX_SKIN_JOINTS;
+use crate::body_rules::BodyRules3d;
 use crate::l3d::Enc;
 use crate::l3d_dec::Dec;
-use crate::l3d2::L3dView;
 use crate::l3d2_meta::ensure;
-use crate::verts::L3D_MAGIC;
 use crate::{Asset3dError, Asset3dError::InvalidL3d};
 use fixed::{Angle, Fx, QuatFx, Vec3Fx};
 
@@ -14,9 +13,9 @@ use fixed::{Angle, Fx, QuatFx, Vec3Fx};
 pub const JOINT_RULES_TAG: [u8; 4] = *b"JNTR";
 /// The version of the chunk, which has its own because the rest of a pack does not depend on it.
 const VERSION: u16 = 1;
-const HEAD_LEN: u64 = 16;
-const LIMIT_LEN: u64 = 72;
-const SPRING_LEN: u64 = 44;
+pub(crate) const HEAD_LEN: u64 = 16;
+pub(crate) const LIMIT_LEN: u64 = 72;
+pub(crate) const SPRING_LEN: u64 = 44;
 
 /// The limits and springs of a model's first skin. Both lists are in rising order of their joints.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -173,7 +172,7 @@ impl JointRules3d {
         self.limits.is_empty() && self.springs.is_empty()
     }
 
-    fn check(&self) -> Result<(), Asset3dError> {
+    pub(crate) fn check(&self) -> Result<(), Asset3dError> {
         let count = self.joints as usize;
         ensure((1..=MAX_SKIN_JOINTS).contains(&count), "joint rule count")?;
         let limits: Vec<u16> = self.limits.iter().map(|l| l.joint).collect();
@@ -196,16 +195,17 @@ impl JointRules3d {
     /// The bytes of the chunk.
     pub fn encode(&self) -> Result<Vec<u8>, Asset3dError> {
         self.check()?;
+        Ok(self.write(VERSION, &[]).0)
+    }
+
+    /// The head with `more` numbers at its end, and both lists.
+    pub(crate) fn write(&self, version: u16, more: &[u32]) -> Enc {
         let mut e = Enc(Vec::new());
-        e.u16(VERSION);
+        e.u16(version);
         e.u16(0);
-        for n in [
-            self.joints,
-            self.limits.len() as u32,
-            self.springs.len() as u32,
-        ] {
-            e.u32(n);
-        }
+        let [limits, springs] = [self.limits.len(), self.springs.len()].map(|n| n as u32);
+        let head = [self.joints, limits, springs];
+        head.iter().chain(more).for_each(|&n| e.u32(n));
         for l in &self.limits {
             enc_limit(&mut e, l);
         }
@@ -220,46 +220,30 @@ impl JointRules3d {
                 .into_iter()
                 .for_each(|a| e.u32(a.0));
         }
-        Ok(e.0)
+        e
     }
 
-    /// The rules in a packed `.l3d`, or none if it has none.
+    /// The rules in a packed `.l3d`, or none if it has none. [`BodyRules3d::decode`] has the colliders too.
+    ///
+    /// [`BodyRules3d::decode`]: crate::BodyRules3d::decode
     pub fn decode(l3d: &[u8]) -> Result<Self, Asset3dError> {
-        if l3d.starts_with(&L3D_MAGIC) {
-            return Ok(Self::default());
-        }
-        L3dView::parse(l3d)?.joint_rules()
+        Ok(BodyRules3d::decode(l3d)?.joints)
     }
 
-    fn read(raw: &[u8]) -> Result<Self, Asset3dError> {
-        let mut d = Dec(raw);
-        ensure(d.u16()? == VERSION, "joint rule version")?;
-        ensure(d.u16()? == 0, "joint rule reserved")?;
-        let [joints, limits, springs] = [d.u32()?, d.u32()?, d.u32()?];
-        // Nothing is reserved for more than the bytes that are there.
-        let want = HEAD_LEN + LIMIT_LEN * u64::from(limits) + SPRING_LEN * u64::from(springs);
-        ensure(want == raw.len() as u64, "joint rule length")?;
-        let rules = Self {
+    /// Both lists, of which the reader has checked that they are there.
+    pub(crate) fn read(
+        d: &mut Dec<'_>,
+        [joints, limits, springs]: [u32; 3],
+    ) -> Result<Self, Asset3dError> {
+        Ok(Self {
             joints,
             limits: (0..limits)
-                .map(|_| dec_limit(&mut d))
+                .map(|_| dec_limit(d))
                 .collect::<Result<_, _>>()?,
             springs: (0..springs)
-                .map(|_| dec_spring(&mut d))
+                .map(|_| dec_spring(d))
                 .collect::<Result<_, _>>()?,
-        };
-        rules.check()?;
-        Ok(rules)
-    }
-}
-
-impl L3dView<'_> {
-    /// The limits and springs of the model's joints, or none if the pack has none.
-    pub fn joint_rules(&self) -> Result<JointRules3d, Asset3dError> {
-        match self.chunk_entry(JOINT_RULES_TAG) {
-            Some(_) => JointRules3d::read(&self.chunk_bytes(JOINT_RULES_TAG)?),
-            None => Ok(JointRules3d::default()),
-        }
+        })
     }
 }
 
