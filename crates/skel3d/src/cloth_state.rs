@@ -52,6 +52,17 @@ impl ClothState3d {
         Self::default()
     }
 
+    /// Lets the cloth start again where the animation has it in the next step, for a character that appears or changes
+    /// completely.
+    pub fn reset(&mut self) {
+        self.started = false;
+    }
+
+    /// Tells that the character was put at `root` without moving there, so that nothing trails. The swing goes on.
+    pub fn teleport(&mut self, root: Pose3d) {
+        (self.root_pos, self.root_rot) = (root.pos, root.rot);
+    }
+
     pub fn hash_into(&self, h: &mut StateHasher) {
         h.write_u32(u32::from(self.started));
         for i in 0..3 {
@@ -161,6 +172,7 @@ impl ClothRig3d {
             root_rot,
             lift,
         } = self.stand;
+        let moved = (state.root_pos, state.root_rot) != (root.pos, root.rot);
         let upright = root.rot.conjugate();
         let seen = |v: Vec3Fx| into_rig.apply_vector(upright.rotate(v));
         let down = fine(seen(Vec3Fx::Y.neg()));
@@ -202,7 +214,7 @@ impl ClothRig3d {
                 threads.speed.extend(speed.map(|v| net.slowed(v)));
             }
             let gravity = i64::from(sheet.feel.gravity.0);
-            net.solve(threads, net.pushed(down.map(|c| (c >> 8) * gravity)));
+            net.solve(threads, net.pushed(down.map(|c| (c >> 8) * gravity)), moved);
             for (i, point) in own.iter_mut().enumerate() {
                 *point = Point {
                     at: threads.at[i].map(|c| c as i32),

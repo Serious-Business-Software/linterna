@@ -57,6 +57,8 @@ pub(crate) struct Net {
     keep: i64,
     /// Small steps in a second.
     rate: i64,
+    /// The furthest that a point of a sheet at rest would go in a tick, on any axis.
+    still: i64,
 }
 
 /// Where the points of one sheet are during a tick. Kept from tick to tick so that a step need not allocate.
@@ -66,6 +68,8 @@ pub(crate) struct Threads {
     pub speed: Vec<V>,
     /// Where the pose has them.
     pub goal: Vec<V>,
+    /// Where they were before the tick.
+    from: Vec<V>,
     /// What each row hangs on.
     pub above: Vec<(Affine3, QuatFx)>,
     /// Where they were before the small step.
@@ -77,6 +81,12 @@ fn pull(hertz: i64, rate: i64) -> i64 {
     let angle = (i128::from(hertz) * FULL_TURN / i128::from(rate)) >> 28;
     let square = angle * angle;
     ((square << 30) / ((1 << 64) + square)) as i64
+}
+
+/// `(60 / tick_rate)^2 / 20,000` of a unit to the nearest, at least the smallest there is.
+fn resting(tick_rate: i64) -> i64 {
+    let per = 20_000 * tick_rate * tick_rate;
+    ((3600 * UNIT + per / 2) / per).max(1)
 }
 
 impl Net {
@@ -102,6 +112,7 @@ impl Net {
             ties: ties(sheet),
             keep: (q30::ONE - lost).max(0),
             rate,
+            still: resting(i64::from(tick_rate)),
         }
     }
 
@@ -126,8 +137,10 @@ impl Net {
         speed.map(|c| c * most / fast)
     }
 
-    /// One tick. `push` is what each point gains in speed in a small step.
-    pub(crate) fn solve(&self, t: &mut Threads, push: V) {
+    /// One tick. `push` is what each point gains in speed in a small step. If nothing `moved` that the sheet hangs on or
+    /// touches, and it hardly would, it is left as it was and at rest.
+    pub(crate) fn solve(&self, t: &mut Threads, push: V, moved: bool) {
+        t.from.clone_from(&t.at);
         for left in (1..=STEPS).rev() {
             t.was.clone_from(&t.at);
             for (i, knot) in self.knots.iter().enumerate() {
@@ -148,5 +161,22 @@ impl Net {
                 *speed = self.slowed(sub(t.at[i], t.was[i]));
             }
         }
+        if !moved && self.at_rest(t) {
+            t.at.clone_from(&t.from);
+            t.speed.fill([0; 3]);
+        }
+    }
+
+    fn at_rest(&self, t: &Threads) -> bool {
+        let near = |i: usize| {
+            sub(t.at[i], t.from[i])
+                .iter()
+                .all(|c| c.abs() <= self.still)
+        };
+        let stays = |(i, knot): (usize, &Knot)| match knot.pin {
+            true => t.goal[i] == t.from[i],
+            false => near(i),
+        };
+        self.knots.iter().enumerate().all(stays)
     }
 }

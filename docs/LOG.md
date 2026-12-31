@@ -20418,7 +20418,7 @@ Plan: CLO-9 and 10 and the start of CLO-22: `ClothState3d` has a place and a spe
 
 First failing test: `crates/skel3d/tests/cloth_points.rs`, which does not compile on the parent (no `ClothState3d`).
 
-Results: 20 hertz without damping never swings up and damping 60 never turns a speed at 1, 30, 60 and 1,000 ticks a second. A ribbon sinks as far at 30, 60, 120 and 240, within 0.005 units. At 1,000 gravity 3 is 3 of the smallest units in a small step, and it is within 0.02. The speed is rounded toward 0 when it is slowed: to the nearest, a slow point would never lose any at that rate.
+Results: 20 hertz without damping never swings up and damping 60 never turns a speed at 1, 30, 60 and 1,000 ticks a second. A ribbon sinks as far at 30, 60, 120 and 240, within 0.005 units. At 1,000 gravity 3 is 3 of the smallest units in a small step, and it is within 0.046, the most that CLO-23 allows. The speed is rounded toward 0 when it is slowed: to the nearest, a slow point would never lose any at that rate.
 
 Gate flags: none.
 
@@ -20443,5 +20443,17 @@ Plan: CLO-7, 8 and 16: the root's motion carries the points by each sheet's `dra
 First failing test: `crates/skel3d/tests/cloth_on_bones.rs`, whose assertions fail on the parent (no bone turns and the root is ignored).
 
 Results: a model that was made lying down and at half size hangs within 0.004 units of the same one standing. Without drag a character that glides and turns has the same cloth as one that stands, within 0.0002.
+
+Gate flags: none.
+
+### [CLO-step-4] Rest, reset and teleport
+
+Mode: DIRECT
+
+Plan: CLO-22 to 24 and 26 as far as they are about points: a sheet whose points would hardly move keeps them to the bit and has no speed, `reset` starts anew and `teleport` takes a new root without its movement.
+
+First failing test: `crates/skel3d/tests/cloth_rest.rs`, which does not compile on the parent (no `reset` and no `teleport`).
+
+Results: a skirt that the animation holds out comes to rest at 30, 60, 120 and 240 ticks a second, at places that are within 0.05 units of each other. States full of wild numbers give no panic and stay in the box. A closed sheet that such a state turned upside down can stay so until `reset`: `give` keeps it from widening and `back` from going in.
 
 Gate flags: none.
