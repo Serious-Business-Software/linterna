@@ -87,6 +87,7 @@ struct SpringBone3d {
     max_angle: Angle,   // from the animated direction; at most half a turn
     drag: Fx,           // how much of the character's own movement it feels; 0 to 1
     parent_drag: Fx,    // how much of the movement of the bones above it, within the character; 0 to 1, 1 if not given
+    max_twist: Angle,   // how far its turn about its own length may get from the animated one; 0 if not given, at most half a turn
 }
 struct SpringRig3d;     // settings of one skeleton, worked out for a tick rate; no state
 impl SpringRig3d {
@@ -103,7 +104,7 @@ impl SpringState3d {
 }
 ```
 
-- **JSP-8.** A spring bone is a point on a stick. The stick starts where the bone does and keeps its length. The point is pulled to where the animation has the end of the bone, slowed in proportion to its own speed, and drawn down by gravity. It lives in the space of the character, not of its parent bone, so everything above it moves it: a wrist that stops lets the fingers swing on. The bone is then turned by the shortest way from the animated direction to the point, so its twist is the animation's.
+- **JSP-8.** A spring bone is a point on a stick. The stick starts where the bone does and keeps its length. The point is pulled to where the animation has the end of the bone, slowed in proportion to its own speed, and drawn down by gravity. It lives in the space of the character, not of its parent bone, so everything above it moves it: a wrist that stops lets the fingers swing on. The bone is then turned by the shortest way from the animated direction to the point, so its twist is the animation's, unless it has a `max_twist` (JSP-29).
 - **JSP-9.** Springs are stepped parents first, and each sees the result of those above it. The order in which they are given does not matter.
 - **JSP-10.** `root` is the place of the character this tick, as for `draw`. `drag` is the share of its movement and turning since the last step that the point feels: 1 trails like cloth in still air, 0 knows only the animation. Gravity is down in the world, whatever way the character is turned.
 - **JSP-11.** Integration. In lengths of the bone and ticks, `e` is the way from the goal (animated direction plus the sag of gravity, `gravity / ω²`) to the point and `v` its speed. One tick is 256 steps of the semi-implicit rule `v += -ω²h²e - 2ζωₐh·v; e += v`. `ωₐ` is the square root of `ω² + gravity / length`, how fast the bone swings with gravity in it, so that a damping of 1 stops a loose chain as well as a stiff finger. That rule is linear, so `new` folds the 256 into one 2 by 2 matrix by squaring it eight times in 128-bit integers, and a tick costs one product. With the bounds above every step is far inside the rule's stable range, so the matrix shrinks what it is given. A tick follows the goal as it is at the tick's end, so a spring behind a steady movement is half a tick nearer than the formula for a flowing one says.
@@ -113,6 +114,8 @@ impl SpringState3d {
 - **JSP-15.** A state made for another number of springs starts again as after `reset`.
 - **JSP-27.** `parent_drag` is the share of the movement and turning of the bones above, since the last step and in the character's space, that the point feels. What it does not feel, the point is taken along with before JSP-11: its direction and speed are turned by that part of the parent bone's turn, and the place of its start goes that part of the way. `drag` still says what it feels of `root`. At 1 nothing is taken along, which is the rule from before there was a choice, to the bit. At 0 a spring only comes late in its own bone's turning, and a bone that its clip holds still in its parent keeps its bits. The bones above are as their own springs left them, so fingers with 0 on a loose hand go with it in one piece. A steady movement leaves a spring behind in proportion to the share. The outward pull of a turning arm grows with the square of the speed, so what a share does to a fast swing is less even.
 - **JSP-28.** If any spring of a rig has a share below 1, the state also has the rotation of the bone above each spring at the last step, in Q30, saved and hashed after the points. If none has, that list is empty and adds nothing to the hash. A state without the list that its rig needs starts again, as in JSP-15. In the hash of a rig a share is written only if it is below 1.
+- **JSP-29.** With a `max_twist` above 0 the turn about the bone's length is a spring too. What the animation turned the bone about its length since the last step (the twist part of swing and twist, seen from the last rotation after the shares of JSP-10 and JSP-27 are taken along) is what it comes late by. The same matrix as in JSP-11, without gravity's sag, moves the angle and its speed, the angle is held to `max_twist`, and speed outward is lost there. A turn below 0.0014 degrees in a tick is rounding and counts as none. At rest the bone has the animation's bits. The turn is put on after the swing, and springs below see it.
+- **JSP-30.** If any spring of a rig may twist, the state also has six numbers of 32 bits for each: the animated rotation in the skeleton's space, the angle and its speed, saved and hashed last. Otherwise that list is empty and adds nothing. A state without the list that its rig needs starts again. In the hash of a rig `max_twist` is written only if it is above 0, behind a word that no share has.
 
 ## Determinism, saves and hashes
 
@@ -139,6 +142,7 @@ impl SpringState3d {
 | `skel3d/tests/spring_settings.rs` | JSP-13, 18: ranges, the end of a bone, refusals, any order, saved and hashed |
 | `skel3d/tests/spring_bones.rs` | JSP-8 to 12, 14: settles, lags and swings past within bounds, order, gravity, drag, reset, teleport |
 | `skel3d/tests/springs_on_an_arm.rs` | JSP-27, 28: shares of a strike and of steady movements, a finger's own curl, a loose hand, saves and hashes with and without |
+| `skel3d/tests/spring_twist.rs` | JSP-29, 30: late, past and at rest, the bound, shares, no roll from a swing, saves, hashes, damaged states |
 | `skel3d/tests/spring_bones_hold.rs` | JSP-11, 12, 15 to 18: extreme settings for 10,000 ticks, twice the same, the same across a save in mid-swing |
 
 ## Steps

@@ -2,7 +2,7 @@
 
 use crate::anim::Pose3dEval;
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
-use crate::limits::{angle_serde, check_bones};
+use crate::limits::{angle_serde, check_bones, twist};
 use crate::q30::{self, Dir};
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx, WorldPos3, isqrt_u128};
 use game::StateHasher;
@@ -36,6 +36,9 @@ pub struct SpringBone3d {
     /// trails the whole arm. At 0 it only comes late in its own turning, and otherwise goes along with the hand.
     #[serde(with = "game::serde_fx", default = "all")]
     pub parent_drag: Fx,
+    /// How far its turn about its own length may get from the animated one, up to half a turn. At 0 the two are the same.
+    #[serde(with = "angle_serde", default)]
+    pub max_twist: Angle,
 }
 
 fn all() -> Fx {
@@ -44,7 +47,7 @@ fn all() -> Fx {
 
 impl SpringBone3d {
     /// 3 swings a second with damping of a half, no gravity, up to 60 degrees, a quarter of the character's movement and all
-    /// of that of the bones above.
+    /// of that of the bones above. It turns about itself as the animation does.
     pub fn new(bone: Bone3dId) -> Self {
         Self {
             bone,
@@ -55,6 +58,7 @@ impl SpringBone3d {
             max_angle: Angle::from_degrees(60),
             drag: Fx::ratio(1, 4),
             parent_drag: Fx::ONE,
+            max_twist: Angle::ZERO,
         }
     }
 }
@@ -77,6 +81,8 @@ struct Spring {
     drag: Fx,
     #[serde(with = "game::serde_fx", default = "all")]
     parent_drag: Fx,
+    #[serde(with = "angle_serde", default)]
+    max_twist: Angle,
 }
 
 /// The springs of one skeleton, worked out for one tick rate. Keep it beside the [`SkeletonData3d`].
@@ -157,6 +163,7 @@ impl SpringRig3d {
                 max_angle: s.max_angle.min(Angle::HALF_TURN),
                 drag: s.drag.clamp(Fx::ZERO, Fx::ONE),
                 parent_drag: s.parent_drag.clamp(Fx::ZERO, Fx::ONE),
+                max_twist: s.max_twist.min(Angle::HALF_TURN),
             })
         };
         let made: Vec<Spring> = given.iter().map(made).collect::<Result<_, _>>()?;
@@ -184,6 +191,11 @@ impl SpringRig3d {
             h.write_fx(s.drag);
             if s.parent_drag != Fx::ONE {
                 h.write_fx(s.parent_drag);
+            }
+            if s.max_twist != Angle::ZERO {
+                // No share looks like this.
+                h.write_u32(u32::MAX);
+                h.write_u32(s.max_twist.0);
             }
         }
     }
@@ -236,6 +248,16 @@ struct Point {
     start: Vec3Fx,
 }
 
+/// How a spring turns about its own length.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Roll {
+    /// The animated rotation of the bone at the last step, in the skeleton's space.
+    was: [i32; 4],
+    /// How far the bone is turned from the animated way, and how fast it turns in a tick, both as an [`Angle`] is.
+    off: i32,
+    speed: i32,
+}
+
 /// How the springs of one character swing now. It belongs in the game's state, one for each character.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpringState3d {
@@ -248,6 +270,9 @@ pub struct SpringState3d {
     /// How the bone above each spring was turned, in the skeleton's space. Empty if every spring feels all of that.
     #[serde(default)]
     above: Vec<[i32; 4]>,
+    /// One for each spring, or none if no spring may twist.
+    #[serde(default)]
+    rolls: Vec<Roll>,
 }
 
 impl SpringState3d {
@@ -284,6 +309,10 @@ impl SpringState3d {
             }
         }
         self.above.iter().flatten().for_each(|&c| h.write_i32(c));
+        for r in &self.rolls {
+            let rest = [r.off, r.speed];
+            r.was.into_iter().chain(rest).for_each(|c| h.write_i32(c));
+        }
     }
 }
 
@@ -300,6 +329,10 @@ type Place = (Affine3, QuatFx);
 /// So near to rest, and so slow, a spring is at rest: 0.007 degrees, and a tenth of that in 240 ticks.
 const NEAR: i64 = 1 << 17;
 const SLOW: i64 = 1 << 13;
+/// The same for a turn about the bone's length, as an [`Angle`], and what rounding may make of a tick without a turn.
+const NEAR_ROLL: i64 = 1 << 16;
+const SLOW_ROLL: i64 = 1 << 12;
+const NO_ROLL: i64 = 1 << 14;
 
 fn add(a: [i64; 3], b: [i64; 3], times: i64) -> [i64; 3] {
     std::array::from_fn(|i| a[i] + b[i] * times)
@@ -319,11 +352,14 @@ fn spin(turn: QuatFx, v: [i64; 3]) -> [i64; 3] {
     [v.x, v.y, v.z].map(|c| i64::from(c.0) << 1)
 }
 
+/// A rotation from a state. A save may hold anything.
+fn loaded([x, y, z, w]: [i32; 4]) -> QuatFx {
+    QuatFx::from_q30_normalized(x, y, z, w)
+}
+
 impl Point {
-    /// The point taken along with the bone above, which made `turn` and brought the start to `start`, but for the share
-    /// `felt` of that.
+    /// The point taken along with the bone above, by `turn` and by what is not `felt` of the way of its start to `start`.
     fn carried(&self, turn: QuatFx, start: Vec3Fx, felt: Fx) -> Self {
-        let turn = QuatFx::IDENTITY.slerp(turn, Fx::ONE - felt);
         let spun = |v: [i32; 3]| {
             let most = i64::from(i32::MAX);
             spin(turn, v.map(i64::from)).map(|c| c.clamp(-most, most) as i32)
@@ -345,12 +381,19 @@ impl SpringRig3d {
         let count = self.springs.len();
         let shares = self.springs.iter().any(|s| s.parent_drag != Fx::ONE);
         let turns = if shares { count } else { 0 };
-        let fresh = !state.started || state.points.len() != count || state.above.len() != turns;
+        let twists = self.springs.iter().any(|s| s.max_twist != Angle::ZERO);
+        let rolls = if twists { count } else { 0 };
+        let fresh = !state.started
+            || state.points.len() != count
+            || state.above.len() != turns
+            || state.rolls.len() != rolls;
         if fresh {
             state.points.clear();
             state.points.resize(count, Point::default());
             state.above.clear();
             state.above.resize(turns, [0; 4]);
+            state.rolls.clear();
+            state.rolls.resize(rolls, Roll::default());
             state.started = true;
             state.teleport(root);
         }
@@ -373,8 +416,9 @@ impl SpringRig3d {
         let mut before: Option<(Bone3dId, Place)> = None;
         let mut above: Option<(Bone3dId, Place)> = None;
         let mut turns = state.above.iter_mut();
+        let mut rolls = state.rolls.iter_mut();
         for (s, point) in self.springs.iter().zip(&mut state.points) {
-            let turned = turns.next();
+            let (turned, roll) = (turns.next(), rolls.next());
             let i = usize::from(s.bone.0);
             let Some(&own) = pose.local.get(i) else {
                 continue;
@@ -392,16 +436,28 @@ impl SpringRig3d {
             let aimed = place.1.mul(own.rot);
             let start = place.0.apply(own.pos).add_sat(self.lift);
             let aim = q30::rotate(aimed, s.out);
+            let mut taken = QuatFx::IDENTITY;
             if let Some(was) = turned {
-                let [x, y, z, w] = std::mem::replace(was, place.1.components_q30());
+                let was = loaded(std::mem::replace(was, place.1.components_q30()));
                 if !fresh && s.parent_drag != Fx::ONE {
-                    let was = QuatFx::from_q30_normalized(x, y, z, w);
-                    *point = point.carried(place.1.mul(was.conjugate()), start, s.parent_drag);
+                    let turn = place.1.mul(was.conjugate());
+                    taken = QuatFx::IDENTITY.slerp(turn, Fx::ONE - s.parent_drag);
+                    *point = point.carried(taken, start, s.parent_drag);
                 }
             }
             *point = s.swing(point, &moved, aim, start, down, fresh);
-            if (0..3).any(|k| point.dir[k] != aim[k]) {
-                let turned = q30::turn_between(aim, point.dir).mul(aimed);
+            let mut off = 0;
+            if let Some(roll) = roll.filter(|_| s.max_twist != Angle::ZERO) {
+                let was = taken.mul(loaded(roll.was));
+                let was = moved.turn.map_or(was, |turn| turn.mul(was));
+                *roll = s.roll(roll, was, aimed, fresh);
+                off = i64::from(roll.off);
+            }
+            if off != 0 || (0..3).any(|k| point.dir[k] != aim[k]) {
+                let mut turned = q30::turn_between(aim, point.dir).mul(aimed);
+                if off != 0 {
+                    turned = turned.mul(q30::about(s.out, off));
+                }
                 pose.local[i].rot = place.1.conjugate().mul(turned);
             }
             if s.feeds {
@@ -417,6 +473,38 @@ impl Spring {
     fn within(&self, aim: Dir, dir: Dir) -> Option<Dir> {
         let least = i64::from(self.max_angle.cos().0) << 14;
         (q30::dot(aim, dir) < least).then(|| q30::at_angle(aim, dir, self.max_angle))
+    }
+
+    /// One tick of the turn about the bone's length, which the animation took from `before` to `aimed`.
+    fn roll(&self, roll: &Roll, before: QuatFx, aimed: QuatFx, fresh: bool) -> Roll {
+        let was = aimed.components_q30();
+        let still = Roll {
+            was,
+            ..Roll::default()
+        };
+        if fresh {
+            return still;
+        }
+        let went = twist(before.conjugate().mul(aimed), self.out);
+        let went = if went.abs() > NO_ROLL { went } else { 0 };
+        let [off, speed] = [i64::from(roll.off) - went, i64::from(roll.speed)].map(i128::from);
+        let row = |a: i32, b: i32| (i128::from(a) * off + i128::from(b) * speed + (1 << 27)) >> 28;
+        let [a, b, c, d] = self.tick;
+        // One short of half a turn, which is as far the other way.
+        let most = i128::from(self.max_twist.0.min(i32::MAX as u32));
+        let (all, speed) = (row(a, b), row(c, d));
+        let off = all.clamp(-most, most);
+        let outward = off != all && (speed > 0) == (all > 0);
+        let most = i128::from(i32::MAX);
+        let speed = if outward { 0 } else { speed.clamp(-most, most) };
+        if off.abs() < i128::from(NEAR_ROLL) && speed.abs() < i128::from(SLOW_ROLL) {
+            return still;
+        }
+        Roll {
+            was,
+            off: off as i32,
+            speed: speed as i32,
+        }
     }
 
     /// One tick of the point, whose bone starts at `start` now and is animated to point at `aim`.

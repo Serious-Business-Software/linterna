@@ -20084,3 +20084,15 @@ First failing test: `crates/skel3d/tests/springs_on_an_arm.rs`, which does not c
 Results: behind an arm that turns or slides steadily a spring lags by its share, to a sixth of a degree. With 0 a finger in a strike keeps the clip's bits, and swings after its own curl as it does on an arm that stands still, to a twentieth of a degree. A rig in which nobody asks for a share has the hash that it had on the parent. A first version of the test moved the arm sideways while it turned and found half a share lagging as much as a whole one: that is the outward pull, which grows with the square of the speed, and the contract says so now.
 
 Gate flags: none.
+
+### [JSP-13] A spring can come late in its twist
+
+Mode: DIRECT
+
+Plan: a spring turned its bone by the shortest way, so its twist was always the animation's. `SpringBone3d::max_twist` lets the turn about the bone's length swing too, with the matrix that the spring has already, as one angle and its speed (contract JSP-29, 30). It is 0 unless asked for.
+
+First failing test: `crates/skel3d/tests/spring_twist.rs`, which does not compile on the parent (E0560, no field `max_twist`).
+
+Results: a bone that its clip turns by 90 degrees in ten ticks comes 28.6 degrees late, swings past and ends with the clip's bits. A bound of 20 holds it at 20. Turning the arm or the character counts by `parent_drag` and `drag`, and at 0 leaves the clip's bits. A bone that only swings does not roll. Nothing changes for a rig without it.
+
+Gate flags: none.
