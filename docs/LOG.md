@@ -20156,3 +20156,15 @@ First failing test: `crates/devtools/tests/models3d_joint_rules.rs`, registered 
 Results: an arm whose skin lists the hand first has its rules on the right joints. With rules only the chunk and the fingerprint differ, and the fingerprint is the same for every profile. Packing the two models of `crates/samples` again gives the bytes that are in the repository.
 
 Gate flags: none.
+
+### [JSP-19] A game takes its limits and springs from the model
+
+Mode: DIRECT
+
+Plan: `JointLimits3d::from_rules` and `SpringRig3d::from_rules` build what the constructors build, from the rules of a file. The joints go through the same table as those of clips and sockets. Rules for a skeleton of another size are refused, since their joints would be other bones.
+
+First failing test: `crates/skel3d/tests/rules_from_a_model.rs`, which does not compile on the parent (E0599, no `from_rules`).
+
+Results: for a skeleton whose joints are listed from the hand up, both give the same settings as the constructors with the same numbers. An elbow in a `.glb` that is modelled bent by 113 degrees and faces +z, with the limit 0 to 150 from straight, is held from 0 to 150. A model without rules gets limits and springs that leave every bit alone.
+
+Gate flags: none.

@@ -47,6 +47,10 @@ pub enum Skel3dError {
         bone: Bone3dId,
         problem: &'static str,
     },
+    #[error(
+        "the limits and springs are for a skeleton of {joints} joints, not one of {bones} bones"
+    )]
+    RulesOfAnother { joints: u32, bones: usize },
     #[error("model contains no skin")]
     NoSkin,
     #[error("animation track or tangent data is invalid")]
