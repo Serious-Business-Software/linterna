@@ -1,6 +1,7 @@
 //! Bones that follow the animation late and swing past it (joint limits and springs contract, JSP-8 to JSP-18).
 
 use crate::anim::Pose3dEval;
+use crate::collide::SpringCollider3d;
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
 use crate::limits::{angle_serde, check_bones, twist};
 use crate::q30::{self, Dir};
@@ -64,8 +65,8 @@ impl SpringBone3d {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Spring {
-    bone: Bone3dId,
+pub(crate) struct Spring {
+    pub(crate) bone: Bone3dId,
     /// Whether the spring after this one hangs on it.
     feeds: bool,
     /// Which way the bone runs, and how long it is in the skeleton's space, at least one unit of an `Fx`.
@@ -83,13 +84,21 @@ struct Spring {
     parent_drag: Fx,
     #[serde(with = "angle_serde", default)]
     max_twist: Angle,
+    /// How thick the end is, in the skeleton's space.
+    #[serde(with = "game::serde_fx", default)]
+    pub(crate) radius: Fx,
+    #[serde(default)]
+    pub(crate) groups: u32,
+    /// Where the colliders that push it start and end in the list of the rig.
+    #[serde(default)]
+    pub(crate) touches: [u32; 2],
 }
 
 /// The springs of one skeleton, worked out for one tick rate. Keep it beside the [`SkeletonData3d`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpringRig3d {
     /// Every spring after those above it, and right after its parent where it can be.
-    springs: Vec<Spring>,
+    pub(crate) springs: Vec<Spring>,
     /// Takes a direction of the character's space to the skeleton's, whose root may be turned and scaled.
     #[serde(with = "affine3_serde")]
     into_rig: Affine3,
@@ -97,7 +106,13 @@ pub struct SpringRig3d {
     root_rot: QuatFx,
     /// Where the character's origin is, seen from the skeleton's.
     #[serde(with = "game::serde_vec3")]
-    lift: Vec3Fx,
+    pub(crate) lift: Vec3Fx,
+    /// In the order of their bones, with their radius in the skeleton's space.
+    #[serde(default)]
+    pub(crate) colliders: Vec<SpringCollider3d>,
+    /// The numbers of the colliders that push each spring, one spring after the other.
+    #[serde(default)]
+    pub(crate) touches: Vec<u32>,
 }
 
 /// 2 pi with 44 digits.
@@ -164,6 +179,9 @@ impl SpringRig3d {
                 drag: s.drag.clamp(Fx::ZERO, Fx::ONE),
                 parent_drag: s.parent_drag.clamp(Fx::ZERO, Fx::ONE),
                 max_twist: s.max_twist.min(Angle::HALF_TURN),
+                radius: Fx::ZERO,
+                groups: 0,
+                touches: [0; 2],
             })
         };
         let made: Vec<Spring> = given.iter().map(made).collect::<Result<_, _>>()?;
@@ -174,6 +192,8 @@ impl SpringRig3d {
             into_rig,
             root_rot: QuatFx::look_rotation(root.cols[2].neg(), root.cols[1]),
             lift: into_rig.apply_vector(root.translation),
+            colliders: Vec::new(),
+            touches: Vec::new(),
         })
     }
 
@@ -197,7 +217,13 @@ impl SpringRig3d {
                 h.write_u32(u32::MAX);
                 h.write_u32(s.max_twist.0);
             }
+            if s.radius != Fx::ZERO || s.groups != 0 {
+                h.write_u32(u32::MAX - 1);
+                h.write_fx(s.radius);
+                h.write_u32(s.groups);
+            }
         }
+        self.hash_colliders(h);
     }
 }
 

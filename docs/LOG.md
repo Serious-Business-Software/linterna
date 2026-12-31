@@ -20192,3 +20192,15 @@ First failing test: none, docs only.
 Results: the first example of the format page, which a test reads, is as it was.
 
 Gate flags: --no-test-reason "docs only".
+
+### [JSP-22] A spring rig knows the colliders of its bones
+
+Mode: DIRECT
+
+Plan: the settings of JSP-37, 38 and 47: `SpringCollider3d`, `SpringFeel3d`, and `with_colliders` and `feeling` on `SpringRig3d`, which list for each spring the colliders that push it. The step does not use them yet, since both together would be more than 300 lines.
+
+First failing test: `crates/skel3d/tests/spring_collider_settings.rs`, which does not compile on the parent (E0432, no `SpringCollider3d`).
+
+Results: both calls give the same rig in either order, a rig without colliders and feels has the hash that it had, and one saved before there were any loads.
+
+Gate flags: none.
