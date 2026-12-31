@@ -3,7 +3,7 @@
 //! Places have 24 digits after the point and speeds are ways in a small step. Products are rounded to the nearest, halves up.
 
 use crate::cloth::Sheet;
-use crate::cloth_contacts::{Body, Solid};
+use crate::cloth_contacts::{Body, Ends, Solid};
 use crate::cloth_ties::{Tie, ties};
 use crate::q30::{self, Dir};
 use fixed::{Affine3, Fx, QuatFx, isqrt_u64};
@@ -93,6 +93,8 @@ pub(crate) struct Threads {
     pub solids: Vec<Solid>,
     pub pairs: Vec<u64>,
     pub words: usize,
+    /// Whether one that could meet a way moved.
+    pub stirred: bool,
 }
 
 /// `s / (1 + s)` with 30 digits, `s` being the square of the angle that this many swings a second go through in a small step.
@@ -162,11 +164,15 @@ impl Net {
         speed.map(|c| c * most / fast)
     }
 
-    /// One tick. If nothing `moved` that the sheet hangs on or
-    /// touches, and it hardly would, it is left as it was and at rest.
+    /// Finds what could push the sheet in this tick. `carried` takes places of the last tick along with the character.
+    pub(crate) fn meet(&self, t: &mut Threads, carried: impl Fn(Ends) -> Ends) {
+        t.meet(&self.ways, self.thickness, self.groups, carried);
+    }
+
+    /// One tick. If the character has not `moved` and nothing that could push the sheet has, and it hardly would, it is left as
+    /// it was and at rest.
     pub(crate) fn solve(&self, t: &mut Threads, moved: bool) {
         t.from.clone_from(&t.at);
-        t.meet(&self.ways, self.thickness, self.groups);
         for left in (1..=STEPS).rev() {
             t.solids.iter_mut().for_each(|s| s.go(STEPS + 1 - left));
             t.was.clone_from(&t.at);
@@ -196,7 +202,7 @@ impl Net {
                 *speed = self.slowed(sub(t.at[i], t.was[i]));
             }
         }
-        if !moved && self.at_rest(t) {
+        if !moved && !t.stirred && self.at_rest(t) {
             t.at.clone_from(&t.from);
             t.speed.fill([0; 3]);
         }

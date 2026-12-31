@@ -2,7 +2,7 @@
 
 use crate::anim::Pose3dEval;
 use crate::cloth::{ClothRig3d, Row, Stand};
-use crate::cloth_contacts::Body;
+use crate::cloth_contacts::{Body, Ends};
 use crate::cloth_net::{Net, Threads, V, inside, sub};
 use crate::collide::{Room, WorldCollider3d, at_rest};
 use crate::data::Bone3dId;
@@ -35,6 +35,13 @@ struct Point {
     speed: [i32; 3],
 }
 
+/// Where a collider of the world was, by its key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Last {
+    key: u64,
+    ends: Ends,
+}
+
 /// How the cloth of one character hangs now. It belongs in the game's state, one for each character.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClothState3d {
@@ -44,6 +51,9 @@ pub struct ClothState3d {
     #[serde(with = "game::serde_quat")]
     root_rot: QuatFx,
     points: Vec<Point>,
+    /// Where the ends of the rig's colliders were, and of those of the world that push some of it, by rising keys.
+    own: Vec<Ends>,
+    world: Vec<Last>,
     #[serde(skip)]
     room: Room<Threads>,
 }
@@ -59,8 +69,10 @@ impl ClothState3d {
         self.started = false;
     }
 
-    /// Tells that the character was put at `root` without moving there, so that nothing trails. The swing goes on.
+    /// Tells that the character was put at `root` without moving there, so that nothing trails. The swing goes on, and
+    /// no collider of the world is swept from where it was.
     pub fn teleport(&mut self, root: Pose3d) {
+        self.world.clear();
         (self.root_pos, self.root_rot) = (root.pos, root.rot);
     }
 
@@ -76,11 +88,24 @@ impl ClothState3d {
         for p in &self.points {
             p.at.into_iter().chain(p.speed).for_each(|c| h.write_i32(c));
         }
+        h.write_u32(self.own.len() as u32);
+        let own = self.own.iter().flatten().flatten();
+        own.for_each(|c| h.write_i32(*c));
+        h.write_u32(self.world.len() as u32);
+        for last in &self.world {
+            h.write_u32(last.key as u32);
+            h.write_u32((last.key >> 32) as u32);
+            last.ends.iter().flatten().for_each(|c| h.write_i32(*c));
+        }
     }
 }
 
 /// The largest radius of a collider that counts.
 const THICKEST: Fx = Fx::from_int(16);
+
+fn whole(v: Vec3Fx) -> [i32; 3] {
+    [v.x.0, v.y.0, v.z.0]
+}
 
 fn fine(v: Vec3Fx) -> V {
     [v.x, v.y, v.z].map(|c| i64::from(c.0) << 8)
@@ -89,10 +114,19 @@ fn fine(v: Vec3Fx) -> V {
 /// How the character moved since the last tick, as a cloth with this `drag` feels it.
 struct Moved {
     turn: Option<QuatFx>,
-    shift: V,
+    shift: Vec3Fx,
 }
 
 impl Moved {
+    /// Where the ends of a collider would be if it had stood still in the world, as far as the cloth feels that.
+    fn carried(&self, ends: Ends) -> Ends {
+        ends.map(|[x, y, z]| {
+            let p = Vec3Fx::new(Fx(x), Fx(y), Fx(z));
+            let p = self.turn.map_or(p, |turn| turn.rotate(p));
+            whole(p.sub_sat(self.shift))
+        })
+    }
+
     /// `v`, of up to 64 units, turned.
     fn spun(&self, v: V) -> V {
         let Some(turn) = self.turn else {
@@ -158,19 +192,29 @@ impl Row {
 }
 
 impl ClothRig3d {
-    /// Lists the colliders of this tick: its own, and then those of the world by their keys.
-    fn place(&self, pose: &Pose3dEval, root: Pose3d, world: &[ClothCollider3d], t: &mut Threads) {
+    /// Lists the colliders of this tick, its own and then those of the world by their keys, and keeps their places for the next.
+    /// None is swept if the state is `fresh`.
+    fn place(
+        &self,
+        state: &mut ClothState3d,
+        pose: &Pose3dEval,
+        root: Pose3d,
+        world: &[ClothCollider3d],
+        fresh: bool,
+    ) {
+        let t = &mut state.room.0;
         t.bodies.clear();
         t.found.clear();
         t.bodies.reserve(self.colliders.len() + world.len());
         t.solids.reserve(self.colliders.len() + world.len());
         t.found.reserve(world.len());
-        for c in &self.colliders {
+        for (i, c) in self.colliders.iter().enumerate() {
             let there = usize::from(c.bone.0) < pose.local.len();
             let place = pose.world_trs(c.bone).0;
             let ends = [c.from, c.to].map(|p| place.apply(p).add_sat(self.stand.lift));
             t.bodies.push(Body {
-                ends: ends.map(|p| [p.x.0, p.y.0, p.z.0]),
+                ends: ends.map(whole),
+                was: state.own.get(i).filter(|_| !fresh).copied(),
                 radius: if there {
                     c.radius.min(THICKEST)
                 } else {
@@ -186,20 +230,40 @@ impl ClothRig3d {
         t.found.sort_unstable();
         // Of two with the same key the first in the list counts.
         t.found.dedup_by_key(|f| f.0);
+        // A save may have them in any order.
+        let mut least = Some(0);
+        state.world.retain(|last| {
+            let rises = least.is_some_and(|least| last.key >= least);
+            if rises {
+                least = last.key.checked_add(1);
+            }
+            rises
+        });
+        let last = |key: u64| {
+            let i = state.world.binary_search_by_key(&key, |l| l.key).ok()?;
+            Some(state.world[i].ends).filter(|_| !fresh)
+        };
         let upright = root.rot.conjugate();
         let into_rig = self.stand.into_rig;
-        t.bodies.extend(t.found.iter().map(|&(_, i)| {
+        t.bodies.extend(t.found.iter().map(|&(key, i)| {
             let shape = &world[i].shape;
             let seen = |p| into_rig.apply_vector(upright.rotate(root.pos.delta_to(p)));
             let radius = at_rest(into_rig, shape.radius.max(Fx::ZERO));
             Body {
-                ends: [shape.from, shape.to]
-                    .map(seen)
-                    .map(|p| [p.x.0, p.y.0, p.z.0]),
+                ends: [shape.from, shape.to].map(|p| whole(seen(p))),
+                was: last(key),
                 radius: radius.min(THICKEST),
                 groups: shape.groups,
             }
         }));
+        let (own, others) = t.bodies.split_at(self.colliders.len());
+        state.own.clear();
+        state.own.extend(own.iter().map(|b| b.ends));
+        state.world.clear();
+        let keys = t.found.iter().map(|f| f.0);
+        let ends = others.iter().map(|b| b.ends);
+        let others = keys.zip(ends).map(|(key, ends)| Last { key, ends });
+        state.world.extend(others);
     }
 
     /// Lets the cloth follow `pose`, which has this tick's clips, inverse kinematics, springs and joint limits, and turns its
@@ -212,7 +276,8 @@ impl ClothRig3d {
         world: ClothWorld3d<'_>,
     ) {
         let count = self.nets.iter().map(Net::len).sum();
-        let fresh = !state.started || state.points.len() != count;
+        let whole = state.points.len() == count && state.own.len() == self.colliders.len();
+        let fresh = !state.started || !whole;
         if fresh {
             state.started = true;
             state.points.resize(count, Point::default());
@@ -234,9 +299,9 @@ impl ClothRig3d {
             root_rot.conjugate().mul(turn).mul(root_rot)
         });
         (state.root_pos, state.root_rot) = (root.pos, root.rot);
+        self.place(state, pose, root, world.colliders, fresh);
         let mut points = state.points.as_mut_slice();
         let threads = &mut state.room.0;
-        self.place(pose, root, world.colliders, threads);
         for (sheet, net) in self.sheets.iter().zip(&self.nets) {
             let (own, others) = points.split_at_mut(net.len());
             points = others;
@@ -259,24 +324,27 @@ impl ClothRig3d {
                 };
                 threads.push.extend(row.given.bones.iter().map(feels));
             }
+            let drag = sheet.feel.drag;
+            let carry = Moved {
+                turn: turn.map(|t| QuatFx::IDENTITY.slerp(t, drag)),
+                shift: shift.scale_sat(drag),
+            };
             threads.at.clear();
             threads.speed.clear();
             if fresh {
                 threads.at.extend_from_slice(&threads.goal);
                 threads.speed.resize(net.len(), [0; 3]);
             } else {
-                let drag = sheet.feel.drag;
-                let moved = Moved {
-                    turn: turn.map(|t| QuatFx::IDENTITY.slerp(t, drag)),
-                    shift: fine(shift.scale_sat(drag)),
-                };
                 // A save may hold anything.
                 let wide = |v: [i32; 3]| inside(v.map(i64::from));
-                let at = own.iter().map(|p| moved.spun(wide(p.at)));
-                threads.at.extend(at.map(|p| inside(sub(p, moved.shift))));
-                let speed = own.iter().map(|p| moved.spun(wide(p.speed)));
+                let at = own.iter().map(|p| carry.spun(wide(p.at)));
+                threads
+                    .at
+                    .extend(at.map(|p| inside(sub(p, fine(carry.shift)))));
+                let speed = own.iter().map(|p| carry.spun(wide(p.speed)));
                 threads.speed.extend(speed.map(|v| net.slowed(v)));
             }
+            net.meet(threads, |ends| carry.carried(ends));
             net.solve(threads, moved);
             for (i, point) in own.iter_mut().enumerate() {
                 *point = Point {

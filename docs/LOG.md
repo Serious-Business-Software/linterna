@@ -20505,3 +20505,15 @@ First failing test: `crates/skel3d/tests/cloth_boxes.rs`, whose first assertion 
 Results: a hundred colliders of which one is near give the bits that this one gives alone.
 
 Gate flags: none.
+
+### [CLO-step-7] Moving colliders are swept
+
+Mode: DIRECT
+
+Plan: CLO-18, 19, 23 and 24: the state keeps where each collider was, by its key for one of the world, and each small step has it at its part of the way, so a fast one takes the cloth along. A leap of more than 8 units, a new key and the first tick after `reset` are not swept, nor is the world after `teleport`. A sheet that a moving collider could meet does not come to rest.
+
+First failing test: `crates/skel3d/tests/cloth_sweep.rs`, whose assertions fail on the parent (a bar goes through).
+
+Results: a ring as large as the study's shroud (28 rows, 224 points) loses no row to a bar at 6, 24 and 36 units a second, and seven of the front when the bar is not swept. A second program in floats, written from the listing, puts a ribbon of two bones in the same places within 0.001 units for 99 of 100 random sweeps that touch it.
+
+Gate flags: none.

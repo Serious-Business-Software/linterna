@@ -1,4 +1,4 @@
-//! Colliders that push the ways between the points of a cloth (cloth contract, CLO-17, CLO-18, CLO-31 and CLO-32).
+//! Colliders that push the ways between the points of a cloth (cloth contract, CLO-17 to CLO-19, CLO-31 and CLO-32).
 
 use crate::cloth_net::{EDGE, STEPS, Threads, UNIT, V, add, dot, inside, sub, times};
 use crate::q30::{self, Dir, ONE};
@@ -11,6 +11,8 @@ pub(crate) type Ends = [[i32; 3]; 2];
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Body {
     pub ends: Ends,
+    /// Where they were after the last tick, as the character saw them then. Nothing if it was not there.
+    pub was: Option<Ends>,
     pub radius: Fx,
     pub groups: u32,
 }
@@ -18,6 +20,8 @@ pub(crate) struct Body {
 /// The part of a collider that is near enough to a sheet to push it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Solid {
+    /// Whether it is elsewhere than after the last tick.
+    moved: bool,
     /// How near the middle of a way may be to its middle line.
     reach: i64,
     /// Where its ends were after the last tick and are after this one, and before and after the small step.
@@ -31,6 +35,9 @@ pub(crate) struct Solid {
     /// Holds it, thickness and all, in both places.
     size: [V; 2],
 }
+
+/// What moves further than this on an axis in a tick, with 16 digits, is not swept.
+const LEAP: i64 = 8 << 16;
 
 /// The first end and the way to the other one, with 16 digits.
 fn line(ends: Ends) -> [V; 2] {
@@ -82,8 +89,16 @@ fn at([a, b]: [V; 2], share: i64) -> V {
 }
 
 impl Solid {
-    /// Nothing if no part of it comes near a sheet of this `thickness`.
-    fn new(given: &Body, was: Ends, thickness: Fx) -> Option<Self> {
+    /// Nothing if no part of it comes near a sheet of this `thickness`. `carried` says where the character's movement took a
+    /// place of the last tick, as the sheet feels it.
+    fn new(given: &Body, carried: impl Fn(Ends) -> Ends, thickness: Fx) -> Option<Self> {
+        let leaps = |was: &Ends| {
+            let ends = was.iter().flatten().zip(given.ends.iter().flatten());
+            ends.into_iter()
+                .any(|(a, b)| (i64::from(*a) - i64::from(*b)).abs() > LEAP)
+        };
+        let was = given.was.map(carried).filter(|was| !leaps(was));
+        let was = was.unwrap_or(given.ends);
         let reach = i64::from(given.radius.0) + i64::from(thickness.0);
         let most = (EDGE >> 8) + reach;
         let shares = match [was, given.ends].map(|ends| stretch(ends, most)) {
@@ -96,6 +111,7 @@ impl Solid {
                 [from[0], from[1], to[0], to[1]],
                 i64::from(given.radius.0) << 8,
             ),
+            moved: given.was.is_some_and(|was| was != given.ends),
             reach: reach << 8,
             from,
             to,
@@ -193,11 +209,18 @@ fn around(places: [V; 4], room: i64) -> [V; 2] {
 impl Threads {
     /// Finds what of the bodies could push a sheet of these `groups` and this `thickness`, and which of its `ways`: those whose
     /// box, with where they are headed in this tick, meets that of the solid.
-    pub(crate) fn meet(&mut self, ways: &[[usize; 2]], thickness: Fx, groups: u32) {
+    pub(crate) fn meet(
+        &mut self,
+        ways: &[[usize; 2]],
+        thickness: Fx,
+        groups: u32,
+        carried: impl Fn(Ends) -> Ends,
+    ) {
+        self.stirred = false;
         self.solids.clear();
         let mine = |b: &&Body| b.groups & groups != 0 && b.radius > Fx::ZERO;
         let bodies = self.bodies.iter().filter(mine);
-        (self.solids).extend(bodies.filter_map(|b| Solid::new(b, b.ends, thickness)));
+        (self.solids).extend(bodies.filter_map(|b| Solid::new(b, &carried, thickness)));
         self.pairs.clear();
         self.words = self.bodies.len().div_ceil(64);
         self.pairs.resize(ways.len() * self.words, 0);
@@ -213,6 +236,7 @@ impl Threads {
                 let [low, high] = solid.size;
                 if (0..3).all(|i| least[i] <= high[i] && low[i] <= most[i]) {
                     self.pairs[w * self.words + s / 64] |= 1 << (s % 64);
+                    self.stirred |= solid.moved;
                 }
             }
         }
