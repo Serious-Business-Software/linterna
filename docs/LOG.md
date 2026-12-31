@@ -20565,3 +20565,15 @@ First failing test: none of its own: the pinned hash stays, and so do the hashes
 Results: the shroud takes 254 microseconds a tick in the glide and in the sweep, in place of about 341 and 348 in the same runs. The prototype took 269 and 277.
 
 Gate flags: none.
+
+### [CLO-step-9] The cloth contract after step 9
+
+Mode: DIRECT
+
+Plan: What the report of step 9 asked for, before the file format is fixed: a bound on the swing of each bone (CLO-34), lengths that a file has to give and how to choose `back` (CLO-35, CLO-29), a warning for pins inside colliders (CLO-36), other values for `cloak()` and a preset for strips (CLO-6), and a record of 68 bytes for a sheet. The report itself comes along.
+
+First failing test: none, docs only.
+
+Results: the bound was tried in nine forms on the coat of the study before the rule was written. The rule says which ones and what they held.
+
+Gate flags: `--no-test-reason "docs only"`.
