@@ -1,7 +1,7 @@
 ---
 title: "Models and animation"
 weight: 30
-description: "Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use inverse kinematics, joint limits, spring bones, morphs, equipment and sockets."
+description: "Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use inverse kinematics, joint limits, spring bones, cloth, morphs, equipment and sockets."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -377,6 +377,94 @@ Colliders and wind go the same way. A joint can have a `collider`, or a list of 
 ```
 
 Read them with `BodyRules3d` in the place of `JointRules3d`. Give `&rules` to `SpringRig3d::from_rules` and `&rules.joints` to `JointLimits3d::from_rules`. A game built with an engine from before cannot read the rules of a model that has colliders or wind.
+
+## Coats, cloaks and skirts
+
+Springs move each row of a coat by itself, so neighbours drift apart and an arm can pass between them. A cloth ties the rows together: the space between two of them stays closed, and colliders push the whole sheet. Use it for a coat, a cloak, a skirt or a shroud, on the same bones and the same mesh. Springs stay right for a ponytail, a tail or an antenna.
+
+The bones hang in rows from the top down, side by side. Name them in that order:
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{
+    Bone3dId, ClothFeel3d, ClothRig3d, ClothRow3d, ClothSheet3d, Skel3dError, SkeletonData3d, SpringCollider3d,
+};
+
+/// Six rows round the hips, each of the bones `coat_0_a` and `coat_0_b` and so on. 60 is the game's tick rate.
+fn coat(rig: &SkeletonData3d, legs: Vec<SpringCollider3d>) -> Result<ClothRig3d, Skel3dError> {
+    let rows = (0..6u32).map(|row| {
+        let bones: Vec<Bone3dId> = ["a", "b"].iter().filter_map(|k| rig.bone_id(&format!("coat_{row}_{k}"))).collect();
+        // Away from the body, and where the last bone ends, both in the axes of the row's own bones.
+        let (sin, cos) = Angle::from_degrees(60 * row as i32).sin_cos();
+        ClothRow3d { bones, tail: Vec3Fx::new(Fx::ZERO, Fx::ratio(-27, 100), Fx::ZERO), out: Vec3Fx::new(sin, Fx::ZERO, -cos) }
+    });
+    let feel = ClothFeel3d { groups: 1, ..ClothFeel3d::cloak() };
+    ClothRig3d::new(rig, 60, vec![ClothSheet3d { rows: rows.collect(), closed: true, feel }])?.with_colliders(rig, legs)
+}
+```
+
+`closed` ties the last row to the first, as a coat or a skirt needs. The colliders are those that springs have. In each tick, step the cloth after inverse kinematics, springs and joint limits:
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{ClothRig3d, ClothState3d, ClothWorld3d, Pose3dEval, Wind3d};
+
+/// `state` is in your state, one for each character.
+fn hang(coat: &ClothRig3d, state: &mut ClothState3d, root: Pose3d, pose: &mut Pose3dEval, wind: Wind3d) {
+    coat.step(state, root, pose, ClothWorld3d { wind, ..ClothWorld3d::default() });
+}
+```
+
+`ClothWorld3d` also takes colliders in the world, such as a sword, each with a `key` that stays the same from tick to tick. Save `ClothState3d` with your state and hash it with `state.hash_into(h)`. After a teleport call `state.teleport(root)`, and for a character that appears `state.reset()`.
+
+| Setting | What it does |
+| --- | --- |
+| `radius` | how thick the cloth is to colliders |
+| `back` | how far it gets behind the animation, against `out`: at the top, and how much more for each point further down |
+| `hertz` | how strongly it goes back to the animation, at the top and at the hem |
+| `damping`, `gravity`, `drag`, `wind` | as for springs, except that `damping` is how much speed it loses in a second |
+| `bend` | how far a joint bends beyond its angle at rest |
+| `swing` | how far a bone swings from where the animation has it. It keeps a coat from turning inside out. |
+| `fold`, `give`, `shear` | how close and how far apart two rows get, and how long a diagonal between them gets, times their length at rest |
+
+- **`radius` and `back` go with the size of the character.** `ClothFeel3d::cloak()` has those for about 1.8 units. Halve them for a character of half that size. The other settings stay.
+- **Keep the top of each row out of the colliders,** by their radius and the cloth's together. Else the coat can turn inside out. `coat.pins_in_colliders(rig)` lists the rows that are not.
+- **A wider `back`,** such as 0.2 and 0.1, suits a shroud whose arms press it inward. A coat over legs wants the small one.
+- **Loose strips** are sheets of one row each, with `ClothFeel3d::strip()`. One can hang on a bone of another cloth, as a ribbon on a hem.
+- **A bone is in a cloth or has a spring,** not both. `refuse_springs` finds a bone that has.
+- **Cloth does not touch cloth,** and it does not push back on what it touches. Something very fast can still pass through it.
+
+A coat of 16 rows of 4 bones costs about 65 microseconds a tick on a recent Mac. A shroud of 269 bones costs about 250.
+
+### Cloth in the model's file
+
+A modelling tool can write the cloth into the `.glb`, and then the game names no bones:
+
+```rust
+use linterna::assets3d::{Asset3dError, BodyRules3d, ClothRules3d};
+use linterna::skel3d::{ClothRig3d, Skel3dError, SkeletonData3d};
+
+/// `blob` is the packed model that the rig came from.
+fn rules(blob: &[u8]) -> Result<(ClothRules3d, BodyRules3d), Asset3dError> {
+    Ok((ClothRules3d::decode(blob)?, BodyRules3d::decode(blob)?))
+}
+
+/// 60 is the game's tick rate. The colliders come from `body`.
+fn worn(rig: &SkeletonData3d, cloth: &ClothRules3d, body: &BodyRules3d) -> Result<ClothRig3d, Skel3dError> {
+    ClothRig3d::from_rules(rig, 60, cloth, body)
+}
+```
+
+Every joint of a row names its sheet and the number of its row. The first joint of a row has `out`, and the first of row 0 the settings of the sheet, of which `radius` and `back` must be there:
+
+```json
+{"name": "coat_0_a", "extras": {"linterna": {"cloth": {
+  "sheet": "coat", "row": 0, "out": [0, 0, -1],
+  "settings": {"closed": true, "radius": 0.02, "back": [0.04, 0.05], "groups": [1]}
+}}}}
+```
+
+A mistake stops the packing with the name of the joint, and a row that starts inside a collider is a warning. A model without cloth gives a rig that does nothing. An `xtask` from before cloth drops it without a word, so a game that needs it checks that `ClothRules3d::is_empty` is false. `docs/cloth-format.md` in the engine's repository has every field and two whole examples.
 
 ## No models at all
 

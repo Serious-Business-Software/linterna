@@ -13,10 +13,12 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: `SpringRig3d::with_soft_limits` lets the `max_angle` and joint limits of a spring give way where they would hold it in a collider. `step_in` takes a `SpringWorld3d` with the wind, the joint limits and colliders in the world, such as another character's arm from `colliders_in_world`.
 - Added: wind for spring bones. `SpringRig3d::step_in_wind` takes a `Wind3d`, steady or with gusts that go by the tick, and `SpringFeel3d::wind` says how much of it a spring feels.
 - Added: a model can bring those too, in the extras of its joints. `BodyRules3d` reads them, and `SpringRig3d::from_rules` takes it as well as `JointRules3d`. Models without them pack to the same bytes as before.
+- Added: cloth for coats, cloaks, skirts and shrouds. `ClothRig3d` ties rows of bones into one sheet that swings, keeps the space between the rows closed, and is pushed by the colliders of springs and by colliders in the world. `ClothFeel3d::cloak` and `strip` are settings to start from, for a character of about 1.8 units. `ClothState3d` saves, hashes and replays. Cloth does not touch cloth.
+- Added: a model can bring its cloth, in the extras of its joints. `cargo xtask assets` packs it and warns of rows that start inside a collider, and `ClothRules3d::decode` and `ClothRig3d::from_rules` read it. `docs/cloth-format.md` has the format. Models without cloth pack to the same bytes as before.
 - Changed: a cloud of splats can follow a skeleton of up to 256 bones.
 - Changed: `Asset3dError` has two new kinds, `TooManyJoints` and `BadJointRule`, so a `match` on it that lists every kind needs two more arms.
 - Changed: `Skel3dError` has two new kinds, `BadJoint` and `RulesOfAnother`, so a `match` on it that lists every kind needs two more arms.
-- Changed: `GlbLinternaExtras` has two new fields, `limit` and `spring`, and its `collider` is now a `GlbCollider`: a word for physics, as before, or colliders for springs.
+- Changed: `GlbLinternaExtras` has three new fields, `limit`, `spring` and `cloth`, and its `collider` is now a `GlbCollider`: a word for physics, as before, or colliders for springs.
 - Fixed: a `.glb` whose nodes hang in a very long row no longer overflows the stack.
 
 ## 0.20.0 (preview)

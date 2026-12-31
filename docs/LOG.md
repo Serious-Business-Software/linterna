@@ -20673,3 +20673,15 @@ First failing test: `crates/devtools/tests/models3d_cloth.rs`, whose assertions 
 Results: the test goes from a `.glb` to a pack and from the bytes of the pack to a cloth that a leg of the same file pushes. Packing a collider on a bone that the cloth moves is an error too, since no game could load it.
 
 Gate flags: none.
+
+### [CLO-step-15] Docs for cloth, and for cloth in a model's file
+
+Mode: DIRECT
+
+Plan: `docs/cloth-format.md` for tools that write models, with a coat and two loose strips as whole files; cloth on the site's page on models and animation; changelog, guide and the contract's status.
+
+First failing test: `crates/devtools/tests/cloth_format_page.rs`, whose assertions fail on the parent, since there is no page. It packs both examples as they are written and hangs them.
+
+Results: an example that no longer packs, warns, or does not hang as cloth fails the test.
+
+Gate flags: none.

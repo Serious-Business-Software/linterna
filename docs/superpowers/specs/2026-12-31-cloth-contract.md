@@ -2,7 +2,7 @@
 
 2026-12-31. A coat, a shroud, a skirt or a sheet of hair on a skinned character. Today such a thing is rows of spring bones (JSP), and each row swings by itself: neighbours drift apart, arms pass between them, and a fast arm goes through without a touch. Here the ends of the same bones are points of one sheet that is solved together, in fixed point, inside the tick, and the bones are turned to the points. The mesh, its weights and the renderer stay as they are. The measurements behind this choice are in `2026-12-31-cloth-study.md`.
 
-Steps 1 to 8 are implemented on `feat/cloth-solver` and steps 9a to 9c on `feat/cloth-swing`, the rest is not started. The last three sections say what changed after a first review, after the implementation and after step 9, whose report is `2026-12-31-cloth-step9.md`. "The prototype" is the one of that study. Numbers marked "from the prototype" were measured there, the others are decisions.
+Steps 1 to 8 are implemented on `feat/cloth-solver` and steps 9a to 9c on `feat/cloth-swing`, and steps 10 to 15 on `feat/cloth-files`. The last three sections say what changed after a first review, after the implementation and after step 9, whose report is `2026-12-31-cloth-step9.md`. "The prototype" is the one of that study. Numbers marked "from the prototype" were measured there, the others are decisions.
 
 Outside this contract: cloth against cloth or against itself, tearing, cloth that pushes back on what it touches, a mesh whose own points are solved, and the triangles of the drawn mesh (only the ways between the points are kept out of colliders). Spring bones stay, and stay the right tool for a finger, a chain, a plait or a loose strip.
 

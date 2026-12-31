@@ -10,6 +10,8 @@ mod android_play_games;
 mod android_store;
 #[path = "../android_store_checklist.rs"]
 mod android_store_checklist;
+#[path = "../cloth_format_page.rs"]
+mod cloth_format_page;
 #[path = "../dragonbones_import.rs"]
 mod dragonbones_import;
 #[path = "../dragonbones_import_anim.rs"]

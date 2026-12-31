@@ -70,7 +70,7 @@ Every field is optional, so `"spring": {}` is a spring with the values in the la
 
 ### `collider`
 
-A sphere or a capsule that goes with the joint and keeps the ends of springs out of it (JSP-37 to 43). `collider` is one object, or a list of them for a joint with several. The joint needs no spring or limit of its own. This is a thigh, and a coat bone that it pushes:
+A sphere or a capsule that goes with the joint and keeps the ends of springs out of it (JSP-37 to 43). `collider` is one object, or a list of them for a joint with several. The joint needs no spring or limit of its own. The same colliders push [cloth](cloth-format.md). This is a thigh, and a coat bone that it pushes:
 
 ```json
 [
