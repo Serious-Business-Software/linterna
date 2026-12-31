@@ -20577,3 +20577,15 @@ First failing test: none, docs only.
 Results: the bound was tried in nine forms on the coat of the study before the rule was written. The rule says which ones and what they held.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [CLO-step-9] A bone of a cloth only swings so far
+
+Mode: DIRECT
+
+Plan: CLO-34: `swing` in `ClothFeel3d`, 90 degrees in `cloak()`. After the ties and before `back`, a bone that points further than that from where the pose has it goes a quarter of the way back in each small step.
+
+First failing test: `crates/skel3d/tests/cloth_coat.rs`, whose assertions fail on the parent (all 16 rows of a coat are over the chest after a run), and `crates/skel3d/tests/cloth_swing.rs`, which does not compile there (no `swing`).
+
+Results: the coat is down after the run and after kicks of 90, 120 and 150 degrees. `cloth_cost` takes 2 to 6% longer at best of three runs: 136 microseconds in place of 133 for 224 points without colliders, 208 in place of 201 for 354. One case takes a fifth longer, 354 points with 4 colliders of its own and 4 swords, 295 in place of 244: there the bound holds down what the swords throw up, so the cloth is elsewhere and meets them otherwise. Existing tests of the cloth changed where they had to: the two that write out every setting name the new one, the listing without this rule turns it off, and the pinned hash of `cloth_extremes.rs`, since the setting is in it.
+
+Gate flags: `--allow-protected-edits crates/skel3d/tests/cloth_extremes.rs --allow-protected-edits crates/skel3d/tests/cloth_settings.rs --allow-protected-edits crates/skel3d/tests/cloth_ties.rs`.

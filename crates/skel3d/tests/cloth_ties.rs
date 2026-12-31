@@ -220,6 +220,7 @@ fn off(rig: &SkeletonData3d, sheet: &ClothSheet3d, backward: bool) -> f64 {
     let mut sheet = sheet.clone();
     // Not in this listing.
     sheet.feel.back = [Fx::from_int(32); 2];
+    sheet.feel.swing = Angle::HALF_TURN;
     let sheet = &sheet;
     let mut run = Run::new(rig, sheet, 60);
     let mut listing = Listing::new(sheet, run.goals(sheet), 60);

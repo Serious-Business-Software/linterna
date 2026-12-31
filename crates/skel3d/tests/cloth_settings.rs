@@ -159,6 +159,7 @@ fn settings_are_brought_into_their_ranges() {
             groups: 5,
             back: [v; 2],
             bend: Angle::from_degrees(bend),
+            swing: Angle::from_degrees(bend),
             fold: v,
             give: v,
             shear: v,

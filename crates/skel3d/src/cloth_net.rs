@@ -1,4 +1,4 @@
-//! The points of a sheet of cloth and what ties them, solved in small steps (cloth contract, CLO-9 to CLO-14).
+//! The points of a sheet of cloth and what ties them, solved in small steps (cloth contract, CLO-9 to CLO-14 and CLO-34).
 //!
 //! Places have 24 digits after the point and speeds are ways in a small step. Products are rounded to the nearest, halves up.
 
@@ -6,7 +6,7 @@ use crate::cloth::Sheet;
 use crate::cloth_contacts::{Body, Ends, Solid};
 use crate::cloth_ties::{Tie, ties};
 use crate::q30::{self, Dir};
-use fixed::{Affine3, Fx, QuatFx, isqrt_u64};
+use fixed::{Affine3, Angle, Fx, QuatFx, isqrt_u64};
 
 pub(crate) type V = [i64; 3];
 pub(crate) const UNIT: i64 = 1 << 24;
@@ -49,6 +49,9 @@ struct Knot {
     pull: i64,
     /// How far it gets behind its goal.
     back: i64,
+    /// The sine and the cosine, with 30 digits, of how far the bone that ends here swings from where the pose has it, if there is
+    /// a bound to that.
+    swing: Option<[i64; 2]>,
 }
 
 /// A sheet as the solver sees it. Its points are numbered row by row, each from its pin down.
@@ -75,6 +78,8 @@ pub(crate) struct Threads {
     pub speed: Vec<V>,
     /// Where the pose has them.
     pub goal: Vec<V>,
+    /// Which way the bone that ends at each runs in the pose, if there is a bound to its swing.
+    along: Vec<Dir>,
     /// Away from the body, for each as the pose has its bone. A pin has none.
     pub out: Vec<Dir>,
     /// What each gains in speed in a small step.
@@ -113,6 +118,7 @@ impl std::fmt::Debug for Threads {
             &self.was,
         ];
         let rest = [
+            self.along.capacity(),
             self.out.capacity(),
             self.placed.capacity(),
             self.above.capacity(),
@@ -143,6 +149,9 @@ impl Net {
     /// `tick_rate` and the settings are in their ranges, and each row has one place at rest more than it has bones.
     pub(crate) fn new(sheet: &Sheet, tick_rate: u32) -> Self {
         let (rate, feel) = (i64::from(tick_rate) * STEPS, &sheet.feel);
+        let (sin, cos) = feel.swing.sin_cos();
+        let swing = [sin, cos].map(|v| i64::from(v.0) << 14);
+        let bound = Some(swing).filter(|_| feel.swing < Angle::HALF_TURN);
         let mut knots = Vec::new();
         for row in &sheet.rows {
             let links = row.given.bones.len();
@@ -155,6 +164,7 @@ impl Net {
                     pin: k == 0,
                     pull: pull(hertz, rate),
                     back: back + k as i64 * more,
+                    swing: bound.filter(|_| k > 0),
                 }
             }));
         }
@@ -203,6 +213,13 @@ impl Net {
     /// it was and at rest.
     pub(crate) fn solve(&self, t: &mut Threads, moved: bool) {
         t.from.clone_from(&t.at);
+        t.along.clear();
+        let runs = |(i, knot): (usize, &Knot)| {
+            knot.swing?;
+            q30::unit(sub(t.goal[i], t.goal[i - 1]))
+        };
+        let knots = self.knots.iter().enumerate();
+        t.along.extend(knots.map(|k| runs(k).unwrap_or_default()));
         for left in (1..=STEPS).rev() {
             let near = t.solids.iter_mut().filter(|s| s.near);
             near.for_each(|s| s.go(STEPS + 1 - left));
@@ -221,6 +238,7 @@ impl Net {
                 let pins = tie.ends.map(|i| self.knots[i].pin);
                 tie.hold(pins, &mut t.at);
             }
+            self.swing_back(t);
             for (i, knot) in self.knots.iter().enumerate() {
                 let out = t.out[i].map(i64::from);
                 let behind = -knot.back - (dot(sub(t.at[i], t.goal[i]), out) >> 30);
@@ -236,6 +254,38 @@ impl Net {
         if !moved && !t.stirred && self.at_rest(t) {
             t.at.clone_from(&t.from);
             t.speed.fill([0; 3]);
+        }
+    }
+
+    /// Takes the end of each bone that has swung too far a quarter of the way back to the nearest place where it has not, from
+    /// the top of a row down.
+    fn swing_back(&self, t: &mut Threads) {
+        for (i, knot) in self.knots.iter().enumerate() {
+            let Some([sin, cos]) = knot.swing.filter(|_| t.along[i] != [0; 3]) else {
+                continue;
+            };
+            let along = t.along[i].map(i64::from);
+            let way = sub(t.at[i], t.at[i - 1]);
+            let far = dot(way, along) >> 30;
+            if cos <= 0 && far >= 0 {
+                continue;
+            }
+            let long = i64::from(isqrt_u64(dot(way, way) as u64));
+            let least = (long * cos) >> 30;
+            if far >= least {
+                continue;
+            }
+            let beside = |v: V| sub(v, times(along, dot(v, along) >> 30, 30));
+            let mut side = beside(way);
+            // Straight against the pose there is no nearest place, so it comes back on the outside.
+            let slight = long / 64;
+            if far < 0 && dot(side, side) < slight * slight {
+                side = beside(t.out[i].map(i64::from));
+            }
+            let side = q30::unit(side).unwrap_or_else(|| q30::square_to(t.along[i]));
+            let across = times(side.map(i64::from), (long * sin) >> 30, 30);
+            let back = sub(add(times(along, least, 30), across), way);
+            t.at[i] = inside(add(t.at[i], back.map(|c| c / 4)));
         }
     }
 

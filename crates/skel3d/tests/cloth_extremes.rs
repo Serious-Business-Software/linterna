@@ -83,6 +83,7 @@ impl Dice {
             groups: self.roll() | 1,
             back: [self.fx(), self.fx()],
             bend: Angle(self.roll()),
+            swing: Angle(self.roll()),
             fold: self.fx(),
             give: self.fx(),
             shear: self.fx(),
@@ -373,8 +374,8 @@ fn a_run_has_the_hash_that_it_has_on_every_machine() {
     }
     assert!(touched);
     let pinned = StateHash {
-        a: 4_055_357_436,
-        b: 2_351_662_618,
+        a: 2_826_221_569,
+        b: 1_201_881_307,
     };
     assert_eq!(h.finish(), pinned);
 }

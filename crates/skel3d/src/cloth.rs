@@ -68,6 +68,10 @@ pub struct ClothFeel3d {
     /// How much more a joint bends than it does at rest, up to half a turn.
     #[serde(with = "angle_serde")]
     pub bend: Angle,
+    /// How far each bone swings from where the animation has it, up to half a turn, which is no bound. A collider can hold it
+    /// further out. With 90 degrees a coat that is kicked up over the waist comes down again.
+    #[serde(with = "angle_serde")]
+    pub swing: Angle,
     /// Neighbours stay between these two times their distance at rest, 0 to 1 and 1 to 4.
     #[serde(with = "game::serde_fx")]
     pub fold: Fx,
@@ -91,6 +95,7 @@ impl ClothFeel3d {
             groups: 0,
             back: [Fx::ratio(1, 25), Fx::ratio(1, 20)],
             bend: Angle::from_degrees(25),
+            swing: Angle::from_degrees(90),
             fold: Fx::ratio(1, 2),
             give: Fx::ratio(21, 20),
             shear: Fx::ratio(11, 10),
@@ -111,6 +116,7 @@ impl ClothFeel3d {
             groups: self.groups,
             back: self.back.map(|v| to(v, 32)),
             bend: self.bend.min(Angle::HALF_TURN),
+            swing: self.swing.min(Angle::HALF_TURN),
             fold: to(self.fold, 1),
             give: times(self.give),
             shear: times(self.shear),
@@ -130,6 +136,7 @@ impl ClothFeel3d {
         all.for_each(|v| h.write_fx(*v));
         h.write_u32(self.groups);
         h.write_u32(self.bend.0);
+        h.write_u32(self.swing.0);
     }
 }
 
