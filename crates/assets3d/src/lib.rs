@@ -6,6 +6,7 @@ pub mod clip;
 pub mod clusters;
 pub mod extract;
 pub mod forward;
+pub mod joint_rules;
 pub mod l3d;
 pub mod l3d2;
 mod l3d2_decode;
@@ -39,6 +40,9 @@ pub use extract::{
     ColliderTag3d, EquipmentSet3d, ExtractedCollider3d, ModelSimData, Socket3d, extract_model_sim,
 };
 pub use forward::{AuthoredForward, decompose_node_matrix, node_local_trs, resolve_forward};
+pub use joint_rules::{
+    JOINT_RULES_TAG, JointRules3d, LimitKind3d, LimitRule3d, RuleFrom3d, SpringRule3d,
+};
 pub use l3d2::{L3dView, crc32_ieee, write_l3d2_container};
 pub use l3d2_meta::*;
 pub use l3d2_morph::*;

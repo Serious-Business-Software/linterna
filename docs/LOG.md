@@ -20108,3 +20108,15 @@ First failing test: none, docs only. The steps that follow test each rule.
 Results: docs only.
 
 Gate flags: --no-test-reason "docs only".
+
+### [JSP-15] The limits and springs of a model as bytes
+
+Mode: DIRECT
+
+Plan: the types of `docs/joint-rules-format.md` in `assets3d`: `JointRules3d` with a list of limits and one of springs, what is allowed in them, and the writer of the chunk. The reader and the pack come next. Together they would be more than a commit may have.
+
+First failing test: `crates/assets3d/tests/joint_rules_written.rs`, which does not compile on the parent (E0432, no `JointRules3d`).
+
+Results: a cone, a bent hinge, a cone with two widths and a spring give the bytes that the test writes out by hand from the format page. Rules without a joint, twice for one, out of order or out of range are not written, and say why.
+
+Gate flags: none.
