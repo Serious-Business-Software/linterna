@@ -1,6 +1,7 @@
 //! Rows of bones that are one sheet of cloth: what a cloth is made of, and its settings (cloth contract, CLO-1 to CLO-6).
 
 use crate::anim::Pose3dEval;
+use crate::cloth_net::Net;
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d};
 use crate::limits::angle_serde;
 use crate::springs::SpringRig3d;
@@ -160,10 +161,37 @@ pub(crate) struct Sheet {
 
 /// The cloth of one skeleton, worked out for one tick rate. Keep it beside the [`SkeletonData3d`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Saved")]
 pub struct ClothRig3d {
     /// Every sheet after those that it hangs on.
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) tick_rate: u32,
+    /// One for each sheet, made from it.
+    #[serde(skip)]
+    pub(crate) nets: Vec<Net>,
+}
+
+/// What of a rig is saved.
+#[derive(Deserialize)]
+struct Saved {
+    sheets: Vec<Sheet>,
+    tick_rate: u32,
+}
+
+impl From<Saved> for ClothRig3d {
+    /// Brings the settings into their ranges and works out the rest. A save may hold anything.
+    fn from(saved: Saved) -> Self {
+        let mut sheets = saved.sheets;
+        let tick_rate = saved.tick_rate.clamp(1, 1000);
+        for sheet in &mut sheets {
+            sheet.feel = sheet.feel.in_range();
+        }
+        Self {
+            nets: sheets.iter().map(|s| Net::new(s, tick_rate)).collect(),
+            sheets,
+            tick_rate,
+        }
+    }
 }
 
 pub(crate) fn bad<T>(bone: Bone3dId, problem: &'static str) -> Result<T, Skel3dError> {
@@ -221,13 +249,11 @@ impl ClothRig3d {
             Ok(Sheet {
                 rows: rows.collect::<Result<_, Skel3dError>>()?,
                 closed: sheets[i].closed,
-                feel: sheets[i].feel.in_range(),
+                feel: sheets[i].feel,
             })
         });
-        Ok(Self {
-            sheets: made.collect::<Result<_, Skel3dError>>()?,
-            tick_rate: tick_rate.clamp(1, 1000),
-        })
+        let sheets = made.collect::<Result<_, Skel3dError>>()?;
+        Ok(Saved { sheets, tick_rate }.into())
     }
 
     pub(crate) fn rows(&self) -> impl Iterator<Item = &Row> {

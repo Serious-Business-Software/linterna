@@ -327,7 +327,7 @@ pub struct SpringState3d {
     #[serde(default)]
     rolls: Vec<Roll>,
     #[serde(skip)]
-    room: Room,
+    room: Room<Vec<Solid>>,
 }
 
 impl SpringState3d {

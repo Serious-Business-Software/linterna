@@ -20409,3 +20409,15 @@ First failing test: `crates/skel3d/tests/cloth_order.rs`, which does not compile
 Results: three sheets that hang on each other end in one order however they are given, also with a bone between them that is in none.
 
 Gate flags: none.
+
+### [CLO-step-2] The points of a cloth
+
+Mode: DIRECT
+
+Plan: CLO-9 and 10 and the start of CLO-22: `ClothState3d` has a place and a speed for each point, and `ClothRig3d::step` pulls them to where the pose has them in 4 small steps, lets them fall and slows them. `ClothWorld3d` and `ClothCollider3d` are there so that the call has its last form. The step is split in two: ties come next, and the root, the bones, wind and colliders with their own steps.
+
+First failing test: `crates/skel3d/tests/cloth_points.rs`, which does not compile on the parent (no `ClothState3d`).
+
+Results: 20 hertz without damping never swings up and damping 60 never turns a speed at 1, 30, 60 and 1,000 ticks a second. A ribbon sinks as far at 30, 60, 120 and 240, within 0.005 units. At 1,000 gravity 3 is 3 of the smallest units in a small step, and it is within 0.02. The speed is rounded toward 0 when it is slowed: to the nearest, a slow point would never lose any at that rate.
+
+Gate flags: none.

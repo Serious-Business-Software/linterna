@@ -282,17 +282,17 @@ pub(crate) struct Solid {
     size: i64,
 }
 
-/// Room for the colliders of a tick, kept so that a step need not allocate. It says nothing about the state.
+/// Room for what a tick works with, kept so that a step need not allocate. It says nothing about the state.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Room(pub(crate) Vec<Solid>);
+pub(crate) struct Room<T>(pub(crate) T);
 
-impl PartialEq for Room {
+impl<T> PartialEq for Room<T> {
     fn eq(&self, _: &Self) -> bool {
         true
     }
 }
 
-impl Eq for Room {}
+impl<T> Eq for Room<T> {}
 
 /// A place or a way with 30 digits.
 fn fine(v: Vec3Fx) -> [i64; 3] {

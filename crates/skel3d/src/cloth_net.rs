@@ -1,0 +1,125 @@
+//! The points of a sheet of cloth, solved in small steps (cloth contract, CLO-9 to CLO-11).
+//!
+//! Places have 24 digits after the point and speeds are ways in a small step. Products are rounded to the nearest, halves up.
+
+use crate::cloth::Sheet;
+use crate::q30;
+
+pub(crate) type V = [i64; 3];
+pub(crate) const UNIT: i64 = 1 << 24;
+/// How many small steps a tick has.
+pub(crate) const STEPS: i64 = 4;
+/// No point is further than this from the root on an axis, and nothing adds more than this to a speed in a small step.
+const EDGE: i64 = 32 * UNIT;
+/// 2 pi with 44 digits.
+const FULL_TURN: i128 = 110_534_964_875_444;
+
+pub(crate) fn add(a: V, b: V) -> V {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+
+pub(crate) fn sub(a: V, b: V) -> V {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+
+/// `v` times `by`, which has this many digits.
+pub(crate) fn times(v: V, by: i64, digits: u32) -> V {
+    v.map(|c| (c * by + (1 << (digits - 1))) >> digits)
+}
+
+/// Brings a place into the box that a cloth stays in.
+pub(crate) fn inside(v: V) -> V {
+    v.map(|c| c.clamp(-EDGE, EDGE))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Knot {
+    /// Goes where the pose has it.
+    pin: bool,
+    /// The share of the way to its goal that a small step covers, with 30 digits.
+    pull: i64,
+}
+
+/// A sheet as the solver sees it. Its points are numbered row by row, each from its pin down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Net {
+    knots: Vec<Knot>,
+    /// The share of its speed that a point keeps in a small step, with 30 digits.
+    keep: i64,
+    /// Small steps in a second.
+    rate: i64,
+}
+
+/// Where the points of one sheet are during a tick. Kept from tick to tick so that a step need not allocate.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Threads {
+    pub at: Vec<V>,
+    pub speed: Vec<V>,
+    /// Where the pose has them.
+    pub goal: Vec<V>,
+    /// Where they were before the small step.
+    was: Vec<V>,
+}
+
+/// `s / (1 + s)` with 30 digits, `s` being the square of the angle that this many swings a second go through in a small step.
+fn pull(hertz: i64, rate: i64) -> i64 {
+    let angle = (i128::from(hertz) * FULL_TURN / i128::from(rate)) >> 28;
+    let square = angle * angle;
+    ((square << 30) / ((1 << 64) + square)) as i64
+}
+
+impl Net {
+    /// `tick_rate` and the settings are in their ranges, and each row has one place at rest more than it has bones.
+    pub(crate) fn new(sheet: &Sheet, tick_rate: u32) -> Self {
+        let (rate, feel) = (i64::from(tick_rate) * STEPS, &sheet.feel);
+        let mut knots = Vec::new();
+        for row in &sheet.rows {
+            let links = row.given.bones.len();
+            let [top, hem] = feel.hertz.map(|v| i64::from(v.0));
+            knots.extend((0..=links).map(|k| {
+                let down = k.saturating_sub(1) as i64;
+                let hertz = top + (hem - top) * down / (links as i64 - 1).max(1);
+                Knot {
+                    pin: k == 0,
+                    pull: pull(hertz, rate),
+                }
+            }));
+        }
+        let lost = (i64::from(feel.damping.0) << 14) / rate;
+        Self {
+            knots,
+            keep: (q30::ONE - lost).max(0),
+            rate,
+        }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.knots.len()
+    }
+
+    /// What pushes a point in a small step. `push` is in units per second squared, with 32 digits.
+    pub(crate) fn pushed(&self, push: V) -> V {
+        let small = (self.rate * self.rate) << 8;
+        push.map(|c| ((c + small / 2).div_euclid(small)).clamp(-EDGE, EDGE))
+    }
+
+    /// One tick. `push` is what each point gains in speed in a small step.
+    pub(crate) fn solve(&self, t: &mut Threads, push: V) {
+        for left in (1..=STEPS).rev() {
+            t.was.clone_from(&t.at);
+            for (i, knot) in self.knots.iter().enumerate() {
+                if knot.pin {
+                    t.at[i] = add(t.at[i], sub(t.goal[i], t.at[i]).map(|c| c / left));
+                    continue;
+                }
+                // Rounded toward 0, or a slow point in a short step would never lose any speed.
+                let kept = t.speed[i].map(|c| c * self.keep / q30::ONE);
+                let next = inside(add(t.at[i], add(kept, push)));
+                t.at[i] = inside(add(next, times(sub(t.goal[i], next), knot.pull, 30)));
+            }
+            for (i, speed) in t.speed.iter_mut().enumerate() {
+                *speed = sub(t.at[i], t.was[i]);
+            }
+        }
+    }
+}
