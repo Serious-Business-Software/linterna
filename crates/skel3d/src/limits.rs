@@ -3,12 +3,14 @@
 use crate::anim::Pose3dEval;
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d};
 use crate::q30::{self, Dir};
+use crate::straight::Straight;
 use fixed::{Angle, QuatFx, Vec3Fx};
 use game::StateHasher;
 use serde::{Deserialize, Serialize};
 
-/// What a joint allows, counted from the bone's pose at rest. Directions are in the bone's own axes at rest. The bounds are
-/// signed: `Angle::from_degrees(-90)` is 90 degrees the other way.
+/// What a joint allows, counted from the bone's pose at rest, or from one given with [`JointLimits3d::straight_along`].
+/// Directions are in the bone's own axes in that pose. The bounds are signed: `Angle::from_degrees(-90)` is 90 degrees the
+/// other way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JointLimit3d {
     /// Turns about one axis only, like an elbow or a knee.
@@ -139,9 +141,17 @@ impl JointLimit3d {
         }
     }
 
-    /// `local`, or the nearest that the joint allows for a bone that is at `rest` when nothing moves it.
-    pub(crate) fn clamp(&self, rest: QuatFx, local: QuatFx) -> QuatFx {
-        let turned = rest.conjugate().mul(local);
+    /// The bone's length as a cone has it.
+    pub(crate) fn length_axis(&self) -> Option<Dir> {
+        match *self {
+            Self::Hinge { .. } => None,
+            Self::SwingTwist { axis, .. } => q30::of(axis),
+        }
+    }
+
+    /// `local`, or the nearest that the joint allows, counted from `zero`.
+    pub(crate) fn clamp(&self, zero: QuatFx, local: QuatFx) -> QuatFx {
+        let turned = zero.conjugate().mul(local);
         let within = match *self {
             Self::Hinge { .. } => {
                 let Some((axis, range)) = self.as_hinge() else {
@@ -174,7 +184,7 @@ impl JointLimit3d {
         if same(turned, within) {
             local
         } else {
-            rest.mul(within)
+            zero.mul(within)
         }
     }
 }
@@ -183,6 +193,9 @@ impl JointLimit3d {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JointLimits3d {
     by_bone: Vec<(Bone3dId, JointLimit3d)>,
+    /// Those that do not count from the bone's rest, in the order of the bones.
+    #[serde(default)]
+    pub(crate) straight: Vec<Straight>,
 }
 
 impl JointLimits3d {
@@ -198,12 +211,21 @@ impl JointLimits3d {
                 .check()
                 .map_err(|problem| Skel3dError::BadJoint { bone, problem })?;
         }
-        Ok(Self { by_bone })
+        Ok(Self {
+            by_bone,
+            straight: Vec::new(),
+        })
     }
 
     pub fn get(&self, bone: Bone3dId) -> Option<&JointLimit3d> {
         let at = self.by_bone.binary_search_by_key(&bone, |&(b, _)| b).ok()?;
         Some(&self.by_bone[at].1)
+    }
+
+    /// The rotation at which the limit of `bone` counts 0, for a bone that has `rest` as its own.
+    pub(crate) fn zero(&self, bone: Bone3dId, rest: QuatFx) -> QuatFx {
+        let at = self.straight.binary_search_by_key(&bone, |s| s.bone);
+        at.map_or(rest, |at| self.straight[at].rot)
     }
 
     /// Brings every bone of `pose` within its limit. Call it last, after inverse kinematics and springs.
@@ -218,7 +240,7 @@ impl JointLimits3d {
         if let (Some(limit), Some(at), Some(data)) =
             (self.get(bone), pose.local.get_mut(i), rig.bones().get(i))
         {
-            at.rot = limit.clamp(data.rest_rot, at.rot);
+            at.rot = limit.clamp(self.zero(bone, data.rest_rot), at.rot);
         }
     }
 
@@ -240,6 +262,13 @@ impl JointLimits3d {
                 [v.x, v.y, v.z].into_iter().for_each(|c| h.write_fx(c));
             }
             angles.into_iter().for_each(|a| h.write_u32(a.0));
+        }
+        for s in &self.straight {
+            h.write_u32(u32::from(s.bone.0));
+            s.rot
+                .components_q30()
+                .into_iter()
+                .for_each(|c| h.write_i32(c));
         }
     }
 }

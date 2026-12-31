@@ -8,6 +8,7 @@ pub mod instance;
 pub mod limits;
 mod q30;
 pub mod springs;
+mod straight;
 pub mod timeline;
 
 pub use anim::{AnimState3d, FiredEvent3d, LayerBlend3d, Pose3dEval};

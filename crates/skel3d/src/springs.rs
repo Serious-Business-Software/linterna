@@ -113,7 +113,10 @@ impl SpringRig3d {
         let rate = tick_rate.clamp(1, 1000) as i32;
         let rest = rig.setup_pose_eval();
         let made = |s: &SpringBone3d| {
-            let tail = tail(rig, s);
+            let tail = match s.tail {
+                Vec3Fx::ZERO => bone_end(rig, s.bone),
+                given => given,
+            };
             let length = rest.world_trs(s.bone).0.apply_vector(tail).length();
             let Some(out) = q30::of(tail).filter(|_| length > Fx::ZERO) else {
                 let problem = "has no length, so it needs a `tail`";
@@ -173,12 +176,11 @@ impl SpringRig3d {
 /// The furthest that gravity moves a goal: 64 lengths, which is straight down but for a degree.
 const MOST_LENGTHS: i128 = 64 << 30;
 
-fn tail(rig: &SkeletonData3d, s: &SpringBone3d) -> Vec3Fx {
-    let mut children = rig.bones().iter().filter(|b| b.parent == Some(s.bone));
-    let own = &rig.bones()[usize::from(s.bone.0)];
-    if s.tail != Vec3Fx::ZERO {
-        s.tail
-    } else if let Some(child) = children.next() {
+/// Where a bone ends as far as the skeleton shows, in the bone's own space.
+pub(crate) fn bone_end(rig: &SkeletonData3d, bone: Bone3dId) -> Vec3Fx {
+    let mut children = rig.bones().iter().filter(|b| b.parent == Some(bone));
+    let own = &rig.bones()[usize::from(bone.0)];
+    if let Some(child) = children.next() {
         child.rest_pos
     } else {
         own.rest_rot.conjugate().rotate(own.rest_pos)

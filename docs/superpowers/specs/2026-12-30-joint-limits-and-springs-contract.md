@@ -38,7 +38,7 @@ impl Pose3dEval {
 }
 ```
 
-- **JSP-1.** Limits speak of the turn away from the bone's rest: `d = rest_rot⁻¹ · local_rot`. Directions are in the bone's own axes at rest. A bone that is not listed is free. Position and scale are never touched.
+- **JSP-1.** Limits speak of the turn away from the bone's rest: `d = rest_rot⁻¹ · local_rot`, or from another rotation in the place of `rest_rot` (JSP-21). Directions are in the bone's own axes in that pose. A bone that is not listed is free. Position and scale are never touched.
 - **JSP-2.** `min`, `max` and the twists are signed, from -180 to 180 degrees: an `Angle` past half a turn is negative, and exactly half a turn is -180 as a lower bound and 180 as an upper one. `swing` is 0 to 180 degrees, and half a turn or more leaves the swing free.
 - **JSP-3.** A hinge keeps the part of `d` that turns about `axis`, brought to the nearer end when it is outside, going round the shorter way, and drops the rest.
 - **JSP-4.** A cone splits `d` into a twist about `axis` and then the shortest swing that takes `axis` to where it points. The direction stays within `swing` of `center`, on the side it was on. The twist stays between its bounds. `center` need not be `axis`: a cone of 90 degrees about "down" is an arm that never rises above the shoulder, however the arm was modelled.
@@ -49,6 +49,21 @@ impl Pose3dEval {
   - The upper bone is clamped. If that moved it, the lower bone is turned once more to bring the end as near the target as it can within its own limit. The two do not go on answering each other: that gets nearer still, but makes the arm jump between ticks when the target hardly moves.
   - `weight` blends from the pose before to this one, and both bones are clamped again.
   - A target in reach and within the limits, for the given pole, is reached as closely as without limits. The pole decides the roll; IK does not look for another roll that would suit the limits of the upper bone better.
+
+### Counted from a straight joint
+
+Added after the first model used limits. Its arms rest with the elbow bent by 113 and 103 degrees, so "0 to 150" had to be written as -113 to 37 and -103 to 47.
+
+```rust
+impl JointLimits3d {
+    fn counted_from(self, bone: Bone3dId, rotation: QuatFx) -> Result<Self, Skel3dError>;
+    fn straight_along(self, rig: &SkeletonData3d, bone: Bone3dId, way: Vec3Fx) -> Result<Self, Skel3dError>;
+}
+```
+
+- **JSP-21.** `counted_from` puts `rotation`, a rotation in the parent as `rest_rot` is, in the place of the rest in JSP-1 for one bone, also for two-bone IK (JSP-7). The range is then as wide as it would be from rest, even where the same range counted from rest would go past half a turn. The rest pose may be outside the limit. `clamp` then moves it.
+- **JSP-22.** `straight_along` works that rotation out: the rest, turned until the bone points along `way`, a direction in the parent's axes. `ZERO` means from the parent's start to the bone's. With a hinge the turn is about the hinge, up to where the end of the bone (as in JSP-13) is nearest to `way`. With a cone it is the shortest turn that takes the cone's `axis` there.
+- **JSP-23.** Both refuse a bone without a limit, and `straight_along` a bone or a `way` that lies within a degree of the hinge, with `Skel3dError::BadJoint`. The rotations are saved, and hashed only where there are any, so limits without them have the hashes that they had.
 
 ## Springs
 
@@ -105,6 +120,7 @@ impl SpringState3d {
 | `skel3d/tests/joint_limits.rs` | JSP-1 to 3, 5, 6, 18, 20: a clip that breaks the limit, nearest ends, bit-for-bit inside, refusals, the hash of 0.20.0 |
 | `skel3d/tests/joint_cones.rs` | JSP-4: the same for a shoulder and a wrist |
 | `skel3d/tests/limits_leave_alone.rs` | JSP-5: 9,260 axes with many ranges, bones at rest, anywhere within and at half a turn keep their bits |
+| `skel3d/tests/limits_from_straight.rs` | JSP-21 to 23: a bent elbow with 0 to 150, a shoulder from a hanging arm, IK, refusals, the hash of before |
 | `skel3d/tests/ik_within_limits.rs` | JSP-7: targets all round an arm, in and out of reach, with weights; the same as before without limits |
 | `skel3d/tests/spring_settings.rs` | JSP-13, 18: ranges, the end of a bone, refusals, any order, saved and hashed |
 | `skel3d/tests/spring_bones.rs` | JSP-8 to 12, 14: settles, lags and swings past within bounds, order, gravity, drag, reset, teleport |

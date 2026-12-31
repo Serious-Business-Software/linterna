@@ -9,8 +9,10 @@ use fixed::{Angle, Fx, QuatFx, Vec3Fx, isqrt_u64, isqrt_u128};
 
 /// The lower bone's end as seen from the upper bone while the lower one folds about its hinge.
 struct Fold {
-    /// The turn from the upper bone to the lower one at rest, the hinge as the lower bone has it and as the upper one does.
+    /// The lower bone's rotation in its parent when it is folded by 0, and that as the upper bone sees it.
+    zero: QuatFx,
     base: QuatFx,
+    /// The hinge as the lower bone has it and as the upper one does.
     axis: Dir,
     hinge: Dir,
     range: [i64; 2],
@@ -144,9 +146,10 @@ impl Pose3dEval {
         let (lower, lower_rot) = self.world_trs(ik.lower);
         let end = self.world_pos(ik.effector).sub_sat(lower.translation);
         let to_upper = upper_rot.conjugate();
-        let rest = rig.bones()[usize::from(ik.lower.0)].rest_rot;
-        let base = to_upper.mul(self.parent_rot(rig, ik.lower)).mul(rest);
+        let zero = limits.zero(ik.lower, rig.bones()[usize::from(ik.lower.0)].rest_rot);
+        let base = to_upper.mul(self.parent_rot(rig, ik.lower)).mul(zero);
         Some(Fold {
+            zero,
             base,
             axis,
             hinge: q30::rotate(base, axis),
@@ -156,9 +159,8 @@ impl Pose3dEval {
         })
     }
 
-    fn fold_by(&mut self, rig: &SkeletonData3d, lower: Bone3dId, fold: &Fold, angle: i64) {
-        let i = usize::from(lower.0);
-        self.local[i].rot = rig.bones()[i].rest_rot.mul(q30::about(fold.axis, angle));
+    fn fold_by(&mut self, lower: Bone3dId, fold: &Fold, angle: i64) {
+        self.local[usize::from(lower.0)].rot = fold.zero.mul(q30::about(fold.axis, angle));
     }
 
     /// Folds the lower bone until the end is as far away as the target, points the upper one there, and rolls it until the
@@ -166,9 +168,9 @@ impl Pose3dEval {
     fn fold_to(&mut self, rig: &SkeletonData3d, ik: &TwoBoneIk3d, fold: &Fold) {
         let (upper, upper_rot) = self.world_trs(ik.upper);
         let to_target = ik.target_local.sub_sat(upper.translation);
-        let now = self.folded(rig, ik.lower, fold);
+        let now = self.folded(ik.lower, fold);
         let angle = fold.to_reach(to_target.length(), now);
-        self.fold_by(rig, ik.lower, fold, angle);
+        self.fold_by(ik.lower, fold, angle);
         let end = self.world_pos(ik.effector).sub_sat(upper.translation);
         let (Some(end), Some(aim)) = (q30::of(end), q30::of(to_target)) else {
             return;
@@ -200,10 +202,9 @@ impl Pose3dEval {
     }
 
     /// How far the lower bone is folded now.
-    fn folded(&self, rig: &SkeletonData3d, lower: Bone3dId, fold: &Fold) -> i64 {
-        let i = usize::from(lower.0);
-        let from_rest = rig.bones()[i].rest_rot.conjugate().mul(self.local[i].rot);
-        twist(from_rest, fold.axis)
+    fn folded(&self, lower: Bone3dId, fold: &Fold) -> i64 {
+        let local = self.local[usize::from(lower.0)].rot;
+        twist(fold.zero.conjugate().mul(local), fold.axis)
     }
 
     /// Turns the lower bone alone, to bring the end nearer to the target.
@@ -211,9 +212,9 @@ impl Pose3dEval {
         if let Some(fold) = self.fold(rig, ik, limits) {
             let (upper, upper_rot) = self.world_trs(ik.upper);
             let target = ik.target_local.sub_sat(upper.translation);
-            let now = self.folded(rig, ik.lower, &fold);
+            let now = self.folded(ik.lower, &fold);
             let angle = fold.to_touch(upper_rot.conjugate().rotate(target), now);
-            return self.fold_by(rig, ik.lower, &fold, angle);
+            return self.fold_by(ik.lower, &fold, angle);
         }
         self.point(rig, ik.lower, ik);
     }

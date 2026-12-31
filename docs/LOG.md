@@ -20048,3 +20048,15 @@ First failing test: `crates/skel3d/tests/limits_leave_alone.rs`, all four tests:
 Results: over 9,260 axes, three rest poses and many ranges, a bone at rest, one anywhere within its limit, one in the middle of a cone about another direction and one at half a turn all keep their bits. Poses change only where the clamp moved a bone that it should have left alone. No pinned hash changes, and no tagged version has limits.
 
 Gate flags: none.
+
+### [JSP-10] A range counts from a straight joint
+
+Mode: DIRECT
+
+Plan: limits count from the rest pose, so for a model that rests with a bent elbow "0 to 150" had to be written as -113 to 37, from a measurement. `JointLimits3d::counted_from` names another rotation to count from, and `straight_along` works it out from a direction, by default the way that the parent runs (contract JSP-21 to 23). It is kept beside the limits and not in `JointLimit3d`, so that code which spells that type out still compiles.
+
+First failing test: `crates/skel3d/tests/limits_from_straight.rs`, which does not compile on the parent (E0599, no `straight_along`).
+
+Results: an elbow that rests at 113 degrees with the range 0 to 150 is held where the range -113 to 37 from rest holds it, for every bend from -100 to 236 degrees, and its IK puts the hand in the same place to a five-hundredth. One that rests at -100, whose range from rest would go past half a turn, works too. Limits without such a rotation have the hash that they had on the parent.
+
+Gate flags: none.
