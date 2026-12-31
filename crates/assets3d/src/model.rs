@@ -29,7 +29,7 @@ fn is_collider(node: &crate::schema::GlbNode) -> bool {
         .extras
         .as_ref()
         .and_then(|e| e.linterna.as_ref())
-        .and_then(|l| l.collider.as_ref())
+        .and_then(|l| l.shape())
         .is_some();
     has_ext
         || node.name.as_deref().is_some_and(|n| {

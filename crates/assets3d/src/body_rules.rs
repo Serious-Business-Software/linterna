@@ -47,12 +47,22 @@ pub struct BodyRules3d {
     pub feels: Vec<FeelRule3d>,
 }
 
-/// Rules that are somewhere else.
+/// Rules of either kind, for what takes both `&JointRules3d` and `&BodyRules3d`.
 #[derive(Clone, Copy, Debug)]
 pub struct RulesView3d<'a> {
     pub joints: &'a JointRules3d,
     pub colliders: &'a [ColliderRule3d],
     pub feels: &'a [FeelRule3d],
+}
+
+impl<'a> From<&'a JointRules3d> for RulesView3d<'a> {
+    fn from(joints: &'a JointRules3d) -> Self {
+        Self {
+            joints,
+            colliders: &[],
+            feels: &[],
+        }
+    }
 }
 
 impl<'a> From<&'a BodyRules3d> for RulesView3d<'a> {
@@ -137,6 +147,14 @@ impl RulesView3d<'_> {
 impl BodyRules3d {
     pub fn is_empty(&self) -> bool {
         RulesView3d::from(self).is_empty()
+    }
+
+    /// Puts all lists in the order of their joints. Several colliders of one joint stay in theirs.
+    pub fn sort(&mut self) {
+        self.joints.limits.sort_by_key(|l| l.joint);
+        self.joints.springs.sort_by_key(|s| s.joint);
+        self.colliders.sort_by_key(|c| c.joint);
+        self.feels.sort_by_key(|f| f.joint);
     }
 
     /// The bytes of the chunk, in the first version if that has room for all of it.

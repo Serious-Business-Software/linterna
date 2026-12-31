@@ -127,11 +127,41 @@ pub struct GlbEquipmentExtras {
     pub parts: Vec<String>,
 }
 
+/// A word is the shape that physics makes of a mesh. An object or a list is what keeps springs out of a joint.
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum GlbCollider {
+    Shape(String),
+    Springs(Box<RawValue>),
+}
+
+impl<'de> Deserialize<'de> for GlbCollider {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = Box::<RawValue>::deserialize(d)?;
+        match raw.get().as_bytes().first() {
+            Some(b'{' | b'[') => Ok(Self::Springs(raw)),
+            _ => serde_json::from_str(raw.get())
+                .map(Self::Shape)
+                .map_err(serde::de::Error::custom),
+        }
+    }
+}
+
+impl GlbLinternaExtras {
+    /// The word that says what physics makes of the node's mesh.
+    pub(crate) fn shape(&self) -> Option<&str> {
+        match &self.collider {
+            Some(GlbCollider::Shape(shape)) => Some(shape),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct GlbLinternaExtras {
-    pub collider: Option<String>,
-    /// How far the joint bends and how it swings, which only [`crate::JointRules3d::from_glb`] looks into.
+    pub collider: Option<GlbCollider>,
+    /// How far the joint bends and how it swings, which only [`crate::BodyRules3d::from_glb`] looks into.
     pub limit: Option<Box<RawValue>>,
     pub spring: Option<Box<RawValue>>,
 }

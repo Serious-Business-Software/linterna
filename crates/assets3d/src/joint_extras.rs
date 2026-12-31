@@ -1,8 +1,9 @@
-//! Limits and springs in the extras of a glTF file's joints, as `docs/joint-rules-format.md` has them (JSP-34).
+//! Limits, springs and colliders in the extras of a glTF file's joints, as `docs/joint-rules-format.md` has them (JSP-34 and JSP-50).
 
+use crate::body_rules::{BodyRules3d, ColliderRule3d, FeelRule3d};
 use crate::forward::{AuthoredForward, resolve_forward};
 use crate::joint_rules::{JointRules3d, LimitKind3d, LimitRule3d, RuleFrom3d, SpringRule3d};
-use crate::schema::{GlbLinternaExtras, JsonDecimal};
+use crate::schema::{GlbCollider, GlbLinternaExtras, JsonDecimal};
 use crate::{Asset3dError, parse_and_validate_glb};
 use fixed::{Angle, Fx, QuatFx, Vec3Fx};
 use serde::Deserialize;
@@ -38,6 +39,18 @@ struct SpringExtras {
     parent_drag: Option<JsonDecimal>,
     max_angle: Option<JsonDecimal>,
     max_twist: Option<JsonDecimal>,
+    radius: Option<JsonDecimal>,
+    groups: Option<Vec<u32>>,
+    wind: Option<JsonDecimal>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ColliderExtras {
+    radius: JsonDecimal,
+    from: Option<Three>,
+    to: Option<Three>,
+    groups: Option<Vec<u32>>,
 }
 
 fn read<T: DeserializeOwned>(raw: &RawValue) -> Result<T, String> {
@@ -65,6 +78,15 @@ fn turned(name: &str, v: &Three, forward: AuthoredForward) -> Result<Vec3Fx, Str
         number(name, &v[2])?,
     ];
     Ok(forward.rotate_vec3(Vec3Fx::new(x, y, z)))
+}
+
+/// A bit for each of the groups.
+fn bits(groups: &[u32]) -> Result<u32, String> {
+    groups.iter().try_fold(0, |bits, &g| {
+        let bit = 1u32.checked_shl(g);
+        let bit = bit.ok_or_else(|| format!("groups: {g} is not from 0 to 31"))?;
+        Ok(bits | bit)
+    })
 }
 
 fn rotation(v: &[JsonDecimal; 4], forward: AuthoredForward) -> Result<QuatFx, String> {
@@ -175,10 +197,59 @@ impl SpringExtras {
         rule.check()?;
         Ok(rule)
     }
+
+    /// What it feels, or none if that is nothing.
+    fn feel(&self, joint: u16) -> Result<Option<FeelRule3d>, String> {
+        let or_none = |name: &str, v: &Option<JsonDecimal>| {
+            v.as_ref().map_or(Ok(Fx::ZERO), |v| number(name, v))
+        };
+        let feel = FeelRule3d {
+            joint,
+            radius: or_none("radius", &self.radius)?,
+            groups: bits(self.groups.as_deref().unwrap_or_default())?,
+            wind: or_none("wind", &self.wind)?,
+        };
+        feel.check()?;
+        let any = feel.groups != 0 || feel.radius != Fx::ZERO || feel.wind != Fx::ZERO;
+        Ok(any.then_some(feel))
+    }
+}
+
+impl ColliderExtras {
+    fn rule(&self, joint: u16, forward: AuthoredForward) -> Result<ColliderRule3d, String> {
+        let from = self.from.as_ref().map(|v| turned("from", v, forward));
+        let from = from.transpose()?.unwrap_or(Vec3Fx::ZERO);
+        let to = self.to.as_ref().map(|v| turned("to", v, forward));
+        let rule = ColliderRule3d {
+            joint,
+            from,
+            to: to.transpose()?.unwrap_or(from),
+            radius: number("radius", &self.radius)?,
+            groups: bits(self.groups.as_deref().unwrap_or(&[0]))?,
+        };
+        rule.check()?;
+        Ok(rule)
+    }
+}
+
+/// One of them or a list.
+fn colliders(raw: &RawValue) -> Result<Vec<ColliderExtras>, String> {
+    if raw.get().starts_with('[') {
+        read(raw)
+    } else {
+        Ok(vec![read(raw)?])
+    }
 }
 
 impl JointRules3d {
     /// The limits and springs that the joints of a `.glb`'s first skin have in their extras.
+    pub fn from_glb(bytes: &[u8]) -> Result<Self, Asset3dError> {
+        Ok(BodyRules3d::from_glb(bytes)?.joints)
+    }
+}
+
+impl BodyRules3d {
+    /// The limits, springs and colliders that the joints of a `.glb`'s first skin have in their extras.
     pub fn from_glb(bytes: &[u8]) -> Result<Self, Asset3dError> {
         let root = parse_and_validate_glb(bytes)?.root;
         let forward = resolve_forward(&root)?;
@@ -186,7 +257,10 @@ impl JointRules3d {
         let mut rules = Self::default();
         for (i, node) in (0u32..).zip(&root.nodes) {
             let extras = node.extras.as_ref().and_then(|e| e.linterna.as_ref());
-            let Some(extras) = extras.filter(|e| e.limit.is_some() || e.spring.is_some()) else {
+            let Some(extras) = extras.filter(|e| {
+                let collider = matches!(e.collider, Some(GlbCollider::Springs(_)));
+                e.limit.is_some() || e.spring.is_some() || collider
+            }) else {
                 continue;
             };
             let joint = joints.iter().position(|&n| n == i);
@@ -201,9 +275,8 @@ impl JointRules3d {
             })?;
         }
         if !rules.is_empty() {
-            rules.joints = joints.len() as u32;
-            rules.limits.sort_by_key(|l| l.joint);
-            rules.springs.sort_by_key(|s| s.joint);
+            rules.joints.joints = joints.len() as u32;
+            rules.sort();
         }
         Ok(rules)
     }
@@ -216,12 +289,22 @@ impl JointRules3d {
     ) -> Result<(), String> {
         if let Some(raw) = &extras.limit {
             let limit = read::<LimitExtras>(raw).and_then(|l| l.rule(joint, forward));
-            self.limits.push(limit.map_err(|e| format!("limit: {e}"))?);
+            self.joints
+                .limits
+                .push(limit.map_err(|e| format!("limit: {e}"))?);
         }
         if let Some(raw) = &extras.spring {
-            let spring = read::<SpringExtras>(raw).and_then(|s| s.rule(joint, forward));
-            self.springs
-                .push(spring.map_err(|e| format!("spring: {e}"))?);
+            let both = |s: SpringExtras| Ok((s.rule(joint, forward)?, s.feel(joint)?));
+            let both = read(raw).and_then(both);
+            let (spring, feel) = both.map_err(|e| format!("spring: {e}"))?;
+            self.joints.springs.push(spring);
+            self.feels.extend(feel);
+        }
+        if let Some(GlbCollider::Springs(raw)) = &extras.collider {
+            let made = colliders(raw)
+                .and_then(|list| list.iter().map(|c| c.rule(joint, forward)).collect());
+            let made: Vec<ColliderRule3d> = made.map_err(|e: String| format!("collider: {e}"))?;
+            self.colliders.extend(made);
         }
         Ok(())
     }

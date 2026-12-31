@@ -20252,3 +20252,15 @@ First failing test: `crates/assets3d/tests/body_rules_chunk.rs`, which does not 
 Results: The bytes are those of the format page, written out by hand. A chunk without the new lists has the bytes of the first version. Every cut and every single flipped bit is refused or reads as rules with those same bytes, and lengths of 2^32 - 1 are refused before anything is reserved.
 
 Gate flags: none.
+
+### [JSP-27] Colliders and what springs feel in the extras of a glTF file
+
+Mode: DIRECT
+
+Plan: JSP-50. `collider` of a joint is an object or a list of them, and `spring` has `radius`, `groups` and `wind`. A word as `collider` is the shape of a physics mesh, as it was, so the field of the schema is now an enum of the two.
+
+First failing test: `crates/assets3d/tests/body_rules_extras.rs`, which does not compile on the parent (E0599, no `BodyRules3d::from_glb`).
+
+Results: The second example of the format page is read as the page says. Thirteen mistakes are refused with the name of the joint and the field. A mesh with a word is still a physics shape, and one with an object is still drawn.
+
+Gate flags: none.

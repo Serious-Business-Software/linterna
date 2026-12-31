@@ -50,7 +50,7 @@ fn collider_tag(node: &GlbNode) -> Option<ColliderTag3d> {
         .extras
         .as_ref()
         .and_then(|e| e.linterna.as_ref())
-        .and_then(|l| l.collider.as_deref());
+        .and_then(|l| l.shape());
     match explicit {
         Some("convex" | "box") => return Some(ColliderTag3d::Convex),
         Some("trimesh") => return Some(ColliderTag3d::TriMesh),
