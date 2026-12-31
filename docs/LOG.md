@@ -20132,3 +20132,15 @@ First failing test: `crates/assets3d/tests/joint_rules_chunk.rs`, which does not
 Results: the bytes that the test writes from the format page read as the rules they stand for. A pack without rules has the bytes of `encode_l3d2`, and one with them has the same `SIM0`, `META`, `VERT`, `INDX` and `TEXD`. Every shorter length, counts of 2^32 - 1, and more than thirty single wrong words are refused. With any of five extreme words in any place, the reader refuses, or reads something that is written back as the same bytes.
 
 Gate flags: none.
+
+### [JSP-17] A joint's limit and spring in the extras of a glTF file
+
+Mode: DIRECT
+
+Plan: `JointRules3d::from_glb` reads `extras.linterna.limit` and `.spring` of the first skin's joints, as `docs/joint-rules-format.md` says. The schema keeps both as raw JSON, so the import of a model does not depend on them, and an error can name the joint. Unknown fields are errors, because a misspelt `max` would otherwise be a joint that bends freely.
+
+First failing test: `crates/assets3d/tests/joint_rules_extras.rs`, which does not compile on the parent (E0599, no `JointRules3d::from_glb`).
+
+Results: the test reads the example out of the format page and compares it with the numbers written there. For each of the four ways a model can face, axes and tails turn as the model does, and a joint whose `from` is its own rotation counts from its rest to the bit. Parts of a degree are exact to the nearest unit. 29 broken rules name their joint, and the model beside them still reads.
+
+Gate flags: none.

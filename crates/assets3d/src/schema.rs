@@ -131,6 +131,9 @@ pub struct GlbEquipmentExtras {
 #[serde(default)]
 pub struct GlbLinternaExtras {
     pub collider: Option<String>,
+    /// How far the joint bends and how it swings, which only [`crate::JointRules3d::from_glb`] looks into.
+    pub limit: Option<Box<RawValue>>,
+    pub spring: Option<Box<RawValue>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

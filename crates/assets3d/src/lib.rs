@@ -6,6 +6,7 @@ pub mod clip;
 pub mod clusters;
 pub mod extract;
 pub mod forward;
+mod joint_extras;
 pub mod joint_rules;
 pub mod l3d;
 pub mod l3d2;
