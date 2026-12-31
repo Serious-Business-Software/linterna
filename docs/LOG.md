@@ -20637,3 +20637,15 @@ First failing test: `crates/assets3d/tests/cloth_extras.rs`, which does not comp
 Results: a `tail` on a joint that is not the last of its row is an error, which the contract implies and does not say. A `tail` that is left out, or is `[0, 0, 0]`, stays 0 in the pack, as with springs, and is worked out from the skeleton when a game builds the rig.
 
 Gate flags: none.
+
+### [CLO-step-12] Rows and sheets of a model's cloth
+
+Mode: DIRECT
+
+Plan: CLO-29, CLO-30, and CLO-2 to CLO-4 for files: rows are numbered without a gap, sheets go by the bytes of their names, and what a rig of cloth refuses is refused with the name of a node: broken chains, small rings, circles, the caps, and a joint that also has a spring or a collider.
+
+First failing test: `crates/assets3d/tests/cloth_sheets.rs`, whose assertions fail on the parent for gaps, rings, circles, caps, and springs and colliders beside a cloth.
+
+Results: the step before had chains and the order of names already, since it needs to know the first and last joint of a row. A bone without a length is not found here but by the packer, which has the skeleton.
+
+Gate flags: none.

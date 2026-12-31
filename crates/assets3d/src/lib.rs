@@ -6,6 +6,7 @@ pub mod body_rules;
 pub mod clip;
 mod cloth_extras;
 pub mod cloth_rules;
+mod cloth_sheets;
 pub mod clusters;
 pub mod extract;
 pub mod forward;

@@ -2,9 +2,10 @@
 
 use crate::animation::{SkinBindAsset3d, extract_skins};
 use crate::cloth_rules::{ClothFeelRule3d, ClothRowRule3d, ClothRules3d, ClothSheetRule3d};
+use crate::cloth_sheets::check_sheets;
 use crate::forward::{AuthoredForward, resolve_forward};
 use crate::joint_extras::{Three, angle, bits, number, read, turned};
-use crate::schema::JsonDecimal;
+use crate::schema::{GlbCollider, JsonDecimal};
 use crate::{Asset3dError, parse_and_validate_glb};
 use fixed::{Angle, Fx, Vec3Fx};
 use serde::Deserialize;
@@ -173,7 +174,7 @@ impl ClothRules3d {
         let mut sheets: BTreeMap<String, BTreeMap<u32, Vec<Given>>> = BTreeMap::new();
         for (i, node) in (0u32..).zip(&glb.root.nodes) {
             let extras = node.extras.as_ref().and_then(|e| e.linterna.as_ref());
-            let Some(raw) = extras.and_then(|e| e.cloth.as_ref()) else {
+            let Some((extras, raw)) = extras.and_then(|e| Some((e, e.cloth.as_ref()?))) else {
                 continue;
             };
             let name = node.name.clone().unwrap_or_else(|| format!("node {i}"));
@@ -181,6 +182,18 @@ impl ClothRules3d {
             let Some(joint) = joint else {
                 return Err(wrong(&name, "is not a joint of the file's first skin"));
             };
+            if extras.spring.is_some() {
+                return Err(wrong(
+                    &name,
+                    "cloth and spring do not go together on one joint",
+                ));
+            }
+            if let Some(GlbCollider::Springs(_)) = extras.collider {
+                return Err(wrong(
+                    &name,
+                    "cloth and collider do not go together on one joint",
+                ));
+            }
             let cloth: ClothExtras = read(raw).map_err(|problem| wrong(&name, problem))?;
             let rows = sheets.entry(cloth.sheet.clone()).or_default();
             let row = rows.entry(cloth.row).or_default();
@@ -194,7 +207,11 @@ impl ClothRules3d {
         let skins = extract_skins(&glb, forward)?;
         let skin = &skins[0];
         // By the bytes of their names, which is how text is ordered.
-        for rows in sheets.into_values() {
+        for (name, rows) in sheets {
+            if let Some((want, (row, given))) = (0..).zip(&rows).find(|(n, (row, _))| n != *row) {
+                let problem = format!("sheet {name:?} has a row {row} and no row {want}");
+                return Err(given[0].wrong(problem));
+            }
             let rows = rows.into_values().map(|row| chain(row, skin));
             let rows = rows.collect::<Result<Vec<_>, _>>()?;
             let (closed, feel) = settings(&rows)?;
@@ -205,6 +222,12 @@ impl ClothRules3d {
                 feel,
             });
         }
+        check_sheets(skin, &rules.sheets).map_err(|(joint, problem)| {
+            let node = joints.iter().find(|&(_, &j)| j == usize::from(joint));
+            let node = node.map_or(0, |(&node, _)| node);
+            let name = glb.root.nodes[node as usize].name.clone();
+            wrong(&name.unwrap_or_else(|| format!("node {node}")), problem)
+        })?;
         rules.joints = skin.joints.len() as u32;
         Ok(rules)
     }
