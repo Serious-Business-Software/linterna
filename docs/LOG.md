@@ -20072,3 +20072,15 @@ First failing test: `crates/skel3d/tests/joint_ovals.rs`, which does not compile
 Results: for five ovals, 360 leans each, the clamped direction is within a twentieth of a degree of the edge and no further from where it was than the nearest of 8,193 points of the edge. An oval as wide as high holds a bone where the cone does. Twice is once.
 
 Gate flags: none.
+
+### [JSP-12] A finger need not feel the whole arm
+
+Mode: DIRECT
+
+Plan: a spring feels everything that the bones above it do, whatever its `drag` is, since that is only about `root`. In a strike the hand moves so fast that loose fingers fly to their bound. `SpringBone3d::parent_drag` says how much of that a spring feels (contract JSP-27, 28). The point is taken along with the rest of the parent's movement before the tick, so the tick itself is as it was.
+
+First failing test: `crates/skel3d/tests/springs_on_an_arm.rs`, which does not compile on the parent (E0560, no field `parent_drag`).
+
+Results: behind an arm that turns or slides steadily a spring lags by its share, to a sixth of a degree. With 0 a finger in a strike keeps the clip's bits, and swings after its own curl as it does on an arm that stands still, to a twentieth of a degree. A rig in which nobody asks for a share has the hash that it had on the parent. A first version of the test moved the arm sideways while it turned and found half a share lagging as much as a whole one: that is the outward pull, which grows with the square of the speed, and the contract says so now.
+
+Gate flags: none.

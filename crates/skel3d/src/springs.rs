@@ -29,13 +29,22 @@ pub struct SpringBone3d {
     /// How far from the animated direction it may get, up to half a turn.
     #[serde(with = "angle_serde")]
     pub max_angle: Angle,
-    /// How much of the character's own movement and turning it feels, 0 to 1.
+    /// How much of the movement and turning of the character as a whole, `root`, it feels, 0 to 1.
     #[serde(with = "game::serde_fx")]
     pub drag: Fx,
+    /// How much of the movement and turning of the bones above it, within the character, it feels, 0 to 1. At 1 a finger
+    /// trails the whole arm. At 0 it only comes late in its own turning, and otherwise goes along with the hand.
+    #[serde(with = "game::serde_fx", default = "all")]
+    pub parent_drag: Fx,
+}
+
+fn all() -> Fx {
+    Fx::ONE
 }
 
 impl SpringBone3d {
-    /// 3 swings a second with damping of a half, no gravity, up to 60 degrees and a quarter of the character's movement.
+    /// 3 swings a second with damping of a half, no gravity, up to 60 degrees, a quarter of the character's movement and all
+    /// of that of the bones above.
     pub fn new(bone: Bone3dId) -> Self {
         Self {
             bone,
@@ -45,6 +54,7 @@ impl SpringBone3d {
             gravity: Fx::ZERO,
             max_angle: Angle::from_degrees(60),
             drag: Fx::ratio(1, 4),
+            parent_drag: Fx::ONE,
         }
     }
 }
@@ -65,6 +75,8 @@ struct Spring {
     max_angle: Angle,
     #[serde(with = "game::serde_fx")]
     drag: Fx,
+    #[serde(with = "game::serde_fx", default = "all")]
+    parent_drag: Fx,
 }
 
 /// The springs of one skeleton, worked out for one tick rate. Keep it beside the [`SkeletonData3d`].
@@ -144,6 +156,7 @@ impl SpringRig3d {
                 sag: sag.clamp(-MOST_LENGTHS, MOST_LENGTHS) as i64,
                 max_angle: s.max_angle.min(Angle::HALF_TURN),
                 drag: s.drag.clamp(Fx::ZERO, Fx::ONE),
+                parent_drag: s.parent_drag.clamp(Fx::ZERO, Fx::ONE),
             })
         };
         let made: Vec<Spring> = given.iter().map(made).collect::<Result<_, _>>()?;
@@ -169,6 +182,9 @@ impl SpringRig3d {
             h.write_u32(s.sag as u32);
             h.write_u32(s.max_angle.0);
             h.write_fx(s.drag);
+            if s.parent_drag != Fx::ONE {
+                h.write_fx(s.parent_drag);
+            }
         }
     }
 }
@@ -229,6 +245,9 @@ pub struct SpringState3d {
     #[serde(with = "game::serde_quat")]
     root_rot: QuatFx,
     points: Vec<Point>,
+    /// How the bone above each spring was turned, in the skeleton's space. Empty if every spring feels all of that.
+    #[serde(default)]
+    above: Vec<[i32; 4]>,
 }
 
 impl SpringState3d {
@@ -264,6 +283,7 @@ impl SpringState3d {
                 h.write_fx(c);
             }
         }
+        self.above.iter().flatten().for_each(|&c| h.write_i32(c));
     }
 }
 
@@ -293,16 +313,44 @@ fn split(v: [i64; 3], dir: Dir) -> (i64, [i64; 3]) {
     (along, add(v, part, -1))
 }
 
+/// `v`, of up to 2 with 30 digits, turned. Halved on the way to stay in the range of an `Fx`.
+fn spin(turn: QuatFx, v: [i64; 3]) -> [i64; 3] {
+    let v = turn.rotate(q30::as_vec(v.map(|c| (c >> 1) as i32)));
+    [v.x, v.y, v.z].map(|c| i64::from(c.0) << 1)
+}
+
+impl Point {
+    /// The point taken along with the bone above, which made `turn` and brought the start to `start`, but for the share
+    /// `felt` of that.
+    fn carried(&self, turn: QuatFx, start: Vec3Fx, felt: Fx) -> Self {
+        let turn = QuatFx::IDENTITY.slerp(turn, Fx::ONE - felt);
+        let spun = |v: [i32; 3]| {
+            let most = i64::from(i32::MAX);
+            spin(turn, v.map(i64::from)).map(|c| c.clamp(-most, most) as i32)
+        };
+        Self {
+            dir: spun(self.dir),
+            speed: spun(self.speed),
+            start: start.add_sat(self.start.sub_sat(start).scale_sat(felt)),
+        }
+    }
+}
+
 impl SpringRig3d {
     /// Lets the springs follow `pose`, which has this tick's clips and inverse kinematics, and turns its bones to where
     /// they swing. `root` is where the character is drawn. Call it once a tick, before [`JointLimits3d::clamp`].
     ///
     /// [`JointLimits3d::clamp`]: crate::JointLimits3d::clamp
     pub fn step(&self, state: &mut SpringState3d, root: Pose3d, pose: &mut Pose3dEval) {
-        let fresh = !state.started || state.points.len() != self.springs.len();
+        let count = self.springs.len();
+        let shares = self.springs.iter().any(|s| s.parent_drag != Fx::ONE);
+        let turns = if shares { count } else { 0 };
+        let fresh = !state.started || state.points.len() != count || state.above.len() != turns;
         if fresh {
             state.points.clear();
-            state.points.resize(self.springs.len(), Point::default());
+            state.points.resize(count, Point::default());
+            state.above.clear();
+            state.above.resize(turns, [0; 4]);
             state.started = true;
             state.teleport(root);
         }
@@ -324,7 +372,9 @@ impl SpringRig3d {
         // The spring before this one, and the last bone that was looked up.
         let mut before: Option<(Bone3dId, Place)> = None;
         let mut above: Option<(Bone3dId, Place)> = None;
+        let mut turns = state.above.iter_mut();
         for (s, point) in self.springs.iter().zip(&mut state.points) {
+            let turned = turns.next();
             let i = usize::from(s.bone.0);
             let Some(&own) = pose.local.get(i) else {
                 continue;
@@ -342,6 +392,13 @@ impl SpringRig3d {
             let aimed = place.1.mul(own.rot);
             let start = place.0.apply(own.pos).add_sat(self.lift);
             let aim = q30::rotate(aimed, s.out);
+            if let Some(was) = turned {
+                let [x, y, z, w] = std::mem::replace(was, place.1.components_q30());
+                if !fresh && s.parent_drag != Fx::ONE {
+                    let was = QuatFx::from_q30_normalized(x, y, z, w);
+                    *point = point.carried(place.1.mul(was.conjugate()), start, s.parent_drag);
+                }
+            }
             *point = s.swing(point, &moved, aim, start, down, fresh);
             if (0..3).any(|k| point.dir[k] != aim[k]) {
                 let turned = q30::turn_between(aim, point.dir).mul(aimed);
@@ -395,12 +452,7 @@ impl Spring {
         let mut speed = was.speed.map(i64::from);
         let mut from = was.start;
         if let Some(turn) = moved.turn {
-            // Halved to stay in the range of an `Fx`.
-            let spin = |v: [i64; 3]| {
-                let v = turn.rotate(q30::as_vec(v.map(|c| (c >> 1) as i32)));
-                [v.x, v.y, v.z].map(|c| i64::from(c.0) << 1)
-            };
-            (dir, speed, from) = (spin(dir), spin(speed), turn.rotate(from));
+            (dir, speed, from) = (spin(turn, dir), spin(turn, speed), turn.rotate(from));
         }
         // How far the start of the bone went, in lengths.
         let went = start.sub_sat(from.sub_sat(moved.shift));
