@@ -83,15 +83,17 @@ pub struct ClothFeel3d {
 }
 
 impl ClothFeel3d {
-    /// A cloak for a character of about 2 units. No collider pushes it until it has `groups`. The values are provisional.
+    /// A cloak or a coat for a character of about 1.8 units. No collider pushes it until it has `groups`. `radius` and `back` are
+    /// lengths, so a character of another size needs others. A cloth that floats round limbs which press it in wants a wider
+    /// `back`.
     pub fn cloak() -> Self {
         Self {
             hertz: [Fx::ratio(9, 10), Fx::ratio(2, 5)],
             damping: Fx::ratio(5, 2),
-            gravity: Fx::from_int(5),
+            gravity: Fx::ratio(49, 5),
             drag: Fx::ratio(4, 5),
             wind: Fx::ONE,
-            radius: Fx::ratio(1, 10),
+            radius: Fx::ratio(1, 50),
             groups: 0,
             back: [Fx::ratio(1, 25), Fx::ratio(1, 20)],
             bend: Angle::from_degrees(25),
@@ -99,6 +101,17 @@ impl ClothFeel3d {
             fold: Fx::ratio(1, 2),
             give: Fx::ratio(21, 20),
             shear: Fx::ratio(11, 10),
+        }
+    }
+
+    /// A loose strip, which is a sheet of one row, on such a character. It hangs down sooner than a cloak and feels less of how
+    /// the character moves.
+    pub fn strip() -> Self {
+        Self {
+            hertz: [Fx::from_int(2); 2],
+            drag: Fx::ratio(2, 5),
+            gravity: Fx::from_int(10),
+            ..Self::cloak()
         }
     }
 

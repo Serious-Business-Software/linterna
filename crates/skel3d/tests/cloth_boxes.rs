@@ -13,6 +13,7 @@ fn thrown(ball: Option<ClothCollider3d>, ticks: usize) -> ClothState3d {
     let feel = ClothFeel3d {
         hertz: [Fx::from_int(20); 2],
         gravity: Fx::ZERO,
+        radius: Fx::ratio(1, 10),
         groups: 1,
         ..ClothFeel3d::cloak()
     };
@@ -76,6 +77,7 @@ fn a_hundred_colliders_push_as_one_does() {
     let feel = ClothFeel3d {
         hertz: [Fx::from_int(20); 2],
         gravity: Fx::ZERO,
+        radius: Fx::ratio(1, 10),
         groups: 1,
         ..ClothFeel3d::cloak()
     };

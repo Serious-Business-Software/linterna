@@ -20589,3 +20589,15 @@ First failing test: `crates/skel3d/tests/cloth_coat.rs`, whose assertions fail o
 Results: the coat is down after the run and after kicks of 90, 120 and 150 degrees. `cloth_cost` takes 2 to 6% longer at best of three runs: 136 microseconds in place of 133 for 224 points without colliders, 208 in place of 201 for 354. One case takes a fifth longer, 354 points with 4 colliders of its own and 4 swords, 295 in place of 244: there the bound holds down what the swords throw up, so the cloth is elsewhere and meets them otherwise. Existing tests of the cloth changed where they had to: the two that write out every setting name the new one, the listing without this rule turns it off, and the pinned hash of `cloth_extremes.rs`, since the setting is in it.
 
 Gate flags: `--allow-protected-edits crates/skel3d/tests/cloth_extremes.rs --allow-protected-edits crates/skel3d/tests/cloth_settings.rs --allow-protected-edits crates/skel3d/tests/cloth_ties.rs`.
+
+### [CLO-step-9] A thinner cloak, and a preset for strips
+
+Mode: DIRECT
+
+Plan: CLO-6: `cloak()` has a `radius` of 0.02 and a `gravity` of 9.8, and `strip()` is there for loose strips.
+
+First failing test: `crates/skel3d/tests/cloth_presets.rs`, which does not compile on the parent (no `strip`).
+
+Results: the coat of `cloth_coat.rs` ends down with these values too, after the run and the kicks. Tests of the cloth that were written for the old values now say them in their own settings, a `radius` of 0.1 and a `gravity` of 5, and none of their assertions changed but the two values of `cloak()` itself. The pinned hash of `cloth_extremes.rs` changed, since its strips have the new values.
+
+Gate flags: `--allow-protected-edits` for `cloth_boxes.rs`, `cloth_contacts.rs`, `cloth_extremes.rs`, `cloth_in_plane.rs`, `cloth_on_bones.rs`, `cloth_settings.rs` and `cloth_sweep.rs`, all in `crates/skel3d/tests/`.

@@ -133,10 +133,10 @@ fn the_cloak_has_the_values_of_the_contract() {
     near(f.hertz[0], 90);
     near(f.hertz[1], 40);
     near(f.damping, 250);
-    near(f.gravity, 500);
+    near(f.gravity, 980);
     near(f.drag, 80);
     near(f.wind, 100);
-    near(f.radius, 10);
+    near(f.radius, 2);
     near(f.back[0], 4);
     near(f.back[1], 5);
     near(f.fold, 50);

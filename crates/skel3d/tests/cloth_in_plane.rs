@@ -17,6 +17,8 @@ const LINKS: u16 = 3;
 /// A cloth that no `back` holds, with this `out` for all of its rows, after a run with a bar from one end to the other.
 fn run(out: Vec3Fx, bar: [Vec3Fx; 2], ticks: i32, roots: impl Fn(i32) -> Pose3d) -> ClothState3d {
     let feel = ClothFeel3d {
+        gravity: Fx::from_int(5),
+        radius: Fx::ratio(1, 10),
         groups: 1,
         back: [Fx::from_int(9); 2],
         ..ClothFeel3d::cloak()

@@ -17,6 +17,8 @@ const SPARE: Bone3dId = Bone3dId(1);
 
 fn touchy() -> ClothFeel3d {
     ClothFeel3d {
+        gravity: Fx::from_int(5),
+        radius: Fx::ratio(1, 10),
         groups: 1,
         ..ClothFeel3d::cloak()
     }

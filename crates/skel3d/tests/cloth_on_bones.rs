@@ -101,7 +101,12 @@ fn with_drag_the_hem_stays_where_it_was_in_the_world() {
 
 #[test]
 fn it_trails_a_glide_swings_past_a_stop_and_comes_to_rest() {
-    let (rig, sheet) = curtain(5, 4, cloak());
+    let feel = ClothFeel3d {
+        gravity: Fx::from_int(5),
+        radius: Fx::ratio(1, 10),
+        ..cloak()
+    };
+    let (rig, sheet) = curtain(5, 4, feel);
     let cloth = made(&rig, &[sheet]);
     let mut state = ClothState3d::new();
     let hem = |state: &ClothState3d| places(state)[4];

@@ -16,6 +16,8 @@ const SPARE: Bone3dId = Bone3dId(1);
 
 fn touchy() -> ClothFeel3d {
     ClothFeel3d {
+        gravity: Fx::from_int(5),
+        radius: Fx::ratio(1, 10),
         groups: 1,
         ..ClothFeel3d::cloak()
     }
@@ -374,8 +376,8 @@ fn a_run_has_the_hash_that_it_has_on_every_machine() {
     }
     assert!(touched);
     let pinned = StateHash {
-        a: 2_826_221_569,
-        b: 1_201_881_307,
+        a: 3_049_519_833,
+        b: 515_368_365,
     };
     assert_eq!(h.finish(), pinned);
 }
