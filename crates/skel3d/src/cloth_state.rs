@@ -148,12 +148,30 @@ fn below(above: Place, pose: &Pose3dEval, bone: Bone3dId) -> Option<Place> {
     Some((place, above.1.mul(own.rot)))
 }
 
+/// Where `pose` has a bone, which is worked out once a tick. The bones above it have to be as they stay for the tick.
+fn find(bone: Bone3dId, pose: &Pose3dEval, placed: &mut [Option<Place>]) -> Place {
+    let known = |placed: &[Option<Place>], b: Bone3dId| *placed.get(usize::from(b.0))?;
+    if let Some(place) = known(placed, bone) {
+        return place;
+    }
+    let over = pose.parents.get(usize::from(bone.0)).copied().flatten();
+    let above = over.and_then(|over| known(placed, over));
+    let place = above.and_then(|above| below(above, pose, bone));
+    let place = place.unwrap_or_else(|| pose.world_trs(bone));
+    if let Some(room) = placed.get_mut(usize::from(bone.0)) {
+        *room = Some(place);
+    }
+    place
+}
+
 impl Row {
     /// What the row hangs on.
-    fn above(&self, pose: &Pose3dEval) -> Place {
+    fn above(&self, pose: &Pose3dEval, placed: &mut [Option<Place>]) -> Place {
         let first = self.given.bones.first();
         let over = first.and_then(|b| *pose.parents.get(usize::from(b.0))?);
-        over.map_or((Affine3::IDENTITY, QuatFx::IDENTITY), |p| pose.world_trs(p))
+        over.map_or((Affine3::IDENTITY, QuatFx::IDENTITY), |p| {
+            find(p, pose, placed)
+        })
     }
 
     /// Where `pose` has the start of the row and the end of each of its bones, seen from the character's origin.
@@ -171,7 +189,14 @@ impl Row {
     }
 
     /// Turns each bone the shortest way that takes its end toward its point, from the top down.
-    fn turn(&self, mut above: Place, pose: &mut Pose3dEval, lift: Vec3Fx, at: &[V]) {
+    fn turn(
+        &self,
+        mut above: Place,
+        pose: &mut Pose3dEval,
+        lift: Vec3Fx,
+        at: &[V],
+        placed: &mut [Option<Place>],
+    ) {
         for (k, &bone) in self.given.bones.iter().enumerate() {
             let Some(place) = below(above, pose, bone) else {
                 continue;
@@ -186,7 +211,11 @@ impl Row {
                 let turned = q30::turn_between(q30::rotate(place.1, runs), toward).mul(place.1);
                 pose.local[usize::from(bone.0)].rot = above.1.conjugate().mul(turned);
             }
-            above = below(above, pose, bone).unwrap_or(above);
+            // The place of the last one is only needed if something hangs on it.
+            if k + 1 < self.given.bones.len() {
+                above = below(above, pose, bone).unwrap_or(above);
+                placed[usize::from(bone.0)] = Some(above);
+            }
         }
     }
 }
@@ -205,6 +234,8 @@ impl ClothRig3d {
         let t = &mut state.room.0;
         t.bodies.clear();
         t.found.clear();
+        t.placed.clear();
+        t.placed.resize(pose.local.len(), None);
         t.solids.clear();
         t.made_for = None;
         // Room for all that were given, so that a later tick with no more of them needs none.
@@ -215,7 +246,7 @@ impl ClothRig3d {
         t.words = most.div_ceil(64);
         for (i, c) in self.colliders.iter().enumerate() {
             let there = usize::from(c.bone.0) < pose.local.len();
-            let place = pose.world_trs(c.bone).0;
+            let place = find(c.bone, pose, &mut t.placed).0;
             let ends = [c.from, c.to].map(|p| place.apply(p).add_sat(self.stand.lift));
             t.bodies.push(Body {
                 ends: ends.map(whole),
@@ -318,7 +349,7 @@ impl ClothRig3d {
             let gravity = i64::from(sheet.feel.gravity.0);
             let fall = down.map(|c| (c >> 8) * gravity);
             for row in &sheet.rows {
-                let place = row.above(pose);
+                let place = row.above(pose, &mut threads.placed);
                 row.goals(place, pose, lift, threads);
                 threads.above.push(place);
                 threads.push.push([0; 3]);
@@ -361,7 +392,7 @@ impl ClothRig3d {
             let mut at = threads.at.as_slice();
             for (row, above) in sheet.rows.iter().zip(&threads.above) {
                 let (own, others) = at.split_at(row.rest.len());
-                row.turn(*above, pose, lift, own);
+                row.turn(*above, pose, lift, own, &mut threads.placed);
                 at = others;
             }
         }

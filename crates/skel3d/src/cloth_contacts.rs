@@ -199,9 +199,8 @@ impl Solid {
     fn push(&self, was: [V; 2], now: [V; 2], pins: [bool; 2], out: Dir) -> Option<[V; 2]> {
         // A way that is pinned inside is kept a little less far out than its pin, or it would swing from side to side for ever.
         let held = |(p, pin): (&V, bool)| {
-            let far = isqrt_u64(self.off(*p) as u64);
-            pin.then_some(i64::from(far))
-                .filter(|far| *far < self.reach)
+            let far = pin.then(|| i64::from(isqrt_u64(self.off(*p) as u64)));
+            far.filter(|far| *far < self.reach)
         };
         let inside = now.iter().zip(pins).filter_map(held).min();
         let reach = inside.map_or(self.reach, |far| far * 15 / 16);
@@ -290,17 +289,18 @@ impl Threads {
     /// Pushes the ways out of what they touch, after the small step that brought the solids where they are now.
     pub(crate) fn push_out(&mut self, ways: &[[usize; 2]], is_pin: impl Fn(usize) -> bool) {
         for (w, ends) in ways.iter().enumerate() {
-            let words = &self.pairs[w * self.words..][..self.words];
-            for (s, solid) in self.solids.iter().enumerate() {
-                if words[s / 64] >> (s % 64) & 1 == 0 {
-                    continue;
-                }
-                let was = ends.map(|i| self.was[i]);
-                let now = ends.map(|i| self.at[i]);
-                let out = self.out[ends[1]];
-                if let Some(moves) = solid.push(was, now, ends.map(&is_pin), out) {
-                    self.at[ends[0]] = inside(add(now[0], moves[0]));
-                    self.at[ends[1]] = inside(add(now[1], moves[1]));
+            for n in 0..self.words {
+                let mut left = self.pairs[w * self.words + n];
+                while left != 0 {
+                    let solid = &self.solids[n * 64 + left.trailing_zeros() as usize];
+                    left &= left - 1;
+                    let was = ends.map(|i| self.was[i]);
+                    let now = ends.map(|i| self.at[i]);
+                    let out = self.out[ends[1]];
+                    if let Some(moves) = solid.push(was, now, ends.map(&is_pin), out) {
+                        self.at[ends[0]] = inside(add(now[0], moves[0]));
+                        self.at[ends[1]] = inside(add(now[1], moves[1]));
+                    }
                 }
             }
         }

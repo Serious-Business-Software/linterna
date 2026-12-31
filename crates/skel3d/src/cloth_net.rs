@@ -81,6 +81,8 @@ pub(crate) struct Threads {
     pub push: Vec<V>,
     /// Where they were before the tick.
     from: Vec<V>,
+    /// Where bones are that something hangs on, by their numbers, as far as this tick has found out.
+    pub placed: Vec<Option<(Affine3, QuatFx)>>,
     /// What each row hangs on.
     pub above: Vec<(Affine3, QuatFx)>,
     /// Where they were before the small step.
@@ -112,6 +114,7 @@ impl std::fmt::Debug for Threads {
         ];
         let rest = [
             self.out.capacity(),
+            self.placed.capacity(),
             self.above.capacity(),
             self.found.capacity(),
             self.bodies.capacity(),

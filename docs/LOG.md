@@ -20553,3 +20553,15 @@ First failing test: `crates/skel3d/tests/cloth_in_plane.rs`, whose three asserti
 Results: bars across and aslant in the plane of a cloth that falls or is slid along itself end 0.18 units or more from it. No pinned hash changed.
 
 Gate flags: none.
+
+### [CLO-step-8] Where a bone is gets worked out once a tick
+
+Mode: DIRECT
+
+Plan: More than half of a tick went into turning bones, each turn with a square root of 128 bits, and the way from the root to a bone was walked again for each row and each collider. Places are now remembered for the tick, the depth of an end is only measured for a pin, and a way goes straight to its own colliders.
+
+First failing test: none of its own: the pinned hash stays, and so do the hashes of state and pose in each of 1,590 ticks of the study's shroud (glide, sweep, and bars at 6, 36 and 100 units a second).
+
+Results: the shroud takes 254 microseconds a tick in the glide and in the sweep, in place of about 341 and 348 in the same runs. The prototype took 269 and 277.
+
+Gate flags: none.
