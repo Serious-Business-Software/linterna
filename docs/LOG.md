@@ -20300,3 +20300,15 @@ First failing test: none, a measurement.
 Results: on an Apple M4 Pro with other work on it, the fastest of six measurements, for each spring and tick with 48 chains (12 chains): no colliders 0.40 microseconds (0.48), 4 far away 0.47 (0.56), 4 among the chains 0.81 (0.80), 16 far away 0.76 (0.70), 16 among the chains 1.21 (1.16). The same measurement on the commit before colliders gave 0.43 (0.48) without them, so nothing was lost there. A collider that is too far away to touch costs about 0.02 for each spring that could feel it.
 
 Gate flags: `--no-test-reason "a measuring example, no engine behaviour"`.
+
+### [JSP-31] Docs for colliders and wind on springs
+
+Mode: DIRECT
+
+Plan: two sections in `docs/site/3d/models-and-animation.md` with what colliders do not do, the fields for a model's file, a line in the guide, the changelog, and the tests and steps in the contract.
+
+First failing test: none, docs only.
+
+Results: both new samples compile against `skel3d`, and `cargo xtask docs check --quick` finds no problem. The full check, which compiles all pages against the whole engine, was not run.
+
+Gate flags: `--no-test-reason "docs only"`.

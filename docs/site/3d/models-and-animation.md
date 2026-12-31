@@ -260,7 +260,59 @@ Any value is safe: those outside their range are brought into it. Save `SpringSt
 
 **Hands and fingers.** A spring feels every bone above it, whatever its `drag` is. In a punch the hand crosses a body's length in a few ticks, and loose fingers fly to their `max_angle`. Lower `parent_drag` for them: at 0 a finger goes along with the hand and only comes late in its own curl. A hand looks loose at about 2 swings a second, and fingers want 8 or more. Put a hinge on each finger joint as well, since a spring swings to every side.
 
-Springs know nothing of the body: use `max_angle` and limits to keep a coat out of the legs. A bone that swung past its limit stays there until its spring comes back. If that shows, lower `max_angle`. A spring costs about 0.4 microseconds a tick on a recent Mac, so dozens of chains are fine.
+A bone that swung past its limit stays there until its spring comes back. If that shows, lower `max_angle`. A spring costs about 0.4 microseconds a tick on a recent Mac, so dozens of chains are fine.
+
+### Keep a coat out of the legs
+
+Put balls and capsules on the bones of the body, and say which springs they push:
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{Skel3dError, SkeletonData3d, SpringCollider3d, SpringFeel3d, SpringRig3d};
+
+/// `coat` are springs on the bones `coat_1` to `coat_3`.
+fn over_the_legs(rig: &SkeletonData3d, coat: SpringRig3d) -> Result<SpringRig3d, Skel3dError> {
+    let knee = Vec3Fx::new(Fx::ZERO, Fx::ratio(42, 100), Fx::ZERO);
+    let thighs = ["thigh_l", "thigh_r"].into_iter().filter_map(|name| rig.bone_id(name));
+    let thighs = thighs.map(|bone| SpringCollider3d::capsule(bone, Vec3Fx::ZERO, knee, Fx::ratio(9, 100)));
+    let links = ["coat_1", "coat_2", "coat_3"].into_iter().filter_map(|name| rig.bone_id(name));
+    let links = links.map(|bone| SpringFeel3d {
+        radius: Fx::ratio(2, 100),
+        groups: 1,
+        wind: Fx::ONE,
+        ..SpringFeel3d::new(bone)
+    });
+    coat.with_colliders(rig, thighs)?.feeling(rig, links)
+}
+```
+
+`from`, `to` and `radius` are in the space of the collider's bone. `groups` has a bit for each of 32 groups. A collider is in the first unless you call `in_groups`, and a spring feels none until you give it some. The step stays the same.
+
+- **Only the end of each bone** is kept out. Between two ends a long bone can cut a corner, so use more and shorter bones, or make the colliders a little thicker than the body.
+- **`max_angle` and joint limits come last.** Where they want a bone inside of a collider, it is inside. Give cloth that lies on a body a wide `max_angle`.
+- **Springs do not push each other.** Two layers of a coat can cross.
+- **Fast colliders can pass.** One that moves less than its radius and that of the end in a tick always pushes the cloth ahead. From twice that on it can go through without a touch. At 60 ticks a second and a radius of 0.1 those are 6 and 12 units a second, so give a fist that punches through a curtain a thick collider.
+- **Colliders follow the clips and inverse kinematics,** not the springs. One on a bone that swings stays where the clip has that bone.
+
+With 4 colliders among the chains a spring costs about 0.8 microseconds a tick, and with 16 about 1.2. One that is too far away to touch still costs about 0.02 for each spring that could feel it, so put only those in a group that can meet.
+
+### Wind
+
+`step_in_wind` is `step` with the wind of the tick. `wind` in `SpringFeel3d` says how much of it a spring feels, from 0 to 10, and starts at 0:
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{Pose3dEval, SpringRig3d, SpringState3d, Wind3d};
+
+/// `tick` is your game's own count of ticks.
+fn blow(coat: &SpringRig3d, swing: &mut SpringState3d, root: Pose3d, pose: &mut Pose3dEval, tick: u64) {
+    let east = Vec3Fx::new(Fx::from_int(6), Fx::ZERO, Fx::ZERO);
+    let wind = Wind3d::steady(east).gusting(Fx::ratio(3, 5), tick);
+    coat.step_in_wind(swing, root, pose, &wind);
+}
+```
+
+The wind points where it blows in the world, and is as strong as a gravity of that size. `gusting` lets a share of it come and go, a little later on each bone than on the one before, so a gust runs down a cloak. Gusts go by the tick and the bone alone, so replays and other players see the same ones. The wind is not saved with the springs. If a game changes it, it belongs in the game's state.
 
 ## Limits and springs in the model's file
 
@@ -291,6 +343,14 @@ A joint in the `.glb` looks like this:
 ```
 
 A misspelt field or a number out of range stops the packing with the name of the joint. A model without any gives limits and springs that do nothing. `docs/joint-rules-format.md` in the engine's repository has every field.
+
+Colliders and wind go the same way. A joint can have a `collider`, or a list of them, and a `spring` takes `radius`, `groups` and `wind`. Groups are numbers here, from 0 to 31:
+
+```json
+{"name": "thigh_l", "extras": {"linterna": {"collider": {"radius": 0.09, "to": [0, 0.42, 0], "groups": [0]}}}}
+```
+
+Read them with `BodyRules3d` in the place of `JointRules3d`. Give `&rules` to `SpringRig3d::from_rules` and `&rules.joints` to `JointLimits3d::from_rules`. A game built with an engine from before cannot read the rules of a model that has colliders or wind.
 
 ## No models at all
 
