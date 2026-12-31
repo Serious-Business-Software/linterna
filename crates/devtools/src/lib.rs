@@ -20,6 +20,7 @@ pub mod ios;
 pub mod ios_xcode;
 pub mod model_stage;
 pub mod models3d;
+pub mod models3d_cloth;
 mod models3d_cluster_error;
 pub mod models3d_cluster_levels;
 pub mod models3d_clusters;

@@ -48,6 +48,8 @@ mod ios_store_upgraded;
 mod models3d_assets_pack;
 #[path = "../models3d_body_rules.rs"]
 mod models3d_body_rules;
+#[path = "../models3d_cloth.rs"]
+mod models3d_cloth;
 #[path = "../models3d_cluster_error.rs"]
 mod models3d_cluster_error;
 #[path = "../models3d_cluster_levels.rs"]

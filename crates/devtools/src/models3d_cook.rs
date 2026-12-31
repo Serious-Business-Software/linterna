@@ -5,12 +5,13 @@ use crate::models3d_levels::{PartLevels, fit_levels};
 use crate::models3d_lod::DEFAULT_LOD_RATIOS;
 use crate::models3d_opt::optimize_submesh;
 use crate::models3d_pages::into_pages;
-use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins, sort_rules};
+use crate::models3d_sim_opt::{prune_linear_track, sort_cloth, sort_model_skins, sort_rules};
 use crate::models3d_tex::cook_textures;
 use assets3d::body_rules::RulesView3d;
+use assets3d::cloth_rules::ClothRules3d;
 use assets3d::joint_rules::JointRules3d;
 use assets3d::l3d2_meta::{L3d2Meta, L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc};
-use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_rules};
+use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_cloth};
 use assets3d::l3d2_rows::encode_texture_rows;
 use assets3d::l3d2_sim::{L3dSimBundle, encode_sim0};
 use assets3d::l3d2_types::{ChunkCodec, IndexWidth, L3d2Profile, MAX_RAW_CHUNK_BYTES};
@@ -212,11 +213,23 @@ pub fn cook_model_with_rules<'a>(
     stream: bool,
     rules: impl Into<RulesView3d<'a>>,
 ) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
+    cook_model_with_cloth(model, opts, stream, rules, &ClothRules3d::default())
+}
+
+/// As [`cook_model_with_rules`], with the cloth of the first skin, which counts for the `sim_fingerprint` too.
+pub fn cook_model_with_cloth<'a>(
+    model: &ModelAsset3d,
+    opts: &ModelPackOptions,
+    stream: bool,
+    rules: impl Into<RulesView3d<'a>>,
+    cloth: &ClothRules3d,
+) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
     if stream && opts.keep_edges {
         return Err(Asset3dError::InvalidL3d("a streamed model with its edges"));
     }
     let max_tex = validate_opts(opts)?;
     let rules = sort_rules(model.skins.first(), rules)?;
+    let cloth = sort_cloth(model.skins.first(), cloth)?;
     let (mut sim, mut skins, mut clips) =
         (model.sim.clone(), model.skins.clone(), model.clips.clone());
     let palettes = sort_model_skins(model, &mut sim, &mut skins, &mut clips)?;
@@ -249,6 +262,9 @@ pub fn cook_model_with_rules<'a>(
     let mut sim_bytes = encode_sim0(&sim_bundle);
     if !rules.is_empty() {
         sim_bytes.extend(rules.encode()?);
+    }
+    if !cloth.is_empty() {
+        sim_bytes.extend(cloth.encode()?);
     }
     sim_bundle.sim_fingerprint = sha256_bytes(&sim_bytes)?;
 
@@ -394,6 +410,6 @@ pub fn cook_model_with_rules<'a>(
         true => (&clusters[..], None),
         false => (&[][..], Some((&pages[..], &page_bytes[..]))),
     };
-    let bytes = encode_l3d2_with_rules(&input, clusters, pages, &rules)?;
+    let bytes = encode_l3d2_with_cloth(&input, clusters, pages, &rules, &cloth)?;
     Ok((bytes, notes))
 }

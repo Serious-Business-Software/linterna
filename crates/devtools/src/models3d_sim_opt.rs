@@ -2,6 +2,7 @@
 
 use assets3d::animation::{RawInterp3d, RawTrack3d, RawTrackKind3d, SkinBindAsset3d};
 use assets3d::body_rules::{BodyRules3d, RulesView3d};
+use assets3d::cloth_rules::ClothRules3d;
 use assets3d::extract::ModelSimData;
 use assets3d::model::ModelAsset3d;
 use assets3d::wire::Asset3dError;
@@ -78,23 +79,44 @@ pub fn sort_rules<'a>(
         colliders: rules.colliders.to_vec(),
         feels: rules.feels.to_vec(),
     };
-    if let Some(skin) = skin.filter(|_| !rules.is_empty())
-        && let Some(remap) = toposort_skin_joints(&mut skin.clone())?
-    {
-        let place = |j: &mut u16| {
-            let to = remap.get(usize::from(*j)).copied();
-            *j = to.ok_or(Asset3dError::InvalidSkin("a rule of no joint"))?;
-            Ok::<_, Asset3dError>(())
-        };
+    if !rules.is_empty() {
         let limits = rules.joints.limits.iter_mut().map(|l| &mut l.joint);
         let springs = rules.joints.springs.iter_mut().map(|s| &mut s.joint);
         let colliders = rules.colliders.iter_mut().map(|c| &mut c.joint);
         let feels = rules.feels.iter_mut().map(|f| &mut f.joint);
-        let all = limits.chain(springs).chain(colliders).chain(feels);
-        all.into_iter().try_for_each(place)?;
+        renumber(skin, limits.chain(springs).chain(colliders).chain(feels))?;
         rules.sort();
     }
     Ok(rules)
+}
+
+/// As [`sort_rules`], for cloth. The sheets and rows stay in their order, which does not go by joints.
+pub fn sort_cloth(
+    skin: Option<&SkinBindAsset3d>,
+    cloth: &ClothRules3d,
+) -> Result<ClothRules3d, Asset3dError> {
+    let mut cloth = cloth.clone();
+    if !cloth.is_empty() {
+        let rows = cloth.sheets.iter_mut().flat_map(|s| &mut s.rows);
+        renumber(skin, rows.flat_map(|r| [&mut r.first, &mut r.last]))?;
+    }
+    Ok(cloth)
+}
+
+/// Turns joints of `skin` into those that it has once it is sorted.
+fn renumber<'a>(
+    skin: Option<&SkinBindAsset3d>,
+    joints: impl IntoIterator<Item = &'a mut u16>,
+) -> Result<(), Asset3dError> {
+    let remap = skin.map(|skin| toposort_skin_joints(&mut skin.clone()));
+    let Some(remap) = remap.transpose()?.flatten() else {
+        return Ok(());
+    };
+    joints.into_iter().try_for_each(|j| {
+        let to = remap.get(usize::from(*j)).copied();
+        *j = to.ok_or(Asset3dError::InvalidSkin("a rule of no joint"))?;
+        Ok(())
+    })
 }
 
 /// Topologically pre-sorts every skin and remaps referencing submesh palettes, sockets, and tracks.

@@ -20661,3 +20661,15 @@ First failing test: `crates/skel3d/tests/cloth_from_a_model.rs`, which does not 
 Results: the test holds the ranges of `assets3d` and those of `skel3d` together, at both ends of each setting, and the values that a file leaves out are those of `cloak()` to the bit. `Skel3dError::RulesOfAnother` names cloth in its message too.
 
 Gate flags: none.
+
+### [CLO-step-13] `cargo xtask assets` packs a model's cloth
+
+Mode: DIRECT
+
+Plan: CLO-29, CLO-30 and CLO-36: the packer carries the cloth into the pack by the joints as it sorts them, counts it for the `sim_fingerprint`, and builds the rig that a game would build. What that refuses stops the pack with the name of the joint. A pin inside a collider is a warning.
+
+First failing test: `crates/devtools/tests/models3d_cloth.rs`, whose assertions fail on the parent (the pack has no cloth, no warnings and no errors).
+
+Results: the test goes from a `.glb` to a pack and from the bytes of the pack to a cloth that a leg of the same file pushes. Packing a collider on a bone that the cloth moves is an error too, since no game could load it.
+
+Gate flags: none.

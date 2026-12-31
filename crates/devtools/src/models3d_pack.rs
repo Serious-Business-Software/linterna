@@ -1,13 +1,14 @@
 use crate::assets::{is_generated, valid_name};
 use crate::models3d::prepare_model_for_pack;
-use crate::models3d_cook::{ModelPackOptions, cook_model_with_rules};
+use crate::models3d_cloth::try_cloth;
+use crate::models3d_cook::{ModelPackOptions, cook_model_with_cloth};
 use crate::models3d_levels::CLUSTER_MIN_TRIS;
 use crate::skel_assets::MAX_SOURCE;
 use anyhow::{Context, Result, bail, ensure};
 use assets3d::animation::RawEvent3d;
 pub use assets3d::l3d2_types::L3d2Profile;
 use assets3d::model::ModelAsset3d;
-use assets3d::{BodyRules3d, L3dView, PAGES_TAG};
+use assets3d::{BodyRules3d, ClothRules3d, L3dView, PAGES_TAG};
 use clap::ValueEnum;
 use fixed::decimal_scaled;
 use serde::Deserialize;
@@ -209,6 +210,8 @@ pub fn pack_models_with_profile(
             .with_context(|| format!("model {name}: {}", spec.path()))?;
         let rules = BodyRules3d::from_glb(&bytes)
             .with_context(|| format!("model {name}: {}", spec.path()))?;
+        let cloth = ClothRules3d::from_glb(&bytes)
+            .with_context(|| format!("model {name}: {}", spec.path()))?;
         let mut warnings = Vec::new();
         for ext in diag.degraded_extensions {
             if !ignore.contains(&ext) {
@@ -260,14 +263,16 @@ pub fn pack_models_with_profile(
         }
         prepare_model_for_pack(&mut model).with_context(|| format!("model {name}"))?;
         let stream = matches!(spec, ModelSpec::Detailed(d) if d.stream);
-        let (l3d, notes) = cook_model_with_rules(&model, &pack_opts, stream, &rules)
+        let (l3d, notes) = cook_model_with_cloth(&model, &pack_opts, stream, &rules, &cloth)
             .with_context(|| format!("model {name}: cook L3D2"))?;
         if stream && !L3dView::parse(&l3d).is_ok_and(|v| v.chunk_entry(PAGES_TAG).is_some()) {
             warnings.push(format!(
                 "model {name}: \"stream\" changes nothing, because no part that keeps its shape and is not see-through has {CLUSTER_MIN_TRIS} triangles"
             ));
         }
-        warnings.extend(notes.into_iter().map(|n| format!("model {name}: {n}")));
+        let cloth = try_cloth(&l3d).with_context(|| format!("model {name}: cloth"))?;
+        let notes = notes.into_iter().chain(cloth);
+        warnings.extend(notes.map(|n| format!("model {name}: {n}")));
         out.push(PackedModel {
             name: name.clone(),
             l3d,
