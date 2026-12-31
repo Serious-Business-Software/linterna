@@ -2,8 +2,9 @@
 
 use crate::anim::Pose3dEval;
 use crate::cloth::{ClothRig3d, Row, Stand};
+use crate::cloth_contacts::Body;
 use crate::cloth_net::{Net, Threads, V, inside, sub};
-use crate::collide::{Room, WorldCollider3d};
+use crate::collide::{Room, WorldCollider3d, at_rest};
 use crate::data::Bone3dId;
 use crate::q30;
 use crate::wind::Wind3d;
@@ -77,6 +78,9 @@ impl ClothState3d {
         }
     }
 }
+
+/// The largest radius of a collider that counts.
+const THICKEST: Fx = Fx::from_int(16);
 
 fn fine(v: Vec3Fx) -> V {
     [v.x, v.y, v.z].map(|c| i64::from(c.0) << 8)
@@ -154,6 +158,50 @@ impl Row {
 }
 
 impl ClothRig3d {
+    /// Lists the colliders of this tick: its own, and then those of the world by their keys.
+    fn place(&self, pose: &Pose3dEval, root: Pose3d, world: &[ClothCollider3d], t: &mut Threads) {
+        t.bodies.clear();
+        t.found.clear();
+        t.bodies.reserve(self.colliders.len() + world.len());
+        t.solids.reserve(self.colliders.len() + world.len());
+        t.found.reserve(world.len());
+        for c in &self.colliders {
+            let there = usize::from(c.bone.0) < pose.local.len();
+            let place = pose.world_trs(c.bone).0;
+            let ends = [c.from, c.to].map(|p| place.apply(p).add_sat(self.stand.lift));
+            t.bodies.push(Body {
+                ends: ends.map(|p| [p.x.0, p.y.0, p.z.0]),
+                radius: if there {
+                    c.radius.min(THICKEST)
+                } else {
+                    Fx::ZERO
+                },
+                groups: c.groups,
+            });
+        }
+        let groups = self.groups();
+        let mine = world.iter().enumerate();
+        let mine = mine.filter(|(_, c)| c.shape.groups & groups != 0);
+        t.found.extend(mine.map(|(i, c)| (c.key, i)));
+        t.found.sort_unstable();
+        // Of two with the same key the first in the list counts.
+        t.found.dedup_by_key(|f| f.0);
+        let upright = root.rot.conjugate();
+        let into_rig = self.stand.into_rig;
+        t.bodies.extend(t.found.iter().map(|&(_, i)| {
+            let shape = &world[i].shape;
+            let seen = |p| into_rig.apply_vector(upright.rotate(root.pos.delta_to(p)));
+            let radius = at_rest(into_rig, shape.radius.max(Fx::ZERO));
+            Body {
+                ends: [shape.from, shape.to]
+                    .map(seen)
+                    .map(|p| [p.x.0, p.y.0, p.z.0]),
+                radius: radius.min(THICKEST),
+                groups: shape.groups,
+            }
+        }));
+    }
+
     /// Lets the cloth follow `pose`, which has this tick's clips, inverse kinematics, springs and joint limits, and turns its
     /// bones to where it hangs. `root` is where the character is drawn. Call it once a tick.
     pub fn step(
@@ -188,6 +236,7 @@ impl ClothRig3d {
         (state.root_pos, state.root_rot) = (root.pos, root.rot);
         let mut points = state.points.as_mut_slice();
         let threads = &mut state.room.0;
+        self.place(pose, root, world.colliders, threads);
         for (sheet, net) in self.sheets.iter().zip(&self.nets) {
             let (own, others) = points.split_at_mut(net.len());
             points = others;

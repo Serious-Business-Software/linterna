@@ -20481,3 +20481,15 @@ First failing test: `crates/skel3d/tests/cloth_colliders.rs`, which does not com
 Results: a rig with a collider of a foreign group is the same rig to the bit as one without.
 
 Gate flags: none.
+
+### [CLO-step-6] Colliders push a cloth
+
+Mode: DIRECT
+
+Plan: CLO-17, 18 and 31: the ways between points, down and across, are kept out of the spheres and capsules of the rig and of the world, which count as standing still until step 7. Only the part of a collider near the cloth is used.
+
+First failing test: `crates/skel3d/tests/cloth_contacts.rs`, whose assertions fail on the parent (nothing pushes the cloth).
+
+Results: balls and bars end within 0.01 units of touching, a capsule 65,000 units long too. A bar that lies exactly in the plane of a cloth that falls stays in it: the way that the points came (`f` of CLO-18) is then the fall, which leads along the cloth and not out.
+
+Gate flags: none.

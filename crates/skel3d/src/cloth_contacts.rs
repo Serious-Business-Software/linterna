@@ -1,0 +1,202 @@
+//! Colliders that push the ways between the points of a cloth (cloth contract, CLO-17, CLO-18 and CLO-31).
+
+use crate::cloth_net::{EDGE, STEPS, Threads, V, add, dot, inside, sub, times};
+use crate::q30::{self, Dir, ONE};
+use fixed::{Fx, isqrt_u64};
+
+/// The middles of the two ends of a collider in the space of the skeleton, with 16 digits.
+pub(crate) type Ends = [[i32; 3]; 2];
+
+/// A collider of this tick.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Body {
+    pub ends: Ends,
+    pub radius: Fx,
+    pub groups: u32,
+}
+
+/// The part of a collider that is near enough to a sheet to push it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Solid {
+    /// How near the middle of a way may be to its middle line.
+    reach: i64,
+    /// Where its ends were after the last tick and are after this one, and before and after the small step.
+    from: [V; 2],
+    to: [V; 2],
+    was: [V; 2],
+    now: [V; 2],
+    /// Which way it runs after the small step and how far. A sphere has none of it.
+    axis: Dir,
+    span: i64,
+}
+
+/// The first end and the way to the other one, with 16 digits.
+fn line(ends: Ends) -> [V; 2] {
+    let [start, end] = ends.map(|p| p.map(i64::from));
+    [start, sub(end, start)]
+}
+
+/// The shares of the way from one end to the other, with 30 digits and rounded outward, between which a line is no further than
+/// `most` from the root on any axis.
+fn stretch(ends: Ends, most: i64) -> Option<[i64; 2]> {
+    let [start, way] = line(ends);
+    let (mut from, mut to) = (0, ONE);
+    for (a, d) in start.into_iter().zip(way) {
+        if d == 0 {
+            if a.abs() > most {
+                return None;
+            }
+            continue;
+        }
+        let a = a * d.signum();
+        from = from.max(((-most - a) << 30).div_euclid(d.abs()));
+        to = to.min(-((a - most) << 30).div_euclid(d.abs()));
+    }
+    (from <= to).then_some([from, to])
+}
+
+/// The places at these shares of a line, with 24 digits.
+fn cut(ends: Ends, shares: [i64; 2]) -> [V; 2] {
+    let [start, way] = line(ends);
+    shares.map(|share| add(start.map(|c| c << 8), times(way, share, 22)))
+}
+
+/// `num / den` between 0 and 1, with 30 digits.
+fn share(num: i64, den: i64) -> i64 {
+    if num <= 0 || den <= 0 {
+        return 0;
+    }
+    if num >= den {
+        return ONE;
+    }
+    // So that the numerator, the smaller one, has room for 30 more digits.
+    let spare = (31 - den.leading_zeros() as i32).max(0);
+    ((num >> spare) << 30) / (den >> spare)
+}
+
+/// The place at a share, with 30 digits, of the way between two.
+fn at([a, b]: [V; 2], share: i64) -> V {
+    add(a, times(sub(b, a), share, 30))
+}
+
+impl Solid {
+    /// Nothing if no part of it comes near a sheet of this `thickness`.
+    fn new(given: &Body, was: Ends, thickness: Fx) -> Option<Self> {
+        let reach = i64::from(given.radius.0) + i64::from(thickness.0);
+        let most = (EDGE >> 8) + reach;
+        let shares = match [was, given.ends].map(|ends| stretch(ends, most)) {
+            [Some(a), Some(b)] => [a[0].min(b[0]), a[1].max(b[1])],
+            [a, b] => a.or(b)?,
+        };
+        let from = cut(was, shares);
+        Some(Self {
+            reach: reach << 8,
+            from,
+            to: cut(given.ends, shares),
+            was: from,
+            now: from,
+            axis: [0; 3],
+            span: 0,
+        })
+    }
+
+    /// Takes it to its place after small step number `n`, from 1.
+    pub(crate) fn go(&mut self, n: i64) {
+        self.was = self.now;
+        let part = |i: usize| sub(self.to[i], self.from[i]).map(|c| c * n / STEPS);
+        self.now = [0, 1].map(|i| add(self.from[i], part(i)));
+        let way = sub(self.now[1], self.now[0]);
+        self.axis = q30::unit(way).unwrap_or_default();
+        self.span = (dot(way, self.axis.map(i64::from)) >> 30).max(0);
+    }
+
+    /// How far along it `p` is, seen from its first end.
+    fn along(&self, p: V) -> i64 {
+        dot(sub(p, self.now[0]), self.axis.map(i64::from)) >> 30
+    }
+
+    /// Which share of the way from `a` to `b` and which share of its own length are nearest to each other.
+    fn nearest(&self, a: V, b: V) -> [i64; 2] {
+        let axis = self.axis.map(i64::from);
+        let way = sub(b, a);
+        let beside = |v: V| sub(v, times(axis, dot(v, axis) >> 30, 30));
+        let (off, across) = (beside(sub(a, self.now[0])), beside(way));
+        let (steep, all) = (dot(across, across), dot(way, way));
+        let mut on = if steep > all >> 20 {
+            share(-dot(off, across), steep)
+        } else {
+            // As good as side by side: the middle of what lies beside it.
+            let (start, end) = (self.along(a), self.along(b));
+            let (rise, up) = ((end - start).abs(), (end - start).signum());
+            let at = |c: i64| share((c - start) * up, rise);
+            if rise == 0 {
+                ONE / 2
+            } else {
+                (at(0) + at(self.span)) / 2
+            }
+        };
+        let place = self.along(at([a, b], on));
+        let far = place.clamp(0, self.span);
+        let there = share(far, self.span);
+        if place != far {
+            let end = self.now[usize::from(far > 0)];
+            on = share(dot(sub(end, a), way), all);
+        }
+        [on, there]
+    }
+
+    /// How far the ends of a way go so that it is out of this, if it touched it. `out` leads away from the body.
+    fn push(&self, was: [V; 2], now: [V; 2], pins: [bool; 2], out: Dir) -> Option<[V; 2]> {
+        let reach = self.reach;
+        let [on, there] = self.nearest(now[0], now[1]);
+        let gap = sub(at(now, on), at(self.now, there));
+        let square = dot(gap, gap);
+        if square >= 4 * reach * reach {
+            return None;
+        }
+        let before = sub(at(was, on), at(self.was, there));
+        let crossed = dot(gap, before) < 0;
+        if !crossed && square >= reach * reach {
+            return None;
+        }
+        let far = i64::from(isqrt_u64(square as u64));
+        let by = if far < 16 {
+            // Too near to say which way is out, so it goes back to where it came from.
+            let dir = q30::unit(before).unwrap_or(out);
+            let dir = Some(dir).filter(|d| *d != [0; 3]);
+            times(dir.unwrap_or([ONE as i32, 0, 0]).map(i64::from), reach, 30)
+        } else {
+            let deep = if crossed { -reach - far } else { reach - far };
+            times(gap, (deep << 24) / far, 24)
+        };
+        let free = |i: usize, share: i64| if pins[i] { 0 } else { share };
+        let shares = [free(0, ONE - on), free(1, on)];
+        let under = (shares[0] * shares[0] + shares[1] * shares[1]) >> 30;
+        Some(shares.map(|share| times(by, (share << 30) / under.max(ONE / 4), 30)))
+    }
+}
+
+impl Threads {
+    /// Finds what of the bodies could push a sheet of these `groups` and this `thickness`.
+    pub(crate) fn meet(&mut self, thickness: Fx, groups: u32) {
+        self.solids.clear();
+        let mine = |b: &&Body| b.groups & groups != 0 && b.radius > Fx::ZERO;
+        let bodies = self.bodies.iter().filter(mine);
+        (self.solids).extend(bodies.filter_map(|b| Solid::new(b, b.ends, thickness)));
+    }
+
+    /// Pushes the ways out of what they touch, after the small step that brought the solids where they are now.
+    pub(crate) fn push_out(&mut self, ways: &[[usize; 2]], is_pin: impl Fn(usize) -> bool) {
+        for ends in ways {
+            for solid in &self.solids {
+                let was = ends.map(|i| self.was[i]);
+                let now = ends.map(|i| self.at[i]);
+                let out = self.out[ends[1]];
+                if let Some(moves) = solid.push(was, now, ends.map(&is_pin), out) {
+                    self.at[ends[0]] = inside(add(now[0], moves[0]));
+                    self.at[ends[1]] = inside(add(now[1], moves[1]));
+                }
+            }
+        }
+    }
+}

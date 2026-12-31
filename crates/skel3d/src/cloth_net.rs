@@ -3,16 +3,17 @@
 //! Places have 24 digits after the point and speeds are ways in a small step. Products are rounded to the nearest, halves up.
 
 use crate::cloth::Sheet;
+use crate::cloth_contacts::{Body, Solid};
 use crate::cloth_ties::{Tie, ties};
 use crate::q30::{self, Dir};
-use fixed::{Affine3, QuatFx, isqrt_u64};
+use fixed::{Affine3, Fx, QuatFx, isqrt_u64};
 
 pub(crate) type V = [i64; 3];
 pub(crate) const UNIT: i64 = 1 << 24;
 /// How many small steps a tick has.
 pub(crate) const STEPS: i64 = 4;
 /// No point is further than this from the root on an axis, and nothing adds more than this to a speed in a small step.
-const EDGE: i64 = 32 * UNIT;
+pub(crate) const EDGE: i64 = 32 * UNIT;
 /// The most units that a point goes in a second.
 const FASTEST: i64 = 24;
 /// 2 pi with 44 digits.
@@ -55,6 +56,10 @@ struct Knot {
 pub(crate) struct Net {
     knots: Vec<Knot>,
     ties: Vec<Tie>,
+    /// Two points each. What is between them is kept out of colliders.
+    ways: Vec<[usize; 2]>,
+    thickness: Fx,
+    groups: u32,
     /// The share of its speed that a point keeps in a small step, with 30 digits.
     keep: i64,
     /// Small steps in a second.
@@ -79,7 +84,12 @@ pub(crate) struct Threads {
     /// What each row hangs on.
     pub above: Vec<(Affine3, QuatFx)>,
     /// Where they were before the small step.
-    was: Vec<V>,
+    pub was: Vec<V>,
+    /// Which of the world's colliders count, by their keys.
+    pub found: Vec<(u64, usize)>,
+    /// All colliders of this tick, and those near this sheet.
+    pub bodies: Vec<Body>,
+    pub solids: Vec<Solid>,
 }
 
 /// `s / (1 + s)` with 30 digits, `s` being the square of the angle that this many swings a second go through in a small step.
@@ -114,10 +124,14 @@ impl Net {
                 }
             }));
         }
+        let (ties, ways) = ties(sheet);
         let lost = (i64::from(feel.damping.0) << 14) / rate;
         Self {
             knots,
-            ties: ties(sheet),
+            ties,
+            ways,
+            thickness: feel.radius,
+            groups: feel.groups,
             keep: (q30::ONE - lost).max(0),
             rate,
             still: resting(i64::from(tick_rate)),
@@ -149,7 +163,9 @@ impl Net {
     /// touches, and it hardly would, it is left as it was and at rest.
     pub(crate) fn solve(&self, t: &mut Threads, moved: bool) {
         t.from.clone_from(&t.at);
+        t.meet(self.thickness, self.groups);
         for left in (1..=STEPS).rev() {
+            t.solids.iter_mut().for_each(|s| s.go(STEPS + 1 - left));
             t.was.clone_from(&t.at);
             for (i, knot) in self.knots.iter().enumerate() {
                 if knot.pin {
@@ -172,6 +188,7 @@ impl Net {
                     t.at[i] = inside(add(t.at[i], times(out, behind, 30)));
                 }
             }
+            t.push_out(&self.ways, |i| self.knots[i].pin);
             for (i, speed) in t.speed.iter_mut().enumerate() {
                 *speed = self.slowed(sub(t.at[i], t.was[i]));
             }

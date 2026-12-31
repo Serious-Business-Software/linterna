@@ -16,8 +16,9 @@ pub(crate) struct Tie {
     most: i64,
 }
 
-/// The ties of a sheet whose points are numbered row by row, each from its pin down, in the order in which they are solved.
-pub(crate) fn ties(sheet: &Sheet) -> Vec<Tie> {
+/// The ties of a sheet whose points are numbered row by row, each from its pin down, in the order in which they are solved,
+/// and the ways that colliders push.
+pub(crate) fn ties(sheet: &Sheet) -> (Vec<Tie>, Vec<[usize; 2]>) {
     let feel = &sheet.feel;
     // Where each row starts and how many bones it has.
     let mut rows = Vec::new();
@@ -30,7 +31,7 @@ pub(crate) fn ties(sheet: &Sheet) -> Vec<Tie> {
     let way = |a: usize, b: usize| -> V {
         std::array::from_fn(|i| i64::from(rest[b][i]) - i64::from(rest[a][i]))
     };
-    let mut ties = Vec::new();
+    let (mut ties, mut ways) = (Vec::new(), Vec::new());
     let mut tie = |a, b, least: Fx, most: Fx| {
         let far = long(way(a, b));
         let part = |by: Fx| ((far * i128::from(by.0)) >> 16).min(FAR.into()) as i64;
@@ -48,11 +49,13 @@ pub(crate) fn ties(sheet: &Sheet) -> Vec<Tie> {
     for k in 0..deepest {
         for &(p, _) in rows.iter().filter(|r| k < r.1) {
             tie(p + k, p + k + 1, Fx::ONE, Fx::ONE);
+            ways.push([p + k, p + k + 1]);
         }
         for r in 0..pairs {
             let ((p, links), (q, others)) = (rows[r], rows[(r + 1) % count]);
             if k < links.min(others) {
                 tie(p + k + 1, q + k + 1, feel.fold, feel.give);
+                ways.push([p + k + 1, q + k + 1]);
                 tie(p + k, q + k + 1, Fx::ZERO, feel.shear);
                 tie(q + k, p + k + 1, Fx::ZERO, feel.shear);
             }
@@ -67,7 +70,7 @@ pub(crate) fn ties(sheet: &Sheet) -> Vec<Tie> {
             });
         }
     }
-    ties
+    (ties, ways)
 }
 
 /// How long a way of 16 digits is, with 24.
