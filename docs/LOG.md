@@ -20096,3 +20096,15 @@ First failing test: `crates/skel3d/tests/spring_twist.rs`, which does not compil
 Results: a bone that its clip turns by 90 degrees in ten ticks comes 28.6 degrees late, swings past and ends with the clip's bits. A bound of 20 holds it at 20. Turning the arm or the character counts by `parent_drag` and `drag`, and at 0 leaves the clip's bits. A bone that only swings does not roll. Nothing changes for a rig without it.
 
 Gate flags: none.
+
+### [JSP-14] The contract for limits and springs in a model file
+
+Mode: DIRECT
+
+Plan: the numbers of a joint were typed into the game by hand, from what the modelling tool knew. They get a place in glTF node extras and a chunk `JNTR` of the `.l3d`. The format page `docs/joint-rules-format.md` has every field and byte, for the tool that will write them, and the contract gets JSP-31 to 36. It is a chunk and not a part of `SIM0`, because readers from before refuse bytes that `SIM0` did not have but skip chunks that they do not know.
+
+First failing test: none, docs only. The steps that follow test each rule.
+
+Results: docs only.
+
+Gate flags: --no-test-reason "docs only".

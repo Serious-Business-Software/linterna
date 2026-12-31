@@ -127,7 +127,27 @@ impl SpringState3d {
 
 ## In files
 
-`.l3d` and its sim bundle have no place for numbers of a bone: `JointAsset3d` is a name, a parent, a rest pose and an inverse bind, and `ModelSimData` has sockets, equipment and colliders. This pass does not change the format. The game gives limits and springs in `init`, by bone name. The setting types can be read with serde, so a game or a tool can keep them in its own JSON.
+A model carries its limits and springs from the modelling tool to the game: glTF node extras, a chunk of the `.l3d`, and two constructors. The fields, their ranges and the bytes are in `docs/joint-rules-format.md`, which is part of this contract.
+
+```rust
+// assets3d
+struct JointRules3d { joints: u32, limits: Vec<LimitRule3d>, springs: Vec<SpringRule3d> }
+impl JointRules3d {
+    fn from_glb(bytes: &[u8]) -> Result<Self, Asset3dError>;   // the extras of a .glb
+    fn decode(l3d: &[u8]) -> Result<Self, Asset3dError>;       // the chunk of a .l3d
+    fn is_empty(&self) -> bool;
+}
+// skel3d
+impl JointLimits3d { fn from_rules(rig: &SkeletonData3d, rules: &JointRules3d) -> Result<Self, Skel3dError>; }
+impl SpringRig3d { fn from_rules(rig: &SkeletonData3d, tick_rate: u32, rules: &JointRules3d) -> Result<Self, Skel3dError>; }
+```
+
+- **JSP-31.** The rules are a chunk of their own with their own version, and not fields of `SIM0`, whose readers refuse bytes that they do not know. Readers from before skip a chunk that they do not know, so old games load new files, and new games load old files, both kinds of `.l3d`, with no rules.
+- **JSP-32.** A model without rules is packed to the bytes of before, with the fingerprints of before. With rules, `sim_fingerprint` covers them.
+- **JSP-33.** `decode` checks the length that the counts ask for before it reserves memory, and then every number. Any fault is `Asset3dError::InvalidL3d`. It never panics.
+- **JSP-34.** `from_glb` reads decimals exactly, turns directions and rotations as the import turns the skeleton, and refuses what the format page refuses with an error that names the node. Extras are not looked at by the other import functions, so a file with broken rules can still be read as a model. Packing it is an error.
+- **JSP-35.** The packer orders joints parents first, and the rules follow their joints.
+- **JSP-36.** `from_rules` gives what a game would get by calling the constructors of this contract with the same numbers. A skeleton with another number of joints than the rules were made for is refused with `Skel3dError::RulesOfAnother`.
 
 ## Conformance tests
 
