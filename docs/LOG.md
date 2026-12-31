@@ -20469,3 +20469,15 @@ First failing test: `crates/skel3d/tests/cloth_wind_and_back.rs`, whose assertio
 Results: a wind of 4 on a cloth that feels 1.5 of it hangs it where a gravity of 6 does, within 0.001 units. A row with twisted bones is held at its three bounds within 0.001 units while the hips face three ways.
 
 Gate flags: none.
+
+### [CLO-step-6] The colliders of a rig of cloth
+
+Mode: DIRECT
+
+Plan: CLO-17 as far as it is about settings: `with_colliders` takes the colliders that springs use, refuses one that the cloth itself would move, and leaves out one whose groups no sheet has. The step is split in three: these, the contacts, and the boxes.
+
+First failing test: `crates/skel3d/tests/cloth_colliders.rs`, which does not compile on the parent (no `with_colliders`).
+
+Results: a rig with a collider of a foreign group is the same rig to the bit as one without.
+
+Gate flags: none.

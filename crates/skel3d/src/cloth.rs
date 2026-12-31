@@ -2,8 +2,9 @@
 
 use crate::anim::Pose3dEval;
 use crate::cloth_net::Net;
+use crate::collide::{SpringCollider3d, at_rest, hangs_on};
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
-use crate::limits::angle_serde;
+use crate::limits::{angle_serde, check_bones};
 use crate::q30::{self, Dir};
 use crate::springs::SpringRig3d;
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx};
@@ -170,6 +171,8 @@ pub struct ClothRig3d {
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) tick_rate: u32,
     pub(crate) stand: Stand,
+    /// Those that push some of it.
+    pub(crate) colliders: Vec<SpringCollider3d>,
     /// One for each sheet, made from it.
     #[serde(skip)]
     pub(crate) nets: Vec<Net>,
@@ -181,6 +184,7 @@ struct Saved {
     sheets: Vec<Sheet>,
     tick_rate: u32,
     stand: Stand,
+    colliders: Vec<SpringCollider3d>,
 }
 
 impl From<Saved> for ClothRig3d {
@@ -205,6 +209,7 @@ impl From<Saved> for ClothRig3d {
             sheets,
             tick_rate,
             stand: saved.stand,
+            colliders: saved.colliders,
         }
     }
 }
@@ -298,8 +303,44 @@ impl ClothRig3d {
             sheets,
             tick_rate,
             stand,
+            colliders: Vec::new(),
         }
         .into())
+    }
+
+    /// Puts these in the place of the colliders that it had. They are pushed out of the cloth in this order. One whose groups no
+    /// sheet has is left out, and one on a bone of a row or below it is refused: the cloth moves that bone.
+    pub fn with_colliders(
+        mut self,
+        rig: &SkeletonData3d,
+        colliders: Vec<SpringCollider3d>,
+    ) -> Result<Self, Skel3dError> {
+        let rest = rig.setup_pose_eval();
+        let groups = self.groups();
+        self.colliders.clear();
+        for c in colliders {
+            check_bones(rig, [c.bone])?;
+            if c.radius <= Fx::ZERO {
+                return bad(c.bone, "has a collider with a radius that is not above 0");
+            }
+            let carries = |r: &Row| hangs_on(rig, c.bone, r.given.bones[0]);
+            if self.rows().any(carries) {
+                return bad(
+                    c.bone,
+                    "has a collider and is moved by the cloth it would push",
+                );
+            }
+            if c.groups & groups != 0 {
+                let radius = at_rest(rest.world_trs(c.bone).0, c.radius).max(Fx(1));
+                self.colliders.push(SpringCollider3d { radius, ..c });
+            }
+        }
+        Ok(self)
+    }
+
+    /// All groups that push some sheet.
+    pub(crate) fn groups(&self) -> u32 {
+        self.sheets.iter().fold(0, |all, s| all | s.feel.groups)
     }
 
     pub(crate) fn rows(&self) -> impl Iterator<Item = &Row> {
@@ -328,6 +369,7 @@ impl ClothRig3d {
                 ways.into_iter().for_each(|v| h.write_fx(v));
             }
         }
+        SpringRig3d::hash_colliders(&self.colliders, h);
     }
 }
 

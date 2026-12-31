@@ -250,7 +250,7 @@ impl SpringRig3d {
                 h.write_u32(u32::MAX - 4);
             }
         }
-        self.hash_colliders(h);
+        Self::hash_colliders(&self.colliders, h);
     }
 }
 

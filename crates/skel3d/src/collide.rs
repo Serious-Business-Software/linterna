@@ -96,7 +96,7 @@ impl SpringFeel3d {
 }
 
 /// `length` of the bone's own space in the skeleton's, at rest. Of three different scales the largest counts.
-fn at_rest(place: Affine3, length: Fx) -> Fx {
+pub(crate) fn at_rest(place: Affine3, length: Fx) -> Fx {
     let along = |axis: Vec3Fx| place.apply_vector(axis.scale_sat(length)).length();
     [Vec3Fx::X, Vec3Fx::Y, Vec3Fx::Z]
         .map(along)
@@ -105,7 +105,7 @@ fn at_rest(place: Affine3, length: Fx) -> Fx {
         .unwrap_or(length)
 }
 
-fn hangs_on(rig: &SkeletonData3d, bone: Bone3dId, above: Bone3dId) -> bool {
+pub(crate) fn hangs_on(rig: &SkeletonData3d, bone: Bone3dId, above: Bone3dId) -> bool {
     let up = |b: &Bone3dId| rig.bones()[usize::from(b.0)].parent;
     std::iter::successors(Some(bone), up).any(|b| b == above)
 }
@@ -208,13 +208,13 @@ impl SpringRig3d {
         })
     }
 
-    pub(crate) fn hash_colliders(&self, h: &mut StateHasher) {
-        if !self.colliders.is_empty() {
+    pub(crate) fn hash_colliders(colliders: &[SpringCollider3d], h: &mut StateHasher) {
+        if !colliders.is_empty() {
             // No bone has this number.
             h.write_u32(u32::MAX - 2);
-            h.write_u32(self.colliders.len() as u32);
+            h.write_u32(colliders.len() as u32);
         }
-        for c in &self.colliders {
+        for c in colliders {
             h.write_u32(u32::from(c.bone.0));
             for v in [c.from, c.to] {
                 [v.x, v.y, v.z].into_iter().for_each(|c| h.write_fx(c));
