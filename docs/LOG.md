@@ -20120,3 +20120,15 @@ First failing test: `crates/assets3d/tests/joint_rules_written.rs`, which does n
 Results: a cone, a bent hinge, a cone with two widths and a spring give the bytes that the test writes out by hand from the format page. Rules without a joint, twice for one, out of order or out of range are not written, and say why.
 
 Gate flags: none.
+
+### [JSP-16] A pack holds the limits and springs of its joints
+
+Mode: DIRECT
+
+Plan: the reader of the chunk, and `encode_l3d2_with_rules`, which every way to write a pack now goes through. The reader compares the length that the counts ask for with the length that is there before it reserves anything, then checks every number as the writer does. A pack without the chunk, and an `L3D1` file, have no rules.
+
+First failing test: `crates/assets3d/tests/joint_rules_chunk.rs`, which does not compile on the parent (E0432, no `encode_l3d2_with_rules`).
+
+Results: the bytes that the test writes from the format page read as the rules they stand for. A pack without rules has the bytes of `encode_l3d2`, and one with them has the same `SIM0`, `META`, `VERT`, `INDX` and `TEXD`. Every shorter length, counts of 2^32 - 1, and more than thirty single wrong words are refused. With any of five extreme words in any place, the reader refuses, or reads something that is written back as the same bytes.
+
+Gate flags: none.

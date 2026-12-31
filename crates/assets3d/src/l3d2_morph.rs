@@ -1,4 +1,5 @@
 use crate::clusters::{CLUSTER_TAG, ClusteredPart3d, enc_clusters};
+use crate::joint_rules::{JOINT_RULES_TAG, JointRules3d};
 use crate::l3d::{Enc, enc_mat};
 use crate::l3d_dec::Dec;
 use crate::l3d2::{L3dView, write_l3d2_container};
@@ -158,7 +159,7 @@ pub fn encode_l3d2_with_clusters(
     i: &L3d2CookedInput,
     clusters: &[(u32, ClusteredPart3d)],
 ) -> Result<Vec<u8>, Asset3dError> {
-    encode(i, clusters, None)
+    encode_l3d2_with_rules(i, clusters, None, &JointRules3d::default())
 }
 
 /// As [`encode_l3d2`], with pages for some of the parts, of which the vertices and indices are the coarse mesh. Each comes
@@ -168,16 +169,19 @@ pub fn encode_l3d2_with_pages(
     parts: &[(u32, PagedPart3d)],
     bytes: &[u8],
 ) -> Result<Vec<u8>, Asset3dError> {
-    encode(i, &[], (!parts.is_empty()).then_some((parts, bytes)))
+    let pages = (!parts.is_empty()).then_some((parts, bytes));
+    encode_l3d2_with_rules(i, &[], pages, &JointRules3d::default())
 }
 
 /// The parts that have pages, and the bytes of all pages.
-type Pages<'a> = (&'a [(u32, PagedPart3d)], &'a [u8]);
+pub type Pages<'a> = (&'a [(u32, PagedPart3d)], &'a [u8]);
 
-fn encode(
+/// As [`encode_l3d2`], with clusters or pages for some of the parts, and the limits and springs of the first skin's joints.
+pub fn encode_l3d2_with_rules(
     i: &L3d2CookedInput,
     clusters: &[(u32, ClusteredPart3d)],
     pages: Option<Pages<'_>>,
+    rules: &JointRules3d,
 ) -> Result<Vec<u8>, Asset3dError> {
     let (vl, il, tl) = (i.vertex_bytes.len(), i.index_bytes.len(), i.tex_bytes.len());
     validate_meta(&i.meta, vl, il, tl)?;
@@ -197,6 +201,12 @@ fn encode(
     let list = pages
         .map(|(parts, bytes)| enc_pages(&i.meta, parts, bytes.len()))
         .transpose()?;
+    let rules = (!rules.is_empty()).then(|| {
+        let joints = i.sim.skins.first().map(|s| s.joints.len());
+        ensure(joints == Some(rules.joints as usize), "joint rule skin")?;
+        rules.encode()
+    });
+    let rules = rules.transpose()?;
     let (sim, meta, gc) = (encode_sim0(&i.sim), enc_meta(&i.meta), i.geometry_codec);
     let spec = |tag, codec, raw| L3d2ChunkSpec {
         tag,
@@ -218,6 +228,8 @@ fn encode(
         chunks.push(spec(PAGE_LIST_TAG, gc, list));
         chunks.push(spec(PAGES_TAG, ChunkCodec::Raw, bytes));
     }
+    let rules = rules.as_deref();
+    chunks.extend(rules.map(|r| spec(JOINT_RULES_TAG, ChunkCodec::Raw, r)));
     chunks.extend(i.debug_edges.as_deref().map(|e| spec(*b"EDGE", gc, e)));
     let h = L3d2Header {
         header_flags: u16::from(i.debug_edges.is_some()),

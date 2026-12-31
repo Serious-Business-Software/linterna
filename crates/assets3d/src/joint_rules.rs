@@ -3,7 +3,10 @@
 
 use crate::animation::MAX_SKIN_JOINTS;
 use crate::l3d::Enc;
+use crate::l3d_dec::Dec;
+use crate::l3d2::L3dView;
 use crate::l3d2_meta::ensure;
+use crate::verts::L3D_MAGIC;
 use crate::{Asset3dError, Asset3dError::InvalidL3d};
 use fixed::{Angle, Fx, QuatFx, Vec3Fx};
 
@@ -11,6 +14,9 @@ use fixed::{Angle, Fx, QuatFx, Vec3Fx};
 pub const JOINT_RULES_TAG: [u8; 4] = *b"JNTR";
 /// The version of the chunk, which has its own because the rest of a pack does not depend on it.
 const VERSION: u16 = 1;
+const HEAD_LEN: u64 = 16;
+const LIMIT_LEN: u64 = 72;
+const SPRING_LEN: u64 = 44;
 
 /// The limits and springs of a model's first skin. Both lists are in rising order of their joints.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -216,6 +222,45 @@ impl JointRules3d {
         }
         Ok(e.0)
     }
+
+    /// The rules in a packed `.l3d`, or none if it has none.
+    pub fn decode(l3d: &[u8]) -> Result<Self, Asset3dError> {
+        if l3d.starts_with(&L3D_MAGIC) {
+            return Ok(Self::default());
+        }
+        L3dView::parse(l3d)?.joint_rules()
+    }
+
+    fn read(raw: &[u8]) -> Result<Self, Asset3dError> {
+        let mut d = Dec(raw);
+        ensure(d.u16()? == VERSION, "joint rule version")?;
+        ensure(d.u16()? == 0, "joint rule reserved")?;
+        let [joints, limits, springs] = [d.u32()?, d.u32()?, d.u32()?];
+        // Nothing is reserved for more than the bytes that are there.
+        let want = HEAD_LEN + LIMIT_LEN * u64::from(limits) + SPRING_LEN * u64::from(springs);
+        ensure(want == raw.len() as u64, "joint rule length")?;
+        let rules = Self {
+            joints,
+            limits: (0..limits)
+                .map(|_| dec_limit(&mut d))
+                .collect::<Result<_, _>>()?,
+            springs: (0..springs)
+                .map(|_| dec_spring(&mut d))
+                .collect::<Result<_, _>>()?,
+        };
+        rules.check()?;
+        Ok(rules)
+    }
+}
+
+impl L3dView<'_> {
+    /// The limits and springs of the model's joints, or none if the pack has none.
+    pub fn joint_rules(&self) -> Result<JointRules3d, Asset3dError> {
+        match self.chunk_entry(JOINT_RULES_TAG) {
+            Some(_) => JointRules3d::read(&self.chunk_bytes(JOINT_RULES_TAG)?),
+            None => Ok(JointRules3d::default()),
+        }
+    }
 }
 
 fn enc_limit(e: &mut Enc, l: &LimitRule3d) {
@@ -251,4 +296,49 @@ fn enc_limit(e: &mut Enc, l: &LimitRule3d) {
     start.into_iter().for_each(|c| e.i32(c));
     dirs.into_iter().for_each(|v| e.vec3(v));
     angles.into_iter().for_each(|a| e.u32(a.0));
+}
+
+fn dec_limit(d: &mut Dec<'_>) -> Result<LimitRule3d, Asset3dError> {
+    let (joint, kind, from) = (d.u16()?, d.u8()?, d.u8()?);
+    let start = [d.i32()?, d.i32()?, d.i32()?, d.i32()?];
+    let [axis, center, side] = [d.vec3()?, d.vec3()?, d.vec3()?];
+    let [min, max, swing, across] = [d.u32()?, d.u32()?, d.u32()?, d.u32()?].map(Angle);
+    let from = match (from, start) {
+        (0, [0, 0, 0, 0]) => RuleFrom3d::Rest,
+        (1, q) => RuleFrom3d::Rotation(QuatFx::from_q30_exact(q).ok_or(InvalidL3d("quat"))?),
+        (2, [x, y, z, 0]) => RuleFrom3d::Straight(Vec3Fx::new(Fx(x), Fx(y), Fx(z))),
+        _ => return Err(InvalidL3d("joint rule start")),
+    };
+    let one_width = (side, across) == (Vec3Fx::ZERO, Angle::ZERO);
+    let kind = match kind {
+        0 if one_width && (center, swing) == (Vec3Fx::ZERO, Angle::ZERO) => {
+            LimitKind3d::Hinge { axis, min, max }
+        }
+        1 | 2 if one_width || kind == 2 => LimitKind3d::Cone {
+            axis,
+            center,
+            swing,
+            side: (kind == 2).then_some((side, across)),
+            twist_min: min,
+            twist_max: max,
+        },
+        _ => return Err(InvalidL3d("joint rule kind")),
+    };
+    Ok(LimitRule3d { joint, from, kind })
+}
+
+fn dec_spring(d: &mut Dec<'_>) -> Result<SpringRule3d, Asset3dError> {
+    let joint = d.u16()?;
+    ensure(d.u16()? == 0, "joint rule reserved")?;
+    Ok(SpringRule3d {
+        joint,
+        tail: d.vec3()?,
+        hertz: d.fx()?,
+        damping: d.fx()?,
+        gravity: d.fx()?,
+        drag: d.fx()?,
+        parent_drag: d.fx()?,
+        max_angle: Angle(d.u32()?),
+        max_twist: Angle(d.u32()?),
+    })
 }
