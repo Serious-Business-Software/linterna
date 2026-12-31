@@ -20457,3 +20457,15 @@ First failing test: `crates/skel3d/tests/cloth_rest.rs`, which does not compile 
 Results: a skirt that the animation holds out comes to rest at 30, 60, 120 and 240 ticks a second, at places that are within 0.05 units of each other. States full of wild numbers give no panic and stay in the box. A closed sheet that such a state turned upside down can stay so until `reset`: `give` keeps it from widening and `back` from going in.
 
 Gate flags: none.
+
+### [CLO-step-5] Wind, and how far behind the animation a cloth gets
+
+Mode: DIRECT
+
+Plan: CLO-13 and 15: each point feels the wind as the gusts have it on its bone, and gets at most `back` behind its goal. `out` is turned into the axes of every bone by the rest pose, so a row whose bones are turned against each other needs it once.
+
+First failing test: `crates/skel3d/tests/cloth_wind_and_back.rs`, whose assertions fail on the parent (no wind and no bound).
+
+Results: a wind of 4 on a cloth that feels 1.5 of it hangs it where a gravity of 6 does, within 0.001 units. A row with twisted bones is held at its three bounds within 0.001 units while the hips face three ways.
+
+Gate flags: none.

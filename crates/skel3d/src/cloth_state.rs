@@ -119,14 +119,17 @@ impl Row {
     }
 
     /// Where `pose` has the start of the row and the end of each of its bones, seen from the character's origin.
-    fn goals(&self, mut place: Place, pose: &Pose3dEval, lift: Vec3Fx, goal: &mut Vec<V>) {
-        for &bone in &self.given.bones {
+    /// And which way is out there.
+    fn goals(&self, mut place: Place, pose: &Pose3dEval, lift: Vec3Fx, t: &mut Threads) {
+        t.out.push([0; 3]);
+        for (&bone, &out) in self.given.bones.iter().zip(&self.outs) {
             // A damaged rig may name a bone that is not there.
             place = below(place, pose, bone).unwrap_or(place);
-            goal.push(inside(fine(place.0.translation.add_sat(lift))));
+            t.goal.push(inside(fine(place.0.translation.add_sat(lift))));
+            t.out.push(q30::rotate(place.1, out));
         }
         let end = place.0.apply(self.given.tail);
-        goal.push(inside(fine(end.add_sat(lift))));
+        t.goal.push(inside(fine(end.add_sat(lift))));
     }
 
     /// Turns each bone the shortest way that takes its end toward its point, from the top down.
@@ -158,7 +161,7 @@ impl ClothRig3d {
         state: &mut ClothState3d,
         root: Pose3d,
         pose: &mut Pose3dEval,
-        _world: ClothWorld3d<'_>,
+        world: ClothWorld3d<'_>,
     ) {
         let count = self.nets.iter().map(Net::len).sum();
         let fresh = !state.started || state.points.len() != count;
@@ -176,6 +179,7 @@ impl ClothRig3d {
         let upright = root.rot.conjugate();
         let seen = |v: Vec3Fx| into_rig.apply_vector(upright.rotate(v));
         let down = fine(seen(Vec3Fx::Y.neg()));
+        let blows = fine(seen(world.wind.push));
         let shift = seen(state.root_pos.delta_to(root.pos));
         let turn = (state.root_rot != root.rot).then(|| {
             let turn = upright.mul(state.root_rot);
@@ -187,13 +191,24 @@ impl ClothRig3d {
         for (sheet, net) in self.sheets.iter().zip(&self.nets) {
             let (own, others) = points.split_at_mut(net.len());
             points = others;
-            let (above, goal) = (&mut threads.above, &mut threads.goal);
-            above.clear();
-            goal.clear();
+            threads.above.clear();
+            threads.goal.clear();
+            threads.out.clear();
+            threads.push.clear();
+            let gravity = i64::from(sheet.feel.gravity.0);
+            let fall = down.map(|c| (c >> 8) * gravity);
             for row in &sheet.rows {
                 let place = row.above(pose);
-                row.goals(place, pose, lift, goal);
-                above.push(place);
+                row.goals(place, pose, lift, threads);
+                threads.above.push(place);
+                threads.push.push([0; 3]);
+                // The end of a bone feels the gust that is on the bone.
+                let feels = |&bone: &Bone3dId| {
+                    let share = world.wind.share(bone, self.tick_rate);
+                    let share = (i64::from(sheet.feel.wind.0) * i64::from(share.0)) >> 16;
+                    net.pushed(std::array::from_fn(|i| fall[i] + (blows[i] >> 8) * share))
+                };
+                threads.push.extend(row.given.bones.iter().map(feels));
             }
             threads.at.clear();
             threads.speed.clear();
@@ -213,8 +228,7 @@ impl ClothRig3d {
                 let speed = own.iter().map(|p| moved.spun(wide(p.speed)));
                 threads.speed.extend(speed.map(|v| net.slowed(v)));
             }
-            let gravity = i64::from(sheet.feel.gravity.0);
-            net.solve(threads, net.pushed(down.map(|c| (c >> 8) * gravity)), moved);
+            net.solve(threads, moved);
             for (i, point) in own.iter_mut().enumerate() {
                 *point = Point {
                     at: threads.at[i].map(|c| c as i32),

@@ -4,7 +4,7 @@
 
 use crate::cloth::Sheet;
 use crate::cloth_ties::{Tie, ties};
-use crate::q30;
+use crate::q30::{self, Dir};
 use fixed::{Affine3, QuatFx, isqrt_u64};
 
 pub(crate) type V = [i64; 3];
@@ -46,6 +46,8 @@ struct Knot {
     pin: bool,
     /// The share of the way to its goal that a small step covers, with 30 digits.
     pull: i64,
+    /// How far it gets behind its goal.
+    back: i64,
 }
 
 /// A sheet as the solver sees it. Its points are numbered row by row, each from its pin down.
@@ -68,6 +70,10 @@ pub(crate) struct Threads {
     pub speed: Vec<V>,
     /// Where the pose has them.
     pub goal: Vec<V>,
+    /// Away from the body, for each as the pose has its bone. A pin has none.
+    pub out: Vec<Dir>,
+    /// What each gains in speed in a small step.
+    pub push: Vec<V>,
     /// Where they were before the tick.
     from: Vec<V>,
     /// What each row hangs on.
@@ -100,9 +106,11 @@ impl Net {
             knots.extend((0..=links).map(|k| {
                 let down = k.saturating_sub(1) as i64;
                 let hertz = top + (hem - top) * down / (links as i64 - 1).max(1);
+                let [back, more] = feel.back.map(|v| i64::from(v.0) << 8);
                 Knot {
                     pin: k == 0,
                     pull: pull(hertz, rate),
+                    back: back + k as i64 * more,
                 }
             }));
         }
@@ -137,9 +145,9 @@ impl Net {
         speed.map(|c| c * most / fast)
     }
 
-    /// One tick. `push` is what each point gains in speed in a small step. If nothing `moved` that the sheet hangs on or
+    /// One tick. If nothing `moved` that the sheet hangs on or
     /// touches, and it hardly would, it is left as it was and at rest.
-    pub(crate) fn solve(&self, t: &mut Threads, push: V, moved: bool) {
+    pub(crate) fn solve(&self, t: &mut Threads, moved: bool) {
         t.from.clone_from(&t.at);
         for left in (1..=STEPS).rev() {
             t.was.clone_from(&t.at);
@@ -150,12 +158,19 @@ impl Net {
                 }
                 // Rounded toward 0, or a slow point in a short step would never lose any speed.
                 let kept = t.speed[i].map(|c| c * self.keep / q30::ONE);
-                let next = inside(add(t.at[i], add(kept, push)));
+                let next = inside(add(t.at[i], add(kept, t.push[i])));
                 t.at[i] = inside(add(next, times(sub(t.goal[i], next), knot.pull, 30)));
             }
             for tie in &self.ties {
                 let pins = tie.ends.map(|i| self.knots[i].pin);
                 tie.hold(pins, &mut t.at);
+            }
+            for (i, knot) in self.knots.iter().enumerate() {
+                let out = t.out[i].map(i64::from);
+                let behind = -knot.back - (dot(sub(t.at[i], t.goal[i]), out) >> 30);
+                if !knot.pin && behind > 0 {
+                    t.at[i] = inside(add(t.at[i], times(out, behind, 30)));
+                }
             }
             for (i, speed) in t.speed.iter_mut().enumerate() {
                 *speed = self.slowed(sub(t.at[i], t.was[i]));

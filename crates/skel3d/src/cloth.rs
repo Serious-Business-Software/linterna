@@ -4,6 +4,7 @@ use crate::anim::Pose3dEval;
 use crate::cloth_net::Net;
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
 use crate::limits::angle_serde;
+use crate::q30::{self, Dir};
 use crate::springs::SpringRig3d;
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx};
 use game::StateHasher;
@@ -150,6 +151,8 @@ pub(crate) struct Row {
     pub given: ClothRow3d,
     /// Where its points are at rest: the start of the first bone and the end of each.
     pub rest: Vec<[i32; 3]>,
+    /// Away from the body in the axes of each bone.
+    pub outs: Vec<Dir>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,7 +191,13 @@ impl From<Saved> for ClothRig3d {
         for sheet in &mut sheets {
             sheet.feel = sheet.feel.in_range();
             for row in &mut sheet.rows {
-                row.rest.resize(row.given.bones.len() + 1, [0; 3]);
+                let bones = row.given.bones.len();
+                row.rest.resize(bones + 1, [0; 3]);
+                row.outs.resize(bones, [0; 3]);
+                let one = q30::ONE as i32;
+                for out in &mut row.outs {
+                    *out = out.map(|c| c.clamp(-one, one));
+                }
             }
         }
         Self {
@@ -330,12 +339,15 @@ impl Row {
         if let Some(k) = (0..bones.len()).find(|&k| rest[k] == rest[k + 1]) {
             return bad(bones[k], "has no length, so it cannot be in a cloth");
         }
-        if given.out == Vec3Fx::ZERO {
+        let Some(out) = q30::of(given.out) else {
             return bad(bones[0], "starts a row of cloth whose `out` has no length");
-        }
+        };
+        let out = q30::rotate(pose.world_rot(bones[0]), out);
+        let of = |&b: &Bone3dId| q30::rotate(pose.world_rot(b).conjugate(), out);
         Ok(Self {
             given: given.clone(),
             rest: rest.iter().map(|p| [p.x.0, p.y.0, p.z.0]).collect(),
+            outs: bones.iter().map(of).collect(),
         })
     }
 }
