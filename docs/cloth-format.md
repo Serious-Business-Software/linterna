@@ -51,6 +51,8 @@ The name of a sheet only says which joints belong together, and is not packed. T
 | `give` | 1 to 4 | how far apart neighbouring rows get, times their distance at rest | 1.05 |
 | `shear` | 1 to 4 | how long a diagonal between two rows gets, times its length at rest | 1.1 |
 
+A setting that is left out is that of `ClothFeel3d::cloak()` to the bit. One that is written out, even with the number in this table, can differ from it by 1/65,536, because a file is rounded to the nearest and the preset is cut off. That does not show, but the poses and hashes are then not those of a rig made in code with the preset. **To get exactly the default, leave the setting out.**
+
 These defaults suit a coat or a cloak. **A loose strip has to say three of them itself:** `"hertz": [2, 2], "drag": 0.4, "gravity": 10`. With those of a cloak it stands out sideways. They are those of `ClothFeel3d::strip()`.
 
 The bones do not stretch. The other bounds are what the cloth is held to in each step, and it can pass them for a moment where a collider pushes it.

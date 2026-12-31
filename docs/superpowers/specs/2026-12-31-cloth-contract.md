@@ -2,7 +2,7 @@
 
 2026-12-31. A coat, a shroud, a skirt or a sheet of hair on a skinned character. Today such a thing is rows of spring bones (JSP), and each row swings by itself: neighbours drift apart, arms pass between them, and a fast arm goes through without a touch. Here the ends of the same bones are points of one sheet that is solved together, in fixed point, inside the tick, and the bones are turned to the points. The mesh, its weights and the renderer stay as they are. The measurements behind this choice are in `2026-12-31-cloth-study.md`.
 
-Steps 1 to 8 are implemented on `feat/cloth-solver` and steps 9a to 9c on `feat/cloth-swing`, and steps 10 to 15 on `feat/cloth-files`. The last three sections say what changed after a first review, after the implementation and after step 9, whose report is `2026-12-31-cloth-step9.md`. "The prototype" is the one of that study. Numbers marked "from the prototype" were measured there, the others are decisions.
+Steps 1 to 8 are implemented on `feat/cloth-solver` and steps 9a to 9c on `feat/cloth-swing`, and steps 10 to 15 on `feat/cloth-files`. The last four sections say what changed after a first review, after the implementation of steps 1 to 8, after step 9 and after steps 10 to 15. The report of step 9 is `2026-12-31-cloth-step9.md`. "The prototype" is the one of that study. Numbers marked "from the prototype" were measured there, the others are decisions.
 
 Outside this contract: cloth against cloth or against itself, tearing, cloth that pushes back on what it touches, a mesh whose own points are solved, and the triangles of the drawn mesh (only the ways between the points are kept out of colliders). Spring bones stay, and stay the right tool for a finger, a chain, a plait or a loose strip.
 
@@ -183,11 +183,11 @@ The cloth is in the `.glb` as node extras, next to `limit`, `spring` and `collid
 ]
 ```
 
-- **CLO-29.** Rows are numbered from 0 without a gap, in the order in which they lie side by side. The joints of a row must be one chain. `out` is required on the first joint of every row, must have a length, and is an error on any other joint. `settings` is required on the first joint of row 0 and an error on any other, and in it `radius` and `back` are required: they are lengths of this model, and no default is right for all sizes (CLO-35). The other settings left out are those of `cloak()`, so `swing` left out is 90 degrees, and 180 turns the bound off. A strip says its `hertz`, `drag` and `gravity` itself, since no field names a preset. `groups` left out is none, `closed` left out is false. `tail` left out follows the rule of a spring's `tail`. Decimals, axes, unknown fields inside `cloth` and mistakes are treated as in JSP-34. What `new` refuses (CLO-2 to 4, with the caps) is refused when the model is packed, with an error that names the node. A pin inside a collider is a warning (CLO-36). A joint with both `cloth` and `spring`, or `cloth` and `collider`, is an error.
+- **CLO-29.** Rows are numbered from 0 without a gap, in the order in which they lie side by side. The joints of a row must be one chain. `out` is required on the first joint of every row, must have a length, and is an error on any other joint. `settings` is required on the first joint of row 0 and an error on any other, and in it `radius` and `back` are required: they are lengths of this model, and no default is right for all sizes (CLO-35). The other settings left out are those of `cloak()`, so `swing` left out is 90 degrees, and 180 turns the bound off. A strip says its `hertz`, `drag` and `gravity` itself, since no field names a preset. `groups` left out is none, `closed` left out is false. `tail` stands on the last joint of a row and on no other. Left out or zero it follows the rule of a spring's `tail`. Decimals, axes, unknown fields inside `cloth` and mistakes are treated as in JSP-34. What `new` refuses (CLO-2 to 4, with the caps) is refused when the model is packed, with an error that names the node. A pin inside a collider is a warning (CLO-36). A joint with both `cloth` and `spring`, or `cloth` and `collider`, is an error. `cloth` with `limit` is allowed, and so is a word as the `collider`, which is for physics. A bone of a row without a length, and a collider on a joint that the cloth moves, stop the pack too, since no game could make a rig of such a model.
 
   **An older packer drops cloth without a word.** `GlbLinternaExtras` does not refuse unknown fields, so a packer from before this contract reads the file, makes a pack without `CLTH` and says nothing. The character then moves by its animation alone. The format page has to say so, and a game that needs its cloth checks that `ClothRules3d::decode(blob)?` is not empty.
-- **CLO-30.** Cloth goes into a chunk of its own, `CLTH`, version 1, and not into a third version of `JNTR`: a reader that knows only `JNTR` 1 and 2 refuses a third and would lose limits and springs with it, while it skips a chunk that it does not know. Sheets are numbered in the order of the bytes of their names in UTF-8, whatever order the nodes have, and rows by sheet and then by their number, so one model gives one pack and one fingerprint. The names are not in the chunk. `sim_fingerprint` covers the chunk if there is one. It is written only for a model with cloth.
-- **CLO-33.** `from_rules` takes the colliders of the model from its `BodyRules3d`, where they stay, and gives what `new` and `with_colliders` would. Rules that were made for another number of joints are refused with `Skel3dError::RulesOfAnother`. The bytes of `JNTR` and the signatures that read and write it do not change.
+- **CLO-30.** Cloth goes into a chunk of its own, `CLTH`, version 1, and not into a third version of `JNTR`: a reader that knows only `JNTR` 1 and 2 refuses a third and would lose limits and springs with it, while it skips a chunk that it does not know. Sheets are numbered in the order of the bytes of their names in UTF-8, whatever order the nodes have, and rows by sheet and then by their number, so one model gives one pack and one fingerprint. The names are not in the chunk. `sim_fingerprint` covers the chunk if there is one. It is written only for a model with cloth, and a chunk without sheets is refused. A `tail` that is missing or zero is stored as 0, and `from_rules` works it out from the skeleton. The chunk does not say how many joints a row has, so its reader and writer check for at most 512 rows, which is the most that 1,024 points allow. The exact cap of 1,024 points is checked when the model is packed and again when the rig is built.
+- **CLO-33.** `from_rules` takes the colliders of the model from its `BodyRules3d`, where they stay, and gives what `new` and `with_colliders` would. Rules that were made for another number of joints are refused with `Skel3dError::RulesOfAnother`. The bytes of `JNTR` and the signatures that read and write it do not change: cloth is written by functions of its own, `encode_l3d2_with_cloth` and `cook_model_with_cloth`, and those from before call them without any.
 
 Little-endian. Lengths and shares are Q16.16, angles are parts of 2^32 of a turn, directions are in the engine's axes. The length must be exactly `16 + 68 * sheets + 32 * rows`, checked before memory is reserved.
 
@@ -197,7 +197,7 @@ Little-endian. Lengths and shares are Q16.16, angles are parts of 2^32 of a turn
 | 2 | `u16` | 0 | 2 | `u16` | first joint |
 | 4 | `u32` | joints of the first skin | 4 | `u16` | last joint |
 | 8 | `u32` | sheets | 6 | `u16` | 0 |
-| 12 | `u32` | rows | 8 | 3 `i32` | tail |
+| 12 | `u32` | rows | 8 | 3 `i32` | tail, 0 if the skeleton says it |
 | | | | 20 | 3 `i32` | out |
 
 | Offset | Type | A sheet, 68 bytes |
@@ -263,7 +263,7 @@ Pinned hashes are checked in a debug and a release build. The first is pinned in
 
 ## Steps
 
-Each is one commit under 300 changed lines of engine source, with the test that proves it. Each needs only steps above it. The sizes are guesses from the prototype, whose solver and bone part were 181 and 231 long lines. A step that grows past 300 is split, not squeezed.
+Each is one commit under 300 changed lines of engine source, with the test that proves it. Each needs only steps above it, except that 13 needs 14, which is therefore done first. The sizes are guesses from the prototype, whose solver and bone part were 181 and 231 long lines. A step that grows past 300 is split, not squeezed.
 
 | Step | What | About | Proved by |
 | --- | --- | --- | --- |
@@ -286,7 +286,7 @@ Each is one commit under 300 changed lines of engine source, with the test that 
 | 14 | From a file to a game, with colliders | 130 | `cloth_from_a_model` |
 | 15 | Docs: the format page with what an older packer does, the page on models and animation, changelog | 0 | the docs build |
 
-It is one lane in this order. The file part waited for step 9 because the format holds the settings and their defaults, and those were not settled before. The report of that step asked for 9a to 9c, and with them the format is settled but for the time on a phone, which is still open. If the shroud's pictures are then not at least as good as the prototype's, or the legs or the phone show that a setting is missing, this contract is changed first. `assets3d` cannot use `skel3d` (it is the other way round), so step 10 has its own types and checks of ranges, and the test of step 14 holds the two together. The time on a phone needs somebody with the phone in hand.
+It is one lane in this order, with 14 before 13: the packer finds pins inside colliders by building the rig, and that takes `from_rules`. The file part waited for step 9 because the format holds the settings and their defaults, and those were not settled before. The report of that step asked for 9a to 9c, and with them the format is settled but for the time on a phone, which is still open. If the shroud's pictures are then not at least as good as the prototype's, or the legs or the phone show that a setting is missing, this contract is changed first. `assets3d` cannot use `skel3d` (it is the other way round), so step 10 has its own types and checks of ranges, and the test of step 14 holds the two together. The time on a phone needs somebody with the phone in hand.
 
 ## Changes after review 1
 
@@ -344,3 +344,19 @@ The study judged the solver good enough for the format, with a shroud and with a
 | The coats that failed worst had their pins inside the thighs. | CLO-36: a function that lists such pins, and a warning when packing. |
 | A panel that looked like a sleeve was made by `back` next to an arm. | CLO-35 says how to choose `back`. No sheet kind for sleeves. |
 | The record of a sheet was full. | It has 68 bytes, with `swing` after `bend`. |
+
+## Changes after steps 10 to 15
+
+The format was built as it is written above. These points were open or not said, and are now rules.
+
+| What was found | What changed |
+| --- | --- |
+| The packer's warning about pins needs a rig, and so `from_rules`. | Steps: 13 needs 14, and 14 is done first. |
+| Nothing said what a `tail` in the middle of a row means. | CLO-29: it stands on the last joint of a row and on no other. |
+| A rig refuses a bone without a length, but a file may leave `tail` out. | CLO-30: missing or zero is stored as 0 and worked out from the skeleton on load. |
+| The chunk alone cannot count points. | CLO-30: at most 512 rows in the chunk, and exactly 1,024 points when packing and when the rig is built. |
+| Some mistakes only show with the skeleton. | CLO-29: a bone without a length, or a collider on a joint that the cloth moves, stops the pack. |
+| `limit` beside `cloth` was not mentioned. | CLO-29: allowed. The cloth is moved after limits and does not keep to them. |
+| A chunk with no sheets could be read in two ways. | CLO-30: it is refused. A model without cloth has no chunk. |
+| The signatures of `JNTR` were to stay as they are. | CLO-33: `encode_l3d2_with_cloth` and `cook_model_with_cloth` are functions of their own. |
+| A default that a file writes out can differ from the preset by 1/65,536, since the file rounds to the nearest and `Fx::ratio` cuts off. | No rule changed. A setting left out is that of `cloak()` to the bit, and the format page says so. |
