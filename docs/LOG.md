@@ -20326,3 +20326,15 @@ Existing test changed: the two pinned numbers of `a_run_among_colliders_is_the_s
 Results: all other tests of the crate pass as they were, those of rest and the pinned hashes without colliders too.
 
 Gate flags: `--allow-protected-edits crates/skel3d/tests/spring_collider_rest.rs`.
+
+### [JSP-41] Soft limits give way to colliders
+
+Mode: DIRECT
+
+Plan: JSP-52 and 53. Limits have the last word, so a cone that keeps cloth in shape also holds it in an arm. A rule for all limits was looked for and there is none: a limit takes a bone to its edge, everything between the edge and the place where the bone is free is outside of the limit, so the best pose within the limit on that way is the one that there was. So it is a choice for each spring. `with_soft_limits` lets the `max_angle` and the joint limit of a spring give way: where the edge is in a collider, the bone goes back from there toward where it would be without a limit, by as little as gets it out, found by halving 16 times. The spring has to know the limits for that, so `step_in` takes them and clamps at its end.
+
+First failing test: `crates/skel3d/tests/spring_soft_limits.rs`, which does not compile on the parent (no `with_soft_limits`, no `SpringWorld3d`).
+
+Results: a pole that sweeps a long bone with a cone, a bound or both of 10 degrees goes through it as before, and with soft ones pushes it ahead by over 20 degrees without ever being in it. The bone is past its edge only while it lies on the pole. Without a touch hard and soft springs have the same bits, and `step_in` with limits those of `step` and `clamp`. 60 rows among random colliders with soft cones and bounds come to rest.
+
+Gate flags: none.

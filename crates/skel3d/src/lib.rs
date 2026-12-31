@@ -21,7 +21,7 @@ pub use data::{Bone3dId, BoneData3d, Clip3dId, MAX_BONES_3D, Skel3dError, Skelet
 pub use ik::{LookAtIk3d, TwoBoneIk3d};
 pub use instance::{Skeleton3d, select_top_8_morphs};
 pub use limits::{JointLimit3d, JointLimits3d};
-pub use springs::{SpringBone3d, SpringRig3d, SpringState3d};
+pub use springs::{SpringBone3d, SpringRig3d, SpringState3d, SpringWorld3d};
 pub use timeline::{
     BoneTrs3d, ClipData3d, Event3dId, EventKey3d, Interp3d, Tangents3d, Track3d, TrackValues3d,
 };

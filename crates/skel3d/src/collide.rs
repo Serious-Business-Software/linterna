@@ -140,6 +140,20 @@ impl SpringRig3d {
         Ok(self)
     }
 
+    /// Lets `max_angle` and the joint limits of these springs give way to colliders, by as little as gets the bone out. For
+    /// all others they have the last word. Joint limits only do so in [`Self::step_in`].
+    pub fn with_soft_limits(
+        mut self,
+        bones: impl IntoIterator<Item = Bone3dId>,
+    ) -> Result<Self, Skel3dError> {
+        for bone in bones {
+            let problem = "has no spring whose limits could give way";
+            let spring = self.springs.iter_mut().find(|s| s.bone == bone);
+            spring.ok_or(Skel3dError::BadJoint { bone, problem })?.soft = true;
+        }
+        Ok(self)
+    }
+
     /// Lists for each spring the colliders that push it.
     fn meet(&mut self, rig: &SkeletonData3d) {
         self.touches.clear();
@@ -412,6 +426,17 @@ impl Solid {
             gap,
             beside,
         }
+    }
+
+    /// Whether a stick that points along `dir` is in this, by more than a part in `slack` of the way to the middle.
+    pub(crate) fn holds(&self, stick: &Stick, dir: Dir, slack: i64) -> bool {
+        let reach = (i64::from(self.radius.0) + i64::from(stick.radius.0)) << 14;
+        let reach = reach - reach / slack;
+        if self.radius <= Fx::ZERO || reach <= 0 || self.far(stick) {
+            return false;
+        }
+        let gap = self.near(stick, dir).gap;
+        dot(gap, gap) < i128::from(reach).pow(2) || self.across(stick, dir, reach).is_some()
     }
 
     /// Where a stick that points along `dir` into this has to point to lie on its surface, and which way leads further out.

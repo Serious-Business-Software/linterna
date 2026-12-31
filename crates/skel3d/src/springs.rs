@@ -3,7 +3,7 @@
 use crate::anim::Pose3dEval;
 use crate::collide::{self, Room, Solid, SpringCollider3d, Stick};
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
-use crate::limits::{angle_serde, check_bones, twist};
+use crate::limits::{JointLimits3d, angle_serde, check_bones, twist};
 use crate::q30::{self, Dir};
 use crate::wind::Wind3d;
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx, WorldPos3, isqrt_u128};
@@ -99,6 +99,9 @@ pub(crate) struct Spring {
     /// How much of it this one feels.
     #[serde(with = "game::serde_fx", default)]
     pub(crate) wind: Fx,
+    /// Whether `max_angle` and the limit of its joint give way to colliders.
+    #[serde(default)]
+    pub(crate) soft: bool,
 }
 
 /// The springs of one skeleton, worked out for one tick rate. Keep it beside the [`SkeletonData3d`].
@@ -196,6 +199,7 @@ impl SpringRig3d {
                 touches: [0; 2],
                 lean: lean as i64,
                 wind: Fx::ZERO,
+                soft: false,
             })
         };
         let made: Vec<Spring> = given.iter().map(made).collect::<Result<_, _>>()?;
@@ -241,6 +245,9 @@ impl SpringRig3d {
                 h.write_u32(u32::MAX - 3);
                 h.write_fx(s.wind);
                 h.write_u32(self.tick_rate);
+            }
+            if s.soft {
+                h.write_u32(u32::MAX - 4);
             }
         }
         self.hash_colliders(h);
@@ -364,6 +371,15 @@ impl SpringState3d {
     }
 }
 
+/// What a step of the springs takes in besides the pose, for [`SpringRig3d::step_in`]. The default has none of it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SpringWorld3d<'a> {
+    pub wind: Wind3d,
+    /// Holds the pose to these limits at the end of the step, as [`JointLimits3d::clamp`] does. Those of springs with
+    /// [`SpringRig3d::with_soft_limits`] give way to colliders.
+    pub limits: Option<(&'a SkeletonData3d, &'a JointLimits3d)>,
+}
+
 /// How the character moved since the last step, as a spring with this `drag` feels it.
 struct Moved {
     drag: Fx,
@@ -385,6 +401,29 @@ struct Around<'a> {
 /// A bone's place, for the springs that hang on it.
 type Place = (Affine3, QuatFx);
 
+/// The places of the spring before this one and of the last bone that was looked up.
+#[derive(Default)]
+struct Places([Option<(Bone3dId, Place)>; 2]);
+
+impl Places {
+    fn above(&mut self, pose: &Pose3dEval, bone: usize) -> Place {
+        match pose.parents.get(bone).copied().flatten() {
+            None => (Affine3::IDENTITY, QuatFx::IDENTITY),
+            Some(p) => match self.0.into_iter().flatten().find(|b| b.0 == p) {
+                Some((_, place)) => place,
+                None => self.0[1].insert((p, pose.world_trs(p))).1,
+            },
+        }
+    }
+
+    /// Keeps the place of a bone that hangs on `above`.
+    fn keep(&mut self, pose: &Pose3dEval, bone: Bone3dId, above: Place) {
+        let own = pose.local[usize::from(bone.0)];
+        let place = above.0.then(Affine3::from_trs(own.pos, own.rot, own.scale));
+        self.0[0] = Some((bone, (place, above.1.mul(own.rot))));
+    }
+}
+
 /// So near to rest, and so slow, a spring is at rest: 0.007 degrees, and a tenth of that in 240 ticks.
 const NEAR: i64 = 1 << 17;
 const SLOW: i64 = 1 << 13;
@@ -396,6 +435,10 @@ const NO_ROLL: i64 = 1 << 14;
 const STILL: i64 = 1 << 9;
 /// How often a bone is brought out of its colliders and back within its bound, one after the other, until it is both.
 const ROUNDS: usize = 4;
+/// What a round leaves is rounding, or another collider that is nearly as near: this part of the reach.
+const ROUGH: i64 = 1 << 12;
+/// How often the way from a soft limit to where a bone is free is halved.
+const HALVINGS: usize = 16;
 
 fn add(a: [i64; 3], b: [i64; 3], times: i64) -> [i64; 3] {
     std::array::from_fn(|i| a[i] + b[i] * times)
@@ -452,6 +495,23 @@ impl SpringRig3d {
         pose: &mut Pose3dEval,
         wind: &Wind3d,
     ) {
+        let world = SpringWorld3d {
+            wind: *wind,
+            ..SpringWorld3d::default()
+        };
+        self.step_in(state, root, pose, &world);
+    }
+
+    /// As [`Self::step`], with all that is around the character in this tick. With `limits` it takes the place of
+    /// [`JointLimits3d::clamp`] too.
+    pub fn step_in(
+        &self,
+        state: &mut SpringState3d,
+        root: Pose3d,
+        pose: &mut Pose3dEval,
+        world: &SpringWorld3d<'_>,
+    ) {
+        let wind = &world.wind;
         let count = self.springs.len();
         let shares = self.springs.iter().any(|s| s.parent_drag != Fx::ONE);
         let turns = if shares { count } else { 0 };
@@ -494,9 +554,7 @@ impl SpringRig3d {
             shift: shift.scale_sat(drag),
         };
         let mut moved = felt(Fx::ONE);
-        // The spring before this one, and the last bone that was looked up.
-        let mut before: Option<(Bone3dId, Place)> = None;
-        let mut above: Option<(Bone3dId, Place)> = None;
+        let mut places = Places::default();
         let mut turns = state.above.iter_mut();
         let mut rolls = state.rolls.iter_mut();
         for (s, point) in self.springs.iter().zip(&mut state.points) {
@@ -505,13 +563,7 @@ impl SpringRig3d {
             let Some(&own) = pose.local.get(i) else {
                 continue;
             };
-            let place = match pose.parents.get(i).copied().flatten() {
-                None => (Affine3::IDENTITY, QuatFx::IDENTITY),
-                Some(p) => match [before, above].into_iter().flatten().find(|b| b.0 == p) {
-                    Some((_, place)) => place,
-                    None => above.insert((p, pose.world_trs(p))).1,
-                },
-            };
+            let place = places.above(pose, i);
             if moved.drag != s.drag {
                 moved = felt(s.drag);
             }
@@ -543,9 +595,38 @@ impl SpringRig3d {
                 pose.local[i].rot = place.1.conjugate().mul(turned);
             }
             if s.feeds {
-                let rot = pose.local[i].rot;
-                let own = Affine3::from_trs(own.pos, rot, own.scale);
-                before = Some((s.bone, (place.0.then(own), place.1.mul(rot))));
+                places.keep(pose, s.bone, place);
+            }
+        }
+        if let Some((rig, limits)) = world.limits {
+            limits.clamp(rig, pose);
+            self.give_way(&state.points, &around, pose);
+        }
+    }
+
+    /// Brings the bones with soft limits, which `pose` is within, out of the colliders again.
+    fn give_way(&self, points: &[Point], around: &Around<'_>, pose: &mut Pose3dEval) {
+        let mut places = Places::default();
+        for (s, point) in self.springs.iter().zip(points) {
+            let i = usize::from(s.bone.0);
+            let Some(&own) = pose.local.get(i).filter(|_| s.soft) else {
+                continue;
+            };
+            let place = places.above(pose, i);
+            let held = place.1.mul(own.rot);
+            let stick = s.stick(place.0.apply(own.pos).add_sat(self.lift));
+            let dir = q30::rotate(held, s.out);
+            if s.is_in(around, &stick, dir) {
+                // The bones above it were held too, so the place where the spring had it may be in one by now.
+                let mut free = point.dir;
+                s.push_out(around, &stick, &mut free, &mut [0; 3], |_, _| ());
+                if let Some(way) = s.between(around, &stick, dir, free) {
+                    let turned = q30::turn_between(dir, way).mul(held);
+                    pose.local[i].rot = place.1.conjugate().mul(turned);
+                }
+            }
+            if s.feeds {
+                places.keep(pose, s.bone, place);
             }
         }
     }
@@ -595,8 +676,48 @@ impl Spring {
         };
     }
 
-    /// Brings the bone out of the colliders and takes the speed away that points into them. The bound has the last word.
-    /// Says whether it touches any.
+    fn stick(&self, start: Vec3Fx) -> Stick {
+        Stick {
+            start,
+            length: i64::from(self.length.max(1)),
+            radius: self.radius,
+        }
+    }
+
+    /// The colliders that push it.
+    fn solids<'a>(&self, around: &Around<'a>) -> impl Iterator<Item = &'a Solid> + use<'a> {
+        let [from, to] = self.touches.map(|i| i as usize);
+        let (solids, mine) = (around.solids, around.touches.get(from..to));
+        let mine = mine.unwrap_or_default().iter();
+        mine.filter_map(move |&i| solids.get(i as usize))
+    }
+
+    fn is_in(&self, around: &Around<'_>, stick: &Stick, dir: Dir) -> bool {
+        self.solids(around)
+            .any(|solid| solid.holds(stick, dir, ROUGH))
+    }
+
+    /// The first way out of the colliders on the turn from `held`, which is in one, to `free`. Nothing if that is in one too.
+    fn between(&self, around: &Around<'_>, stick: &Stick, held: Dir, free: Dir) -> Option<Dir> {
+        if self.is_in(around, stick, free) {
+            return None;
+        }
+        let (mut inside, mut outside) = (held, free);
+        for _ in 0..HALVINGS {
+            let Some(middle) = collide::mix(inside, 1, outside, 1) else {
+                break;
+            };
+            if self.is_in(around, stick, middle) {
+                inside = middle;
+            } else {
+                outside = middle;
+            }
+        }
+        Some(outside)
+    }
+
+    /// Brings the bone out of the colliders and takes the speed away that points into them. The bound has the last word, but
+    /// for a soft one. Says whether it touches any.
     fn keep_out(
         &self,
         around: &Around<'_>,
@@ -604,19 +725,40 @@ impl Spring {
         dir: &mut Dir,
         speed: &mut [i64; 3],
     ) -> bool {
-        let [from, to] = self.touches.map(|i| i as usize);
-        let mine = around.touches.get(from..to).unwrap_or_default();
-        let stick = Stick {
-            start,
-            length: i64::from(self.length.max(1)),
-            radius: self.radius,
+        let stick = self.stick(start);
+        if !self.soft {
+            return self.push_out(around, &stick, dir, speed, |dir, speed| {
+                self.bound(aim, dir, speed);
+            });
+        }
+        let touches = self.push_out(around, &stick, dir, speed, |_, _| ());
+        let Some(edge) = self.within(aim, *dir) else {
+            return touches;
         };
+        if self.is_in(around, &stick, edge)
+            && let Some(way) = self.between(around, &stick, edge, *dir)
+        {
+            *dir = way;
+            return true;
+        }
+        self.bound(aim, dir, speed);
+        touches
+    }
+
+    /// Brings the bone out of one collider after the other, with `then` after each round.
+    fn push_out(
+        &self,
+        around: &Around<'_>,
+        stick: &Stick,
+        dir: &mut Dir,
+        speed: &mut [i64; 3],
+        then: impl Fn(&mut Dir, &mut [i64; 3]),
+    ) -> bool {
         for round in 0..ROUNDS {
-            // What a round leaves is rounding, or another collider that is nearly as near.
-            let slack = (round > 0).then_some(1 << 12);
+            let slack = (round > 0).then_some(ROUGH);
             let mut pushed = false;
-            for solid in mine.iter().filter_map(|&i| around.solids.get(i as usize)) {
-                let Some((edge, out)) = solid.push(&stick, *dir, slack) else {
+            for solid in self.solids(around) {
+                let Some((edge, out)) = solid.push(stick, *dir, slack) else {
                     continue;
                 };
                 (*dir, pushed) = (edge, true);
@@ -629,7 +771,7 @@ impl Spring {
             if !pushed {
                 return round > 0;
             }
-            self.bound(aim, dir, speed);
+            then(dir, speed);
         }
         true
     }
@@ -727,7 +869,9 @@ impl Spring {
         let mut dir = q30::unit(add(goal, row(a, b), 1)).unwrap_or(aim);
         // The speed seen from the start of the bone, without what would stretch the bone or leave the bound.
         let mut speed = add(row(c, d), went, -1);
-        self.bound(aim, &mut dir, &mut speed);
+        if !self.soft {
+            self.bound(aim, &mut dir, &mut speed);
+        }
         let touching = self.keep_out(around, (aim, start), &mut dir, &mut speed);
         speed = split(speed, dir).1;
         let near = (0..3).all(|i| i64::from(dir[i]).abs_diff(i64::from(rest[i])) < NEAR as u64);
