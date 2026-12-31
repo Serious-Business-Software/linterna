@@ -205,9 +205,13 @@ impl ClothRig3d {
         let t = &mut state.room.0;
         t.bodies.clear();
         t.found.clear();
-        t.bodies.reserve(self.colliders.len() + world.len());
-        t.solids.reserve(self.colliders.len() + world.len());
+        t.solids.clear();
+        // Room for all that were given, so that a later tick with no more of them needs none.
+        let most = self.colliders.len() + world.len();
+        t.bodies.reserve(most);
+        t.solids.reserve(most);
         t.found.reserve(world.len());
+        t.words = most.div_ceil(64);
         for (i, c) in self.colliders.iter().enumerate() {
             let there = usize::from(c.bone.0) < pose.local.len();
             let place = pose.world_trs(c.bone).0;
@@ -260,6 +264,7 @@ impl ClothRig3d {
         state.own.clear();
         state.own.extend(own.iter().map(|b| b.ends));
         state.world.clear();
+        state.world.reserve(world.len());
         let keys = t.found.iter().map(|f| f.0);
         let ends = others.iter().map(|b| b.ends);
         let others = keys.zip(ends).map(|(key, ends)| Last { key, ends });

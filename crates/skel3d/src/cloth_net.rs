@@ -69,7 +69,7 @@ pub(crate) struct Net {
 }
 
 /// Where the points of one sheet are during a tick. Kept from tick to tick so that a step need not allocate.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Threads {
     pub at: Vec<V>,
     pub speed: Vec<V>,
@@ -95,6 +95,30 @@ pub(crate) struct Threads {
     pub words: usize,
     /// Whether one that could meet a way moved.
     pub stirred: bool,
+}
+
+/// Only how much room there is: what is in it says nothing about the state.
+impl std::fmt::Debug for Threads {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let points = [
+            &self.at,
+            &self.speed,
+            &self.goal,
+            &self.push,
+            &self.from,
+            &self.was,
+        ];
+        let rest = [
+            self.out.capacity(),
+            self.above.capacity(),
+            self.found.capacity(),
+            self.bodies.capacity(),
+            self.solids.capacity(),
+            self.pairs.capacity(),
+        ];
+        let all = points.into_iter().map(Vec::capacity).chain(rest);
+        f.debug_list().entries(all).finish()
+    }
 }
 
 /// `s / (1 + s)` with 30 digits, `s` being the square of the angle that this many swings a second go through in a small step.

@@ -20517,3 +20517,15 @@ First failing test: `crates/skel3d/tests/cloth_sweep.rs`, whose assertions fail 
 Results: a ring as large as the study's shroud (28 rows, 224 points) loses no row to a bar at 6, 24 and 36 units a second, and seven of the front when the bar is not swept. A second program in floats, written from the listing, puts a ribbon of two bones in the same places within 0.001 units for 99 of 100 random sweeps that touch it.
 
 Gate flags: none.
+
+### [CLO-step-8] Cloth pinned inside a collider, and any number at all
+
+Mode: DIRECT
+
+Plan: CLO-20: a way with a pin inside a collider is kept 15/16 as far out as its pin. CLO-3 and CLO-25 to 27: room for every collider that is given is made in the first tick, so later ticks with no more of them need none, and the debug text of a state's working room is how much of it there is.
+
+First failing test: `crates/skel3d/tests/cloth_pinned_inside.rs` and `crates/skel3d/tests/cloth_extremes.rs`.
+
+Results: a strip on one random capsule came to rest in 1,000 of 1,000 sets. Sheets did not always: of three rows, 9 of 1,000 single capsules and 39 of 1,000 sets of three kept a part of them trembling, so the contract's hundred sets at rest hold for a strip and not in general. Settings, places and saves from the whole range of their numbers do not panic with overflow checks. The pinned hash is the same in debug and release.
+
+Gate flags: none.

@@ -1,4 +1,4 @@
-//! Colliders that push the ways between the points of a cloth (cloth contract, CLO-17 to CLO-19, CLO-31 and CLO-32).
+//! Colliders that push the ways between the points of a cloth (cloth contract, CLO-17 to CLO-20, CLO-31 and CLO-32).
 
 use crate::cloth_net::{EDGE, STEPS, Threads, UNIT, V, add, dot, inside, sub, times};
 use crate::q30::{self, Dir, ONE};
@@ -137,6 +137,13 @@ impl Solid {
         dot(sub(p, self.now[0]), self.axis.map(i64::from)) >> 30
     }
 
+    /// The square of how far `p` is from its middle line.
+    fn off(&self, p: V) -> i64 {
+        let far = self.along(p).clamp(0, self.span);
+        let gap = sub(p, at(self.now, share(far, self.span)));
+        dot(gap, gap)
+    }
+
     /// Which share of the way from `a` to `b` and which share of its own length are nearest to each other.
     fn nearest(&self, a: V, b: V) -> [i64; 2] {
         let axis = self.axis.map(i64::from);
@@ -169,7 +176,14 @@ impl Solid {
 
     /// How far the ends of a way go so that it is out of this, if it touched it. `out` leads away from the body.
     fn push(&self, was: [V; 2], now: [V; 2], pins: [bool; 2], out: Dir) -> Option<[V; 2]> {
-        let reach = self.reach;
+        // A way that is pinned inside is kept a little less far out than its pin, or it would swing from side to side for ever.
+        let held = |(p, pin): (&V, bool)| {
+            let far = isqrt_u64(self.off(*p) as u64);
+            pin.then_some(i64::from(far))
+                .filter(|far| *far < self.reach)
+        };
+        let inside = now.iter().zip(pins).filter_map(held).min();
+        let reach = inside.map_or(self.reach, |far| far * 15 / 16);
         let [on, there] = self.nearest(now[0], now[1]);
         let gap = sub(at(now, on), at(self.now, there));
         let square = dot(gap, gap);
@@ -222,7 +236,6 @@ impl Threads {
         let bodies = self.bodies.iter().filter(mine);
         (self.solids).extend(bodies.filter_map(|b| Solid::new(b, &carried, thickness)));
         self.pairs.clear();
-        self.words = self.bodies.len().div_ceil(64);
         self.pairs.resize(ways.len() * self.words, 0);
         if self.solids.is_empty() {
             return;
