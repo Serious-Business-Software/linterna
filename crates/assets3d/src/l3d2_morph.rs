@@ -1,3 +1,4 @@
+use crate::body_rules::RulesView3d;
 use crate::clusters::{CLUSTER_TAG, ClusteredPart3d, enc_clusters};
 use crate::joint_rules::{JOINT_RULES_TAG, JointRules3d};
 use crate::l3d::{Enc, enc_mat};
@@ -176,13 +177,15 @@ pub fn encode_l3d2_with_pages(
 /// The parts that have pages, and the bytes of all pages.
 pub type Pages<'a> = (&'a [(u32, PagedPart3d)], &'a [u8]);
 
-/// As [`encode_l3d2`], with clusters or pages for some of the parts, and the limits and springs of the first skin's joints.
-pub fn encode_l3d2_with_rules(
+/// As [`encode_l3d2`], with clusters or pages for some of the parts, and the rules of the first skin's joints: a
+/// `&JointRules3d` or a `&BodyRules3d`.
+pub fn encode_l3d2_with_rules<'a>(
     i: &L3d2CookedInput,
     clusters: &[(u32, ClusteredPart3d)],
     pages: Option<Pages<'_>>,
-    rules: &JointRules3d,
+    rules: impl Into<RulesView3d<'a>>,
 ) -> Result<Vec<u8>, Asset3dError> {
+    let rules = rules.into();
     let (vl, il, tl) = (i.vertex_bytes.len(), i.index_bytes.len(), i.tex_bytes.len());
     validate_meta(&i.meta, vl, il, tl)?;
     validate_skins(&i.meta, &i.sim.skins)?;
@@ -203,7 +206,10 @@ pub fn encode_l3d2_with_rules(
         .transpose()?;
     let rules = (!rules.is_empty()).then(|| {
         let joints = i.sim.skins.first().map(|s| s.joints.len());
-        ensure(joints == Some(rules.joints as usize), "joint rule skin")?;
+        ensure(
+            joints == Some(rules.joints.joints as usize),
+            "joint rule skin",
+        )?;
         rules.encode()
     });
     let rules = rules.transpose()?;

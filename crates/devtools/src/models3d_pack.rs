@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use assets3d::animation::RawEvent3d;
 pub use assets3d::l3d2_types::L3d2Profile;
 use assets3d::model::ModelAsset3d;
-use assets3d::{JointRules3d, L3dView, PAGES_TAG};
+use assets3d::{BodyRules3d, L3dView, PAGES_TAG};
 use clap::ValueEnum;
 use fixed::decimal_scaled;
 use serde::Deserialize;
@@ -207,7 +207,7 @@ pub fn pack_models_with_profile(
         };
         let (mut model, diag, placements) = ModelAsset3d::from_glb_for_pack(&bytes, strict)
             .with_context(|| format!("model {name}: {}", spec.path()))?;
-        let rules = JointRules3d::from_glb(&bytes)
+        let rules = BodyRules3d::from_glb(&bytes)
             .with_context(|| format!("model {name}: {}", spec.path()))?;
         let mut warnings = Vec::new();
         for ext in diag.degraded_extensions {

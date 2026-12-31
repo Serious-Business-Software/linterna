@@ -7,6 +7,7 @@ use crate::models3d_opt::optimize_submesh;
 use crate::models3d_pages::into_pages;
 use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins, sort_rules};
 use crate::models3d_tex::cook_textures;
+use assets3d::body_rules::RulesView3d;
 use assets3d::joint_rules::JointRules3d;
 use assets3d::l3d2_meta::{L3d2Meta, L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc};
 use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_rules};
@@ -203,13 +204,13 @@ pub fn cook_streamed_model(
     cook_model_with_rules(model, opts, true, &JointRules3d::default())
 }
 
-/// As [`cook_model_with_notes`], or [`cook_streamed_model`] for a `stream`, with the limits and springs of the joints of the
-/// model's first skin. They count for the `sim_fingerprint`. Without any the bytes are those of the other functions.
-pub fn cook_model_with_rules(
+/// As [`cook_model_with_notes`], or [`cook_streamed_model`] for a `stream`, with the rules of the joints of the model's
+/// first skin, a `&JointRules3d` or a `&BodyRules3d`. They count for the `sim_fingerprint`. Without any the bytes are those of the other functions.
+pub fn cook_model_with_rules<'a>(
     model: &ModelAsset3d,
     opts: &ModelPackOptions,
     stream: bool,
-    rules: &JointRules3d,
+    rules: impl Into<RulesView3d<'a>>,
 ) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
     if stream && opts.keep_edges {
         return Err(Asset3dError::InvalidL3d("a streamed model with its edges"));

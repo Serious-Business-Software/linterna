@@ -1,8 +1,8 @@
 //! Topological skin pre-sort and lossless linear keyframe pruning for `L3D2` `SIM0`.
 
 use assets3d::animation::{RawInterp3d, RawTrack3d, RawTrackKind3d, SkinBindAsset3d};
+use assets3d::body_rules::{BodyRules3d, RulesView3d};
 use assets3d::extract::ModelSimData;
-use assets3d::joint_rules::JointRules3d;
 use assets3d::model::ModelAsset3d;
 use assets3d::wire::Asset3dError;
 use fixed::Fx;
@@ -68,11 +68,16 @@ fn toposort_skin_joints(skin: &mut SkinBindAsset3d) -> Result<Option<Vec<u16>>, 
 }
 
 /// The rules by the joints of the first skin as [`sort_model_skins`] orders them. `skin` is that skin as it was.
-pub fn sort_rules(
+pub fn sort_rules<'a>(
     skin: Option<&SkinBindAsset3d>,
-    rules: &JointRules3d,
-) -> Result<JointRules3d, Asset3dError> {
-    let mut rules = rules.clone();
+    rules: impl Into<RulesView3d<'a>>,
+) -> Result<BodyRules3d, Asset3dError> {
+    let rules = rules.into();
+    let mut rules = BodyRules3d {
+        joints: rules.joints.clone(),
+        colliders: rules.colliders.to_vec(),
+        feels: rules.feels.to_vec(),
+    };
     if let Some(skin) = skin.filter(|_| !rules.is_empty())
         && let Some(remap) = toposort_skin_joints(&mut skin.clone())?
     {
@@ -81,11 +86,13 @@ pub fn sort_rules(
             *j = to.ok_or(Asset3dError::InvalidSkin("a rule of no joint"))?;
             Ok::<_, Asset3dError>(())
         };
-        let limits = rules.limits.iter_mut().map(|l| &mut l.joint);
-        let springs = rules.springs.iter_mut().map(|s| &mut s.joint);
-        limits.chain(springs).try_for_each(place)?;
-        rules.limits.sort_by_key(|l| l.joint);
-        rules.springs.sort_by_key(|s| s.joint);
+        let limits = rules.joints.limits.iter_mut().map(|l| &mut l.joint);
+        let springs = rules.joints.springs.iter_mut().map(|s| &mut s.joint);
+        let colliders = rules.colliders.iter_mut().map(|c| &mut c.joint);
+        let feels = rules.feels.iter_mut().map(|f| &mut f.joint);
+        let all = limits.chain(springs).chain(colliders).chain(feels);
+        all.into_iter().try_for_each(place)?;
+        rules.sort();
     }
     Ok(rules)
 }

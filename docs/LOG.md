@@ -20264,3 +20264,15 @@ First failing test: `crates/assets3d/tests/body_rules_extras.rs`, which does not
 Results: The second example of the format page is read as the page says. Thirteen mistakes are refused with the name of the joint and the field. A mesh with a word is still a physics shape, and one with an object is still drawn.
 
 Gate flags: none.
+
+### [JSP-28] `cargo xtask assets` packs a model's colliders and what its springs feel
+
+Mode: DIRECT
+
+Plan: The packer reads all of a file's rules and puts them in the order of the packed skin. `encode_l3d2_with_rules`, `cook_model_with_rules` and `sort_rules` take rules of either kind.
+
+First failing test: `crates/devtools/tests/models3d_body_rules.rs`. On the parent, where only limits and springs are packed, two of the three tests fail: there are no colliders in the pack, and another collider does not make another model. The third, about a broken collider, already passes there, since the parent reads and checks them. The registration in `tests/suite/main.rs` is one added pair of `#[path]` and `mod`.
+
+Results: Colliders and feels follow their joints when the packer turns a skin round, count for the `sim_fingerprint`, and a model without them has the bytes of before in its chunk.
+
+Gate flags: none.
