@@ -1,0 +1,264 @@
+//! Rows of bones that are one sheet of cloth: what a cloth is made of, and its settings (cloth contract, CLO-1 to CLO-6).
+
+use crate::anim::Pose3dEval;
+use crate::data::{Bone3dId, Skel3dError, SkeletonData3d};
+use crate::limits::angle_serde;
+use fixed::{Angle, Fx, Vec3Fx};
+use game::StateHasher;
+use serde::{Deserialize, Serialize};
+
+/// The most points of all sheets together, sheets, and bones in a row.
+const MOST_POINTS: usize = 1024;
+const MOST_SHEETS: usize = 128;
+const MOST_BONES: usize = 16;
+
+/// Bones that hang one on the other. The start of the first goes where the pose has it, and the ends of all of them swing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClothRow3d {
+    /// From the top down, each the child of the one before. A bone ends where the next one starts.
+    pub bones: Vec<Bone3dId>,
+    /// Where the last bone ends, in its own space.
+    #[serde(with = "game::serde_vec3")]
+    pub tail: Vec3Fx,
+    /// Away from the body, in the axes of the first bone at rest.
+    #[serde(with = "game::serde_vec3")]
+    pub out: Vec3Fx,
+}
+
+/// Rows that are one piece of cloth. A sheet of one row is a ribbon.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClothSheet3d {
+    /// Side by side, in order. They may have different lengths.
+    pub rows: Vec<ClothRow3d>,
+    /// Whether the last row is also beside the first, as in a skirt. Such a sheet has three rows or more.
+    pub closed: bool,
+    pub feel: ClothFeel3d,
+}
+
+/// How a sheet moves. Values outside the ranges given here are brought into them. Lengths are in the space of the skeleton.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClothFeel3d {
+    /// How strongly it goes back to the animation, at the top and at the hem, 0 to 20.
+    #[serde(with = "pair_serde")]
+    pub hertz: [Fx; 2],
+    /// How fast it loses speed, per second, 0 to 60.
+    #[serde(with = "game::serde_fx")]
+    pub damping: Fx,
+    /// Pulls it down in the world, in units per second squared, up to 200.
+    #[serde(with = "game::serde_fx")]
+    pub gravity: Fx,
+    /// How much of the movement of the whole character it feels, 0 to 1.
+    #[serde(with = "game::serde_fx")]
+    pub drag: Fx,
+    /// How much of the wind it feels, 0 to 10.
+    #[serde(with = "game::serde_fx")]
+    pub wind: Fx,
+    /// How thick it is to colliders, 0 to 4.
+    #[serde(with = "game::serde_fx")]
+    pub radius: Fx,
+    /// A bit for each group of colliders that pushes it.
+    pub groups: u32,
+    /// How far behind the animation it gets, at the top and for each point further down, 0 to 32.
+    #[serde(with = "pair_serde")]
+    pub back: [Fx; 2],
+    /// How much more a joint bends than it does at rest, up to half a turn.
+    #[serde(with = "angle_serde")]
+    pub bend: Angle,
+    /// Neighbours stay between these two times their distance at rest, 0 to 1 and 1 to 4.
+    #[serde(with = "game::serde_fx")]
+    pub fold: Fx,
+    #[serde(with = "game::serde_fx")]
+    pub give: Fx,
+    /// The most that a diagonal gets, times its length at rest, 1 to 4.
+    #[serde(with = "game::serde_fx")]
+    pub shear: Fx,
+}
+
+impl ClothFeel3d {
+    /// A cloak for a character of about 2 units. No collider pushes it until it has `groups`. The values are provisional.
+    pub fn cloak() -> Self {
+        Self {
+            hertz: [Fx::ratio(9, 10), Fx::ratio(2, 5)],
+            damping: Fx::ratio(5, 2),
+            gravity: Fx::from_int(5),
+            drag: Fx::ratio(4, 5),
+            wind: Fx::ONE,
+            radius: Fx::ratio(1, 10),
+            groups: 0,
+            back: [Fx::ratio(1, 25), Fx::ratio(1, 20)],
+            bend: Angle::from_degrees(25),
+            fold: Fx::ratio(1, 2),
+            give: Fx::ratio(21, 20),
+            shear: Fx::ratio(11, 10),
+        }
+    }
+
+    fn in_range(self) -> Self {
+        let to = |v: Fx, most: i32| v.clamp(Fx::ZERO, Fx::from_int(most));
+        let times = |v: Fx| v.clamp(Fx::ONE, Fx::from_int(4));
+        let heavy = Fx::from_int(200);
+        Self {
+            hertz: self.hertz.map(|v| to(v, 20)),
+            damping: to(self.damping, 60),
+            gravity: self.gravity.clamp(-heavy, heavy),
+            drag: to(self.drag, 1),
+            wind: to(self.wind, 10),
+            radius: to(self.radius, 4),
+            groups: self.groups,
+            back: self.back.map(|v| to(v, 32)),
+            bend: self.bend.min(Angle::HALF_TURN),
+            fold: to(self.fold, 1),
+            give: times(self.give),
+            shear: times(self.shear),
+        }
+    }
+
+    fn hash_into(&self, h: &mut StateHasher) {
+        let one = [
+            self.damping,
+            self.gravity,
+            self.drag,
+            self.wind,
+            self.radius,
+        ];
+        let next = [self.fold, self.give, self.shear];
+        let all = self.hertz.iter().chain(&self.back).chain(&one).chain(&next);
+        all.for_each(|v| h.write_fx(*v));
+        h.write_u32(self.groups);
+        h.write_u32(self.bend.0);
+    }
+}
+
+mod pair_serde {
+    use fixed::Fx;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &[Fx; 2], s: S) -> Result<S::Ok, S::Error> {
+        v.map(|v| v.0).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[Fx; 2], D::Error> {
+        Ok(<[i32; 2]>::deserialize(d)?.map(Fx))
+    }
+}
+
+/// A row and what the skeleton says about it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Row {
+    pub given: ClothRow3d,
+    /// Where its points are at rest: the start of the first bone and the end of each.
+    pub rest: Vec<[i32; 3]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Sheet {
+    pub rows: Vec<Row>,
+    pub closed: bool,
+    pub feel: ClothFeel3d,
+}
+
+/// The cloth of one skeleton, worked out for one tick rate. Keep it beside the [`SkeletonData3d`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClothRig3d {
+    pub(crate) sheets: Vec<Sheet>,
+    pub(crate) tick_rate: u32,
+}
+
+pub(crate) fn bad<T>(bone: Bone3dId, problem: &'static str) -> Result<T, Skel3dError> {
+    Err(Skel3dError::BadJoint { bone, problem })
+}
+
+impl ClothRig3d {
+    /// `tick_rate` is that of the game, up to 1000.
+    pub fn new(
+        rig: &SkeletonData3d,
+        tick_rate: u32,
+        sheets: Vec<ClothSheet3d>,
+    ) -> Result<Self, Skel3dError> {
+        // Errors name a bone. One that is about a sheet or a row without any names the first.
+        let any = Bone3dId(0);
+        if sheets.len() > MOST_SHEETS {
+            return bad(any, "is in a skeleton with more than 128 sheets of cloth");
+        }
+        let mut taken = vec![false; rig.bones().len()];
+        let mut points = 0;
+        for sheet in &sheets {
+            if sheet.rows.is_empty() {
+                return bad(any, "stands for a sheet of cloth that has no rows");
+            }
+            for row in &sheet.rows {
+                let Some(&first) = row.bones.first() else {
+                    return bad(any, "stands for a row of cloth that has no bones");
+                };
+                if sheet.closed && sheet.rows.len() < 3 {
+                    return bad(first, "is in a closed sheet with fewer than three rows");
+                }
+                points += row.bones.len() + 1;
+                if row.bones.len() > MOST_BONES || points > MOST_POINTS {
+                    return bad(first, "starts a row past the 16 bones or 1024 points");
+                }
+                let mut over = None;
+                for &bone in &row.bones {
+                    let Some(data) = rig.bones().get(usize::from(bone.0)) else {
+                        return bad(bone, "is not in the skeleton");
+                    };
+                    if std::mem::replace(&mut taken[usize::from(bone.0)], true) {
+                        return bad(bone, "is in a cloth twice");
+                    }
+                    if over.is_some() && data.parent != over {
+                        return bad(bone, "is not the child of the bone before it in its row");
+                    }
+                    over = Some(bone);
+                }
+            }
+        }
+        let rest = rig.setup_pose_eval();
+        let made = sheets.iter().map(|sheet| {
+            let rows = sheet.rows.iter().map(|row| Row::new(&rest, row));
+            Ok(Sheet {
+                rows: rows.collect::<Result<_, Skel3dError>>()?,
+                closed: sheet.closed,
+                feel: sheet.feel.in_range(),
+            })
+        });
+        Ok(Self {
+            sheets: made.collect::<Result<_, Skel3dError>>()?,
+            tick_rate: tick_rate.clamp(1, 1000),
+        })
+    }
+
+    /// What only depends on the skeleton is left to the hash of that.
+    pub fn hash_into(&self, h: &mut StateHasher) {
+        h.write_u32(self.tick_rate);
+        h.write_u32(self.sheets.len() as u32);
+        for sheet in &self.sheets {
+            sheet.feel.hash_into(h);
+            h.write_u32(u32::from(sheet.closed));
+            h.write_u32(sheet.rows.len() as u32);
+            for ClothRow3d { bones, tail, out } in sheet.rows.iter().map(|r| &r.given) {
+                h.write_u32(bones.len() as u32);
+                bones.iter().for_each(|b| h.write_u32(b.0.into()));
+                let ways = [tail.x, tail.y, tail.z, out.x, out.y, out.z];
+                ways.into_iter().for_each(|v| h.write_fx(v));
+            }
+        }
+    }
+}
+
+impl Row {
+    fn new(pose: &Pose3dEval, given: &ClothRow3d) -> Result<Self, Skel3dError> {
+        let bones = &given.bones;
+        let mut rest: Vec<Vec3Fx> = bones.iter().map(|&b| pose.world_pos(b)).collect();
+        rest.push(pose.world_trs(bones[bones.len() - 1]).0.apply(given.tail));
+        if let Some(k) = (0..bones.len()).find(|&k| rest[k] == rest[k + 1]) {
+            return bad(bones[k], "has no length, so it cannot be in a cloth");
+        }
+        if given.out == Vec3Fx::ZERO {
+            return bad(bones[0], "starts a row of cloth whose `out` has no length");
+        }
+        Ok(Self {
+            given: given.clone(),
+            rest: rest.iter().map(|p| [p.x.0, p.y.0, p.z.0]).collect(),
+        })
+    }
+}

@@ -20385,3 +20385,15 @@ First failing test: none, docs only.
 Results: the new sample compiles against `linterna`, and `cargo xtask docs check --quick` finds no problem. The full check was not run.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [CLO-step-1] The settings of a cloth
+
+Mode: DIRECT
+
+Plan: CLO-1 to 3, 5, 6 and 28: `ClothRow3d`, `ClothSheet3d`, `ClothFeel3d` with `cloak()`, and `ClothRig3d::new`, which refuses what is no cloth, brings settings into their ranges and keeps where the points are at rest. Saved and hashed. The step is split in two, since the order of the sheets and `refuse_springs` do not fit into 300 lines with it.
+
+First failing test: `crates/skel3d/tests/cloth_settings.rs`, which does not compile on the parent (no `ClothRig3d`).
+
+Results: every refusal names its bone, the caps hold to the last point, row and sheet, and each setting changes the hash. An error about a sheet or a row without any bones names bone 0, since `BadJoint` needs one.
+
+Gate flags: none.
