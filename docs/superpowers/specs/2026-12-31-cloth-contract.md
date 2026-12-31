@@ -2,7 +2,7 @@
 
 2026-12-31. A coat, a shroud, a skirt or a sheet of hair on a skinned character. Today such a thing is rows of spring bones (JSP), and each row swings by itself: neighbours drift apart, arms pass between them, and a fast arm goes through without a touch. Here the ends of the same bones are points of one sheet that is solved together, in fixed point, inside the tick, and the bones are turned to the points. The mesh, its weights and the renderer stay as they are. The measurements behind this choice are in `2026-12-31-cloth-study.md`.
 
-This is a contract for work that has not been started. "The prototype" is the one of that study. Numbers marked "from the prototype" were measured there, the others are decisions.
+This is a contract for work that has not been started, as revised after a first review (the last section says what changed). "The prototype" is the one of that study. Numbers marked "from the prototype" were measured there, the others are decisions.
 
 Outside this contract: cloth against cloth or against itself, tearing, cloth that pushes back on what it touches, a mesh whose own points are solved, and the triangles of the drawn mesh (only the ways between the points are kept out of colliders). Spring bones stay, and stay the right tool for a finger, a chain, a plait or a loose strip.
 
@@ -14,6 +14,8 @@ Outside this contract: cloth against cloth or against itself, tearing, cloth tha
 4. `Skeleton3d::set_pose_override`.
 
 Colliders on the character are therefore where springs and limits left them, not where the animation had them as in JSP-39. Nothing runs unless it is called.
+
+A spring on a bone below a cloth bone, a tassel on a hem, is stepped before the cloth. It is carried by the cloth, but it never feels the cloth move, so it does not lag behind it. JSP-9 promises that only among springs. A strip or tassel that should feel the cloth is a sheet of one row that hangs on it (CLO-4). A bone that is in a cloth and also has a spring is turned by both, and the cloth has the last word: `refuse_springs` finds that mistake for rigs made in code, and CLO-29 for files.
 
 ## Types
 
@@ -31,7 +33,7 @@ struct ClothSheet3d {
 }
 struct ClothFeel3d {
     hertz: [Fx; 2],     // how strongly it goes back to the animation, at the top and at the hem
-    damping: Fx,        // the share of its speed that it loses in a second
+    damping: Fx,        // how fast it loses speed, per second: a rate and not a share
     gravity: Fx,        // units per second squared
     drag: Fx,           // how much of the movement of the whole character it feels, 0 to 1
     wind: Fx,
@@ -41,18 +43,19 @@ struct ClothFeel3d {
     bend: Angle,        // how much more a joint bends than it does at rest
     fold: Fx, give: Fx, // neighbours stay between these two times their distance at rest
     shear: Fx,          // the most that a diagonal gets, times its length at rest
-    skip: Fx,           // the least between points two rows apart, times their distance at rest
 }
 impl ClothFeel3d { fn cloak() -> Self; }  // the values in the table of CLO-6
 struct ClothRig3d { /* settings */ }
 impl ClothRig3d {
-    fn new(rig: &SkeletonData3d, tick_rate: u32, steps: u32, sheets: Vec<ClothSheet3d>) -> Result<Self, Skel3dError>;
+    fn new(rig: &SkeletonData3d, tick_rate: u32, sheets: Vec<ClothSheet3d>) -> Result<Self, Skel3dError>;
     fn with_colliders(self, rig: &SkeletonData3d, colliders: Vec<SpringCollider3d>) -> Result<Self, Skel3dError>;
-    fn from_rules(rig: &SkeletonData3d, tick_rate: u32, rules: &ClothRules3d) -> Result<Self, Skel3dError>;
+    fn from_rules(rig: &SkeletonData3d, tick_rate: u32, cloth: &ClothRules3d, body: &BodyRules3d) -> Result<Self, Skel3dError>;
+    fn refuse_springs(&self, springs: &SpringRig3d) -> Result<(), Skel3dError>;   // a bone that is in both
     fn step(&self, state: &mut ClothState3d, root: Pose3d, pose: &mut Pose3dEval, world: ClothWorld3d);
     fn hash_into(&self, h: &mut StateHasher);
 }
-struct ClothWorld3d<'a> { wind: Wind3d, colliders: &'a [WorldCollider3d] }   // Default has none
+struct ClothWorld3d<'a> { wind: Wind3d, colliders: &'a [ClothCollider3d] }   // Default has none
+struct ClothCollider3d { key: u64, shape: WorldCollider3d }                    // the key says which one it is from tick to tick
 struct ClothState3d { /* CLO-22 */ }
 impl ClothState3d { fn new() -> Self; fn reset(&mut self); fn teleport(&mut self, root: Pose3d); fn hash_into(&self, h: &mut StateHasher); }
 ```
@@ -62,57 +65,90 @@ impl ClothState3d { fn new() -> Self; fn reset(&mut self); fn teleport(&mut self
 ## Sheets and settings
 
 - **CLO-1.** A row's points are the start of its first bone, which is a pin, and the end of every bone. A bone ends where the next one starts, and the last at `tail`. A pin goes where the pose has it and is never moved by the solver.
-- **CLO-2.** `new` refuses with `Skel3dError::BadJoint` a bone that is not there, that is in two rows or twice in one, or that is not the child of the bone before it in its row, a bone without a length, a sheet without rows, a row without bones, an `out` without a length, and more than the caps of CLO-3. A sheet of one row is allowed: a sleeve strip or a ribbon. Rows of one sheet may have different lengths. The first bones may have different parents.
-- **CLO-3.** Caps for a rig: 1,024 points, 128 sheets (every loose strip is one), 16 bones in a row, 1 to 8 steps. A cloth lives within 32 units of its root on each axis; points, goals and colliders beyond that are brought to the edge of that box, so no product below overflows.
-- **CLO-4.** Sheets are solved one after another, those first whose rows hang on bones of others last: a hem that hangs on a shroud follows the shroud of this tick. Two sheets that hang on each other are refused. Otherwise the order is the one given.
+- **CLO-2.** `new` refuses with `Skel3dError::BadJoint` a bone that is not there, that is in two rows or twice in one, or that is not the child of the bone before it in its row, a bone without a length, a sheet without rows, a closed sheet with fewer than three rows, a row without bones, an `out` without a length, a row that hangs on a bone of its own sheet, and more than the caps of CLO-3. A sheet of one row is allowed: a sleeve strip or a ribbon. Rows of one sheet may have different lengths. The first bones may have different parents.
+- **CLO-3.** Caps for a rig: 1,024 points, 128 sheets (every loose strip is one), 16 bones in a row. `tick_rate` is brought to 1 to 1,000, as for springs. In the space of the skeleton a point is never more than 32 units from the root on an axis, a sheet is at most 4 units thick, and a collider's radius counts as at most 16. Every new place of a point is brought into that box at once, axis by axis, after each stage of CLO-9, and what gravity and wind add in a small step is at most 32 units on an axis. Colliders are treated by CLO-31, not axis by axis. So two places that are subtracted are at most 92 units apart on an axis (32 for the point, 60 for the collider), and the sum of three squares is `3 * (92 * 2^24)^2`, about 2^62.6, which fits in 63 bits. `reach` is at most 20 units and `4 * reach * reach` about 2^58.6.
+- **CLO-4.** Sheets are solved one after another. A sheet whose rows hang on bones of another comes after it: a hem that hangs on a shroud follows the shroud of this tick. "Hangs on" means that a bone of the other sheet is anywhere above the row's first bone. Sheets that hang on each other, directly or by way of others, are refused, and so is a row that hangs on its own sheet (CLO-2), since its goal would need its own result. Otherwise the order is the one given.
 - **CLO-5.** All distances come from the rest pose of the skeleton. A scale of a bone at rest counts, one in a clip does not.
 - **CLO-6.** `new` brings settings into their ranges, as JSP-13 does.
 
 | Setting | Range | `cloak()` | Setting | Range | `cloak()` |
 | --- | --- | --- | --- | --- | --- |
 | `hertz` | 0 to 20 | 0.9, 0.4 | `back` | 0 to 32 | 0.04, 0.05 |
-| `damping` | 0 to 60 | 2.5 | `bend` | 0 to 180 degrees | 25 |
+| `damping` | 0 to 60 a second | 2.5 | `bend` | 0 to 180 degrees | 25 |
 | `gravity` | -200 to 200 | 5 | `fold` | 0 to 1 | 0.5 |
 | `drag` | 0 to 1 | 0.8 | `give` | 1 to 4 | 1.05 |
 | `wind` | 0 to 10 | 1 | `shear` | 1 to 4 | 1.1 |
-| `radius` | 0 to 16 | 0.1 | `skip` | 0 to 1 | 0.6 |
+| `radius` | 0 to 4 | 0.1 | | | |
 
-The `cloak()` values are from the prototype, for a shroud of about 2.4 units. `steps` was 4, and the loose strips had 0.5 hertz. `radius` and `back` are lengths, so a model of another size needs its own.
+**The `cloak()` values are provisional.** They come from one floating shroud of about 2.4 units without legs, whose sleeves were rows of their own, and whose loose strips had 0.5 hertz. Nobody has tried them on a skirt, on walking legs, on a model of another size or on a phone. `radius` and `back` are lengths, so a model of another size needs its own. They are looked at again in step 9, before any file is written with them left out, because from then on changing them changes what those files mean.
 
 ## A tick
 
 - **CLO-7.** The cloth is held in the space of the skeleton. A tick first takes the share `1 - drag` of the root's movement along with the points, their speeds and the last places of the colliders, and leaves `drag` of it for the cloth to feel.
 - **CLO-8.** The goal of a point is where the incoming pose has it, seen from the row's parent as it is after the parent's own sheet was solved. Nothing is measured from the pose of the tick before.
-- **CLO-9.** A tick is `steps` equal small steps. Each does, once and in this order: pins and colliders move a further part of their way in this tick; free points lose speed to `damping`, gain gravity and wind, move, and go toward their goal; ties; the back bound; colliders; new speeds from the way that each point went. There is no loop that ends when something is good enough.
-- **CLO-10.** The pull to the goal is `s / (1 + s)` of the way with `s = (2 pi hertz / (tick_rate * steps))^2`, so no `hertz` makes it swing up. It goes from the first to the second value of `hertz` evenly down the row.
-- **CLO-11.** Ties are solved in one fixed order: depth by depth, and in each depth row by row, first the bone's own length, then for each pair of neighbours the way across (`fold` to `give`), the two diagonals (at most `shear`) and the way to the row after the next (at least `skip`), then all bends. A pin does not move, two free points share the way equally. Rows of different lengths are tied as deep as the shorter one goes.
+- **CLO-9.** A tick is 4 equal small steps, for every rig. Each does the stages of the listing below once and in that order. There is no loop that ends when something is good enough.
+- **CLO-10.** The pull to the goal is `s / (1 + s)` of the way with `s = (2 pi hertz / (tick_rate * 4))^2`, so no `hertz` makes it swing up. It goes from the first to the second value of `hertz` evenly down the row. Speed is kept by the factor `max(0, 1 - damping / (tick_rate * 4))`. Both factors are worked out in `new`, where 128 bits are allowed: at 20 hertz and fewer than about 11 ticks a second `s` does not fit into 63 bits on the way.
+- **CLO-11.** Ties, ways and contacts are taken in the order of this listing. Rows are in the order given. In a closed sheet the last row is also beside the first, and that pair comes last. `P(r, k)` is point `k` of row `r`, and `P(r, 0)` is its pin. A pin does not move, two free points share the way equally. Rows of different lengths are tied as deep as the shorter one goes.
+
+  ```text
+  for each sheet, in the order of CLO-4:
+    goals and pins from the pose, as it is after the sheets before (CLO-8)
+    pairs = [(way, collider) whose boxes meet], ways outer, colliders inner           (CLO-32)
+    4 times:
+      1. for each point: a pin goes to its part of the way in this tick,
+         a free one: speed *= keep; speed += gravity + wind; place += speed; place += (goal - place) * pull
+      2. for k in 0 .. deepest row:
+           for each row r with a bone k:             length  P(r,k)   P(r,k+1)    exactly as at rest
+           for each two neighbours r, q, both with k:  across  P(r,k+1) P(q,k+1)    fold to give
+                                                     diagonal P(r,k)   P(q,k+1)    at most shear
+                                                     diagonal P(q,k)   P(r,k+1)    at most shear
+         for k in 1 .. deepest row:
+           for each row r with a bone k:             bend    P(r,k-1) P(r,k+1)    at least (CLO-12)
+      3. for each point: the back bound (CLO-13)
+      4. for each pair, in the order of the list: contact (CLO-18)
+      5. for each point: speed = place - place before 1, at most 24 units a second (CLO-14)
+    at rest or not (CLO-23), then the bones (CLO-16)
+  ```
+
+  The ways of a sheet are its `length` and `across` ties, in the order in which stage 2 has them. Colliders are first those of the rig in the order given to `with_colliders`, then those of the world in rising order of their keys. Two points of a tie that are in the same place, and that have to be apart, go apart along the X axis of the skeleton, the first toward minus and the second toward plus.
 - **CLO-12.** `bend` is a least distance between two points with one between them, counted from the angle that the joint has at rest. It is a bound on the points and a joint can pass it when a collider pushes. The prototype had joints beyond 40 degrees in the arm sweep.
-- **CLO-13.** A point gets at most `back` behind its goal against `out`. That is what keeps cloth out of the body without colliders there. It turns with the animated bone.
+- **CLO-13.** A point gets at most `back` behind its goal against `out`. That is what keeps cloth out of the body without colliders there. `out` is given once for a row, in the axes of its first bone at rest. `new` turns it into the axes of every bone of the row by their rotations at rest. For the point at the end of bone `k` it is then turned by bone `k` as its goal has it (CLO-8), so it follows the animated bone and not the solved one. The bound is the first value of `back` plus `k + 1` times the second.
 - **CLO-14.** No point goes faster than 24 units a second in the space of the skeleton.
 - **CLO-15.** Wind is an input, as in JSP-44 and 45: a gust depends on `tick`, the number of the bone and the tick rate. A pin feels none.
 - **CLO-16.** After a sheet is solved its bones are turned from the top down, each by the shortest turn that takes its end toward its point. Bones are only turned, so each keeps its length to the bit and what is drawn can be off the points by what the ties left (up to a tenth of a bone while a bar pushed the cloth out, from the prototype; not measured in ordinary movement). A bone gets no twist. A bone whose end is on its start keeps its rotation.
 
 ## Colliders
 
-- **CLO-17.** The ways between points are kept out, along the rows and across them, as capsules of `radius`. The diagonals are not. A collider that shares no group with a sheet changes nothing, to the bit. Colliders on a cloth's own bones are refused.
-- **CLO-18.** Colliders are swept. The state holds where each was at the end of the last tick, and in every small step it is at its part of the way. A way that was on one side of a collider and is now on the other, seen at the two points that are nearest now, goes back to the side that it came from. So a collider pushes cloth ahead of itself at any speed. (A cloth can still slip off over the end of a capsule or past its own hem, as it should.)
-- **CLO-19.** If there is another number of colliders than in the tick before, none is swept in that tick. A game that adds and removes world colliders keeps a fixed list, or accepts one tick without a sweep.
-- **CLO-20.** A way that starts at a pin inside a collider is kept only as far out as its pin is, less a sixteenth. Without this rule a strip that is pinned inside a sleeve is thrown from side to side for ever: the prototype did that until it had the rule.
-- **CLO-21.** In a touch a point loses a sixteenth of its movement along the collider, as the collider moves, in each small step. It gets no other speed from it than the way it was pushed.
+- **CLO-17.** The ways between points are kept out, along the rows and across them, as capsules of `radius`. The diagonals are not. For each sheet a collider that shares no group with it is taken out before anything else, and one that no sheet shares a group with never gets into the state: neither changes a bit of the sheet, its rest, the state or the hash. `with_colliders` refuses a collider on a bone of a row or below one, since it would be where the animation has that bone.
+- **CLO-18.** In a small step a collider is at its part of the way from its last place to its place now. `reach` is the radius of the collider and that of the sheet together. For a pair, the two points that are nearest to each other at the end of the small step are found, one on the way and one on the middle line of the collider. `g` is the step from the second to the first. `f` is the same step for the same two points (the same shares of both lengths) a small step before, with the way and the collider where they were then.
+
+  1. If |g| is 2 * reach or more, nothing happens. This is the limit of the test: what has got further past than that in one small step is lost.
+  2. It has crossed if g and f point to opposite sides, g . f < 0.
+  3. If it has not crossed and |g| is reach or more, nothing happens.
+  4. If it has crossed, the way moves by reach + |g| against g, else by reach - |g| along g.
+
+  If `|g|` is under 2^-20 of a unit the way goes along `f` by `reach`, if that has no length either along the `out` of the way's second point, and at last along X. The move is shared between the ends `a` and `b` of a way that is touched at the share `t` of its length: they move by `w / max(1/4, wa^2 + wb^2)` of it with `wa = 1 - t` and `wb = t`, and 0 for a pin.
+
+  What this holds, measured with the prototype at 60 ticks a second (table in the study): a bar with a `reach` of 0.175, pushed 1 unit out through the front at full speed, went through none of the rows of the closed ring at 6, 24 and 36 units a second, which is up to 0.15 units a small step. It went through 11 and 9 of 28 rows at 60 and 100. **Loose strips are worse: from 24 on some of those that the bar meets are lost.** The margin is thin: with the parts that are now left out, a ring of twice the rows lost 2 of 56 at 24, and none without them. Pushed 3 units out, more than the cloth can follow, it went through rows at every speed. More small steps did not mend it. So the promise is a closed or wide sheet, 36 units a second at 60 ticks, and a push that the cloth has the length to follow. Nothing is promised beyond that, and other tick rates were not measured. A cloth can always slip off past its hem or over the end of a capsule, as it should.
+- **CLO-19.** The rig's own colliders are always swept, whatever happens to those of the world. A world collider is swept from the place that the state has for its `key`. A key that was not there in the tick before is not swept in its first tick, and a key that is gone is forgotten. The order of the list does not matter. If a key is given twice, the first of the two in the list is swept and the other is left out of the tick. A key is the game's: an entity's number will do. A collider that moved more than 8 units on an axis in one tick, at either end and after CLO-7, is not swept in it.
+- **CLO-20.** A way with a pin that is inside a collider is kept only fifteen sixteenths as far out as its pin is, in place of `reach`. Without this rule a strip that is pinned inside a sleeve is thrown from side to side for ever: the prototype did that until it had the rule.
+- **CLO-21.** A contact moves places, and stage 5 makes the speed from the way that a point went. A collider gives no other speed, and there is no friction (see "Not in the first version").
+- **CLO-31.** A collider reaches far, but only the part of it near the cloth is used. The middle line, as it is now and as it was, is cut to the part that lies in a box of 32 units and `reach` round the root: along the line, by the same two shares of its length for both places, the smallest stretch that holds what is inside at either time. It is never bent by moving its ends axis by axis. If no part of it is inside at either time the collider is left out of the tick, though its place is kept for the next. Together with the 8 units of CLO-19 no used end is further than 60 units away on an axis. A radius of 0 or less pushes nothing.
+- **CLO-32.** Pairs are found once in a tick: the box round a way and where its speed would take it in the tick, widened by the sheet's `radius` and 1/16 of a unit, against the box round the collider's two places, widened by its radius. (In the prototype testing every pair gave the same number of lost rows up to 36 units a second.)
 
 ## Rest, saves and hashes
 
-- **CLO-22.** The state is place and speed of each point (six `i32`, Q8.24 with the speed as units in a small step), two ends of each collider (six `i32`), the last `root` and whether it has started. That is 24 bytes a point and 24 a collider. All of it is saved as whole numbers and hashed with its counts. A run continued from a save has the hashes of one that went on. Ties, room for the solver and settings are not in it.
-- **CLO-23.** If neither root, pins nor colliders moved, and no point would go further than 1/20,000 of a unit on any axis in the tick, all points keep their places to the bit and their speeds become 0. With a pose that does not move and no gusts a cloth gets there. A gust keeps it moving.
-- **CLO-24.** A new state, and one after `reset`, starts at its goals without speed, and is then moved out of its colliders by the first tick. `teleport` takes the cloth along as it is.
-- **CLO-25.** Whole numbers only, 64 bits, rounding stated in the code. No floats, no maps, no clock, no 128 bits in the solver, no threads.
-- **CLO-26.** A damaged state (another number of points, any numbers) or damaged settings give a wrong pose, never a panic. A state with another number of points starts anew.
+- **CLO-22.** The state is, for each point, its place and speed (six `i32`, Q8.24, the speed as units in a small step); for each collider of the rig its two ends (six `i32`, Q16.16, in the space of the skeleton, as they are before CLO-31); for each world collider that shares a group with a sheet its key (`u64`) and the same six, in rising order of the keys; the last `root`; and whether it has started. That is 24 bytes a point, 24 a collider of the rig and 32 a world collider. All of it is saved as whole numbers and hashed with its counts. A run continued from a save has the hashes of one that went on. Ties, room for the solver and settings are not in it.
+- **CLO-23.** Rest is decided for each sheet. If the root and the sheet's pins did not move, no collider that is in one of its pairs moved, and no point would go further in the tick than `(60 / tick_rate)^2 / 20,000` of a unit on any axis, all its points keep their places to the bit and their speeds become 0. (839 of 2^-24 at 60 ticks a second, 210 at 120, never under 1.) The square makes it the same acceleration at every tick rate. A free point that is pulled at 0.4 hertz can then stop up to 0.046 units from where it would end, at any rate: about a fiftieth of the study's shroud. A bound five times finer did not come to rest in 3,000 ticks in the prototype. With a pose that does not move and no gusts a cloth gets there. A gust keeps it moving.
+- **CLO-24.** A new state, and one after `reset`, starts at its goals without speed, and its first tick sweeps no collider: it is moved out of where they are now. `teleport` takes the new root without its movement, keeps places and speeds as the cloth has them, keeps the last places of the rig's own colliders, which are seen from the character and stay true, and forgets those of the world, so none of the world is swept in the next tick. Without that a post that the character left 20 units behind would be drawn through the cloth.
+- **CLO-25.** Whole numbers only, 64 bits in a tick and up to 128 in `new`, rounding stated in the code. No floats, no maps, no clock, no threads.
+- **CLO-26.** A damaged state (another number of points or colliders, any numbers) or damaged settings give a wrong pose, never a panic. A state with another number of points or of the rig's colliders starts anew. Before they are used, loaded places are brought into the box of CLO-3 and loaded speeds under the bound of CLO-14, loaded keys that are not in rising order are forgotten, and loaded settings go through the ranges of CLO-6.
 - **CLO-27.** After the first step of a state nothing allocates, as long as a tick does not bring more colliders than any before it. (The prototype does allocate.)
 - **CLO-28.** `ClothRig3d` is settings: saved and hashed as in JSP-18. A game that uses no cloth has the poses, saves and hashes of before, and a model without cloth packs to the bytes of before.
 
 ## In files
 
-The cloth is in the `.glb` as node extras, next to `limit`, `spring` and `collider`. Every joint of a row names its sheet and row. The first joint of a row can have `out`, the last a `tail`, and the first joint of row 0 the settings of the sheet:
+The cloth is in the `.glb` as node extras, next to `limit`, `spring` and `collider`. Every joint of a row names its sheet and row. The first joint of a row has its `out`, the last can have a `tail`, and the first joint of row 0 can have the settings of the sheet. This is a part of a file, with two of the ring's rows:
 
 ```json
 [
@@ -125,21 +161,24 @@ The cloth is in the `.glb` as node extras, next to `limit`, `spring` and `collid
 ]
 ```
 
-- **CLO-29.** Rows are numbered from 0 without a gap, in the order in which they lie side by side. The joints of a row must be one chain. Settings left out are those of `cloak()`, `groups` left out is none, `closed` left out is false. `tail` left out follows the rule of a spring's `tail`. Decimals, axes, unknown fields and mistakes are treated as in JSP-34. A joint with both `cloth` and `spring`, or `cloth` and `collider`, is an error. An older packer refuses a file with `cloth`, since it is a field that it does not know.
-- **CLO-30.** Cloth goes into a chunk of its own, `CLTH`, version 1, and not into a third version of `JNTR`: a reader that knows only `JNTR` 1 and 2 refuses a third and would lose limits and springs with it, while it skips a chunk that it does not know. `sim_fingerprint` covers the chunk if there is one. It is written only for a model with cloth.
+- **CLO-29.** Rows are numbered from 0 without a gap, in the order in which they lie side by side. The joints of a row must be one chain. `out` is required on the first joint of every row, must have a length, and is an error on any other joint. Settings left out are those of `cloak()`, `groups` left out is none, `closed` left out is false. `tail` left out follows the rule of a spring's `tail`. Decimals, axes, unknown fields inside `cloth` and mistakes are treated as in JSP-34. What `new` refuses (CLO-2 to 4, with the caps) is refused when the model is packed, with an error that names the node. A joint with both `cloth` and `spring`, or `cloth` and `collider`, is an error.
 
-Little-endian. Lengths and shares are Q16.16, angles are parts of 2^32 of a turn, directions are in the engine's axes. The length must be exactly `16 + 72 * sheets + 32 * rows`, checked before memory is reserved.
+  **An older packer drops cloth without a word.** `GlbLinternaExtras` does not refuse unknown fields, so a packer from before this contract reads the file, makes a pack without `CLTH` and says nothing. The character then moves by its animation alone. The format page has to say so, and a game that needs its cloth checks that `ClothRules3d::decode(blob)?` is not empty.
+- **CLO-30.** Cloth goes into a chunk of its own, `CLTH`, version 1, and not into a third version of `JNTR`: a reader that knows only `JNTR` 1 and 2 refuses a third and would lose limits and springs with it, while it skips a chunk that it does not know. Sheets are numbered in the order of the bytes of their names in UTF-8, whatever order the nodes have, and rows by sheet and then by their number, so one model gives one pack and one fingerprint. The names are not in the chunk. `sim_fingerprint` covers the chunk if there is one. It is written only for a model with cloth.
+- **CLO-33.** `from_rules` takes the colliders of the model from its `BodyRules3d`, where they stay, and gives what `new` and `with_colliders` would. Rules that were made for another number of joints are refused with `Skel3dError::RulesOfAnother`. The bytes of `JNTR` and the signatures that read and write it do not change.
+
+Little-endian. Lengths and shares are Q16.16, angles are parts of 2^32 of a turn, directions are in the engine's axes. The length must be exactly `16 + 64 * sheets + 32 * rows`, checked before memory is reserved.
 
 | Offset | Type | Head | Offset | Type | A row, 32 bytes, by sheet and then in order |
 | --- | --- | --- | --- | --- | --- |
 | 0 | `u16` | version, 1 | 0 | `u16` | sheet |
-| 2 | `u16` | steps, 1 to 8 | 2 | `u16` | first joint |
+| 2 | `u16` | 0 | 2 | `u16` | first joint |
 | 4 | `u32` | joints of the first skin | 4 | `u16` | last joint |
 | 8 | `u32` | sheets | 6 | `u16` | 0 |
 | 12 | `u32` | rows | 8 | 3 `i32` | tail |
 | | | | 20 | 3 `i32` | out |
 
-| Offset | Type | A sheet, 72 bytes |
+| Offset | Type | A sheet, 64 bytes |
 | --- | --- | --- |
 | 0 | `u32` | 1 if closed, else 0 |
 | 4 | `u32` | how many rows |
@@ -148,56 +187,100 @@ Little-endian. Lengths and shares are Q16.16, angles are parts of 2^32 of a turn
 | 36 | `u32` | groups |
 | 40 | 2 `i32` | back |
 | 48 | `u32` | bend |
-| 52 | 4 `i32` | fold, give, shear, skip |
-| 68 | `u32` | 0 |
+| 52 | 3 `i32` | fold, give, shear |
 
-The joints between the first and the last of a row are found by going up from the last. `steps` is one number for the model: `steps` in the settings, and the largest where sheets differ. Colliders stay in `JNTR`.
+The joints between the first and the last of a row are found by going up from the last. Colliders stay in `JNTR`.
 
 ## What a modelling tool has to make
 
-For Arcilla that is mostly what it makes for spring rows today: bones in rows, weights across neighbouring rows, colliders on arms and legs. New are the number of the sheet and the row, whether the ring closes, and `out`. It makes no particles, pins or constraints: they follow from the rows. Three things matter more than before. Rows of a sheet should have the same number of bones at about the same heights, since points of the same depth are tied. Rows should be straight, since `bend` counts from rest and the study's jagged rows bent up to 55 degrees at rest. Strips and sleeves that wear a limb should be sheets of one row.
+For Arcilla that is mostly what it makes for spring rows today: bones in rows, weights across neighbouring rows, colliders on arms and legs. New are the number of the sheet and the row, whether the ring closes, and `out` for each row. It makes no particles, pins or constraints: they follow from the rows. Three things matter more than before. Rows of a sheet should have the same number of bones at about the same heights, since points of the same depth are tied. Rows should be straight, since `bend` counts from rest and the study's jagged rows bent up to 55 degrees at rest. Strips and sleeves that wear a limb should be sheets of one row.
 
 ## Platforms
 
-The solver ends in a pose, so the renderer, its shaders, WebGL2 and the phones have nothing new to do. The limit of 64 bones in a mesh stays, and a large cloth is several meshes as today. The cost is processor time: 0.27 ms a tick on an M4 Pro for 356 points in the prototype. No phone was measured. For a very small handheld without fast 64-bit products a game uses fewer rows and 2 steps, or leaves the cloth to the animation by not calling `step`. That is a choice of the game's settings and not of the platform, or two players would not agree.
+The solver ends in a pose, so the renderer, its shaders, WebGL2 and the phones have nothing new to do. The limit of 64 bones in a mesh stays, and a large cloth is several meshes as today. The cost is processor time: 0.27 ms a tick on an M4 Pro for 356 points in the prototype. No phone was measured. For a very small handheld without fast 64-bit products a game uses fewer rows, or leaves the cloth to the animation by not calling `step`. That is a choice of the game's settings and not of the platform, or two players would not agree.
+
+## Not in the first version
+
+The prototype had `skip`, friction and rows with their own `hertz`. Each was left out in a run of its own, and all three together in another. None of them earned its place in this scene. The study has the numbers.
+
+- **Ties between every second row** (`skip`). Kinks, points in the arms and lost rows stayed the same within the noise of the scene.
+- **Friction.** Without it 237 in place of 230 points were in the arms in the sweep, and 267 in place of 271 in the glide.
+- **Another number of small steps**, for a rig or a sheet. 8 cost a quarter more and changed little, and neither 8 nor 16 kept a faster bar out.
+- **A little more or less `hertz` in each row.** The prototype had 0.9 to 1.1 times, so that the cloth would not swing as one bell. With the rows tied together the pictures and the numbers are the same without it.
+- **Turning a bone about its length** to lie as its neighbours do. It stretched the mesh more.
+
+A later version can add any of them. In a file each needs a second version of `CLTH`.
 
 ## Conformance tests
 
+A test file is written against the step that it belongs to. On the commit before that step it does not compile, or an assertion fails within its first 3,000 ticks. No test waits for something to happen without a bound. New files in `devtools/tests` have to be listed in `tests/suite/main.rs`, or they never run.
+
 | Test file | Holds |
 | --- | --- |
-| `skel3d/tests/cloth_settings.rs` | CLO-1 to 6, 28: every refusal, caps, ranges, order of sheets, saved and hashed, the hashes of before without cloth |
-| `skel3d/tests/cloth_ties.rs` | CLO-9 to 12, 14: a hanging sheet keeps its lengths, neighbours stay together under a sideways push where loose rows do not, order, no swinging up at 20 hertz |
-| `skel3d/tests/cloth_on_bones.rs` | CLO-7, 8, 16: glide, stop and turn with `drag` 0 and 1, a hem on a sheet, bone lengths to the bit, a pinned hash |
-| `skel3d/tests/cloth_rest.rs` | CLO-22 to 24, 26: at rest to the bit, saves in mid-swing, reset, teleport, damaged states |
-| `skel3d/tests/cloth_wind_and_back.rs` | CLO-13, 15: the back bound under wind from the front, gusts by tick and bone |
-| `skel3d/tests/cloth_colliders.rs` | CLO-17 to 19: a bar pushed out at 1 to 100 units a second with none of the rows left behind, between rows, groups, a world collider, a changed list |
-| `skel3d/tests/cloth_collider_rest.rs` | CLO-20, 21: a strip pinned inside a capsule comes to rest, friction on a moving arm, 100 random sets at rest |
-| `skel3d/tests/cloth_extremes.rs` | CLO-3, 25 to 27: 10,000 ticks of extreme settings and places without a panic in a build with overflow checks, no allocation after the first step |
-| `assets3d/tests/cloth_chunk.rs` | CLO-30: the bytes above, round trip, damaged chunks, a pack without cloth unchanged |
-| `assets3d/tests/cloth_extras.rs` | CLO-29: the example above, defaults, models that face each way, mistakes |
-| `devtools/tests/models3d_cloth.rs` | CLO-30: rows follow their joints into a pack, fingerprints, a broken one stops the pack |
-| `skel3d/tests/cloth_from_a_model.rs` | `from_rules` is the same as `new`, another skeleton |
+| `skel3d/tests/cloth_settings.rs` | CLO-1 to 6, 28: every refusal (closed with two rows, a row on its own sheet, sheets in a circle), caps, ranges, order of sheets, `refuse_springs`, saved and hashed, the hashes of before without cloth |
+| `skel3d/tests/cloth_ties.rs` | CLO-9 to 12, 14: a hanging sheet keeps its lengths, neighbours stay together under a sideways push where loose rows do not, the order of the listing, two points in one place, no swinging up at 20 hertz and no turned speed at `damping` 60, at 1, 30, 60 and 1,000 ticks a second |
+| `skel3d/tests/cloth_on_bones.rs` | CLO-7, 8, 16: glide, stop and turn with `drag` 0 and 1, a hem on a sheet, a spring below a cloth bone is carried, bone lengths to the bit |
+| `skel3d/tests/cloth_rest.rs` | CLO-22 to 24, 26: at rest to the bit, the same resting place at 60 and 120 ticks a second within 0.05 units, one sheet at rest beside one that swings, saves in mid-swing, reset, teleport, damaged states |
+| `skel3d/tests/cloth_wind_and_back.rs` | CLO-13, 15: the back bound under wind from the front on a row whose bones are turned at rest, gusts by tick and bone |
+| `skel3d/tests/cloth_contacts.rs` | CLO-17, 18, 31, 32: out of a ball and a capsule that stand still, between rows, a way across the middle line, a capsule 200 units long, a far sphere that would touch if it were moved to the edge, a collider of another group changes no bit of cloth, state or hash |
+| `skel3d/tests/cloth_sweep.rs` | CLO-18, 19, 24: a bar 1 unit out through a closed ring at 6, 24 and 36 units a second, each way checked for a real crossing in every small step; one sword gone and another there in the same tick; the list in another order; an arm swept while a shot appears; teleport 20 units from a post; reset beside a moved collider |
+| `skel3d/tests/cloth_pinned_inside.rs` | CLO-20, 23: a strip pinned inside a capsule comes to rest, 100 random sets of colliders at rest |
+| `skel3d/tests/cloth_extremes.rs` | CLO-3, 25 to 27: extreme settings, places, radii and loaded states without a panic in a build with overflow checks, no allocation after the first step, a pinned hash |
+| `assets3d/tests/cloth_chunk.rs` | CLO-30: the bytes above, round trip, damaged chunks, ranges and caps, a pack without cloth unchanged |
+| `assets3d/tests/cloth_extras.rs` | CLO-29: one row: the fields, defaults, `out` missing or on the wrong joint, models that face each way, unknown fields |
+| `assets3d/tests/cloth_sheets.rs` | CLO-29, 30: rows in any order of nodes, gaps, broken chains, order by name, circles, both `cloth` and `spring` |
+| `devtools/tests/models3d_cloth.rs` | CLO-29, 30: rows follow their joints into a pack, the same pack for shuffled names, fingerprints, a cloth over the caps stops the pack |
+| `skel3d/tests/cloth_from_a_model.rs` | CLO-33: the same as `new` and `with_colliders`, a collider from the file pushes the cloth, another skeleton, the ranges in `assets3d` are those of `new` |
 
-Pinned hashes are checked in a debug and a release build.
+Pinned hashes are checked in a debug and a release build. The first is pinned in step 8, when the state has its last form.
 
 ## Steps
 
-Each is one commit under 300 changed lines of engine source, with the test that proves it. The sizes are guesses from the prototype, whose solver and bone part are 181 and 231 long lines.
+Each is one commit under 300 changed lines of engine source, with the test that proves it. Each needs only steps above it. The sizes are guesses from the prototype, whose solver and bone part were 181 and 231 long lines. A step that grows past 300 is split, not squeezed.
 
 | Step | What | About | Proved by |
 | --- | --- | --- | --- |
-| 1 | Settings: types, refusals, ranges, order of sheets, hash | 250 | `cloth_settings` |
-| 2 | The solver without bones: points, pull, damping, gravity, ties | 270 | `cloth_ties` |
-| 3 | On a pose: goals, root and `drag`, turning the bones | 280 | `cloth_on_bones` |
-| 4 | Rest, saves, reset, teleport, damaged states | 150 | `cloth_rest` |
+| 1 | Settings: types, refusals, ranges, order of sheets, `refuse_springs`, hash | 270 | `cloth_settings` |
+| 2 | The solver without bones: points, pull, damping, gravity, ties | 240 | `cloth_ties` |
+| 3 | On a pose: goals, root and `drag`, turning the bones, `ClothState3d` | 280 | `cloth_on_bones` |
+| 4 | Rest, saves, reset, teleport, damaged states, all without colliders | 170 | `cloth_rest` |
 | 5 | Wind and the back bound | 120 | `cloth_wind_and_back` |
-| 6 | Colliders, swept, with the crossing test | 290 | `cloth_colliders` |
-| 7 | Pins inside colliders, friction, the reach, room kept between ticks | 180 | `cloth_collider_rest`, `cloth_extremes` |
-| 8 | What it costs, measured (a bench, no source) | 0 | a table in `docs/LOG.md` |
-| 9 | The chunk, written and read | 270 | `cloth_chunk` |
-| 10 | The extras | 260 | `cloth_extras` |
-| 11 | The packer and the fingerprint | 80 | `models3d_cloth` |
-| 12 | From a file to a game | 100 | `cloth_from_a_model` |
-| 13 | Docs: the format page, the page on models and animation, changelog | 0 | the docs build |
+| 6 | Contact with colliders where they are now: groups, own and world, cutting, pairs, push | 270 | `cloth_contacts` |
+| 7 | The sweep: last places, keys, the crossing test, what reset, teleport and rest do with them | 220 | `cloth_sweep` |
+| 8 | Pins inside colliders, saturation, room kept between ticks | 150 | `cloth_pinned_inside`, `cloth_extremes` |
+| 9 | **The gate for the format**, no engine source: the study's shroud again with the engine's solver, a coat over walking legs, the time on a desktop and on a phone | 0 | pictures and a table in `docs/LOG.md` |
+| 10 | The chunk: types of its own in `assets3d`, their ranges and caps, written and read | 270 | `cloth_chunk` |
+| 11 | The extras of a joint: fields, settings, axes, in a file of their own | 210 | `cloth_extras` |
+| 12 | Joints to rows and sheets: chains, numbers, names, circles | 190 | `cloth_sheets` |
+| 13 | The packer and the fingerprint | 110 | `models3d_cloth` |
+| 14 | From a file to a game, with colliders | 130 | `cloth_from_a_model` |
+| 15 | Docs: the format page with what an older packer does, the page on models and animation, changelog | 0 | the docs build |
 
-1 to 8 are one lane, one after another. 9 to 11 need only step 1 and can be a second lane beside it. 12 and 13 need both. Before step 9 the study's shroud should be run again with the engine's solver: if its pictures are not at least as good as the prototype's, the contract is wrong and is changed first.
+It is one lane in this order. The file part waits for step 9 because the format holds the settings and their defaults, and those are not settled before. If the shroud's pictures are then not at least as good as the prototype's, or the legs or the phone show that a setting is missing, this contract is changed first. `assets3d` cannot use `skel3d` (it is the other way round), so step 10 has its own types and checks of ranges, and the test of step 14 holds the two together. The time on a phone needs somebody with the phone in hand.
+
+## Changes after review 1
+
+The review is `contract-review-1.md` in the folder of the study. All of its findings were accepted. For 5, 6 and 7 its numbers were worked out again and are right. Items 1 and 16 were measured.
+
+| Finding | What was done |
+| --- | --- |
+| 1. The fast bar was not measured as said | Right. Run again at full speed: the ring holds to 36 units a second and not at 60 or 100, loose strips fail from 24. CLO-18 has the exact test, its limit of twice the reach, and only that claim. The study is corrected. |
+| 2. Teleport and reset sweep old places | CLO-24: reset sweeps none, teleport none of the world. CLO-19 adds a bound of 8 units a tick. |
+| 3. Which collider is which | CLO-19: keys for the world's, saved and hashed. The rig's own are always swept. |
+| 4. "Changes nothing" was not true | CLO-17: taken out before state, pairs and rest. CLO-23: rest for each sheet, only by colliders in its pairs. |
+| 5. Products overflow, capsules bend | `4 * reach^2` passes 63 bits at 90.5 units: confirmed. Caps on radii in CLO-3, cutting in CLO-31, loaded states in CLO-26. The largest sum is now about 2^62.6. |
+| 6. Ranges of the time step | -1 at 30 ticks, 1 step and `damping` 60: confirmed. At 20 hertz the square is about 2^64.1 there: confirmed, and with 4 steps it happens under about 11 ticks. The rate has a range, the factor is never under 0, `new` may use 128 bits, `damping` is a rate (CLO-3, 10, 25). |
+| 7. The bound for rest | 0.046, 0.18 and 0.73 units at 60, 120 and 240 ticks: confirmed. Scaled as proposed (CLO-23), which leaves 0.046 at every rate. |
+| 8. Older packers | Right, `schema.rs` lets unknown fields pass. CLO-29 says that cloth is dropped without a word. |
+| 9. `from_rules` without colliders | It takes `&BodyRules3d` too (CLO-33), with a test that a collider from a file pushes. |
+| 10. Order of sheets, `out` | By the bytes of the names (CLO-30). `out` is required (CLO-29). |
+| 11. Order of ties and contacts | The listing in CLO-11. |
+| 12. Two-row rings, points in one place | Refused (CLO-2). Fixed directions in CLO-11 and 18. |
+| 13. A row on its own sheet | Refused (CLO-2, 4). |
+| 14. Springs below a cloth | Said under the order of a tick. `refuse_springs` takes both rigs. |
+| 15. One `out` for a row | CLO-13 says how each point gets its own. In the prototype all bones of a row had the same one, so nothing measured changes. |
+| 16. Rows with their own `hertz` | Measured without: the same. Left out. |
+| 17. Defaults from one shroud | Marked provisional. Legs and a phone are in step 9, before the format. |
+| 18. The lanes | One lane, the file part after the gate. Contact and sweep are two steps, the extras too. `assets3d` has its own checks. |
+| 19. Caps when packing | CLO-29 and step 10. |
+| 20. A simpler first version | `skip`, other numbers of steps and friction are left out, each after a run without it. |
