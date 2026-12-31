@@ -20276,3 +20276,15 @@ First failing test: `crates/devtools/tests/models3d_body_rules.rs`. On the paren
 Results: Colliders and feels follow their joints when the packer turns a skin round, count for the `sim_fingerprint`, and a model without them has the bytes of before in its chunk.
 
 Gate flags: none.
+
+### [JSP-29] A game takes its colliders from the model
+
+Mode: DIRECT
+
+Plan: JSP-49. `SpringRig3d::from_rules` takes a `&BodyRules3d` too, and then does what `with_colliders` and `feeling` do.
+
+First failing test: `crates/skel3d/tests/body_rules_from_a_model.rs`, which does not compile on the parent (E0308, `from_rules` takes only a `&JointRules3d`).
+
+Results: A rig from rules is the one that the calls give, and one from the limits and springs alone is as it was. Rules of another skeleton are refused.
+
+Gate flags: none.
