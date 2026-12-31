@@ -34,6 +34,8 @@ pub(crate) struct Solid {
     span: i64,
     /// Holds it, thickness and all, in both places.
     size: [V; 2],
+    /// Whether a way of the sheet could touch it in this tick. If not it is left where it was.
+    pub near: bool,
 }
 
 /// What moves further than this on an axis in a tick, with 16 digits, is not swept.
@@ -119,6 +121,7 @@ impl Solid {
             now: from,
             axis: [0; 3],
             span: 0,
+            near: false,
         })
     }
 
@@ -228,13 +231,23 @@ impl Threads {
         ways: &[[usize; 2]],
         thickness: Fx,
         groups: u32,
+        drag: Fx,
         carried: impl Fn(Ends) -> Ends,
     ) {
         self.stirred = false;
-        self.solids.clear();
-        let mine = |b: &&Body| b.groups & groups != 0 && b.radius > Fx::ZERO;
-        let bodies = self.bodies.iter().filter(mine);
-        (self.solids).extend(bodies.filter_map(|b| Solid::new(b, &carried, thickness)));
+        // Often the sheet before was just like this one to the colliders.
+        let made_for = Some((thickness, groups, drag));
+        if self.made_for == made_for {
+            for solid in &mut self.solids {
+                (solid.now, solid.near) = (solid.from, false);
+            }
+        } else {
+            self.made_for = made_for;
+            self.solids.clear();
+            let mine = |b: &&Body| b.groups & groups != 0 && b.radius > Fx::ZERO;
+            let bodies = self.bodies.iter().filter(mine);
+            (self.solids).extend(bodies.filter_map(|b| Solid::new(b, &carried, thickness)));
+        }
         self.pairs.clear();
         self.pairs.resize(ways.len() * self.words, 0);
         if self.solids.is_empty() {
@@ -245,11 +258,12 @@ impl Threads {
             let [a, b] = ends.map(|i| self.at[i]);
             let then = |i: usize| add(self.at[i], self.speed[i].map(|c| c * STEPS));
             let [least, most] = around([a, b, then(ends[0]), then(ends[1])], room);
-            for (s, solid) in self.solids.iter().enumerate() {
+            for (s, solid) in self.solids.iter_mut().enumerate() {
                 let [low, high] = solid.size;
                 if (0..3).all(|i| least[i] <= high[i] && low[i] <= most[i]) {
                     self.pairs[w * self.words + s / 64] |= 1 << (s % 64);
                     self.stirred |= solid.moved;
+                    solid.near = true;
                 }
             }
         }

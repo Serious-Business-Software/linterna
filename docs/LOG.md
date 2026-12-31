@@ -20529,3 +20529,15 @@ First failing test: `crates/skel3d/tests/cloth_pinned_inside.rs` and `crates/ske
 Results: a strip on one random capsule came to rest in 1,000 of 1,000 sets. Sheets did not always: of three rows, 9 of 1,000 single capsules and 39 of 1,000 sets of three kept a part of them trembling, so the contract's hundred sets at rest hold for a strip and not in general. Settings, places and saves from the whole range of their numbers do not panic with overflow checks. The pinned hash is the same in debug and release.
 
 Gate flags: none.
+
+### [CLO-step-8] Many sheets among many colliders cost half as much
+
+Mode: DIRECT
+
+Plan: A sheet with the thickness, groups and drag of the one before takes over its colliders, and only colliders that are near one of its ways are moved in the small steps.
+
+First failing test: none of its own: the pinned hash of `crates/skel3d/tests/cloth_extremes.rs` and every number of the study's shroud stay as they were.
+
+Results: the shroud of 53 sheets takes 310 microseconds a tick in place of 657, next to 247 for the prototype on the same busy machine.
+
+Gate flags: none.

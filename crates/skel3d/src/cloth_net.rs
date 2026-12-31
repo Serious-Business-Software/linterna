@@ -91,6 +91,8 @@ pub(crate) struct Threads {
     /// words for a way.
     pub bodies: Vec<Body>,
     pub solids: Vec<Solid>,
+    /// The thickness, groups and drag that the solids are for.
+    pub made_for: Option<(Fx, u32, Fx)>,
     pub pairs: Vec<u64>,
     pub words: usize,
     /// Whether one that could meet a way moved.
@@ -188,9 +190,10 @@ impl Net {
         speed.map(|c| c * most / fast)
     }
 
-    /// Finds what could push the sheet in this tick. `carried` takes places of the last tick along with the character.
-    pub(crate) fn meet(&self, t: &mut Threads, carried: impl Fn(Ends) -> Ends) {
-        t.meet(&self.ways, self.thickness, self.groups, carried);
+    /// Finds what could push the sheet in this tick. `carried` takes places of the last tick along with the character,
+    /// by as much as the `drag` of the sheet says.
+    pub(crate) fn meet(&self, t: &mut Threads, drag: Fx, carried: impl Fn(Ends) -> Ends) {
+        t.meet(&self.ways, self.thickness, self.groups, drag, carried);
     }
 
     /// One tick. If the character has not `moved` and nothing that could push the sheet has, and it hardly would, it is left as
@@ -198,7 +201,8 @@ impl Net {
     pub(crate) fn solve(&self, t: &mut Threads, moved: bool) {
         t.from.clone_from(&t.at);
         for left in (1..=STEPS).rev() {
-            t.solids.iter_mut().for_each(|s| s.go(STEPS + 1 - left));
+            let near = t.solids.iter_mut().filter(|s| s.near);
+            near.for_each(|s| s.go(STEPS + 1 - left));
             t.was.clone_from(&t.at);
             for (i, knot) in self.knots.iter().enumerate() {
                 if knot.pin {

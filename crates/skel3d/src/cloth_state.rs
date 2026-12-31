@@ -206,6 +206,7 @@ impl ClothRig3d {
         t.bodies.clear();
         t.found.clear();
         t.solids.clear();
+        t.made_for = None;
         // Room for all that were given, so that a later tick with no more of them needs none.
         let most = self.colliders.len() + world.len();
         t.bodies.reserve(most);
@@ -349,7 +350,7 @@ impl ClothRig3d {
                 let speed = own.iter().map(|p| carry.spun(wide(p.speed)));
                 threads.speed.extend(speed.map(|v| net.slowed(v)));
             }
-            net.meet(threads, |ends| carry.carried(ends));
+            net.meet(threads, drag, |ends| carry.carried(ends));
             net.solve(threads, moved);
             for (i, point) in own.iter_mut().enumerate() {
                 *point = Point {
