@@ -5,7 +5,7 @@
 use crate::cloth::Sheet;
 use crate::cloth_ties::{Tie, ties};
 use crate::q30;
-use fixed::isqrt_u64;
+use fixed::{Affine3, QuatFx, isqrt_u64};
 
 pub(crate) type V = [i64; 3];
 pub(crate) const UNIT: i64 = 1 << 24;
@@ -66,6 +66,8 @@ pub(crate) struct Threads {
     pub speed: Vec<V>,
     /// Where the pose has them.
     pub goal: Vec<V>,
+    /// What each row hangs on.
+    pub above: Vec<(Affine3, QuatFx)>,
     /// Where they were before the small step.
     was: Vec<V>,
 }

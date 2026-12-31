@@ -2,10 +2,10 @@
 
 use crate::anim::Pose3dEval;
 use crate::cloth_net::Net;
-use crate::data::{Bone3dId, Skel3dError, SkeletonData3d};
+use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
 use crate::limits::angle_serde;
 use crate::springs::SpringRig3d;
-use fixed::{Angle, Fx, Vec3Fx};
+use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx};
 use game::StateHasher;
 use serde::{Deserialize, Serialize};
 
@@ -166,6 +166,7 @@ pub struct ClothRig3d {
     /// Every sheet after those that it hangs on.
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) tick_rate: u32,
+    pub(crate) stand: Stand,
     /// One for each sheet, made from it.
     #[serde(skip)]
     pub(crate) nets: Vec<Net>,
@@ -176,6 +177,7 @@ pub struct ClothRig3d {
 struct Saved {
     sheets: Vec<Sheet>,
     tick_rate: u32,
+    stand: Stand,
 }
 
 impl From<Saved> for ClothRig3d {
@@ -193,6 +195,32 @@ impl From<Saved> for ClothRig3d {
             nets: sheets.iter().map(|s| Net::new(s, tick_rate)).collect(),
             sheets,
             tick_rate,
+            stand: saved.stand,
+        }
+    }
+}
+
+/// How the skeleton stands in the character's space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Stand {
+    /// Takes a direction of the character's space to the skeleton's, whose root may be turned and scaled.
+    #[serde(with = "affine3_serde")]
+    pub into_rig: Affine3,
+    #[serde(with = "game::serde_quat")]
+    pub root_rot: QuatFx,
+    /// Where the character's origin is, seen from the skeleton's.
+    #[serde(with = "game::serde_vec3")]
+    pub lift: Vec3Fx,
+}
+
+impl Stand {
+    fn new(rig: &SkeletonData3d) -> Self {
+        let root = rig.root_transform();
+        let into_rig = root.inverse().unwrap_or(Affine3::IDENTITY);
+        Self {
+            into_rig,
+            root_rot: QuatFx::look_rotation(root.cols[2].neg(), root.cols[1]),
+            lift: into_rig.apply_vector(root.translation),
         }
     }
 }
@@ -256,7 +284,13 @@ impl ClothRig3d {
             })
         });
         let sheets = made.collect::<Result<_, Skel3dError>>()?;
-        Ok(Saved { sheets, tick_rate }.into())
+        let stand = Stand::new(rig);
+        Ok(Saved {
+            sheets,
+            tick_rate,
+            stand,
+        }
+        .into())
     }
 
     pub(crate) fn rows(&self) -> impl Iterator<Item = &Row> {

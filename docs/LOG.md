@@ -20433,3 +20433,15 @@ First failing test: `crates/skel3d/tests/cloth_ties.rs`, whose assertions fail o
 Results: a second solver in the test, in floats and written from the listing alone, stays within 0.001 units of the engine's over 30 ticks of shaking a curtain, a ring and a ring with uneven rows. With the rows taken the other way round it is over 0.1 units off.
 
 Gate flags: none.
+
+### [CLO-step-3] A cloth on the bones of a character that moves
+
+Mode: DIRECT
+
+Plan: CLO-7, 8 and 16: the root's motion carries the points by each sheet's `drag`, gravity points down in the world, a sheet that hangs on another one sees its bones of this tick, and each bone is turned the shortest way to its point.
+
+First failing test: `crates/skel3d/tests/cloth_on_bones.rs`, whose assertions fail on the parent (no bone turns and the root is ignored).
+
+Results: a model that was made lying down and at half size hangs within 0.004 units of the same one standing. Without drag a character that glides and turns has the same cloth as one that stands, within 0.0002.
+
+Gate flags: none.
