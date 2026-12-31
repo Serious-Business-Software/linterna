@@ -20601,3 +20601,15 @@ First failing test: `crates/skel3d/tests/cloth_presets.rs`, which does not compi
 Results: the coat of `cloth_coat.rs` ends down with these values too, after the run and the kicks. Tests of the cloth that were written for the old values now say them in their own settings, a `radius` of 0.1 and a `gravity` of 5, and none of their assertions changed but the two values of `cloak()` itself. The pinned hash of `cloth_extremes.rs` changed, since its strips have the new values.
 
 Gate flags: `--allow-protected-edits` for `cloth_boxes.rs`, `cloth_contacts.rs`, `cloth_extremes.rs`, `cloth_in_plane.rs`, `cloth_on_bones.rs`, `cloth_settings.rs` and `cloth_sweep.rs`, all in `crates/skel3d/tests/`.
+
+### [CLO-step-9] Pins inside colliders are found
+
+Mode: DIRECT
+
+Plan: CLO-36: `pins_in_colliders` lists the pins that are at rest inside a collider widened by the thickness of their sheet. The packer will warn with it.
+
+First failing test: `crates/skel3d/tests/cloth_pins.rs`, which does not compile on the parent (no `pins_in_colliders`).
+
+Results: the coat of the study has more than half of its pins in the thighs at a `radius` of 0.1 and none at 0.02.
+
+Gate flags: none.

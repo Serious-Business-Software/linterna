@@ -1,4 +1,4 @@
-//! Rows of bones that are one sheet of cloth: what a cloth is made of, and its settings (cloth contract, CLO-1 to CLO-6).
+//! Rows of bones that are one sheet of cloth: what a cloth is made of, and its settings (cloth contract, CLO-1 to CLO-6 and CLO-36).
 
 use crate::anim::Pose3dEval;
 use crate::cloth_net::Net;
@@ -358,6 +358,33 @@ impl ClothRig3d {
         Ok(self)
     }
 
+    /// The pins that are inside a collider at rest, each as the first bone of its row and the bone of the collider. The thickness
+    /// of the sheet counts, and only colliders that push it do. A cloth hangs badly from such a pin, so it is mostly a mistake,
+    /// but a strip that starts in a sleeve may want it. `rig` is the skeleton that this was made for.
+    pub fn pins_in_colliders(&self, rig: &SkeletonData3d) -> Vec<(Bone3dId, Bone3dId)> {
+        let pose = rig.setup_pose_eval();
+        let mut found = Vec::new();
+        for sheet in &self.sheets {
+            for row in &sheet.rows {
+                let (Some(&first), Some(&pin)) = (row.given.bones.first(), row.rest.first()) else {
+                    continue;
+                };
+                let holds = |c: &&SpringCollider3d| {
+                    let there = usize::from(c.bone.0) < pose.local.len();
+                    there && c.groups & sheet.feel.groups != 0 && {
+                        let place = pose.world_trs(c.bone).0;
+                        let ends = [c.from, c.to].map(|p| place.apply(p));
+                        let reach = i128::from(c.radius.0) + i128::from(sheet.feel.radius.0);
+                        off_line(pin, ends) < reach * reach
+                    }
+                };
+                let inside = self.colliders.iter().filter(holds);
+                found.extend(inside.map(|c| (first, c.bone)));
+            }
+        }
+        found
+    }
+
     /// All groups that push some sheet.
     pub(crate) fn groups(&self) -> u32 {
         self.sheets.iter().fold(0, |all, s| all | s.feel.groups)
@@ -391,6 +418,18 @@ impl ClothRig3d {
         }
         SpringRig3d::hash_colliders(&self.colliders, h);
     }
+}
+
+/// The square of how far a place is from the line between two others, with 32 digits.
+fn off_line(place: [i32; 3], ends: [Vec3Fx; 2]) -> i128 {
+    let [start, end] = ends.map(|p| [p.x.0, p.y.0, p.z.0].map(i64::from));
+    let way: [i64; 3] = std::array::from_fn(|i| end[i] - start[i]);
+    let dir = q30::unit(way).unwrap_or_default().map(i128::from);
+    let from: [i64; 3] = std::array::from_fn(|i| i64::from(place[i]) - start[i]);
+    let along = |v: [i64; 3]| (0..3).map(|i| i128::from(v[i]) * dir[i]).sum::<i128>() >> 30;
+    let far = along(from).clamp(0, along(way).max(0));
+    let gap = |i: usize| i128::from(from[i]) - ((dir[i] * far) >> 30);
+    (0..3).map(|i| gap(i) * gap(i)).sum()
 }
 
 impl Row {
