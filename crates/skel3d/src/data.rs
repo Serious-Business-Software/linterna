@@ -48,7 +48,7 @@ pub enum Skel3dError {
         problem: &'static str,
     },
     #[error(
-        "the limits and springs are for a skeleton of {joints} joints, not one of {bones} bones"
+        "the limits, springs or cloth are for a skeleton of {joints} joints, not one of {bones} bones"
     )]
     RulesOfAnother { joints: u32, bones: usize },
     #[error("model contains no skin")]

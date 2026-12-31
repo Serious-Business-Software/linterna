@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// The most points of all sheets together, sheets, and bones in a row.
 const MOST_POINTS: usize = 1024;
 const MOST_SHEETS: usize = 128;
-const MOST_BONES: usize = 16;
+pub(crate) const MOST_BONES: usize = 16;
 
 /// Bones that hang one on the other. The start of the first goes where the pose has it, and the ends of all of them swing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

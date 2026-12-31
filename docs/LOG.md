@@ -20649,3 +20649,15 @@ First failing test: `crates/assets3d/tests/cloth_sheets.rs`, whose assertions fa
 Results: the step before had chains and the order of names already, since it needs to know the first and last joint of a row. A bone without a length is not found here but by the packer, which has the skeleton.
 
 Gate flags: none.
+
+### [CLO-step-14] A game takes its cloth from the model
+
+Mode: DIRECT
+
+Plan: CLO-33: `ClothRig3d::from_rules` makes the rig from `ClothRules3d` and takes the colliders from the model's `BodyRules3d`. Step 14 comes before step 13, because the packer finds pins inside colliders by building the rig (CLO-36), so it needs this.
+
+First failing test: `crates/skel3d/tests/cloth_from_a_model.rs`, which does not compile on the parent (no `ClothRig3d::from_rules`).
+
+Results: the test holds the ranges of `assets3d` and those of `skel3d` together, at both ends of each setting, and the values that a file leaves out are those of `cloak()` to the bit. `Skel3dError::RulesOfAnother` names cloth in its message too.
+
+Gate flags: none.
