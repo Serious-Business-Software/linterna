@@ -164,7 +164,14 @@ impl SpringRig3d { fn from_rules(rig: &SkeletonData3d, tick_rate: u32, rules: &J
 | `skel3d/tests/springs_on_an_arm.rs` | JSP-27, 28: shares of a strike and of steady movements, a finger's own curl, a loose hand, saves and hashes with and without |
 | `skel3d/tests/spring_twist.rs` | JSP-29, 30: late, past and at rest, the bound, shares, no roll from a swing, saves, hashes, damaged states |
 | `skel3d/tests/spring_bones_hold.rs` | JSP-11, 12, 15 to 18: extreme settings for 10,000 ticks, twice the same, the same across a save in mid-swing |
+| `assets3d/tests/joint_rules_written.rs` | JSP-31, 33: the bytes of the format page, what is not written |
+| `assets3d/tests/joint_rules_chunk.rs` | JSP-31 to 33: round trip, packs without the chunk of both kinds, the rest of a pack unchanged, damaged chunks |
+| `assets3d/tests/joint_rules_extras.rs` | JSP-34: the example of the format page, defaults, models that face each way, broken extras |
+| `devtools/tests/models3d_joint_rules.rs` | JSP-32, 35: rules follow their joints into a pack, fingerprints, a broken rule stops the pack |
+| `skel3d/tests/rules_from_a_model.rs` | JSP-36: the same as the constructors, no rules, another skeleton, a bent elbow from a `.glb` |
 
 ## Steps
 
 1. This contract. 2. Hinges and the clamp. 3. Cones. 4. IK within limits. 5. The matrix of a spring and its settings. 6. The spring step. 7. What they cost, measured. 8. Docs and changelog.
+
+After the first model used them: 9. A cone holds a bone at rest. 10. A range from a straight joint. 11. Cones with two widths. 12. Shares of the bones above. 13. Twist. 14. The contract for files. 15 to 17. The chunk and the extras. 18. The packer. 19. From a file to a game. 20. Docs.

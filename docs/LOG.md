@@ -20168,3 +20168,15 @@ First failing test: `crates/skel3d/tests/rules_from_a_model.rs`, which does not 
 Results: for a skeleton whose joints are listed from the hand up, both give the same settings as the constructors with the same numbers. An elbow in a `.glb` that is modelled bent by 113 degrees and faces +z, with the limit 0 to 150 from straight, is held from 0 to 150. A model without rules gets limits and springs that leave every bit alone.
 
 Gate flags: none.
+
+### [JSP-20] Docs for limits from straight, shares, twist and limits in files
+
+Mode: DIRECT
+
+Plan: the site page said that a cone keeps a thigh from going up past the hip, which a round cone does not, and nowhere that a spring feels the bones above it whatever its `drag` is. It now says both, and how to count from a straight joint, which way a hinge turns on a mirrored side, that `tail` points at the first of several children, and what suits hands and fingers. The new settings and the way from a `.glb` to a game are there too. Changelog, guide and the contract's test table follow.
+
+First failing test: none, docs only.
+
+Results: `cargo xtask docs check --quick` finds no problem, and the page's five blocks that use `skel3d` compile against the facade. The full check was left to the gate, because it builds the engine a second time.
+
+Gate flags: --no-test-reason "docs only".

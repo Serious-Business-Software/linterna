@@ -166,7 +166,7 @@ Call it after `step`, which clears the last override. Turn a world place into th
 
 ## Joints that stop
 
-A joint limit says how far a bone may turn from its place at rest. An elbow or a knee is a `hinge`: it turns about one axis, between two angles. A shoulder or a neck is a `cone`: it leans up to one angle from its axis and turns about its own length up to another. A bone without a limit is free. Axes are directions in the bone's own space, and angles are in degrees.
+A joint limit says how far a bone may turn, counted from the pose in which it was modelled, its rest. An elbow or a knee is a `hinge`: it turns about one axis, between two angles. A shoulder or a neck is a `cone`: it leans up to one angle from its axis and turns about its own length up to another. A bone without a limit is free. Axes are directions in the bone's own space, and angles are in degrees.
 
 ```rust
 use linterna::prelude::*;
@@ -176,15 +176,27 @@ use linterna::skel3d::{JointLimit3d, JointLimits3d, Skel3dError, SkeletonData3d}
 fn joints(rig: &SkeletonData3d) -> Result<JointLimits3d, Skel3dError> {
     let limits = [
         ("shin_l", JointLimit3d::hinge(Vec3Fx::X, -140, 0)),
-        // Down and forward, never up past the hip.
+        // The same 80 degrees forward, back, out and in.
         ("thigh_l", JointLimit3d::cone(Vec3Fx::Y, 80, 30)),
+        // 66 degrees up and down, but only 30 to the sides, which here are along x.
+        ("hand_l", JointLimit3d::oval(Vec3Fx::Y, 66, Vec3Fx::X, 30, 10)),
+        ("forearm_l", JointLimit3d::hinge(Vec3Fx::X, 0, 150)),
     ];
     let named = limits.into_iter().filter_map(|(name, limit)| Some((rig.bone_id(name)?, limit)));
-    JointLimits3d::new(rig, named)
+    let mut limits = JointLimits3d::new(rig, named)?;
+    if let Some(elbow) = rig.bone_id("forearm_l") {
+        // This arm was modelled with a bent elbow. Count from where the forearm goes on along the upper arm.
+        limits = limits.straight_along(rig, elbow, Vec3Fx::ZERO)?;
+    }
+    Ok(limits)
 }
 ```
 
-`limit.centered_on(direction)` moves the middle of a cone, for a shoulder that was modelled with its arm held out. Use the limits in two places:
+- **A joint that was modelled bent.** The numbers in an anatomy book count from a straight joint. `straight_along(rig, bone, way)` makes a limit count from where the bone points along `way`, a direction in its parent's space. `ZERO` is the way the parent runs. `counted_from(bone, rotation)` takes a rotation instead. The rest pose may then be outside of the limit.
+- **Which way is up.** A hinge turns by the right hand about its axis. The left and the right arm of a model often have axes that point opposite ways, so one of them needs the axis turned round, or `-150, 0`.
+- **A cone is round.** It lets a thigh swing back and out as far as forward. Move its middle with `limit.centered_on(direction)`, which also suits a shoulder that was modelled with its arm held out, or give it two widths with `oval`.
+
+Use the limits in two places:
 
 - `pose.apply_two_bone_ik_within(rig, &ik, &limits)` in place of `apply_two_bone_ik` reaches for the target with an elbow and a shoulder that respect them. When a limit is in the way, the hand stops short. The pole still decides which way the elbow points, so give one that the shoulder can follow.
 - `limits.clamp(rig, &mut pose)` brings every bone back within its limit. Call it last. It changes no bone that is within its limit already.
@@ -235,8 +247,10 @@ Keep to that order in every tick: clips, inverse kinematics, springs, limits. `r
 | `damping` | how soon it stops. It does not swing past from 1 on |
 | `gravity` | pulls the end down in the world, in units per second squared |
 | `max_angle` | how far it may get from its animated direction |
-| `drag` | how much of the character's own movement and turning it feels, from 0 to 1. Lower it when a fast character's hair lies flat |
-| `tail` | where the bone ends, if the skeleton does not show it |
+| `drag` | how much of the movement and turning of the whole character, `root`, it feels, from 0 to 1. Lower it when a fast character's hair lies flat |
+| `parent_drag` | how much of the movement of the bones above it, within the character, it feels, from 0 to 1. It starts at 1. |
+| `max_twist` | how far its turn about its own length may get from the animated one. It starts at 0, so the bone twists as its clip does. |
+| `tail` | where the bone ends. `ZERO` takes the first child's place, so give it for a bone with several, like a hand |
 
 Any value is safe: those outside their range are brought into it. Save `SpringState3d` with your state and hash it with `swing.hash_into(h)`.
 
@@ -244,7 +258,39 @@ Any value is safe: those outside their range are brought into it. Save `SpringSt
 - **A teleport:** call `swing.teleport(root)` with the new place, or the hair trails across the map.
 - **A character that appears** or changes completely: call `swing.reset()`, and everything starts at rest.
 
-Springs swing a bone but do not twist it, and they know nothing of the body: use `max_angle` and limits to keep a coat out of the legs. A bone that swung past its limit stays there until its spring comes back. If that shows, lower `max_angle`. A spring costs about 0.4 microseconds a tick on a recent Mac, so dozens of chains are fine.
+**Hands and fingers.** A spring feels every bone above it, whatever its `drag` is. In a punch the hand crosses a body's length in a few ticks, and loose fingers fly to their `max_angle`. Lower `parent_drag` for them: at 0 a finger goes along with the hand and only comes late in its own curl. A hand looks loose at about 2 swings a second, and fingers want 8 or more. Put a hinge on each finger joint as well, since a spring swings to every side.
+
+Springs know nothing of the body: use `max_angle` and limits to keep a coat out of the legs. A bone that swung past its limit stays there until its spring comes back. If that shows, lower `max_angle`. A spring costs about 0.4 microseconds a tick on a recent Mac, so dozens of chains are fine.
+
+## Limits and springs in the model's file
+
+A modelling tool can write the limits and springs into the `.glb`, in the extras of the joints. `cargo xtask assets` packs them, and the game asks for them:
+
+```rust
+use linterna::assets3d::{Asset3dError, JointRules3d};
+use linterna::skel3d::{JointLimits3d, Skel3dError, SkeletonData3d, SpringRig3d};
+
+/// 60 is the game's tick rate.
+fn body(rig: &SkeletonData3d, rules: &JointRules3d) -> Result<(JointLimits3d, SpringRig3d), Skel3dError> {
+    Ok((JointLimits3d::from_rules(rig, rules)?, SpringRig3d::from_rules(rig, 60, rules)?))
+}
+
+/// `blob` is the packed model that the rig came from.
+fn rules(blob: &[u8]) -> Result<JointRules3d, Asset3dError> {
+    JointRules3d::decode(blob)
+}
+```
+
+A joint in the `.glb` looks like this:
+
+```json
+{"name": "forearm_l", "extras": {"linterna": {
+  "limit": {"kind": "hinge", "axis": [1, 0, 0], "min": 0, "max": 150, "straight": [0, 0, 0]},
+  "spring": {"hertz": 4, "max_angle": 15, "parent_drag": 0.25}
+}}}
+```
+
+A misspelt field or a number out of range stops the packing with the name of the joint. A model without any gives limits and springs that do nothing. `docs/joint-rules-format.md` in the engine's repository has every field.
 
 ## No models at all
 

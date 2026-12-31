@@ -6,11 +6,13 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 - Added: 3D skeletons can have more than 64 bones, up to 65,536. Packing a model cuts its meshes into parts of at most 64 bones, which is what the graphics card takes at a time. A file that claims more than 65,536 is refused before it is loaded.
 - Added: `AnimState3d::set_track_bones` names the bones that an animation track moves, for skeletons of more than 64.
-- Added: joint limits for 3D skeletons. `JointLimits3d` says how far elbows, knees, shoulders and necks may turn. `Pose3dEval::apply_two_bone_ik_within` reaches for a target within them, and `clamp` holds any pose to them.
-- Added: spring bones for hair, tails and coats. `SpringRig3d` lets bones follow the animation late, swing past it and settle, with stiffness, damping, gravity and a largest angle. `SpringState3d` saves, hashes and replays.
+- Added: joint limits for 3D skeletons. `JointLimits3d` says how far elbows, knees, shoulders and necks may turn. `Pose3dEval::apply_two_bone_ik_within` reaches for a target within them, and `clamp` holds any pose to them. A cone can have two widths, and `straight_along` counts a range from a straight joint in a model that rests bent.
+- Added: spring bones for hair, tails and coats. `SpringRig3d` lets bones follow the animation late, swing past it and settle, with stiffness, damping, gravity and a largest angle. `parent_drag` sets how much of the arm's movement a finger feels, and `max_twist` lets a bone turn late about its own length. `SpringState3d` saves, hashes and replays.
+- Added: a model can bring its joint limits and springs. They are written into the extras of a `.glb`'s joints, packed by `cargo xtask assets`, and read with `JointRules3d::decode`, `JointLimits3d::from_rules` and `SpringRig3d::from_rules`. Models without them pack to the same bytes as before.
 - Changed: a cloud of splats can follow a skeleton of up to 256 bones.
-- Changed: `Asset3dError` has a new kind, `TooManyJoints`, so a `match` on it that lists every kind needs one more arm.
-- Changed: `Skel3dError` has a new kind, `BadJoint`, so a `match` on it that lists every kind needs one more arm.
+- Changed: `Asset3dError` has two new kinds, `TooManyJoints` and `BadJointRule`, so a `match` on it that lists every kind needs two more arms.
+- Changed: `Skel3dError` has two new kinds, `BadJoint` and `RulesOfAnother`, so a `match` on it that lists every kind needs two more arms.
+- Changed: `GlbLinternaExtras` has two new fields, `limit` and `spring`.
 - Fixed: a `.glb` whose nodes hang in a very long row no longer overflows the stack.
 
 ## 0.20.0 (preview)
