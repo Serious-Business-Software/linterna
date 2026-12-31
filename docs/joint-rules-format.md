@@ -64,7 +64,7 @@ Every field is optional, so `"spring": {}` is a spring with the values in the la
 | `max_twist` | 0 to 180 | how far its turn about its own length gets from the animation | 0 |
 | `drag` | 0 to 1 | how much of the movement of the whole character it feels | 0.25 |
 | `parent_drag` | 0 to 1 | how much of the movement of the bones above it within the character it feels | 1 |
-| `radius` | 0 or more | how thick the end of the bone is to colliders, in the joint's own space (JSP-38) | 0 |
+| `radius` | 0 or more | how thick the bone is to colliders, from its start to its end, in the joint's own space (JSP-38) | 0 |
 | `groups` | a list of whole numbers from 0 to 31 | the groups of colliders that push it | `[]`, none |
 | `wind` | 0 to 10 | how much of the wind it feels (JSP-44) | 0 |
 

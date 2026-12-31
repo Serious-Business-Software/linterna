@@ -2,14 +2,14 @@
 
 2026-12-30. Two things that make a posed character look alive and that `skel3d` does not have: limits that no reach, clip or swing can break, and bones that arrive late and swing past. Both work on a `Pose3dEval`, in fixed point, inside the tick. The need comes from a character study whose arms got both in private viewer code: an elbow that folds in one plane from 0 to about 150 degrees, an upper arm that turns about 90 degrees each way and never rises above the shoulder, a wrist of about 70, and fingers, rags and chains that trail.
 
-Outside this contract: cloth as a mesh of its own, springs that collide with each other, with the world or along their whole length, and wind that knows what stands in its way.
+Outside this contract: cloth as a mesh of its own, springs that collide with each other, and wind that knows what stands in its way.
 
 ## Order in a tick
 
 1. `Skeleton3d::step`, then `evaluate`: clips, layers, morphs.
 2. Inverse kinematics. Two-bone IK with `apply_two_bone_ik_within` keeps the limits of the two bones it turns.
-3. `SpringRig3d::step`, or `step_in_wind`: springs follow the pose that steps 1 and 2 made. Its target is never the pose of the tick before, so nothing adds up.
-4. `JointLimits3d::clamp`: the last word. Whatever came before, the pose that is drawn, hashed and asked for sockets is within the limits.
+3. `SpringRig3d::step`, `step_in_wind` or `step_in`: springs follow the pose that steps 1 and 2 made. Its target is never the pose of the tick before, so nothing adds up.
+4. `JointLimits3d::clamp`, or the limits given to `step_in`: the last word, but for soft limits that a collider pushes (JSP-52). Whatever came before, the pose that is drawn, hashed and asked for sockets is within the limits.
 5. `Skeleton3d::set_pose_override`.
 
 A game leaves out what it does not use. Nothing runs unless it is called: `Skeleton3d` and its saved form and hash do not change.
@@ -135,7 +135,7 @@ impl SpringCollider3d {
 }
 struct SpringFeel3d {
     bone: Bone3dId,
-    radius: Fx,    // how thick the end of the bone is; 0 or more, 0 if not given
+    radius: Fx,    // how thick the bone is, all along; 0 or more, 0 if not given
     groups: u32,   // the colliders that push it; none if not given
     wind: Fx,      // how much of the wind it feels; 0 to 10, 0 if not given
 }
@@ -149,10 +149,38 @@ impl SpringRig3d {
 - **JSP-37.** A spring that shares a group with a collider is pushed by it. A collider on the spring's own bone or below it never pushes that spring. A collider that no spring shares a group with changes nothing, to the bit. The two calls can come in either order. A second `with_colliders` puts its list in the place of the first, and a second `feeling` changes only the springs that it names.
 - **JSP-38.** `with_colliders` refuses a bone that is not there and a radius of 0 or less. `feeling` refuses a bone that is not there, is listed twice or has no spring, and a radius below 0. Both with `Skel3dError::BadJoint`. A radius is scaled as its bone is at rest, by the largest of the three scales. Scales in a clip move the ends of a capsule but not its radius.
 - **JSP-39.** Colliders are where the pose that comes into the step has them: after clips and inverse kinematics, before any spring. So one on a bone that a spring turns stays where the animation has that bone.
-- **JSP-40.** Only the end of a spring bone is kept out, not the stick to it. After JSP-11 and the bound of JSP-12 the end goes to the surface by the shortest turn of the stick, and loses the speed that points in. It gets no speed from the collider, loses a sixteenth of its own in every tick in which it touches, and keeps no more of it than it moved in that tick. From the side of a capsule it goes the way that is nearly the shortest, and stays on the side that it is on. An end between several goes from one to the next in the order of their bones, then back within `max_angle`, up to four rounds. `max_angle` has the last word, and after it the joint limits (step 4 of a tick), so an end can be left inside where those ask for it. If no turn of the stick gets the end out of a sphere, it points straight away from the middle. Beside a capsule it leans along it as far as it takes.
-- **JSP-41.** An end that touches a collider lies still if its bone starts where it did and the tick would turn it by less than a hundredth of the share of the way to its goal that the spring covers in a tick (and at the least by 2^-21 of its length): direction and pose keep their bits and the speed is 0. So it sticks up to about a hundredth of its length away from where a perfect surface would let it slide. Otherwise the rounding of a press between two colliders would never end. Limits do not come into it, because a spring never sees what the clamp made of it (JSP-9 and step 4). This is tested and not proven: where several colliders overlap and ask for opposite things, an end can keep going between them. In a trial with 20,000 rows of four bones among one to four colliders placed at random, 2 did.
+- **JSP-40.** The end of a spring bone is kept out, and the stick to it as JSP-51 says. After JSP-11 and the bound of JSP-12 the end goes to the surface by the shortest turn of the stick, and loses the speed that points in. It gets no speed from the collider, loses a sixteenth of its own in every tick in which it touches, and keeps no more of it than it moved in that tick. From the side of a capsule it goes the way that is nearly the shortest, and stays on the side that it is on. An end between several goes from one to the next in the order of their bones, then back within `max_angle`, up to four rounds. `max_angle` has the last word, and after it the joint limits (step 4 of a tick), so an end can be left inside where those ask for it. If no turn of the stick gets the end out of a sphere, it points straight away from the middle. Beside a capsule it leans along it as far as it takes.
+- **JSP-41.** An end that touches a collider lies still if its bone starts where it did and the tick would turn it by less than a hundredth of the share of the way to its goal that the spring covers in a tick (and at the least by 2^-21 of its length): direction and pose keep their bits and the speed is 0. It does not matter whether it touches with its end or its side. So it sticks up to about a hundredth of its length away from where a perfect surface would let it slide. Otherwise the rounding of a press between two colliders would never end. Limits do not come into it, because a spring never sees what the clamp made of it (JSP-9 and step 4). This is tested and not proven: where several colliders overlap and ask for opposite things, an end can keep going between them. In a trial with 20,000 rows of four bones among one to four colliders placed at random, 2 did.
 - **JSP-42.** A new state, and one after `reset`, starts outside of its colliders and without speed.
 - **JSP-43.** There is no sweep. A collider whose way in a tick, seen from the end, is shorter than its radius and that of the end together always pushes ahead of itself. A faster one may push the end out behind it, and from twice that on it may go through without a touch. At 60 ticks a second and a radius of 0.1 those are 6 and 12 units a second.
+
+### Whole bones, soft limits and colliders in the world
+
+Added after the shroud met two moving arms. The ends of its bones stayed out of them and the cloth between did not, narrow cones held it in them, and the arms had to be put into the cloth's skeleton to push it at all.
+
+```rust
+struct WorldCollider3d {
+    from: WorldPos3, to: WorldPos3,   // the ends of a capsule in the world; the same for a sphere
+    radius: Fx,                       // in the world; one of 0 or less pushes nothing
+    groups: u32,
+}
+struct SpringWorld3d<'a> {            // Default has none of it
+    wind: Wind3d,
+    limits: Option<(&'a SkeletonData3d, &'a JointLimits3d)>,
+    colliders: &'a [WorldCollider3d],
+}
+impl SpringRig3d {
+    fn with_soft_limits(self, bones: impl IntoIterator<Item = Bone3dId>) -> Result<Self, Skel3dError>;
+    fn step_in(&self, state: &mut SpringState3d, root: Pose3d, pose: &mut Pose3dEval, world: &SpringWorld3d<'_>);
+    fn colliders_in_world(&self, rig: &SkeletonData3d, root: Pose3d, pose: &Pose3dEval) -> impl Iterator<Item = WorldCollider3d>;
+}
+```
+
+- **JSP-51.** A spring bone is as thick all along as its end, and all of it is kept out. If it is in a collider and long enough to touch it with its side, it turns about its start until it does: beside a capsule by the shortest way to one of the two planes through its start that touch the capsule, the one on its side, and at a ball or the end of a capsule to the cone that touches that. If it is too short for that, its end goes to the surface (JSP-40). A bone that starts in a collider goes no deeper than its start, and its end still goes out. So a bone whose start is on the surface, as those in a row are, may point along the surface or away from it. JSP-41 and 42 hold as they are.
+- **JSP-52.** `max_angle` and joint limits have the last word, and a bone can be in a collider because of them. No rule that keeps the limit can do better on the way between the edge and the place where the bone is free: all of that way is outside of the limit. So a spring can be given soft limits. If its edge is not in a collider, nothing changes, to the bit. If it is, the bone goes from the edge back toward where it would be without the limit, by as little as gets it out, found by halving the way 16 times. If it is in a collider there too, the limit holds. `with_soft_limits` refuses a bone without a spring with `Skel3dError::BadJoint`. It is not in a model's file.
+- **JSP-53.** `step_in` with `limits` is a step and then `clamp`, bit for bit, and after that soft bones give way, parents first, each seen from where the clamp left the bones above it. A `clamp` that a game calls by itself knows no colliders and holds soft limits too. As in JSP-9 the state does not know what the clamp did.
+- **JSP-54.** `colliders` of a step push the springs that share a group with them, after the colliders of the rig and in the order given. They have no part in the state, so a replay has to give the same ones. Nothing keeps a limit on how many there are. The state's room holds them, so JSP-19 holds as long as a tick does not bring more than any before it. Colliders that no spring shares a group with change nothing, to the bit.
+- **JSP-55.** `colliders_in_world` gives the colliders of a rig where `pose` has them, with their radius in the world, for a character that is drawn at its own size. With a pose from after springs and limits they are where the bones are seen, unlike those of JSP-39.
 
 ### Wind
 
@@ -182,7 +210,7 @@ impl SpringRig3d {
 - **JSP-18.** `JointLimits3d` and `SpringRig3d` are settings. They can be saved, and hash their settings, so a game may keep them in its state, as some do with `SkeletonData3d`. A damaged save may give a wrong pose, never a panic.
 - **JSP-19.** After the first step of a state, nothing in `clamp`, `apply_two_bone_ik_within` and `SpringRig3d::step` allocates. (`Skeleton3d::evaluate` makes its pose anew each time, as before.)
 - **JSP-20.** A game that uses none of this has the same poses, saves and hashes as in 0.20.0.
-- **JSP-47.** Colliders add nothing to the state. The settings of a rig have them, saved and hashed. In that hash a spring's radius and groups, its `wind` and the colliders are written only where they are not 0 or none, behind words that no other setting has, so a rig without them has the hash that it had. A rig that was saved before there were colliders loads without any. A step reuses the room for its colliders, so JSP-19 holds, and that room is not saved, hashed or compared.
+- **JSP-47.** Colliders add nothing to the state. The settings of a rig have them, saved and hashed. In that hash a spring's radius and groups, its `wind` and the colliders are written only where they are not 0 or none, and whether its limits are soft, behind words that no other setting has, so a rig without them has the hash that it had. A rig that was saved before there were colliders loads without any. A step reuses the room for its colliders, so JSP-19 holds, and that room is not saved, hashed or compared.
 
 ## In files
 
@@ -248,6 +276,9 @@ struct RulesView3d<'a>;   // From<&'a JointRules3d> and From<&'a BodyRules3d>
 | `skel3d/tests/spring_collider_settings.rs` | JSP-37, 38, 47: both calls in either order, refusals, radii under scaled bones, saves and hashes with and without |
 | `skel3d/tests/spring_colliders.rs` | JSP-37 to 43, 47: out of a ball and a leg from the first tick, an arm that swings through, at rest to the bit, the bound, groups, how fast is too fast, saves, reset and teleport |
 | `skel3d/tests/spring_collider_rest.rs` | JSP-40, 41: across a leg without flipping, at rest among 60 random sets of balls and capsules, a pinned hash |
+| `skel3d/tests/spring_whole_bones.rs` | JSP-41, 51: a thin pole across a long bone, all parts of a row beside 150 random colliders, at rest to the bit, a pinned hash |
+| `skel3d/tests/spring_soft_limits.rs` | JSP-52, 53: hard and soft cones and bounds against a pole, the same without a touch, at rest, saved and hashed |
+| `skel3d/tests/spring_world_colliders.rs` | JSP-54, 55: as good as on a bone, under a turned and scaled root, another character's arm, groups, extreme numbers |
 | `skel3d/tests/spring_wind.rs` | JSP-44 to 47: no wind to the bit, as good as gravity, gusts by tick and bone, a cloth pressed on a leg, ranges, saves, damaged settings, a pinned hash |
 | `assets3d/tests/body_rules_chunk.rs` | JSP-48, 49: the bytes of the format page, the first version for all others, damaged chunks, what is not written |
 | `assets3d/tests/body_rules_extras.rs` | JSP-50: the example of the format page, defaults, models that face each way, words and objects, mistakes |
@@ -261,3 +292,5 @@ struct RulesView3d<'a>;   // From<&'a JointRules3d> and From<&'a BodyRules3d>
 After the first model used them: 9. A cone holds a bone at rest. 10. A range from a straight joint. 11. Cones with two widths. 12. Shares of the bones above. 13. Twist. 14. The contract for files. 15 to 17. The chunk and the extras. 18. The packer. 19. From a file to a game. 20. Docs.
 
 When a shroud went through its wearer: 21. The contract for colliders and wind. 22. Colliders as settings. 23. The step keeps ends out. 24. Ends stay on their side and come to rest. 25. Wind. 26 and 27. The chunk and the extras. 28. The packer. 29. From a file to a game. 30. What colliders cost, measured. 31. Docs.
+
+When arms swept through that shroud: 40. Whole bones. 41. Soft limits. 42. Colliders in the world. 43. What they cost, measured. 44. Docs.

@@ -20373,3 +20373,15 @@ Of 50,369 points of the cloth, the mean of 360 ticks in the arms' volumes, and i
 So whole bones alone do little for this cloth: what is left goes through between two chains, which are 0.2 apart. Soft limits do more, and make the narrow cones the best of all.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [JSP-44] Docs for whole bones, soft limits and colliders in the world
+
+Mode: DIRECT
+
+Plan: JSP-51 to 55 in the contract, the guide page, the format page's word on `radius`, the changelog. No stored field of a model's file changes, and soft limits are not in it.
+
+First failing test: none, docs only.
+
+Results: the new sample compiles against `linterna`, and `cargo xtask docs check --quick` finds no problem. The full check was not run.
+
+Gate flags: `--no-test-reason "docs only"`.

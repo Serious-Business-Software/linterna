@@ -288,13 +288,39 @@ fn over_the_legs(rig: &SkeletonData3d, coat: SpringRig3d) -> Result<SpringRig3d,
 
 `from`, `to` and `radius` are in the space of the collider's bone. `groups` has a bit for each of 32 groups. A collider is in the first unless you call `in_groups`, and a spring feels none until you give it some. The step stays the same.
 
-- **Only the end of each bone** is kept out. Between two ends a long bone can cut a corner, so use more and shorter bones, or make the colliders a little thicker than the body.
-- **`max_angle` and joint limits come last.** Where they want a bone inside of a collider, it is inside. Give cloth that lies on a body a wide `max_angle`.
-- **Springs do not push each other.** Two layers of a coat can cross.
+- **The whole bone is kept out,** as thick as `radius` from its start to its end. What hangs between two rows of bones is not: an arm that is thinner than the gap can still poke through there. Put the rows closer together or make `radius` larger.
+- **`max_angle` and joint limits come last.** Where they want a bone inside of a collider, it is inside. Give cloth that lies on a body a wide `max_angle`, or soft limits, below.
+- **A bone that starts in a collider** stays partly in it, but goes no deeper than its start.
+- **Springs do not push each other.** Two layers of a coat can cross, and cloth does not collide with cloth.
 - **Fast colliders can pass.** One that moves less than its radius and that of the end in a tick always pushes the cloth ahead. From twice that on it can go through without a touch. At 60 ticks a second and a radius of 0.1 those are 6 and 12 units a second, so give a fist that punches through a curtain a thick collider.
 - **Colliders follow the clips and inverse kinematics,** not the springs. One on a bone that swings stays where the clip has that bone.
 
-With 4 colliders among the chains a spring costs about 0.8 microseconds a tick, and with 16 about 1.2. One that is too far away to touch still costs about 0.02 for each spring that could feel it, so put only those in a group that can meet.
+A spring that touches one of 4 colliders costs about 0.8 to 1.2 microseconds a tick, and with 16 about 0.9 to 1.4. One that is too far away to touch costs under 0.01 for each spring that could feel it.
+
+### Soft limits, and the arms of others
+
+Cones that keep a coat in shape can also hold it in a leg. `with_soft_limits` lets the limits of the springs that you name give way there, by as little as gets the bone out. The step has to know the joint limits for that, so give them to `step_in` and leave out your own call of `clamp`. `step_in` also takes colliders in the world, for a sword or for another character:
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{JointLimits3d, Pose3dEval, SkeletonData3d, SpringRig3d, SpringState3d, SpringWorld3d, WorldCollider3d};
+
+struct Body {
+    rig: SkeletonData3d,
+    springs: SpringRig3d, // made with `.with_soft_limits(coat_bones)?`
+    limits: JointLimits3d,
+}
+
+/// `fighter` has its pose of this tick already, with its springs and limits.
+fn swing(hero: &Body, state: &mut SpringState3d, root: Pose3d, pose: &mut Pose3dEval, fighter: (&Body, Pose3d, &Pose3dEval)) {
+    let (other, there, posed) = fighter;
+    let arms: Vec<WorldCollider3d> = other.springs.colliders_in_world(&other.rig, there, posed).collect();
+    let world = SpringWorld3d { limits: Some((&hero.rig, &hero.limits)), colliders: &arms, ..SpringWorld3d::default() };
+    hero.springs.step_in(state, root, pose, &world);
+}
+```
+
+Colliders in the world are for one tick and are not saved with the springs. They push the springs that share a group with them, as the character's own do. The same call also makes a coat follow a limb that swings on springs: step the limb first, and give the coat its colliders.
 
 ### Wind
 
