@@ -59,15 +59,19 @@ pub struct SpringFeel3d {
     pub radius: Fx,
     /// A bit for each group of colliders that pushes it. Those on the bone itself or below it never do.
     pub groups: u32,
+    /// How much of the wind it feels, 0 to 10. A spring with 1 feels a wind as it would a gravity of the same strength.
+    #[serde(with = "game::serde_fx")]
+    pub wind: Fx,
 }
 
 impl SpringFeel3d {
-    /// Nothing: no colliders, no thickness.
+    /// Nothing: no colliders, no thickness and no wind.
     pub fn new(bone: Bone3dId) -> Self {
         Self {
             bone,
             radius: Fx::ZERO,
             groups: 0,
+            wind: Fx::ZERO,
         }
     }
 }
@@ -108,6 +112,7 @@ impl SpringRig3d {
             let spring = spring.ok_or_else(|| bad("has no spring that could feel anything"))?;
             spring.radius = at_rest(rest.world_trs(bone).0, f.radius);
             spring.groups = f.groups;
+            spring.wind = f.wind.clamp(Fx::ZERO, Fx::from_int(10));
         }
         self.meet(rig);
         Ok(self)

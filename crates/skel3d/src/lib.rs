@@ -13,6 +13,7 @@ mod rules;
 pub mod springs;
 mod straight;
 pub mod timeline;
+pub mod wind;
 
 pub use anim::{AnimState3d, FiredEvent3d, LayerBlend3d, Pose3dEval};
 pub use collide::{SpringCollider3d, SpringFeel3d};
@@ -24,3 +25,4 @@ pub use springs::{SpringBone3d, SpringRig3d, SpringState3d};
 pub use timeline::{
     BoneTrs3d, ClipData3d, Event3dId, EventKey3d, Interp3d, Tangents3d, Track3d, TrackValues3d,
 };
+pub use wind::Wind3d;

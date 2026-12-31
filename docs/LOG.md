@@ -20228,3 +20228,15 @@ First failing test: `crates/skel3d/tests/spring_collider_rest.rs`. On the parent
 Results: 60 random sets of one to four balls and capsules, with springs of all sorts, rest within 890 ticks. In a longer trial, which is not kept, 2 of 20,000 did not: ends that several overlapping colliders push to and fro. The contract says so. All other tests of the crate pass.
 
 Gate flags: none.
+
+### [JSP-25] Wind moves the springs that feel it, in gusts if a game wants them
+
+Mode: DIRECT
+
+Plan: JSP-44 to 46. `step_in_wind` takes the wind of the tick, `SpringFeel3d::wind` says how much of it a spring feels, and it moves the spring's goal as gravity does. A gust is two sines of the tick and the number of the bone. `step` is a step without wind.
+
+First failing test: `crates/skel3d/tests/spring_wind.rs`, which does not compile on the parent (E0432, no `Wind3d`).
+
+Results: A spring that feels nothing and one in still air keep their bits, a wind down is as good as gravity, one from the side leans a bone the same way in the world however the character is turned, and a cloth that it presses on a leg lies still. All pinned hashes from before are as they were.
+
+Gate flags: none.

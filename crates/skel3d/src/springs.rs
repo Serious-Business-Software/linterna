@@ -1,10 +1,11 @@
-//! Bones that follow the animation late and swing past it (joint limits and springs contract, JSP-8 to JSP-18, JSP-40 to JSP-42).
+//! Bones that follow the animation late and swing past it (joint limits and springs contract, JSP-8 to JSP-18, JSP-40 to JSP-44).
 
 use crate::anim::Pose3dEval;
 use crate::collide::{self, Room, Solid, SpringCollider3d, Stick};
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
 use crate::limits::{angle_serde, check_bones, twist};
 use crate::q30::{self, Dir};
+use crate::wind::Wind3d;
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx, WorldPos3, isqrt_u128};
 use game::StateHasher;
 use game::d3::Pose3d;
@@ -92,6 +93,12 @@ pub(crate) struct Spring {
     /// Where the colliders that push it start and end in the list of the rig.
     #[serde(default)]
     pub(crate) touches: [u32; 2],
+    /// How far a wind of 1 would move the goal of a spring that feels all of it, in lengths of the bone, with 30 digits.
+    #[serde(default)]
+    lean: i64,
+    /// How much of it this one feels.
+    #[serde(with = "game::serde_fx", default)]
+    pub(crate) wind: Fx,
 }
 
 /// The springs of one skeleton, worked out for one tick rate. Keep it beside the [`SkeletonData3d`].
@@ -113,6 +120,9 @@ pub struct SpringRig3d {
     /// The numbers of the colliders that push each spring, one spring after the other.
     #[serde(default)]
     pub(crate) touches: Vec<u32>,
+    /// What the springs were worked out for. Only wind needs it.
+    #[serde(default)]
+    tick_rate: u32,
 }
 
 /// 2 pi with 44 digits.
@@ -168,6 +178,8 @@ impl SpringRig3d {
             let fall = (gravity << 60) / (i128::from(length.0) * i128::from(rate * rate));
             let fall = fall.clamp(-ONE_60, ONE_60);
             let sag = (fall << 30) / square;
+            let one = (ONE_60 << 16) / (i128::from(length.0) * i128::from(rate * rate));
+            let lean = (one << 30) / square;
             Ok(Spring {
                 bone: s.bone,
                 feeds: false,
@@ -182,6 +194,8 @@ impl SpringRig3d {
                 radius: Fx::ZERO,
                 groups: 0,
                 touches: [0; 2],
+                lean: lean as i64,
+                wind: Fx::ZERO,
             })
         };
         let made: Vec<Spring> = given.iter().map(made).collect::<Result<_, _>>()?;
@@ -194,6 +208,7 @@ impl SpringRig3d {
             lift: into_rig.apply_vector(root.translation),
             colliders: Vec::new(),
             touches: Vec::new(),
+            tick_rate: rate as u32,
         })
     }
 
@@ -221,6 +236,11 @@ impl SpringRig3d {
                 h.write_u32(u32::MAX - 1);
                 h.write_fx(s.radius);
                 h.write_u32(s.groups);
+            }
+            if s.wind != Fx::ZERO {
+                h.write_u32(u32::MAX - 3);
+                h.write_fx(s.wind);
+                h.write_u32(self.tick_rate);
             }
         }
         self.hash_colliders(h);
@@ -354,6 +374,10 @@ struct Moved {
 /// What is around the character in this tick, in the skeleton's space.
 struct Around<'a> {
     down: Vec3Fx,
+    /// The wind, turned as `down` is, and as it was given.
+    wind: Vec3Fx,
+    gusts: &'a Wind3d,
+    tick_rate: u32,
     solids: &'a [Solid],
     touches: &'a [u32],
 }
@@ -417,6 +441,17 @@ impl SpringRig3d {
     ///
     /// [`JointLimits3d::clamp`]: crate::JointLimits3d::clamp
     pub fn step(&self, state: &mut SpringState3d, root: Pose3d, pose: &mut Pose3dEval) {
+        self.step_in_wind(state, root, pose, &Wind3d::default());
+    }
+
+    /// As [`Self::step`], in this tick's wind.
+    pub fn step_in_wind(
+        &self,
+        state: &mut SpringState3d,
+        root: Pose3d,
+        pose: &mut Pose3dEval,
+        wind: &Wind3d,
+    ) {
         let count = self.springs.len();
         let shares = self.springs.iter().any(|s| s.parent_drag != Fx::ONE);
         let turns = if shares { count } else { 0 };
@@ -441,6 +476,9 @@ impl SpringRig3d {
         self.place(pose, &mut state.room.0);
         let around = Around {
             down: into_rig(Vec3Fx::Y.neg()),
+            wind: into_rig(wind.push),
+            gusts: wind,
+            tick_rate: self.tick_rate,
             solids: &state.room.0,
             touches: &self.touches,
         };
@@ -528,6 +566,16 @@ impl Spring {
             });
         }
         (q30::dot(aim, dir) < least).then(|| q30::at_angle(aim, dir, self.max_angle))
+    }
+
+    /// How far the wind moves the goal.
+    fn blown(&self, around: &Around<'_>) -> [i64; 3] {
+        let share = self.wind * around.gusts.share(self.bone, around.tick_rate);
+        [around.wind.x, around.wind.y, around.wind.z].map(|c| {
+            let push = (i128::from(c.0) * i128::from(share.0)) >> 16;
+            let way = (push * i128::from(self.lean)) >> 16;
+            way.clamp(-MOST_LENGTHS, MOST_LENGTHS) as i64
+        })
     }
 
     /// Brings the end within `max_angle` and takes the speed away that points out of it.
@@ -633,8 +681,14 @@ impl Spring {
             let sag = (i128::from(c.0) * i128::from(self.sag)) >> 16;
             sag.clamp(-MOST_LENGTHS, MOST_LENGTHS) as i64
         });
+        let calm = self.wind == Fx::ZERO || around.wind == Vec3Fx::ZERO;
+        let sag = if calm {
+            sag
+        } else {
+            add(sag, self.blown(around), 1)
+        };
         let goal = add(aim.map(i64::from), sag, 1);
-        let rest = if self.sag == 0 {
+        let rest = if calm && self.sag == 0 {
             aim
         } else {
             let dir = q30::unit(goal).unwrap_or(aim);
