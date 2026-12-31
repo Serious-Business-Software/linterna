@@ -3,25 +3,27 @@
 use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::d3::Pose3d;
 use skel3d::{
-    Bone3dId, BoneData3d, JointLimit3d, JointLimits3d, SkeletonData3d, SpringBone3d, SpringRig3d,
-    SpringState3d, TwoBoneIk3d,
+    Bone3dId, BoneData3d, JointLimit3d, JointLimits3d, SkeletonData3d, SpringBone3d,
+    SpringCollider3d, SpringFeel3d, SpringRig3d, SpringState3d, TwoBoneIk3d,
 };
 use std::{hint::black_box, time::Instant};
 
 const SPINE: usize = 6;
 const LINKS: usize = 4;
-const TICKS: usize = 2_000;
+const TICKS: usize = 400;
 
-/// The median of nine runs of `TICKS`, for each tick and one of `each`.
+/// The median and the fastest of 45 runs of `TICKS`, for each tick and one of `each`. On a busy machine the fastest is the one
+/// to go by.
 fn measure(label: &str, each: usize, mut tick: impl FnMut(usize)) {
-    let mut times = [0u128; 9];
+    let mut times = [0u128; 45];
     for time in &mut times {
         let start = Instant::now();
         (0..TICKS).for_each(&mut tick);
         *time = start.elapsed().as_nanos();
     }
     times.sort_unstable();
-    println!("{label}: {} ns", times[4] / (TICKS * each) as u128);
+    let [median, fastest] = [times[22], times[0]].map(|t| t / (TICKS * each) as u128);
+    println!("{label}: {median} ns, at best {fastest} ns");
 }
 
 /// A spine with `chains` of four bones on its end.
@@ -62,6 +64,41 @@ fn main() {
                 let step = Vec3Fx::new(Fx(i as i32 * 900), Fx::ZERO, Fx::ZERO);
                 let root = Pose3d {
                     pos: WorldPos3::ORIGIN.offset(step),
+                    rot: turned(i / 8),
+                };
+                springs.step(&mut state, root, black_box(&mut pose));
+            });
+        }
+
+        // Capsules on the end of the spine: off the chains, side by side among them, or all in nearly one place.
+        for (label, count, off, step) in [
+            ("0 colliders", 0, 0, 0),
+            ("4 colliders, far", 4, 90, 1),
+            ("4 colliders, side by side", 4, -8, 4),
+            ("4 colliders, in one place", 4, 0, 1),
+            ("16 colliders, far", 16, 90, 1),
+            ("16 colliders, side by side", 16, -32, 4),
+            ("16 colliders, in one place", 16, 0, 1),
+        ] {
+            let colliders = (0..count).map(|i| {
+                let y = Fx::ratio(off + i * step, 10);
+                let ends = [2, 10].map(|x| Vec3Fx::new(Fx::ratio(x, 10), y, Fx::ZERO));
+                let bone = Bone3dId(SPINE as u16 - 1);
+                SpringCollider3d::capsule(bone, ends[0], ends[1], Fx::ratio(1, 8))
+            });
+            let feels = ids().map(|bone| SpringFeel3d {
+                groups: 1,
+                ..SpringFeel3d::new(bone)
+            });
+            let springs = SpringRig3d::new(&rig, 60, ids().map(SpringBone3d::new)).unwrap();
+            let springs = springs.with_colliders(&rig, colliders).unwrap();
+            let springs = springs.feeling(&rig, feels).unwrap();
+            let mut state = SpringState3d::new();
+            measure(&format!("{chains} chains, a spring, {label}"), bones, |i| {
+                pose.local.clone_from(&rest.local);
+                pose.local[0].rot = turned(i);
+                let root = Pose3d {
+                    pos: WorldPos3::ORIGIN,
                     rot: turned(i / 8),
                 };
                 springs.step(&mut state, root, black_box(&mut pose));

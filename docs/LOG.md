@@ -20288,3 +20288,15 @@ First failing test: `crates/skel3d/tests/body_rules_from_a_model.rs`, which does
 Results: A rig from rules is the one that the calls give, and one from the limits and springs alone is as it was. Rules of another skeleton are refused.
 
 Gate flags: none.
+
+### [JSP-30] What colliders cost
+
+Mode: DIRECT
+
+Plan: `crates/skel3d/examples/spring_cost.rs` also measures springs with 0, 4 and 16 capsules in their group, far from the chains, side by side among them, and all in nearly one place. It now takes 45 short runs in the place of nine long ones and prints the fastest too, since the median says little on a busy machine.
+
+First failing test: none, a measurement.
+
+Results: on an Apple M4 Pro with other work on it, the fastest of six measurements, for each spring and tick with 48 chains (12 chains): no colliders 0.40 microseconds (0.48), 4 far away 0.47 (0.56), 4 among the chains 0.81 (0.80), 16 far away 0.76 (0.70), 16 among the chains 1.21 (1.16). The same measurement on the commit before colliders gave 0.43 (0.48) without them, so nothing was lost there. A collider that is too far away to touch costs about 0.02 for each spring that could feel it.
+
+Gate flags: `--no-test-reason "a measuring example, no engine behaviour"`.
