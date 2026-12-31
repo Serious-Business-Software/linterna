@@ -75,7 +75,16 @@ pub(crate) fn turn_between(a: Dir, b: Dir) -> QuatFx {
 /// The angle between them, up to half a turn.
 pub(crate) fn angle(a: Dir, b: Dir) -> Angle {
     let across = isqrt_u64(cross(a, b).iter().map(|c| (c * c) as u64).sum());
-    Angle::atan2(Fx(across as i32), Fx(dot(a, b).clamp(-ONE, ONE) as i32))
+    let along = dot(a, b).clamp(-ONE, ONE);
+    let angle = Angle::atan2(Fx(across as i32), Fx(along as i32));
+    // `atan2` may be off by a few units, which next to 0 is almost a full turn and next to half a turn is more than that.
+    if angle <= Angle::HALF_TURN {
+        angle
+    } else if along > 0 {
+        Angle::ZERO
+    } else {
+        Angle::HALF_TURN
+    }
 }
 
 /// The direction at `angle` from `center`, on the side of `toward`.

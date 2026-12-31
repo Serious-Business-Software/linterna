@@ -42,7 +42,7 @@ impl Pose3dEval {
 - **JSP-2.** `min`, `max` and the twists are signed, from -180 to 180 degrees: an `Angle` past half a turn is negative, and exactly half a turn is -180 as a lower bound and 180 as an upper one. `swing` is 0 to 180 degrees, and half a turn or more leaves the swing free.
 - **JSP-3.** A hinge keeps the part of `d` that turns about `axis`, brought to the nearer end when it is outside, going round the shorter way, and drops the rest.
 - **JSP-4.** A cone splits `d` into a twist about `axis` and then the shortest swing that takes `axis` to where it points. The direction stays within `swing` of `center`, on the side it was on. The twist stays between its bounds. `center` need not be `axis`: a cone of 90 degrees about "down" is an arm that never rises above the shoulder, however the arm was modelled.
-- **JSP-5.** A bone that is within its limits, to a fiftieth of a degree, keeps its rotation bit for bit, so clamping twice is clamping once. After a clamp no bone is outside by more than that.
+- **JSP-5.** A bone that is within its limits, to a fiftieth of a degree, keeps its rotation bit for bit, so clamping twice is clamping once. After a clamp no bone is outside by more than that. A measured angle that rounding puts just below 0 or just past half a turn counts as 0 or as half a turn, never as the way round from the other side.
 - **JSP-6.** `new` refuses a bone that the skeleton does not have or that is listed twice, a direction of length 0, and a `min` above its `max`, with `Skel3dError::BadJoint`, which names the bone. `clamp` accepts any pose, one with fewer bones included, and never panics.
 - **JSP-7.** Two-bone IK within limits. With no limit on either bone it is `apply_two_bone_ik`, bit for bit. Otherwise:
   - A lower bone with a hinge folds about that hinge until the end is as far from the upper bone as the target is, or as near to that as the range allows. The upper bone then points the end at the target and turns so that the joint in the middle is on the side of the pole.
@@ -104,6 +104,7 @@ impl SpringState3d {
 | --- | --- |
 | `skel3d/tests/joint_limits.rs` | JSP-1 to 3, 5, 6, 18, 20: a clip that breaks the limit, nearest ends, bit-for-bit inside, refusals, the hash of 0.20.0 |
 | `skel3d/tests/joint_cones.rs` | JSP-4: the same for a shoulder and a wrist |
+| `skel3d/tests/limits_leave_alone.rs` | JSP-5: 9,260 axes with many ranges, bones at rest, anywhere within and at half a turn keep their bits |
 | `skel3d/tests/ik_within_limits.rs` | JSP-7: targets all round an arm, in and out of reach, with weights; the same as before without limits |
 | `skel3d/tests/spring_settings.rs` | JSP-13, 18: ranges, the end of a bone, refusals, any order, saved and hashed |
 | `skel3d/tests/spring_bones.rs` | JSP-8 to 12, 14: settles, lags and swings past within bounds, order, gravity, drag, reset, teleport |

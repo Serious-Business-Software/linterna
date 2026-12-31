@@ -66,11 +66,14 @@ pub(crate) fn nearest(turn: i64, [min, max]: [i64; 2]) -> i64 {
     }
 }
 
-/// How far `q` turns about `axis`, from -2^31 to 2^31.
+/// How far `q` turns about `axis`, from -2^31 up to but not 2^31, which is the same turn.
 pub(crate) fn twist(q: QuatFx, axis: Dir) -> i64 {
     let [x, y, z, w] = q.components_q30();
     let along = q30::dot([x, y, z], axis).clamp(-q30::ONE, q30::ONE);
-    2 * low(Angle::atan2(fixed::Fx(along as i32), fixed::Fx(w)))
+    // Twice an angle that `atan2` puts a few units past a quarter turn would be past every range.
+    low(Angle(
+        Angle::atan2(fixed::Fx(along as i32), fixed::Fx(w)).0 << 1,
+    ))
 }
 
 fn same(a: QuatFx, b: QuatFx) -> bool {

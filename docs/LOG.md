@@ -20036,3 +20036,15 @@ First failing test: none, docs only.
 Results: `cargo xtask docs check` finds 0 problems, and the new Rust blocks compile.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [JSP-9] A bone within its limit is never thrown to the edge
+
+Mode: DIRECT
+
+Plan: the first model with limits found that a cone could move a bone that was exactly at rest out to its edge. `Angle::atan2` is right to within 4,096 units of a turn of 2^32, as it promises, so for a direction that is one rounding away from the middle it gives a few units below 0. `q30::angle` handed that on as an angle of almost a full turn, and the clamp took the bone to be far outside. The primitive keeps its bits, since other games' hashes depend on them, and `q30::angle` now gives 0 or half a turn for what lies just past them. `limits::twist` had the same fault at the other end: twice a quarter turn and a few units was past half a turn, so a hinge from -180 to 30 degrees threw a bone at -180 to 30. It now goes round.
+
+First failing test: `crates/skel3d/tests/limits_leave_alone.rs`, all four tests: `6336 of 9260` cones move a bone at rest, and a hinge moves one at its end by 150 degrees.
+
+Results: over 9,260 axes, three rest poses and many ranges, a bone at rest, one anywhere within its limit, one in the middle of a cone about another direction and one at half a turn all keep their bits. Poses change only where the clamp moved a bone that it should have left alone. No pinned hash changes, and no tagged version has limits.
+
+Gate flags: none.
