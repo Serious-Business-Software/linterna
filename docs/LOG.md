@@ -20338,3 +20338,15 @@ First failing test: `crates/skel3d/tests/spring_soft_limits.rs`, which does not 
 Results: a pole that sweeps a long bone with a cone, a bound or both of 10 degrees goes through it as before, and with soft ones pushes it ahead by over 20 degrees without ever being in it. The bone is past its edge only while it lies on the pole. Without a touch hard and soft springs have the same bits, and `step_in` with limits those of `step` and `clamp`. 60 rows among random colliders with soft cones and bounds come to rest.
 
 Gate flags: none.
+
+### [JSP-42] A step takes colliders in the world
+
+Mode: DIRECT
+
+Plan: JSP-54 and 55. The arms of one character could not push the cloth of another without being put into its skeleton. `SpringWorld3d` gets a slice of `WorldCollider3d`, spheres and capsules in the world for this tick, which come after the character's own colliders. `colliders_in_world` gives those of a rig in a pose, so one after springs and limits has them where the bones are seen. They are inputs of the step and not a part of the state. The room that the state keeps for colliders holds them too, so a tick allocates only if it is given more than any before it.
+
+First failing test: `crates/skel3d/tests/spring_world_colliders.rs`, which does not compile on the parent (no `WorldCollider3d`).
+
+Results: a leg given in the world pushes a row of bones as the same leg on a bone does, to half a degree, for a character that walks and turns 9,000 units from the origin and for a model whose root is turned, scaled and moved. The arm of a second character pushes a long bone with hard and soft limits. One in a group that no spring has, or of no size, changes no bit.
+
+Gate flags: none.

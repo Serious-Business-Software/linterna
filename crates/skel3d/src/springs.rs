@@ -1,7 +1,7 @@
 //! Bones that follow the animation late and swing past it (joint limits and springs contract, JSP-8 to JSP-18, JSP-40 to JSP-44).
 
 use crate::anim::Pose3dEval;
-use crate::collide::{self, Room, Solid, SpringCollider3d, Stick};
+use crate::collide::{self, Room, Solid, SpringCollider3d, Stick, WorldCollider3d};
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
 use crate::limits::{JointLimits3d, angle_serde, check_bones, twist};
 use crate::q30::{self, Dir};
@@ -111,7 +111,7 @@ pub struct SpringRig3d {
     pub(crate) springs: Vec<Spring>,
     /// Takes a direction of the character's space to the skeleton's, whose root may be turned and scaled.
     #[serde(with = "affine3_serde")]
-    into_rig: Affine3,
+    pub(crate) into_rig: Affine3,
     #[serde(with = "game::serde_quat")]
     root_rot: QuatFx,
     /// Where the character's origin is, seen from the skeleton's.
@@ -378,6 +378,8 @@ pub struct SpringWorld3d<'a> {
     /// Holds the pose to these limits at the end of the step, as [`JointLimits3d::clamp`] does. Those of springs with
     /// [`SpringRig3d::with_soft_limits`] give way to colliders.
     pub limits: Option<(&'a SkeletonData3d, &'a JointLimits3d)>,
+    /// What pushes the springs in this tick besides the colliders on the character's own bones.
+    pub colliders: &'a [WorldCollider3d],
 }
 
 /// How the character moved since the last step, as a spring with this `drag` feels it.
@@ -395,6 +397,8 @@ struct Around<'a> {
     gusts: &'a Wind3d,
     tick_rate: u32,
     solids: &'a [Solid],
+    /// Those of the world.
+    others: &'a [Solid],
     touches: &'a [u32],
 }
 
@@ -533,13 +537,15 @@ impl SpringRig3d {
         }
         let upright = root.rot.conjugate();
         let into_rig = |v: Vec3Fx| self.into_rig.apply_vector(upright.rotate(v));
-        self.place(pose, &mut state.room.0);
+        let own = self.place(pose, root, world.colliders, &mut state.room.0);
+        let (solids, others) = state.room.0.split_at(own);
         let around = Around {
             down: into_rig(Vec3Fx::Y.neg()),
             wind: into_rig(wind.push),
             gusts: wind,
             tick_rate: self.tick_rate,
-            solids: &state.room.0,
+            solids,
+            others,
             touches: &self.touches,
         };
         let shift = into_rig(state.root_pos.delta_to(root.pos));
@@ -633,10 +639,11 @@ impl SpringRig3d {
 }
 
 impl Spring {
-    fn within(&self, aim: Dir, dir: Dir) -> Option<Dir> {
+    fn within(&self, around: &Around<'_>, aim: Dir, dir: Dir) -> Option<Dir> {
         let cos = self.max_angle.cos();
         let least = i64::from(cos.0) << 14;
-        if self.touches[0] != self.touches[1] {
+        let others = || around.others.iter().any(|o| o.groups & self.groups != 0);
+        if self.touches[0] != self.touches[1] || others() {
             // An end that a collider presses on its bound must not jump to it, so here the bound has 30 digits.
             let near = q30::dot(aim, dir) < least + (1 << 15);
             let sin = self.max_angle.sin();
@@ -660,8 +667,8 @@ impl Spring {
     }
 
     /// Brings the end within `max_angle` and takes the speed away that points out of it.
-    fn bound(&self, aim: Dir, dir: &mut Dir, speed: &mut [i64; 3]) {
-        let Some(edge) = self.within(aim, *dir) else {
+    fn bound(&self, around: &Around<'_>, aim: Dir, dir: &mut Dir, speed: &mut [i64; 3]) {
+        let Some(edge) = self.within(around, aim, *dir) else {
             return;
         };
         *dir = edge;
@@ -686,10 +693,14 @@ impl Spring {
 
     /// The colliders that push it.
     fn solids<'a>(&self, around: &Around<'a>) -> impl Iterator<Item = &'a Solid> + use<'a> {
+        let groups = self.groups;
+        let others = around.others.iter();
+        let others = others.filter(move |o| o.groups & groups != 0);
         let [from, to] = self.touches.map(|i| i as usize);
         let (solids, mine) = (around.solids, around.touches.get(from..to));
         let mine = mine.unwrap_or_default().iter();
         mine.filter_map(move |&i| solids.get(i as usize))
+            .chain(others)
     }
 
     fn is_in(&self, around: &Around<'_>, stick: &Stick, dir: Dir) -> bool {
@@ -728,11 +739,11 @@ impl Spring {
         let stick = self.stick(start);
         if !self.soft {
             return self.push_out(around, &stick, dir, speed, |dir, speed| {
-                self.bound(aim, dir, speed);
+                self.bound(around, aim, dir, speed);
             });
         }
         let touches = self.push_out(around, &stick, dir, speed, |_, _| ());
-        let Some(edge) = self.within(aim, *dir) else {
+        let Some(edge) = self.within(around, aim, *dir) else {
             return touches;
         };
         if self.is_in(around, &stick, edge)
@@ -741,7 +752,7 @@ impl Spring {
             *dir = way;
             return true;
         }
-        self.bound(aim, dir, speed);
+        self.bound(around, aim, dir, speed);
         touches
     }
 
@@ -834,7 +845,7 @@ impl Spring {
             aim
         } else {
             let dir = q30::unit(goal).unwrap_or(aim);
-            self.within(aim, dir).unwrap_or(dir)
+            self.within(around, aim, dir).unwrap_or(dir)
         };
         if fresh {
             let mut dir = rest;
@@ -870,7 +881,7 @@ impl Spring {
         // The speed seen from the start of the bone, without what would stretch the bone or leave the bound.
         let mut speed = add(row(c, d), went, -1);
         if !self.soft {
-            self.bound(aim, &mut dir, &mut speed);
+            self.bound(around, aim, &mut dir, &mut speed);
         }
         let touching = self.keep_out(around, (aim, start), &mut dir, &mut speed);
         speed = split(speed, dir).1;

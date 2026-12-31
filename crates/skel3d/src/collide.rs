@@ -5,8 +5,9 @@ use crate::data::{Bone3dId, Skel3dError, SkeletonData3d};
 use crate::limits::check_bones;
 use crate::q30::{self, Dir};
 use crate::springs::SpringRig3d;
-use fixed::{Affine3, Fx, Vec3Fx, isqrt_u64, isqrt_u128};
+use fixed::{Affine3, Fx, Vec3Fx, WorldPos3, isqrt_u64, isqrt_u128};
 use game::StateHasher;
+use game::d3::Pose3d;
 use serde::{Deserialize, Serialize};
 
 /// A sphere or a capsule on a bone, which keeps springs out. It goes where the clips and inverse kinematics put
@@ -47,6 +48,24 @@ impl SpringCollider3d {
     pub fn in_groups(self, groups: u32) -> Self {
         Self { groups, ..self }
     }
+}
+
+/// A sphere or a capsule somewhere in the world in one tick, for [`SpringWorld3d::colliders`]: a weapon, a post, or the arm of
+/// another character, for which there is [`SpringRig3d::colliders_in_world`].
+///
+/// [`SpringWorld3d::colliders`]: crate::SpringWorld3d::colliders
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldCollider3d {
+    /// The middles of the two ends. The same for a sphere.
+    #[serde(with = "game::serde_pos3")]
+    pub from: WorldPos3,
+    #[serde(with = "game::serde_pos3")]
+    pub to: WorldPos3,
+    /// In the world. One of 0 or less pushes nothing.
+    #[serde(with = "game::serde_fx")]
+    pub radius: Fx,
+    /// As in [`SpringCollider3d::groups`].
+    pub groups: u32,
 }
 
 /// What a spring feels of the world around it.
@@ -167,6 +186,28 @@ impl SpringRig3d {
         }
     }
 
+    /// Where the colliders of this character, drawn at `root`, are in the world when it has `pose`, to push the springs of
+    /// others. Give it the pose after its own springs and limits, and they are where the bones are seen.
+    pub fn colliders_in_world<'a>(
+        &'a self,
+        rig: &SkeletonData3d,
+        root: Pose3d,
+        pose: &'a Pose3dEval,
+    ) -> impl Iterator<Item = WorldCollider3d> + use<'a> {
+        let out = rig.root_transform();
+        let there = |c: &&SpringCollider3d| usize::from(c.bone.0) < pose.local.len();
+        self.colliders.iter().filter(there).map(move |c| {
+            let place = out.then(pose.world_trs(c.bone).0);
+            let world = |p: Vec3Fx| root.pos.offset(root.rot.rotate(place.apply(p)));
+            WorldCollider3d {
+                from: world(c.from),
+                to: world(c.to),
+                radius: at_rest(out, c.radius),
+                groups: c.groups,
+            }
+        })
+    }
+
     pub(crate) fn hash_colliders(&self, h: &mut StateHasher) {
         if !self.colliders.is_empty() {
             // No bone has this number.
@@ -183,12 +224,33 @@ impl SpringRig3d {
         }
     }
 
-    /// Works out where the colliders are in `pose`.
-    pub(crate) fn place(&self, pose: &Pose3dEval, solids: &mut Vec<Solid>) {
+    /// Works out where the colliders are in `pose`, and after them those of the world, for a character at `root`. Says how many
+    /// are its own.
+    pub(crate) fn place(
+        &self,
+        pose: &Pose3dEval,
+        root: Pose3d,
+        others: &[WorldCollider3d],
+        solids: &mut Vec<Solid>,
+    ) -> usize {
         solids.clear();
-        if self.touches.is_empty() {
-            return;
+        if !self.touches.is_empty() {
+            self.place_own(pose, solids);
         }
+        let own = solids.len();
+        let upright = root.rot.conjugate();
+        let into_rig = |p| {
+            let way = upright.rotate(root.pos.delta_to(p));
+            self.into_rig.apply_vector(way)
+        };
+        solids.extend(others.iter().map(|c| {
+            let radius = at_rest(self.into_rig, c.radius.max(Fx::ZERO));
+            Solid::new([c.from, c.to].map(into_rig), radius, c.groups)
+        }));
+        own
+    }
+
+    fn place_own(&self, pose: &Pose3dEval, solids: &mut Vec<Solid>) {
         let mut last: Option<(Bone3dId, Affine3)> = None;
         for c in &self.colliders {
             let there = usize::from(c.bone.0) < pose.local.len();
@@ -196,12 +258,9 @@ impl SpringRig3d {
                 Some(l) => l.1,
                 None => last.insert((c.bone, pose.world_trs(c.bone).0)).1,
             };
-            let [from, to] = [c.from, c.to].map(|p| place.apply(p).add_sat(self.lift));
-            solids.push(Solid::new(
-                from,
-                to,
-                if there { c.radius } else { Fx::ZERO },
-            ));
+            let ends = [c.from, c.to].map(|p| place.apply(p).add_sat(self.lift));
+            let radius = if there { c.radius } else { Fx::ZERO };
+            solids.push(Solid::new(ends, radius, c.groups));
         }
     }
 }
@@ -217,6 +276,7 @@ pub(crate) struct Solid {
     axis: Dir,
     span: i64,
     radius: Fx,
+    pub(crate) groups: u32,
     /// The middle of it all, and how far it goes from there, as an [`Fx`] is.
     heart: Vec3Fx,
     size: i64,
@@ -309,7 +369,7 @@ struct Across {
 }
 
 impl Solid {
-    fn new(from: Vec3Fx, to: Vec3Fx, radius: Fx) -> Self {
+    fn new([from, to]: [Vec3Fx; 2], radius: Fx, groups: u32) -> Self {
         let way = fine(to.sub_sat(from));
         let square = dot(way, way);
         let axis = q30::unit(way).unwrap_or_default();
@@ -322,6 +382,7 @@ impl Solid {
             axis,
             span,
             radius,
+            groups,
             heart: Vec3Fx::new(half(from.x, to.x), half(from.y, to.y), half(from.z, to.z)),
             size: (span >> 15) + i64::from(radius.0) + 4,
         }
