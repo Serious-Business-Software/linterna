@@ -6,7 +6,7 @@ Both are optional. A model without them packs to the same bytes as before and lo
 
 ## In the `.glb`
 
-The rules of a joint are in the `extras` of its node, in the object `linterna`, as `limit` and `spring`. A joint can have either, both or none. The node must be a joint of the file's first skin, because that is the skeleton a game gets. This is a shoulder, an elbow that was modelled bent, a wrist and a finger:
+The rules of a joint are in the `extras` of its node, in the object `linterna`, as `limit`, `spring` and `collider`. A joint can have any of them, or none. The node must be a joint of the file's first skin, because that is the skeleton a game gets. This is a shoulder, an elbow that was modelled bent, a wrist and a finger:
 
 ```json
 [
@@ -64,6 +64,33 @@ Every field is optional, so `"spring": {}` is a spring with the values in the la
 | `max_twist` | 0 to 180 | how far its turn about its own length gets from the animation | 0 |
 | `drag` | 0 to 1 | how much of the movement of the whole character it feels | 0.25 |
 | `parent_drag` | 0 to 1 | how much of the movement of the bones above it within the character it feels | 1 |
+| `radius` | 0 or more | how thick the end of the bone is to colliders, in the joint's own space (JSP-38) | 0 |
+| `groups` | a list of whole numbers from 0 to 31 | the groups of colliders that push it | `[]`, none |
+| `wind` | 0 to 10 | how much of the wind it feels (JSP-44) | 0 |
+
+### `collider`
+
+A sphere or a capsule that goes with the joint and keeps the ends of springs out of it (JSP-37 to 43). `collider` is one object, or a list of them for a joint with several. The joint needs no spring or limit of its own. This is a thigh, and a coat bone that it pushes:
+
+```json
+[
+  {"name": "thigh_l", "extras": {"linterna": {
+    "collider": {"radius": 0.09, "from": [0, 0, 0], "to": [0, 0.42, 0], "groups": [1]}
+  }}},
+  {"name": "coat_l", "extras": {"linterna": {
+    "spring": {"hertz": 1.2, "gravity": 5, "radius": 0.02, "groups": [1], "wind": 0.8}
+  }}}
+]
+```
+
+| Field | Range | Meaning | Left out |
+| --- | --- | --- | --- |
+| `radius` | above 0 | in the joint's own space | an error |
+| `from` | not checked | the middle of the sphere or of one end of the capsule, in the joint's own space | `[0, 0, 0]` |
+| `to` | not checked | the middle of the capsule's other end | the same as `from`, a sphere |
+| `groups` | a list of whole numbers from 0 to 31 | the groups that it is in | `[0]` |
+
+A word in the place of the object, such as `"convex"`, is not for springs. It says which shape physics makes of a mesh, as before, and is allowed on any node.
 
 ## In the `.l3d`
 
@@ -71,7 +98,7 @@ The packed file (`L3D2`) has one more chunk with the tag `JNTR`, stored without 
 
 | Offset | Type | Head |
 | --- | --- | --- |
-| 0 | `u16` | version, 1 |
+| 0 | `u16` | version, 1 or 2 |
 | 2 | `u16` | 0 |
 | 4 | `u32` | how many joints the first skin has, 1 to 65,536 |
 | 8 | `u32` | how many limits |
@@ -102,17 +129,43 @@ The packed file (`L3D2`) has one more chunk with the tag `JNTR`, stored without 
 
 An angle is a 32-bit part of a full turn: 2^32 is 360 degrees. Half a turn is `0x80000000`, which as a lower end is -180 degrees and as an upper end 180. Directions and tails are in the engine's axes, turned as the rest of the model is.
 
-Limits and springs are each in rising order of their joints, one for a joint at most. The length of the chunk must be exactly `16 + 72 * limits + 44 * springs`. A reader checks that before it reserves memory for them, and then every number: joints that are there, directions with a length, ends in order, the ranges above, unit rotations, and 0 wherever this page says 0.
+Version 2 is written only if there are colliders or feels, and then has at least one of either. Its head has two numbers more, and the two lists come after the springs. Everything else is as in version 1:
 
-The rest of the file is as it was. A reader that does not know `JNTR` skips it. The model's `sim_fingerprint` covers the chunk if there is one, so two players with different rules do not count as having the same model.
+| Offset | Type | More of the head |
+| --- | --- | --- |
+| 16 | `u32` | how many colliders |
+| 20 | `u32` | how many feels |
+
+| Offset | Type | A collider, 36 bytes |
+| --- | --- | --- |
+| 0 | `u16` | joint, in the order of the packed skin |
+| 2 | `u16` | 0 |
+| 4 | 3 `i32` | `from`, Q16.16 |
+| 16 | 3 `i32` | `to`, Q16.16. The same as `from` for a sphere. |
+| 28 | `i32` | `radius`, Q16.16, above 0 |
+| 32 | `u32` | `groups`, a bit for each: bit 0 is group 0 |
+
+| Offset | Type | A feel, 16 bytes: what a spring feels |
+| --- | --- | --- |
+| 0 | `u16` | joint, which must have a spring |
+| 2 | `u16` | 0 |
+| 4 | `i32` | `radius`, Q16.16, 0 or more |
+| 8 | `u32` | `groups`, as above |
+| 12 | `i32` | `wind`, Q16.16, 0 to 10 |
+
+A spring whose `radius`, `groups` and `wind` are all left out or 0 gets no feel.
+
+Limits, springs and feels are each in rising order of their joints, one for a joint at most. Colliders are in rising order of their joints too, and a joint can have several. The length of the chunk must be exactly `16 + 72 * limits + 44 * springs` in version 1 and `24 + 72 * limits + 44 * springs + 36 * colliders + 16 * feels` in version 2. A reader checks that before it reserves memory for them, and then every number: joints that are there, directions with a length, ends in order, the ranges above, unit rotations, and 0 wherever this page says 0.
+
+The rest of the file is as it was. A reader that does not know `JNTR` skips it. One that knows only version 1 refuses version 2 when a game asks for the rules, and reads the model as before. The model's `sim_fingerprint` covers the chunk if there is one, so two players with different rules do not count as having the same model.
 
 ## In a game
 
 ```rust,ignore
 let blob = MODELS.blobs[0];
 let rig = SkeletonData3d::from_sim(&L3dSimBundle::decode(blob)?)?;
-let rules = JointRules3d::decode(blob)?;
-let limits = JointLimits3d::from_rules(&rig, &rules)?;
+let rules = BodyRules3d::decode(blob)?;
+let limits = JointLimits3d::from_rules(&rig, &rules.joints)?;
 let springs = SpringRig3d::from_rules(&rig, 60, &rules)?;
 ```
 

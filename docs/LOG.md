@@ -20180,3 +20180,15 @@ First failing test: none, docs only.
 Results: `cargo xtask docs check --quick` finds no problem, and the page's five blocks that use `skel3d` compile against the facade. The full check was left to the gate, because it builds the engine a second time.
 
 Gate flags: --no-test-reason "docs only".
+
+### [JSP-21] The contract for colliders and wind on springs
+
+Mode: DIRECT
+
+Plan: a study hung a shroud on 268 springs, which read as cloth but went through the body, and faked its wind in the animated pose. The contract says how the end of a spring bone is kept out of spheres and capsules on other bones, what has the last word, when an end lies still, and what wind adds to a step. The format page gets the extras and a second version of the chunk. `JointRules3d`, `SpringRule3d` and `SpringBone3d` have public fields and are written out in full by tests, which stay as they are, so what is new is in types of its own.
+
+First failing test: none, docs only.
+
+Results: the first example of the format page, which a test reads, is as it was.
+
+Gate flags: --no-test-reason "docs only".

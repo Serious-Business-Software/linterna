@@ -2,13 +2,13 @@
 
 2026-12-30. Two things that make a posed character look alive and that `skel3d` does not have: limits that no reach, clip or swing can break, and bones that arrive late and swing past. Both work on a `Pose3dEval`, in fixed point, inside the tick. The need comes from a character study whose arms got both in private viewer code: an elbow that folds in one plane from 0 to about 150 degrees, an upper arm that turns about 90 degrees each way and never rises above the shoulder, a wrist of about 70, and fingers, rags and chains that trail.
 
-Outside this contract: cloth, spring bones that collide, limits in the asset files (see "In files"), and springs that twist a bone about its own length.
+Outside this contract: cloth as a mesh of its own, springs that collide with each other, with the world or along their whole length, and wind that knows what stands in its way.
 
 ## Order in a tick
 
 1. `Skeleton3d::step`, then `evaluate`: clips, layers, morphs.
 2. Inverse kinematics. Two-bone IK with `apply_two_bone_ik_within` keeps the limits of the two bones it turns.
-3. `SpringRig3d::step`: springs follow the pose that steps 1 and 2 made. Its target is never the pose of the tick before, so nothing adds up.
+3. `SpringRig3d::step`, or `step_in_wind`: springs follow the pose that steps 1 and 2 made. Its target is never the pose of the tick before, so nothing adds up.
 4. `JointLimits3d::clamp`: the last word. Whatever came before, the pose that is drawn, hashed and asked for sockets is within the limits.
 5. `Skeleton3d::set_pose_override`.
 
@@ -117,6 +117,64 @@ impl SpringState3d {
 - **JSP-29.** With a `max_twist` above 0 the turn about the bone's length is a spring too. What the animation turned the bone about its length since the last step (the twist part of swing and twist, seen from the last rotation after the shares of JSP-10 and JSP-27 are taken along) is what it comes late by. The same matrix as in JSP-11, without gravity's sag, moves the angle and its speed, the angle is held to `max_twist`, and speed outward is lost there. A turn below 0.0014 degrees in a tick is rounding and counts as none. At rest the bone has the animation's bits. The turn is put on after the swing, and springs below see it.
 - **JSP-30.** If any spring of a rig may twist, the state also has six numbers of 32 bits for each: the animated rotation in the skeleton's space, the angle and its speed, saved and hashed last. Otherwise that list is empty and adds nothing. A state without the list that its rig needs starts again. In the hash of a rig `max_twist` is written only if it is above 0, behind a word that no share has.
 
+### Colliders
+
+Added after a study hung a shroud on 268 springs. It read as cloth, but went through the body and the arms.
+
+```rust
+struct SpringCollider3d {
+    bone: Bone3dId,
+    from: Vec3Fx, to: Vec3Fx,   // the ends of a capsule in the bone's own space; the same for a sphere
+    radius: Fx,                 // above 0, in the bone's own space
+    groups: u32,                // a bit for each group it is in
+}
+impl SpringCollider3d {
+    fn sphere(bone: Bone3dId, at: Vec3Fx, radius: Fx) -> Self;                   // group 0, which is bit 0
+    fn capsule(bone: Bone3dId, from: Vec3Fx, to: Vec3Fx, radius: Fx) -> Self;
+    fn in_groups(self, groups: u32) -> Self;
+}
+struct SpringFeel3d {
+    bone: Bone3dId,
+    radius: Fx,    // how thick the end of the bone is; 0 or more, 0 if not given
+    groups: u32,   // the colliders that push it; none if not given
+    wind: Fx,      // how much of the wind it feels; 0 to 10, 0 if not given
+}
+impl SpringFeel3d { fn new(bone: Bone3dId) -> Self; }
+impl SpringRig3d {
+    fn with_colliders(self, rig: &SkeletonData3d, colliders: impl IntoIterator<Item = SpringCollider3d>) -> Result<Self, Skel3dError>;
+    fn feeling(self, rig: &SkeletonData3d, feels: impl IntoIterator<Item = SpringFeel3d>) -> Result<Self, Skel3dError>;
+}
+```
+
+- **JSP-37.** A spring that shares a group with a collider is pushed by it. A collider on the spring's own bone or below it never pushes that spring. A collider that no spring shares a group with changes nothing, to the bit. The two calls can come in either order. A second `with_colliders` puts its list in the place of the first, and a second `feeling` changes only the springs that it names.
+- **JSP-38.** `with_colliders` refuses a bone that is not there and a radius of 0 or less. `feeling` refuses a bone that is not there, is listed twice or has no spring, and a radius below 0. Both with `Skel3dError::BadJoint`. A radius is scaled as its bone is at rest, by the largest of the three scales. Scales in a clip move the ends of a capsule but not its radius.
+- **JSP-39.** Colliders are where the pose that comes into the step has them: after clips and inverse kinematics, before any spring. So one on a bone that a spring turns stays where the animation has that bone.
+- **JSP-40.** Only the end of a spring bone is kept out, not the stick to it. After JSP-11 and the bound of JSP-12 the end goes to the surface by the shortest turn of the stick, and loses the speed that points in. It gets no speed from the collider and there is no friction. An end between several goes from one to the next in the order of their bones, then back within `max_angle`, up to four rounds. `max_angle` has the last word, and after it the joint limits (step 4 of a tick), so an end can be left inside where those ask for it. If no turn of the stick gets the end out, it points straight away from the middle.
+- **JSP-41.** An end that touches a collider lies still if its bone starts where it did and the tick would turn it by less than 2^-21 of its length: direction and pose keep their bits and the speed is 0. Otherwise the rounding of a press between two colliders would never end. Limits do not come into it, because a spring never sees what the clamp made of it (JSP-9 and step 4).
+- **JSP-42.** A new state, and one after `reset`, starts outside of its colliders and without speed.
+- **JSP-43.** There is no sweep. A collider whose way in a tick, seen from the end, is shorter than its radius and that of the end together always pushes ahead of itself. A faster one may push the end out behind it, and from twice that on it may go through without a touch. At 60 ticks a second and a radius of 0.1 those are 6 and 12 units a second.
+
+### Wind
+
+```rust
+struct Wind3d {
+    push: Vec3Fx,   // where it blows in the world and how hard, in units per second squared, as gravity is
+    gust: Fx,       // how much of it comes and goes; 0 to 1
+    tick: u64,      // the game's tick, which the gusts go by
+}
+impl Wind3d {
+    fn steady(push: Vec3Fx) -> Self;
+    fn gusting(self, gust: Fx, tick: u64) -> Self;
+}
+impl SpringRig3d {
+    fn step_in_wind(&self, state: &mut SpringState3d, root: Pose3d, pose: &mut Pose3dEval, wind: &Wind3d);
+}
+```
+
+- **JSP-44.** Wind is an input of a step and not a part of the state. `step` is `step_in_wind` with no wind. A spring with a `wind` of 1 feels `push` as it would feel a gravity of that strength in that direction: it moves the goal of JSP-11 by `push / ω²`, up to 64 lengths. A spring with a `wind` of 0 has the bits that it has in still air. Damping does not count wind (as it counts gravity in `ωₐ`), so a spring in a storm swings a little longer.
+- **JSP-45.** With a `gust` a spring feels between `1 - gust` and all of `push`. The share is made of two sines, one of 0.4 and one of 1.1 swings a second. Each bone is a little later than the one before it in the skeleton, so a gust runs down a row of bones. It depends on `tick`, the number of the bone and the tick rate, and on nothing else.
+- **JSP-46.** `feeling` brings `wind` into its range, as JSP-13 does for the settings of a spring.
+
 ## Determinism, saves and hashes
 
 - **JSP-16.** Integers only: `Fx`, `Angle`, `QuatFx`, Q30 directions, products in 64 or 128 bits, rounding stated in the code. No floats, no maps, no clock.
@@ -124,6 +182,7 @@ impl SpringState3d {
 - **JSP-18.** `JointLimits3d` and `SpringRig3d` are settings. They can be saved, and hash their settings, so a game may keep them in its state, as some do with `SkeletonData3d`. A damaged save may give a wrong pose, never a panic.
 - **JSP-19.** After the first step of a state, nothing in `clamp`, `apply_two_bone_ik_within` and `SpringRig3d::step` allocates. (`Skeleton3d::evaluate` makes its pose anew each time, as before.)
 - **JSP-20.** A game that uses none of this has the same poses, saves and hashes as in 0.20.0.
+- **JSP-47.** Colliders add nothing to the state. The settings of a rig have them, saved and hashed. In that hash a spring's radius and groups, its `wind` and the colliders are written only where they are not 0 or none, behind words that no other setting has, so a rig without them has the hash that it had. A rig that was saved before there were colliders loads without any. A step reuses the room for its colliders, so JSP-19 holds, and that room is not saved, hashed or compared.
 
 ## In files
 
@@ -139,7 +198,20 @@ impl JointRules3d {
 }
 // skel3d
 impl JointLimits3d { fn from_rules(rig: &SkeletonData3d, rules: &JointRules3d) -> Result<Self, Skel3dError>; }
-impl SpringRig3d { fn from_rules(rig: &SkeletonData3d, tick_rate: u32, rules: &JointRules3d) -> Result<Self, Skel3dError>; }
+impl SpringRig3d { fn from_rules<'a>(rig: &SkeletonData3d, tick_rate: u32, rules: impl Into<RulesView3d<'a>>) -> Result<Self, Skel3dError>; }
+```
+
+`JointRules3d` has public fields and no room for more, so the colliders and what springs feel are in a type around it:
+
+```rust
+// assets3d
+struct BodyRules3d { joints: JointRules3d, colliders: Vec<ColliderRule3d>, feels: Vec<FeelRule3d> }
+impl BodyRules3d {
+    fn from_glb(bytes: &[u8]) -> Result<Self, Asset3dError>;
+    fn decode(l3d: &[u8]) -> Result<Self, Asset3dError>;
+    fn is_empty(&self) -> bool;
+}
+struct RulesView3d<'a>;   // From<&'a JointRules3d> and From<&'a BodyRules3d>
 ```
 
 - **JSP-31.** The rules are a chunk of their own with their own version, and not fields of `SIM0`, whose readers refuse bytes that they do not know. Readers from before skip a chunk that they do not know, so old games load new files, and new games load old files, both kinds of `.l3d`, with no rules.
@@ -148,6 +220,10 @@ impl SpringRig3d { fn from_rules(rig: &SkeletonData3d, tick_rate: u32, rules: &J
 - **JSP-34.** `from_glb` reads decimals exactly, turns directions and rotations as the import turns the skeleton, and refuses what the format page refuses with an error that names the node. Extras are not looked at by the other import functions, so a file with broken rules can still be read as a model. Packing it is an error.
 - **JSP-35.** The packer orders joints parents first, and the rules follow their joints.
 - **JSP-36.** `from_rules` gives what a game would get by calling the constructors of this contract with the same numbers. A skeleton with another number of joints than the rules were made for is refused with `Skel3dError::RulesOfAnother`.
+
+- **JSP-48.** The chunk has a second version, which is written only for a model with colliders or with springs that feel something. All others are packed to the bytes of before. `decode` reads both versions. An engine from before refuses a chunk of the second version with an error (`joint rule version`) and reads the rest of the file as it did.
+- **JSP-49.** `JointRules3d::from_glb` and `decode` read and check everything and leave out what they have no room for. A spring rig made from a `JointRules3d` has no colliders. One made from a `BodyRules3d` has what `with_colliders` and `feeling` would give.
+- **JSP-50.** The extras `collider` of a node were a word before, for the shape of a mesh that physics uses, and still are. An object, or a list of them, is for springs. An engine from before cannot read a `.glb` that has one.
 
 ## Conformance tests
 
