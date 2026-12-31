@@ -54,6 +54,8 @@ mod models3d_cluster_levels;
 mod models3d_clusters;
 #[path = "../models3d_cook_fidelity.rs"]
 mod models3d_cook_fidelity;
+#[path = "../models3d_joint_rules.rs"]
+mod models3d_joint_rules;
 #[path = "../models3d_l3d2_cook.rs"]
 mod models3d_l3d2_cook;
 #[path = "../models3d_levels.rs"]

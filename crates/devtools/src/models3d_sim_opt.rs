@@ -2,6 +2,7 @@
 
 use assets3d::animation::{RawInterp3d, RawTrack3d, RawTrackKind3d, SkinBindAsset3d};
 use assets3d::extract::ModelSimData;
+use assets3d::joint_rules::JointRules3d;
 use assets3d::model::ModelAsset3d;
 use assets3d::wire::Asset3dError;
 use fixed::Fx;
@@ -64,6 +65,29 @@ fn toposort_skin_joints(skin: &mut SkinBindAsset3d) -> Result<Option<Vec<u16>>, 
         })
         .collect();
     Ok(Some(remap))
+}
+
+/// The rules by the joints of the first skin as [`sort_model_skins`] orders them. `skin` is that skin as it was.
+pub fn sort_rules(
+    skin: Option<&SkinBindAsset3d>,
+    rules: &JointRules3d,
+) -> Result<JointRules3d, Asset3dError> {
+    let mut rules = rules.clone();
+    if let Some(skin) = skin.filter(|_| !rules.is_empty())
+        && let Some(remap) = toposort_skin_joints(&mut skin.clone())?
+    {
+        let place = |j: &mut u16| {
+            let to = remap.get(usize::from(*j)).copied();
+            *j = to.ok_or(Asset3dError::InvalidSkin("a rule of no joint"))?;
+            Ok::<_, Asset3dError>(())
+        };
+        let limits = rules.limits.iter_mut().map(|l| &mut l.joint);
+        let springs = rules.springs.iter_mut().map(|s| &mut s.joint);
+        limits.chain(springs).try_for_each(place)?;
+        rules.limits.sort_by_key(|l| l.joint);
+        rules.springs.sort_by_key(|s| s.joint);
+    }
+    Ok(rules)
 }
 
 /// Topologically pre-sorts every skin and remaps referencing submesh palettes, sockets, and tracks.

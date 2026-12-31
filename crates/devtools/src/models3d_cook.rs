@@ -5,10 +5,11 @@ use crate::models3d_levels::{PartLevels, fit_levels};
 use crate::models3d_lod::DEFAULT_LOD_RATIOS;
 use crate::models3d_opt::optimize_submesh;
 use crate::models3d_pages::into_pages;
-use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins};
+use crate::models3d_sim_opt::{prune_linear_track, sort_model_skins, sort_rules};
 use crate::models3d_tex::cook_textures;
+use assets3d::joint_rules::JointRules3d;
 use assets3d::l3d2_meta::{L3d2Meta, L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc};
-use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_clusters, encode_l3d2_with_pages};
+use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_rules};
 use assets3d::l3d2_rows::encode_texture_rows;
 use assets3d::l3d2_sim::{L3dSimBundle, encode_sim0};
 use assets3d::l3d2_types::{ChunkCodec, IndexWidth, L3d2Profile, MAX_RAW_CHUNK_BYTES};
@@ -190,7 +191,7 @@ pub fn cook_model_with_notes(
     model: &ModelAsset3d,
     opts: &ModelPackOptions,
 ) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
-    cook(model, opts, false)
+    cook_model_with_rules(model, opts, false, &JointRules3d::default())
 }
 
 /// As [`cook_model_with_notes`], with the large parts in pages that are loaded when a camera needs them. `keep_edges` is
@@ -199,18 +200,22 @@ pub fn cook_streamed_model(
     model: &ModelAsset3d,
     opts: &ModelPackOptions,
 ) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
-    if opts.keep_edges {
-        return Err(Asset3dError::InvalidL3d("a streamed model with its edges"));
-    }
-    cook(model, opts, true)
+    cook_model_with_rules(model, opts, true, &JointRules3d::default())
 }
 
-fn cook(
+/// As [`cook_model_with_notes`], or [`cook_streamed_model`] for a `stream`, with the limits and springs of the joints of the
+/// model's first skin. They count for the `sim_fingerprint`. Without any the bytes are those of the other functions.
+pub fn cook_model_with_rules(
     model: &ModelAsset3d,
     opts: &ModelPackOptions,
     stream: bool,
+    rules: &JointRules3d,
 ) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
+    if stream && opts.keep_edges {
+        return Err(Asset3dError::InvalidL3d("a streamed model with its edges"));
+    }
     let max_tex = validate_opts(opts)?;
+    let rules = sort_rules(model.skins.first(), rules)?;
     let (mut sim, mut skins, mut clips) =
         (model.sim.clone(), model.skins.clone(), model.clips.clone());
     let palettes = sort_model_skins(model, &mut sim, &mut skins, &mut clips)?;
@@ -240,7 +245,11 @@ fn cook(
         morph_count,
         default_morph_weights,
     };
-    sim_bundle.sim_fingerprint = sha256_bytes(&encode_sim0(&sim_bundle))?;
+    let mut sim_bytes = encode_sim0(&sim_bundle);
+    if !rules.is_empty() {
+        sim_bytes.extend(rules.encode()?);
+    }
+    sim_bundle.sim_fingerprint = sha256_bytes(&sim_bytes)?;
 
     let (mut submeshes, mut vertex_bytes, mut index_bytes, mut morphs) = (
         Vec::with_capacity(model.submeshes.len()),
@@ -379,9 +388,11 @@ fn cook(
         geometry_codec,
         tex_codec,
     };
-    let bytes = match pages.is_empty() {
-        true => encode_l3d2_with_clusters(&input, &clusters)?,
-        false => encode_l3d2_with_pages(&input, &pages, &page_bytes)?,
+    // A streamed model has pages in the place of clusters.
+    let (clusters, pages) = match pages.is_empty() {
+        true => (&clusters[..], None),
+        false => (&[][..], Some((&pages[..], &page_bytes[..]))),
     };
+    let bytes = encode_l3d2_with_rules(&input, clusters, pages, &rules)?;
     Ok((bytes, notes))
 }

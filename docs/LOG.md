@@ -20144,3 +20144,15 @@ First failing test: `crates/assets3d/tests/joint_rules_extras.rs`, which does no
 Results: the test reads the example out of the format page and compares it with the numbers written there. For each of the four ways a model can face, axes and tails turn as the model does, and a joint whose `from` is its own rotation counts from its rest to the bit. Parts of a degree are exact to the nearest unit. 29 broken rules name their joint, and the model beside them still reads.
 
 Gate flags: none.
+
+### [JSP-18] `cargo xtask assets` packs a model's limits and springs
+
+Mode: DIRECT
+
+Plan: the packer reads the rules from the `.glb` and `cook_model_with_rules` writes them. The packer puts joints parents first, so the rules get the new numbers of their joints, by the same sort. `sim_fingerprint` is taken over `SIM0` and the chunk if there is one. The two other cook functions call the new one without rules.
+
+First failing test: `crates/devtools/tests/models3d_joint_rules.rs`, registered in `tests/suite/main.rs`. On the parent its three tests run and fail: no chunk in the pack, and a broken rule packs without an error.
+
+Results: an arm whose skin lists the hand first has its rules on the right joints. With rules only the chunk and the fingerprint differ, and the fingerprint is the same for every profile. Packing the two models of `crates/samples` again gives the bytes that are in the repository.
+
+Gate flags: none.
