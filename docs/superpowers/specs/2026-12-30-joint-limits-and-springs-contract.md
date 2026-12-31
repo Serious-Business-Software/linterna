@@ -20,10 +20,12 @@ A game leaves out what it does not use. Nothing runs unless it is called: `Skele
 enum JointLimit3d {
     Hinge { axis: Vec3Fx, min: Angle, max: Angle },
     SwingTwist { axis: Vec3Fx, center: Vec3Fx, swing: Angle, twist_min: Angle, twist_max: Angle },
+    Oval { axis: Vec3Fx, center: Vec3Fx, side: Vec3Fx, swing: Angle, side_swing: Angle, twist_min: Angle, twist_max: Angle },
 }
 impl JointLimit3d {
     fn hinge(axis: Vec3Fx, min_degrees: i32, max_degrees: i32) -> Self;
     fn cone(axis: Vec3Fx, swing_degrees: i32, twist_degrees: i32) -> Self;   // center = axis, twist each way
+    fn oval(axis: Vec3Fx, swing_degrees: i32, side: Vec3Fx, side_degrees: i32, twist_degrees: i32) -> Self;
     fn centered_on(self, center: Vec3Fx) -> Self;
 }
 struct JointLimits3d;   // for one skeleton, bones in order
@@ -64,6 +66,14 @@ impl JointLimits3d {
 - **JSP-21.** `counted_from` puts `rotation`, a rotation in the parent as `rest_rot` is, in the place of the rest in JSP-1 for one bone, also for two-bone IK (JSP-7). The range is then as wide as it would be from rest, even where the same range counted from rest would go past half a turn. The rest pose may be outside the limit. `clamp` then moves it.
 - **JSP-22.** `straight_along` works that rotation out: the rest, turned until the bone points along `way`, a direction in the parent's axes. `ZERO` means from the parent's start to the bone's. With a hinge the turn is about the hinge, up to where the end of the bone (as in JSP-13) is nearest to `way`. With a cone it is the shortest turn that takes the cone's `axis` there.
 - **JSP-23.** Both refuse a bone without a limit, and `straight_along` a bone or a `way` that lies within a degree of the hinge, with `Skel3dError::BadJoint`. The rotations are saved, and hashed only where there are any, so limits without them have the hashes that they had.
+
+### A cone with two widths
+
+A wrist leans 66 degrees up and down but 30 to the sides. A round cone has to allow the larger of the two every way.
+
+- **JSP-24.** An `Oval` is a cone (JSP-4) that reaches `side_swing` toward `side` and away from it, and `swing` square to that. Only the part of `side` that is square to `center` counts. Directions are taken as points of a flat map round `center`, each as far from it as the angle between them, and the edge is the ellipse with these two half widths on that map. Half a turn or more both ways leaves the swing free.
+- **JSP-25.** A direction outside goes to the nearest point of the ellipse on that map, not back toward the middle: in a narrow oval that would take the lean along the wide way with it. The point is found by halving an interval, 45 times at most, in whole numbers of 64 bits. JSP-5 holds for ovals too.
+- **JSP-26.** `new` refuses a `side` within a degree of `center`, or opposite to it.
 
 ## Springs
 
@@ -121,6 +131,7 @@ impl SpringState3d {
 | `skel3d/tests/joint_cones.rs` | JSP-4: the same for a shoulder and a wrist |
 | `skel3d/tests/limits_leave_alone.rs` | JSP-5: 9,260 axes with many ranges, bones at rest, anywhere within and at half a turn keep their bits |
 | `skel3d/tests/limits_from_straight.rs` | JSP-21 to 23: a bent elbow with 0 to 150, a shoulder from a hanging arm, IK, refusals, the hash of before |
+| `skel3d/tests/joint_ovals.rs` | JSP-24 to 26: the nearest place on the edge against a search of all of it, narrow, round and free ovals, refusals |
 | `skel3d/tests/ik_within_limits.rs` | JSP-7: targets all round an arm, in and out of reach, with weights; the same as before without limits |
 | `skel3d/tests/spring_settings.rs` | JSP-13, 18: ranges, the end of a bone, refusals, any order, saved and hashed |
 | `skel3d/tests/spring_bones.rs` | JSP-8 to 12, 14: settles, lags and swings past within bounds, order, gravity, drag, reset, teleport |

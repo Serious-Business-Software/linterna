@@ -2,6 +2,7 @@
 
 use crate::anim::Pose3dEval;
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d};
+use crate::oval::Oval;
 use crate::q30::{self, Dir};
 use crate::straight::Straight;
 use fixed::{Angle, QuatFx, Vec3Fx};
@@ -36,10 +37,28 @@ pub enum JointLimit3d {
         #[serde(with = "angle_serde")]
         twist_max: Angle,
     },
+    /// As [`Self::SwingTwist`], but leans up to `side_swing` toward `side` and away from it, and up to `swing` square to
+    /// that, like a wrist. Between the two the edge is an ellipse.
+    Oval {
+        #[serde(with = "game::serde_vec3")]
+        axis: Vec3Fx,
+        #[serde(with = "game::serde_vec3")]
+        center: Vec3Fx,
+        #[serde(with = "game::serde_vec3")]
+        side: Vec3Fx,
+        #[serde(with = "angle_serde")]
+        swing: Angle,
+        #[serde(with = "angle_serde")]
+        side_swing: Angle,
+        #[serde(with = "angle_serde")]
+        twist_min: Angle,
+        #[serde(with = "angle_serde")]
+        twist_max: Angle,
+    },
 }
 
 /// A fiftieth of a degree. A bone that is outside by less is left alone, since sines and square roots are not exact.
-const SLACK: i64 = (1 << 32) / 360 / 50;
+pub(crate) const SLACK: i64 = (1 << 32) / 360 / 50;
 /// The sine of half of it, with 30 digits.
 const SLACK_SIN: u32 = 187_403;
 
@@ -105,9 +124,28 @@ impl JointLimit3d {
         }
     }
 
+    /// A cone that leans up to `side_degrees` toward `side` and away from it, and up to `swing_degrees` square to that.
+    pub fn oval(
+        axis: Vec3Fx,
+        swing_degrees: i32,
+        side: Vec3Fx,
+        side_degrees: i32,
+        twist_degrees: i32,
+    ) -> Self {
+        Self::Oval {
+            axis,
+            center: axis,
+            side,
+            swing: Angle::from_degrees(swing_degrees),
+            side_swing: Angle::from_degrees(side_degrees),
+            twist_min: Angle::from_degrees(-twist_degrees),
+            twist_max: Angle::from_degrees(twist_degrees),
+        }
+    }
+
     /// The same cone about another direction than the one the bone has at rest. A hinge has none and stays as it is.
     pub fn centered_on(mut self, middle: Vec3Fx) -> Self {
-        if let Self::SwingTwist { center, .. } = &mut self {
+        if let Self::SwingTwist { center, .. } | Self::Oval { center, .. } = &mut self {
             *center = middle;
         }
         self
@@ -115,20 +153,33 @@ impl JointLimit3d {
 
     fn check(&self) -> Result<(), &'static str> {
         let (dirs, min, max) = match *self {
-            Self::Hinge { axis, min, max } => ([axis, axis], min, max),
+            Self::Hinge { axis, min, max } => ([axis; 3], min, max),
             Self::SwingTwist {
                 axis,
                 center,
                 twist_min,
                 twist_max,
                 ..
-            } => ([axis, center], twist_min, twist_max),
+            } => ([axis, axis, center], twist_min, twist_max),
+            Self::Oval {
+                axis,
+                center,
+                side,
+                twist_min,
+                twist_max,
+                ..
+            } => ([axis, side, center], twist_min, twist_max),
         };
         if dirs.contains(&Vec3Fx::ZERO) {
             return Err("has a limit about a direction of length 0");
         }
         if low(min) > high(max) {
             return Err("has a limit whose lower end is above the upper one");
+        }
+        if let (Self::Oval { .. }, [_, Some(side), Some(center)]) = (self, dirs.map(q30::of))
+            && q30::square_part(side, center).is_none()
+        {
+            return Err("has an oval whose side runs along its middle");
         }
         Ok(())
     }
@@ -137,7 +188,7 @@ impl JointLimit3d {
     pub(crate) fn as_hinge(&self) -> Option<(Dir, [i64; 2])> {
         match *self {
             Self::Hinge { axis, min, max } => Some((q30::of(axis)?, [low(min), high(max)])),
-            Self::SwingTwist { .. } => None,
+            Self::SwingTwist { .. } | Self::Oval { .. } => None,
         }
     }
 
@@ -145,7 +196,28 @@ impl JointLimit3d {
     pub(crate) fn length_axis(&self) -> Option<Dir> {
         match *self {
             Self::Hinge { .. } => None,
-            Self::SwingTwist { axis, .. } => q30::of(axis),
+            Self::SwingTwist { axis, .. } | Self::Oval { axis, .. } => q30::of(axis),
+        }
+    }
+
+    /// Where a cone holds a bone that points along `points`, or nothing for one that is in it.
+    fn edge(&self, center: Dir, points: Dir) -> Option<Dir> {
+        match *self {
+            Self::Hinge { .. } => None,
+            Self::SwingTwist { swing, .. } => {
+                let swing = swing.min(Angle::HALF_TURN);
+                let lean = i64::from(q30::angle(center, points).0);
+                (lean > i64::from(swing.0) + SLACK).then(|| q30::at_angle(center, points, swing))
+            }
+            Self::Oval {
+                side,
+                swing,
+                side_swing,
+                ..
+            } => {
+                let (side, most) = (q30::of(side)?, [side_swing, swing]);
+                Oval { center, side, most }.edge(points)
+            }
         }
     }
 
@@ -162,22 +234,25 @@ impl JointLimit3d {
             Self::SwingTwist {
                 axis,
                 center,
-                swing,
                 twist_min,
                 twist_max,
+                ..
+            }
+            | Self::Oval {
+                axis,
+                center,
+                twist_min,
+                twist_max,
+                ..
             } => {
                 let (Some(axis), Some(center)) = (q30::of(axis), q30::of(center)) else {
                     return local;
                 };
                 let roll = twist(turned, axis);
                 let wanted = nearest(roll, [low(twist_min), high(twist_max)]);
-                let points = q30::rotate(turned, axis);
-                let swing = swing.min(Angle::HALF_TURN);
-                if i64::from(q30::angle(center, points).0) > i64::from(swing.0) + SLACK {
-                    let edge = q30::at_angle(center, points, swing);
-                    q30::turn_between(axis, edge).mul(q30::about(axis, wanted))
-                } else {
-                    turned.mul(q30::about(axis, wanted - roll))
+                match self.edge(center, q30::rotate(turned, axis)) {
+                    Some(edge) => q30::turn_between(axis, edge).mul(q30::about(axis, wanted)),
+                    None => turned.mul(q30::about(axis, wanted - roll)),
                 }
             }
         };
@@ -256,12 +331,29 @@ impl JointLimits3d {
                     twist_min,
                     twist_max,
                 } => (1, [axis, center], [twist_min, twist_max, swing]),
+                JointLimit3d::Oval {
+                    axis,
+                    center,
+                    swing,
+                    twist_min,
+                    twist_max,
+                    ..
+                } => (2, [axis, center], [twist_min, twist_max, swing]),
             };
             h.write_u32(u32::from(bone.0) | (kind << 16));
             for v in dirs {
                 [v.x, v.y, v.z].into_iter().for_each(|c| h.write_fx(c));
             }
             angles.into_iter().for_each(|a| h.write_u32(a.0));
+            if let JointLimit3d::Oval {
+                side, side_swing, ..
+            } = limit
+            {
+                [side.x, side.y, side.z]
+                    .into_iter()
+                    .for_each(|c| h.write_fx(c));
+                h.write_u32(side_swing.0);
+            }
         }
         for s in &self.straight {
             h.write_u32(u32::from(s.bone.0));

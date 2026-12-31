@@ -87,13 +87,21 @@ pub(crate) fn angle(a: Dir, b: Dir) -> Angle {
     }
 }
 
+/// The part of `v` that is square to `axis`.
+pub(crate) fn beside(v: Dir, axis: Dir) -> [i64; 3] {
+    let along = dot(axis, v).clamp(-ONE, ONE);
+    std::array::from_fn(|i| i64::from(v[i]) - ((i64::from(axis[i]) * along) >> 30))
+}
+
+/// The direction of that part. Nothing if `v` is within a degree of `axis`.
+pub(crate) fn square_part(v: Dir, axis: Dir) -> Option<Dir> {
+    let off = beside(v, axis);
+    unit(off).filter(|_| off.iter().any(|c| c.abs() > ONE / 64))
+}
+
 /// The direction at `angle` from `center`, on the side of `toward`.
 pub(crate) fn at_angle(center: Dir, toward: Dir, angle: Angle) -> Dir {
-    let along = dot(center, toward);
-    let side: [i64; 3] = std::array::from_fn(|i| {
-        i64::from(toward[i]) - ((i64::from(center[i]) * along.clamp(-ONE, ONE)) >> 30)
-    });
-    let side = unit(side).unwrap_or_else(|| square_to(center));
+    let side = unit(beside(toward, center)).unwrap_or_else(|| square_to(center));
     let (sin, cos) = angle.sin_cos();
     let mixed = std::array::from_fn(|i| {
         i64::from(center[i]) * i64::from(cos.0) + i64::from(side[i]) * i64::from(sin.0)

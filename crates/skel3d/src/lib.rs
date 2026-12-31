@@ -6,6 +6,7 @@ pub mod ik;
 mod ik_within;
 pub mod instance;
 pub mod limits;
+mod oval;
 mod q30;
 pub mod springs;
 mod straight;

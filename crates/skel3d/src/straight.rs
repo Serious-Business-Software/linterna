@@ -2,7 +2,7 @@
 
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d};
 use crate::limits::JointLimits3d;
-use crate::q30::{self, Dir};
+use crate::q30;
 use crate::springs::bone_end;
 use fixed::{QuatFx, Vec3Fx};
 use serde::{Deserialize, Serialize};
@@ -17,14 +17,6 @@ pub(crate) struct Straight {
 
 fn wrong<T>(bone: Bone3dId, problem: &'static str) -> Result<T, Skel3dError> {
     Err(Skel3dError::BadJoint { bone, problem })
-}
-
-/// The part of `v` that is square to `axis`, as a direction. Nothing if `v` is within a degree of it.
-fn square_part(v: Dir, axis: Dir) -> Option<Dir> {
-    let along = q30::dot(v, axis);
-    let off: [i64; 3] =
-        std::array::from_fn(|i| i64::from(v[i]) - ((i64::from(axis[i]) * along) >> 30));
-    q30::unit(off).filter(|_| off.iter().any(|c| c.abs() > q30::ONE / 64))
 }
 
 impl JointLimits3d {
@@ -75,8 +67,8 @@ impl JointLimits3d {
         let rot = if let Some((axis, _)) = limit.as_hinge() {
             let hinge = q30::rotate(rest, axis);
             let points = q30::of(bone_end(rig, bone)).map(|d| q30::rotate(rest, d));
-            let across = points.and_then(|d| square_part(d, hinge));
-            let (Some(from), Some(to)) = (across, square_part(way, hinge)) else {
+            let across = points.and_then(|d| q30::square_part(d, hinge));
+            let (Some(from), Some(to)) = (across, q30::square_part(way, hinge)) else {
                 return wrong(bone, "runs along its hinge, or is to be straight along it");
             };
             let angle = i64::from(q30::angle(from, to).0);

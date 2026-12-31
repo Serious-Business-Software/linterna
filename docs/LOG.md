@@ -20060,3 +20060,15 @@ First failing test: `crates/skel3d/tests/limits_from_straight.rs`, which does no
 Results: an elbow that rests at 113 degrees with the range 0 to 150 is held where the range -113 to 37 from rest holds it, for every bend from -100 to 236 degrees, and its IK puts the hand in the same place to a five-hundredth. One that rests at -100, whose range from rest would go past half a turn, works too. Limits without such a rotation have the hash that they had on the parent.
 
 Gate flags: none.
+
+### [JSP-11] A wrist leans further up than to the side
+
+Mode: DIRECT
+
+Plan: `JointLimit3d::Oval`, a cone with one half width toward a side and another square to it (contract JSP-24 to 26). A bone outside goes to the nearest point of the ellipse. Going back toward the middle would be simpler, but in a narrow oval a bone that is two degrees off its plane would lose half of its lean. The two kinds that were there keep their path through the code, their bits and their hashes.
+
+First failing test: `crates/skel3d/tests/joint_ovals.rs`, which does not compile on the parent (E0599, no `oval`).
+
+Results: for five ovals, 360 leans each, the clamped direction is within a twentieth of a degree of the edge and no further from where it was than the nearest of 8,193 points of the edge. An oval as wide as high holds a bone where the cone does. Twice is once.
+
+Gate flags: none.
