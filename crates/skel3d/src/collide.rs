@@ -62,7 +62,7 @@ pub struct SpringFeel3d {
 }
 
 impl SpringFeel3d {
-    /// Nothing: no colliders and no thickness.
+    /// Nothing: no colliders, no thickness.
     pub fn new(bone: Bone3dId) -> Self {
         Self {
             bone,
@@ -220,49 +220,164 @@ fn dot(a: [i64; 3], b: [i64; 3]) -> i128 {
     (0..3).map(|i| i128::from(a[i]) * i128::from(b[i])).sum()
 }
 
+/// A stick from the start of a bone to its end, and how thick the end is.
+pub(crate) struct Stick {
+    pub(crate) start: Vec3Fx,
+    pub(crate) length: i64,
+    pub(crate) radius: Fx,
+}
+
+/// How often the way to the side of a capsule is worked out again from where it led.
+const STEPS: usize = 3;
+
+pub(crate) fn long(v: [i64; 3]) -> i64 {
+    isqrt_u128(dot(v, v) as u128) as i64
+}
+
+/// `a` and `b` mixed, with 30 digits, as a direction.
+pub(crate) fn mix(a: Dir, times_a: i64, b: Dir, times_b: i64) -> Option<Dir> {
+    q30::unit(std::array::from_fn(|i| {
+        i64::from(a[i]) * times_a + i64::from(b[i]) * times_b
+    }))
+}
+
+/// The cosine and sine, with 30 digits, of the angle between the sides `a` and `b` of a triangle whose third is `c`.
+fn corner(a: i64, b: i64, c: i64) -> Option<[i64; 2]> {
+    let [a, b, c] = [a, b, c].map(i128::from);
+    let cos = ((a * a + b * b - c * c) << 30).checked_div(2 * a * b)?;
+    let one = i128::from(q30::ONE);
+    let cos = cos.clamp(-one, one) as i64;
+    Some([
+        cos,
+        i64::from(isqrt_u64((q30::ONE * q30::ONE - cos * cos) as u64)),
+    ])
+}
+
+/// Where the end of a stick is to a collider.
+struct Near {
+    /// From the start of the stick to the nearest point of the middle, and from there to the end of the stick.
+    middle: [i64; 3],
+    gap: [i64; 3],
+    /// Whether that point lies between the ends of a capsule.
+    beside: bool,
+}
+
 impl Solid {
-    /// Where a stick from `start` that points along `dir` into this has to point to end on its surface, by the shortest way,
-    /// and which way that is. Nothing if it ends outside, or at most a part in `slack` of the way to the middle inside.
-    pub(crate) fn push(
-        &self,
-        (start, length): (Vec3Fx, i64),
-        radius: Fx,
-        dir: Dir,
-        slack: Option<i64>,
-    ) -> Option<(Dir, Dir)> {
-        let reach = (i64::from(self.radius.0) + i64::from(radius.0)) << 14;
-        if self.radius <= Fx::ZERO || reach <= 0 {
-            return None;
-        }
-        let end = dir.map(|d| (i64::from(d) * length) >> 16);
-        let mut middle = fine(self.from.sub_sat(start));
+    fn near(&self, stick: &Stick, dir: Dir) -> Near {
+        let end = dir.map(|d| (i64::from(d) * stick.length) >> 16);
+        let mut middle = fine(self.from.sub_sat(stick.start));
+        let mut beside = false;
         if self.square > 0 {
             let along = dot(std::array::from_fn(|i| end[i] - middle[i]), self.way);
+            beside = along > 0 && along < self.square;
             let share = (along.clamp(0, self.square) << 30) / self.square;
             for (m, way) in middle.iter_mut().zip(self.way) {
                 *m += ((i128::from(way) * share) >> 30) as i64;
             }
         }
-        let gap: [i64; 3] = std::array::from_fn(|i| end[i] - middle[i]);
-        let least = i128::from(reach - slack.map_or(0, |part| reach / part));
-        if dot(gap, gap) >= least * least {
+        let gap = std::array::from_fn(|i| end[i] - middle[i]);
+        Near {
+            middle,
+            gap,
+            beside,
+        }
+    }
+
+    /// Where a stick that points along `dir` into this has to point to end on its surface, and which way leads further out.
+    /// Nothing if it ends outside, or at most a part in `slack` of the way to the middle inside.
+    pub(crate) fn push(
+        &self,
+        stick: &Stick,
+        dir: Dir,
+        slack: Option<i64>,
+    ) -> Option<(Dir, Option<Dir>)> {
+        let reach = (i64::from(self.radius.0) + i64::from(stick.radius.0)) << 14;
+        let reach = reach - slack.map_or(0, |part| reach / part);
+        let nearly = reach - (reach >> 16);
+        if self.radius <= Fx::ZERO || reach <= 0 {
             return None;
         }
-        // The stick, the way to the middle and the reach are a triangle, which has this angle at the start of the stick.
-        let toward = q30::unit(middle)?;
-        let away = dot(middle, middle);
-        let [long, reach] = [length << 14, reach].map(i128::from);
-        let sides = 2 * long * i128::from(isqrt_u128(away as u128));
-        let cos = ((long * long + away - reach * reach) << 30).checked_div(sides)?;
-        let one = i128::from(q30::ONE);
-        let cos = cos.clamp(-one, one) as i64;
-        let sin = i64::from(isqrt_u64((q30::ONE * q30::ONE - cos * cos) as u64));
-        let side = q30::unit(q30::beside(dir, toward)).unwrap_or_else(|| q30::square_to(toward));
-        let mix = |a: i64, b: i64| {
-            q30::unit(std::array::from_fn(|i| {
-                i64::from(toward[i]) * a + i64::from(side[i]) * b
-            }))
-        };
-        Some((mix(cos, sin)?, mix(-sin, cos)?))
+        let outside = |near: &Near, least: i64| dot(near.gap, near.gap) >= i128::from(least).pow(2);
+        let first = self.near(stick, dir);
+        if outside(&first, reach) {
+            return None;
+        }
+        let (mut to, mut near) = (dir, first);
+        for _ in 0..STEPS {
+            let Some(next) = near.step(stick.length << 14, reach, to) else {
+                break;
+            };
+            to = next;
+            near = self.near(stick, to);
+            if outside(&near, nearly) {
+                break;
+            }
+        }
+        if near.beside && !outside(&near, nearly) {
+            // The way out past the end of the stick is too long or there is none. This one is there, if not the shortest.
+            to = self.round(stick, reach, dir)?;
+            near = self.near(stick, to);
+        }
+        let out = q30::unit(near.gap).and_then(|n| q30::unit(q30::beside(n, to)));
+        Some((to, out))
+    }
+
+    /// Turns the stick about the way that the capsule runs, which keeps its end beside the same point of it.
+    fn round(&self, stick: &Stick, reach: i64, dir: Dir) -> Option<Dir> {
+        let axis = q30::unit(self.way)?;
+        let flat = q30::beside(dir, axis);
+        let across = long(flat).min(q30::ONE);
+        let along = q30::dot(dir, axis);
+        let middle = fine(self.from.sub_sat(stick.start));
+        let part = dot(middle, axis.map(i64::from)) >> 30;
+        let middle =
+            std::array::from_fn(|i| middle[i] - ((i128::from(axis[i]) * part) >> 30) as i64);
+        let away = long(middle);
+        let toward = q30::unit(middle).unwrap_or_else(|| q30::square_to(axis));
+        let width = (stick.length * across) >> 16;
+        if width + away <= reach {
+            // The stick starts inside and is too short this way, so it leans further out.
+            let need = i128::from(reach - away) << 30;
+            let lean = (need / i128::from(stick.length << 14)).min(i128::from(q30::ONE)) as i64;
+            let rest = i64::from(isqrt_u64((q30::ONE * q30::ONE - lean * lean) as u64));
+            return mix(toward, -lean, axis, if along < 0 { -rest } else { rest });
+        }
+        let [cos, sin] = corner(width, away, reach)?;
+        let side = q30::unit(flat)
+            .and_then(|f| q30::unit(q30::beside(f, toward)))
+            .or_else(|| q30::unit(q30::cross(axis, toward)))?;
+        let turned = mix(toward, cos, side, sin)?;
+        mix(turned, across, axis, along)
+    }
+}
+
+impl Near {
+    /// Turns a stick of `length` that points along `dir` the shortest way out: exactly from a ball, nearly from the side of a
+    /// capsule. Nothing if the shortest way hardly leads out.
+    fn step(&self, length: i64, reach: i64, dir: Dir) -> Option<Dir> {
+        if !self.beside {
+            // The stick, the way to the middle and the reach are a triangle.
+            let toward = q30::unit(self.middle)?;
+            let [cos, sin] = corner(length, long(self.middle), reach)?;
+            let side = q30::unit(q30::beside(dir, toward));
+            return mix(
+                toward,
+                cos,
+                side.unwrap_or_else(|| q30::square_to(toward)),
+                sin,
+            );
+        }
+        let out = q30::beside(q30::unit(self.gap)?, dir);
+        let slope = dot(out, out) >> 30;
+        let deep = i128::from(reach - long(self.gap)) << 30;
+        // In lengths of the stick, over the square of how much of the way out is across it.
+        let turn = (deep << 30) / (i128::from(length) * slope.max(1));
+        let turn = i64::try_from(turn).ok()?;
+        if slope < 1 << 24 || turn > 4 * q30::ONE {
+            return None;
+        }
+        q30::unit(std::array::from_fn(|i| {
+            i64::from(dir[i]) + ((out[i] * turn) >> 30)
+        }))
     }
 }

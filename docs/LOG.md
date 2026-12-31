@@ -20216,3 +20216,15 @@ First failing test: `crates/skel3d/tests/spring_colliders.rs`. On the parent, wh
 Results: a row of four links next to a ball, a leg, a bed, between two capsules and in all of them at once comes to rest after 281 to 654 ticks and then keeps every bit, also with joint limits and a bound that want it elsewhere. Without the rule for ends that lie still, the links between two capsules still moved after 3,000 ticks. A ball that comes at 0.9 of its radius a tick never gets past from any of 40 distances, and at 2.2 some go through, as the contract says. All tests from before pass, the pinned hashes too.
 
 Gate flags: none.
+
+### [JSP-24] An end that is pressed on a collider stays on its side and comes to rest
+
+Mode: DIRECT
+
+Plan: JSP-40 and 41. The turn out of a capsule went about the direction to its nearest point, which moves with the end, so a stick that was long enough to end on either side could jump from one to the other in every tick. Now the end goes out along the way from that point, nearly the shortest, and if that leads nowhere the stick turns about the capsule's axis. An end that touches rubs a little, does not keep speed that it did not use, and lies still nearer to where the press leaves it. The bound of a spring that has colliders is worked out with 30 digits, so that an end between the two does not jump.
+
+First failing test: `crates/skel3d/tests/spring_collider_rest.rs`. On the parent a row across a leg and a row among random colliders still move after 4,000 ticks, and the pinned hash differs, so all three tests fail.
+
+Results: 60 random sets of one to four balls and capsules, with springs of all sorts, rest within 890 ticks. In a longer trial, which is not kept, 2 of 20,000 did not: ends that several overlapping colliders push to and fro. The contract says so. All other tests of the crate pass.
+
+Gate flags: none.

@@ -1,7 +1,7 @@
 //! Bones that follow the animation late and swing past it (joint limits and springs contract, JSP-8 to JSP-18, JSP-40 to JSP-42).
 
 use crate::anim::Pose3dEval;
-use crate::collide::{Room, Solid, SpringCollider3d};
+use crate::collide::{self, Room, Solid, SpringCollider3d, Stick};
 use crate::data::{Bone3dId, Skel3dError, SkeletonData3d, affine3_serde};
 use crate::limits::{angle_serde, check_bones, twist};
 use crate::q30::{self, Dir};
@@ -369,7 +369,7 @@ const NEAR_ROLL: i64 = 1 << 16;
 const SLOW_ROLL: i64 = 1 << 12;
 const NO_ROLL: i64 = 1 << 14;
 /// An end that lies on a collider and moves less than this in a tick, half a millionth of its length, lies still.
-const STILL: u64 = 1 << 9;
+const STILL: i64 = 1 << 9;
 /// How often an end is brought out of its colliders and back within its bound, one after the other, until it is both.
 const ROUNDS: usize = 4;
 
@@ -515,7 +515,18 @@ impl SpringRig3d {
 
 impl Spring {
     fn within(&self, aim: Dir, dir: Dir) -> Option<Dir> {
-        let least = i64::from(self.max_angle.cos().0) << 14;
+        let cos = self.max_angle.cos();
+        let least = i64::from(cos.0) << 14;
+        if self.touches[0] != self.touches[1] {
+            // An end that a collider presses on its bound must not jump to it, so here the bound has 30 digits.
+            let near = q30::dot(aim, dir) < least + (1 << 15);
+            let sin = self.max_angle.sin();
+            let [cos, sin, _] = q30::unit([cos.0, sin.0, 0].map(i64::from)).filter(|_| near)?;
+            return (q30::dot(aim, dir) < i64::from(cos)).then(|| {
+                let side = q30::unit(q30::beside(dir, aim)).unwrap_or_else(|| q30::square_to(aim));
+                collide::mix(aim, cos.into(), side, sin.into()).unwrap_or(aim)
+            });
+        }
         (q30::dot(aim, dir) < least).then(|| q30::at_angle(aim, dir, self.max_angle))
     }
 
@@ -547,18 +558,23 @@ impl Spring {
     ) -> bool {
         let [from, to] = self.touches.map(|i| i as usize);
         let mine = around.touches.get(from..to).unwrap_or_default();
-        let stick = (start, i64::from(self.length.max(1)));
+        let stick = Stick {
+            start,
+            length: i64::from(self.length.max(1)),
+            radius: self.radius,
+        };
         for round in 0..ROUNDS {
             // What a round leaves is rounding, or another collider that is nearly as near.
             let slack = (round > 0).then_some(1 << 12);
             let mut pushed = false;
             for solid in mine.iter().filter_map(|&i| around.solids.get(i as usize)) {
-                let Some((edge, out)) = solid.push(stick, self.radius, *dir, slack) else {
+                let Some((edge, out)) = solid.push(&stick, *dir, slack) else {
                     continue;
                 };
                 (*dir, pushed) = (edge, true);
-                let (along, beside) = split(*speed, out);
-                if along < 0 {
+                if let Some((along, beside)) = out.map(|out| split(*speed, out))
+                    && along < 0
+                {
                     *speed = beside;
                 }
             }
@@ -662,9 +678,18 @@ impl Spring {
         speed = split(speed, dir).1;
         let near = (0..3).all(|i| i64::from(dir[i]).abs_diff(i64::from(rest[i])) < NEAR as u64);
         if touching {
-            // Without this the rounding of a tick could turn an end that is pressed on a collider to and fro for ever.
-            if went == [0; 3] && (0..3).all(|i| before[i].abs_diff(i64::from(dir[i])) < STILL) {
+            let way: [i64; 3] = std::array::from_fn(|i| i64::from(dir[i]) - before[i]);
+            // It sticks within a hundredth of its length of where the spring would bring it. Without this the rounding of a tick
+            // could turn an end that is pressed on a collider to and fro for ever.
+            let still = (((1 << 28) - i64::from(a)) * (q30::ONE / 100)) >> 28;
+            if went == [0; 3] && way.iter().all(|c| c.abs() < still.max(STILL)) {
                 (dir, speed) = (before.map(|c| c as i32), [0; 3]);
+            }
+            // It rubs, and an end that is held between two sides is not as fast as the pull on it makes it seem.
+            speed = speed.map(|c| c - c / 16);
+            let [fast, far] = [speed, way].map(|v| i128::from(collide::long(v)));
+            if fast > far {
+                speed = speed.map(|c| (i128::from(c) * far / fast) as i64);
             }
         } else if near && speed.iter().all(|c| c.abs() < SLOW) {
             (dir, speed) = (rest, [0; 3]);
