@@ -9,7 +9,7 @@ use fixed::{Affine3, Fx, Vec3Fx, isqrt_u64, isqrt_u128};
 use game::StateHasher;
 use serde::{Deserialize, Serialize};
 
-/// A sphere or a capsule on a bone, which keeps the ends of springs out. It goes where the clips and inverse kinematics put
+/// A sphere or a capsule on a bone, which keeps springs out. It goes where the clips and inverse kinematics put
 /// its bone. A spring that turns that bone, or one above it, does not take it along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpringCollider3d {
@@ -54,7 +54,7 @@ impl SpringCollider3d {
 pub struct SpringFeel3d {
     /// A bone that has a spring.
     pub bone: Bone3dId,
-    /// How thick the end of the bone is, 0 or more, in the bone's own space as [`SpringCollider3d::radius`] is.
+    /// How thick the bone is, all the way from its start to its end, 0 or more, in the bone's own space as [`SpringCollider3d::radius`] is.
     #[serde(with = "game::serde_fx")]
     pub radius: Fx,
     /// A bit for each group of colliders that pushes it. Those on the bone itself or below it never do.
@@ -183,13 +183,11 @@ impl SpringRig3d {
                 None => last.insert((c.bone, pose.world_trs(c.bone).0)).1,
             };
             let [from, to] = [c.from, c.to].map(|p| place.apply(p).add_sat(self.lift));
-            let way = fine(to.sub_sat(from));
-            solids.push(Solid {
+            solids.push(Solid::new(
                 from,
-                way,
-                square: dot(way, way),
-                radius: if there { c.radius } else { Fx::ZERO },
-            });
+                to,
+                if there { c.radius } else { Fx::ZERO },
+            ));
         }
     }
 }
@@ -201,7 +199,13 @@ pub(crate) struct Solid {
     /// To the other end, with 30 digits, and the square of that.
     way: [i64; 3],
     square: i128,
+    /// The same as a direction, which a sphere has none of, and a length.
+    axis: Dir,
+    span: i64,
     radius: Fx,
+    /// The middle of it all, and how far it goes from there, as an [`Fx`] is.
+    heart: Vec3Fx,
+    size: i64,
 }
 
 /// Room for the colliders of a tick, kept so that a step need not allocate. It says nothing about the state.
@@ -225,7 +229,7 @@ fn dot(a: [i64; 3], b: [i64; 3]) -> i128 {
     (0..3).map(|i| i128::from(a[i]) * i128::from(b[i])).sum()
 }
 
-/// A stick from the start of a bone to its end, and how thick the end is.
+/// A stick from the start of a bone to its end, and how thick it is.
 pub(crate) struct Stick {
     pub(crate) start: Vec3Fx,
     pub(crate) length: i64,
@@ -258,6 +262,19 @@ fn corner(a: i64, b: i64, c: i64) -> Option<[i64; 2]> {
     ])
 }
 
+/// The same for a stick of length `a` that starts `b` from a middle and may be no nearer to it than `c`, anywhere along it.
+/// One that starts nearer goes no nearer still.
+fn clear(a: i64, b: i64, c: i64) -> Option<[i64; 2]> {
+    let [long, far, least] = [a, b, c].map(|v| i128::from(v) * i128::from(v));
+    if far - least >= long {
+        return corner(a, b, c);
+    }
+    let touch = isqrt_u128((far - least).max(0) as u128) as i128;
+    let cos = ((touch << 30).checked_div(i128::from(b))? as i64).min(q30::ONE);
+    let sin = isqrt_u64((q30::ONE * q30::ONE - cos * cos) as u64);
+    Some([cos, i64::from(sin)])
+}
+
 /// Where the end of a stick is to a collider.
 struct Near {
     /// From the start of the stick to the nearest point of the middle, and from there to the end of the stick.
@@ -267,7 +284,116 @@ struct Near {
     beside: bool,
 }
 
+/// A stick that is in a collider and long enough to touch it with its side.
+struct Across {
+    /// From the start of the stick to the middle line of a capsule, square to it, or to the end that is in the way.
+    middle: [i64; 3],
+    /// How near the stick may be to it.
+    reach: i64,
+    /// Whether it is the side of a capsule.
+    beside: bool,
+}
+
 impl Solid {
+    fn new(from: Vec3Fx, to: Vec3Fx, radius: Fx) -> Self {
+        let way = fine(to.sub_sat(from));
+        let square = dot(way, way);
+        let axis = q30::unit(way).unwrap_or_default();
+        let span = isqrt_u128(square as u128) as i64;
+        let half = |a: Fx, b: Fx| Fx(((i64::from(a.0) + i64::from(b.0)) >> 1) as i32);
+        Self {
+            from,
+            way,
+            square,
+            axis,
+            span,
+            radius,
+            heart: Vec3Fx::new(half(from.x, to.x), half(from.y, to.y), half(from.z, to.z)),
+            size: (span >> 15) + i64::from(radius.0) + 4,
+        }
+    }
+
+    /// Whether a stick cannot touch it, whatever way it points.
+    fn far(&self, stick: &Stick) -> bool {
+        let off = self.heart.sub_sat(stick.start);
+        let square = |c: Fx| (i64::from(c.0) * i64::from(c.0)) as u64;
+        let most = (self.size + stick.length + i64::from(stick.radius.0)).max(0);
+        u128::from(square(off.x) + square(off.y) + square(off.z)) > (most as u128).pow(2)
+    }
+
+    /// What is in the way of a stick that points along `dir`, comes nearer than `reach`, and nearer than it starts, and is long
+    /// enough to touch with its side.
+    fn across(&self, stick: &Stick, dir: Dir, reach: i64) -> Option<Across> {
+        let one = i128::from(q30::ONE);
+        let from = fine(self.from.sub_sat(stick.start));
+        let along = |v: [i64; 3], dir: Dir| (dot(v, dir.map(i64::from)) >> 30) as i64;
+        let part =
+            |dir: Dir, times: i64| dir.map(|c| ((i128::from(c) * i128::from(times)) >> 30) as i64);
+        let length = stick.length << 14;
+        // The start of the stick seen along the capsule, and the point of the stick that is nearest to a point of it.
+        let (start, ahead) = (-along(from, self.axis), along(from, dir));
+        let lean = if self.span > 0 {
+            q30::dot(dir, self.axis)
+        } else {
+            0
+        };
+        let beside = |at: i64| ahead + ((i128::from(at) * i128::from(lean)) >> 30) as i64;
+        let square = one * one - i128::from(lean).pow(2);
+        let first = if square < 1 << 40 {
+            // As good as side by side, where any point will do.
+            length
+        } else {
+            let sum = i128::from(ahead) * one + i128::from(lean) * i128::from(start);
+            ((sum << 30) / square).clamp(0, i128::from(length)) as i64
+        };
+        let on =
+            (start + ((i128::from(first) * i128::from(lean)) >> 30) as i64).clamp(0, self.span);
+        let at = beside(on).min(length);
+        if at <= 0 {
+            return None;
+        }
+        let to = |on: i64| -> [i64; 3] {
+            let way = part(self.axis, on);
+            std::array::from_fn(|i| from[i] + way[i])
+        };
+        let near = to(on);
+        let point = part(dir, at);
+        let gap = std::array::from_fn(|i| point[i] - near[i]);
+        let gap = dot(gap, gap);
+        if gap >= i128::from(reach).pow(2) {
+            return None;
+        }
+        let top = start.clamp(0, self.span);
+        let own = to(top);
+        // A hair less than where it starts, so that rounding is not a touch.
+        let reach = reach.min(long(own) - (reach >> 14));
+        if reach <= 0 || gap >= i128::from(reach).pow(2) {
+            return None;
+        }
+        let side = to(start);
+        // Over the end of a capsule there is no side to pass.
+        let over = top != start && dot(side, side) <= i128::from(reach).pow(2);
+        let beside = on > 0 && on < self.span && !over;
+        let middle = match beside {
+            true => side,
+            false if over => own,
+            false => near,
+        };
+        if at == length {
+            // One that is too short to touch with its side is brought out by its end.
+            let share = if beside { square >> 30 } else { one };
+            let long = (i128::from(length).pow(2) >> 30) * share;
+            if long <= dot(middle, middle) - i128::from(reach).pow(2) {
+                return None;
+            }
+        }
+        Some(Across {
+            middle,
+            reach,
+            beside,
+        })
+    }
+
     fn near(&self, stick: &Stick, dir: Dir) -> Near {
         let end = dir.map(|d| (i64::from(d) * stick.length) >> 16);
         let mut middle = fine(self.from.sub_sat(stick.start));
@@ -288,8 +414,8 @@ impl Solid {
         }
     }
 
-    /// Where a stick that points along `dir` into this has to point to end on its surface, and which way leads further out.
-    /// Nothing if it ends outside, or at most a part in `slack` of the way to the middle inside.
+    /// Where a stick that points along `dir` into this has to point to lie on its surface, and which way leads further out.
+    /// Nothing if all of it is outside, or at most a part in `slack` of the way to the middle inside.
     pub(crate) fn push(
         &self,
         stick: &Stick,
@@ -299,22 +425,30 @@ impl Solid {
         let reach = (i64::from(self.radius.0) + i64::from(stick.radius.0)) << 14;
         let reach = reach - slack.map_or(0, |part| reach / part);
         let nearly = reach - (reach >> 16);
-        if self.radius <= Fx::ZERO || reach <= 0 {
+        if self.radius <= Fx::ZERO || reach <= 0 || self.far(stick) {
             return None;
         }
         let outside = |near: &Near, least: i64| dot(near.gap, near.gap) >= i128::from(least).pow(2);
-        let first = self.near(stick, dir);
-        if outside(&first, reach) {
+        let (mut to, mut near) = (dir, self.near(stick, dir));
+        let mut across = self.across(stick, dir, reach);
+        if across.is_none() && outside(&near, reach) {
             return None;
         }
-        let (mut to, mut near) = (dir, first);
+        let mut side = None;
         for _ in 0..STEPS {
-            let Some(next) = near.step(stick.length << 14, reach, to) else {
+            let next = match across {
+                Some(across) => across.step(self.axis, stick.length << 14, to),
+                None => near
+                    .step(stick.length << 14, reach, to)
+                    .map(|to| (to, None)),
+            };
+            let Some(next) = next else {
                 break;
             };
-            to = next;
+            (to, side) = next;
             near = self.near(stick, to);
-            if outside(&near, nearly) {
+            across = self.across(stick, to, nearly);
+            if across.is_none() && outside(&near, nearly) {
                 break;
             }
         }
@@ -322,6 +456,10 @@ impl Solid {
             // The way out past the end of the stick is too long or there is none. This one is there, if not the shortest.
             to = self.round(stick, reach, dir)?;
             near = self.near(stick, to);
+            side = None;
+        }
+        if side.is_some() {
+            return Some((to, side));
         }
         let out = q30::unit(near.gap).and_then(|n| q30::unit(q30::beside(n, to)));
         Some((to, out))
@@ -347,12 +485,42 @@ impl Solid {
             let rest = i64::from(isqrt_u64((q30::ONE * q30::ONE - lean * lean) as u64));
             return mix(toward, -lean, axis, if along < 0 { -rest } else { rest });
         }
-        let [cos, sin] = corner(width, away, reach)?;
+        let [cos, sin] = if away > reach {
+            clear(width, away, reach)?
+        } else {
+            corner(width, away, reach)?
+        };
         let side = q30::unit(flat)
             .and_then(|f| q30::unit(q30::beside(f, toward)))
             .or_else(|| q30::unit(q30::cross(axis, toward)))?;
         let turned = mix(toward, cos, side, sin)?;
         mix(turned, across, axis, along)
+    }
+}
+
+impl Across {
+    /// Turns a stick of `length` that points along `dir` out of the middle, the shortest way, and says which way leads further
+    /// out. `axis` is that of the capsule.
+    fn step(&self, axis: Dir, length: i64, dir: Dir) -> Option<(Dir, Option<Dir>)> {
+        let toward = q30::unit(self.middle)?;
+        let [cos, sin] = clear(length, long(self.middle), self.reach)?;
+        if !self.beside {
+            let side = q30::unit(q30::beside(dir, toward));
+            let side = side.unwrap_or_else(|| q30::square_to(toward));
+            let to = mix(toward, cos, side, sin)?;
+            return Some((to, mix(side, cos, toward, -sin)));
+        }
+        // Two planes through the start of the stick touch the capsule. It goes to the one on its side.
+        let flat = q30::unit(q30::beside(dir, axis));
+        let side = flat
+            .and_then(|f| q30::unit(q30::beside(f, toward)))
+            .or_else(|| q30::unit(q30::cross(axis, toward)))?;
+        let out = mix(side, cos, toward, -sin)?;
+        let deep = q30::dot(dir, out).min(0);
+        let to = q30::unit(std::array::from_fn(|i| {
+            i64::from(dir[i]) - ((i64::from(out[i]) * deep) >> 30)
+        }))?;
+        Some((to, Some(out)))
     }
 }
 

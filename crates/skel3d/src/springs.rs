@@ -85,7 +85,7 @@ pub(crate) struct Spring {
     parent_drag: Fx,
     #[serde(with = "angle_serde", default)]
     max_twist: Angle,
-    /// How thick the end is, in the skeleton's space.
+    /// How thick the bone is, in the skeleton's space.
     #[serde(with = "game::serde_fx", default)]
     pub(crate) radius: Fx,
     #[serde(default)]
@@ -392,9 +392,9 @@ const SLOW: i64 = 1 << 13;
 const NEAR_ROLL: i64 = 1 << 16;
 const SLOW_ROLL: i64 = 1 << 12;
 const NO_ROLL: i64 = 1 << 14;
-/// An end that lies on a collider and moves less than this in a tick, half a millionth of its length, lies still.
+/// A bone that lies on a collider and whose end moves less than this in a tick, half a millionth of its length, lies still.
 const STILL: i64 = 1 << 9;
-/// How often an end is brought out of its colliders and back within its bound, one after the other, until it is both.
+/// How often a bone is brought out of its colliders and back within its bound, one after the other, until it is both.
 const ROUNDS: usize = 4;
 
 fn add(a: [i64; 3], b: [i64; 3], times: i64) -> [i64; 3] {
@@ -595,7 +595,7 @@ impl Spring {
         };
     }
 
-    /// Brings the end out of the colliders and takes the speed away that points into them. The bound has the last word.
+    /// Brings the bone out of the colliders and takes the speed away that points into them. The bound has the last word.
     /// Says whether it touches any.
     fn keep_out(
         &self,

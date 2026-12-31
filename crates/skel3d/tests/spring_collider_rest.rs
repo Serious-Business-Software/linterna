@@ -169,8 +169,8 @@ fn a_run_among_colliders_is_the_same_on_every_machine() {
     assert_eq!(
         h.finish(),
         StateHash {
-            a: 3796513047,
-            b: 1038149721
+            a: 3668155348,
+            b: 3111675402
         }
     );
 }

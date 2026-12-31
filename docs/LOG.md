@@ -20312,3 +20312,17 @@ First failing test: none, docs only.
 Results: both new samples compile against `skel3d`, and `cargo xtask docs check --quick` finds no problem. The full check, which compiles all pages against the whole engine, was not run.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [JSP-40] Colliders keep the whole of a spring bone out
+
+Mode: DIRECT
+
+Plan: JSP-51. A study swept two arms through a cloth of 268 springs. The ends of the bones stayed out and the cloth between them did not. Now a bone is a stick as thick all along as its end. Where its side is in a collider, it turns about its start to the plane that touches a capsule, or to the cone that touches a ball, which is exact and takes one step. A bone that is too short to touch with its side goes out by its end as before. One that starts inside goes no deeper than it starts. A collider that no turn of the bone could reach is left out before anything else is worked out.
+
+First failing test: `crates/skel3d/tests/spring_whole_bones.rs`. On the parent three of its four tests fail: a thin pole goes through a long bone, parts of bones are in one of 150 random colliders, and the pinned hash differs. The fourth, coming to rest, holds on both.
+
+Existing test changed: the two pinned numbers of `a_run_among_colliders_is_the_same_on_every_machine` in `spring_collider_rest.rs`, with the reviewer's approval. In that run the middles of links went into the ball and the leg, so any rule for whole bones changes it. The new hash is the same in two runs each of a debug and a release build. Nothing else in that file changed.
+
+Results: all other tests of the crate pass as they were, those of rest and the pinned hashes without colliders too.
+
+Gate flags: `--allow-protected-edits crates/skel3d/tests/spring_collider_rest.rs`.
