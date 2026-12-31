@@ -20350,3 +20350,26 @@ First failing test: `crates/skel3d/tests/spring_world_colliders.rs`, which does 
 Results: a leg given in the world pushes a row of bones as the same leg on a bone does, to half a degree, for a character that walks and turns 9,000 units from the origin and for a model whose root is turned, scaled and moved. The arm of a second character pushes a long bone with hard and soft limits. One in a group that no spring has, or of no size, changes no bit.
 
 Gate flags: none.
+
+### [JSP-43] What whole bones cost, and what they do for a cloth
+
+Mode: DIRECT
+
+Plan: the measuring example as it is, before JSP-40 and after JSP-42, and the study's cloth of 268 springs that two arms sweep through.
+
+First failing test: none, a measurement.
+
+Results: on an Apple M4 Pro with much other work on it, the fastest of three measurements in microseconds for each spring and tick with 48 chains, before and after: no colliders 0.35 and 0.36, 4 far away 0.41 and 0.38, 4 side by side 0.62 and 0.82, 4 in one place 0.53 and 1.16, 16 far away 0.56 and 0.41, 16 side by side 0.88 and 0.89, 16 in one place 0.70 and 1.34. A touch costs more. A collider out of reach costs a third or less of what it did, since it is left out before any division.
+
+Of 50,369 points of the cloth, the mean of 360 ticks in the arms' volumes, and in brackets the ends of bones too near an arm. About 200 of the points are on the body and the sleeves, where the arm comes out, and hardly anything here moves them.
+
+| Limits, thickness | No colliders | Before | Whole bones | Whole bones, soft limits |
+| --- | --- | --- | --- | --- |
+| cones 60 degrees wider, 0.03 | 449 (4.88) | 375 (0.10) | 370 (0.60) | 367 (0.01) |
+| cones 60 degrees wider, 0.1 | 449 (4.88) | 300 (0.06) | 275 (0.08) | 259 (0.04) |
+| the study's narrow cones, 0.03 | not measured | 392 (2.83) | 379 (3.39) | 337 (0.07) |
+| the study's narrow cones, 0.1 | not measured | 348 (2.12) | 336 (2.76) | 251 (0.14) |
+
+So whole bones alone do little for this cloth: what is left goes through between two chains, which are 0.2 apart. Soft limits do more, and make the narrow cones the best of all.
+
+Gate flags: `--no-test-reason "docs only"`.
