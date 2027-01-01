@@ -536,7 +536,7 @@ impl Renderer3d {
                 }
             }
         }
-        lamps.place_casters(f3d, &mut lamp_jobs, &mut draws);
+        self.place_casters(f3d, (&mut lamps, &mut lamp_jobs), &mut draws);
         self.cut_splats(&mut blend_draws, &sight.hidden);
         blend_draws.sort_by(|a, b| a.0.total_cmp(&b.0));
         let solids = lighting::Solids {
@@ -589,7 +589,7 @@ impl Renderer3d {
         let (_, _, shadow_view, shadow_group) = self.shadow.as_ref().expect("just ensured");
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
-            let mut pass = depth_pass(&mut enc, "d3_shadow_pass", shadow_view);
+            let mut pass = depth_pass(&mut enc, "d3_shadow_pass", shadow_view, true);
             if shadow_on {
                 pass.set_bind_group(0, &self.frame_group, &[]);
                 self.draw_casting(&mut pass, &casting, None);

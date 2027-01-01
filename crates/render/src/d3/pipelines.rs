@@ -584,6 +584,7 @@ pub(super) fn depth_pass<'a>(
     enc: &'a mut wgpu::CommandEncoder,
     label: &str,
     view: &wgpu::TextureView,
+    empty: bool,
 ) -> wgpu::RenderPass<'a> {
     enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
@@ -591,7 +592,10 @@ pub(super) fn depth_pass<'a>(
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view,
             depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.0),
+                load: match empty {
+                    true => wgpu::LoadOp::Clear(1.0),
+                    false => wgpu::LoadOp::Load,
+                },
                 store: wgpu::StoreOp::Store,
             }),
             stencil_ops: None,

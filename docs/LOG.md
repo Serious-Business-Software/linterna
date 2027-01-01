@@ -20957,3 +20957,15 @@ Plan: `place_casters` moves from `lamps.rs` to `kept_maps.rs`, where step 12b ad
 Results: clippy is clean and the tests of lamp shadows pass.
 
 Gate flags: `--no-test-reason "moves one function to another file without changing it"`.
+
+### [LS-step-12b] Maps of lamps stay while nothing in them changes
+
+Mode: DIRECT
+
+Plan: the renderer remembers what each map in the atlas was drawn from: its place, its matrix, and every caster with its mesh, version, sides and matrix relative to the lamp (LS-20). A map that would get the same again is not drawn. The others are emptied one by one, or all at once when none stays (LS-22). Maps with anything that bones, blobs, clusters or billboards change are drawn every time. `Renderer3d::keep_lamp_maps` turns keeping off.
+
+First failing test: `crates/render/tests/d3_lamp_shadows_kept.rs`, whose assertions fail on the parent once the calls of `keep_lamp_maps` are left out (nothing is kept).
+
+Results: the contract changed in three places. A ground is told apart by the number of its upload, because its id and revision were not enough: after diagnostic pictures a new ground cast the shadow of a forgotten one, which a test showed first. Keys hold from one camera to the next, since they say what the atlas holds, so split screens keep what both halves share. A `Capturer` keeps nothing unless told to, because its pictures need not follow each other, and tests that count draws of the same scene stay true. All 840 tests of `render` pass on this Mac with Metal. They were also run once with keeping on in every `Capturer`: every test that compares pictures passed, and those that count draws failed as they must.
+
+Gate flags: none.

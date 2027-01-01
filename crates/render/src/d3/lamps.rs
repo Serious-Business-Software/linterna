@@ -3,6 +3,7 @@
 
 use super::Renderer3d;
 use super::detail::{LampCost, lamp_cost};
+use super::kept_maps::{Held, wipe_pipe};
 use super::light_cells::{CellLight, FIRST_LIGHT, LightCells, cell_lights, light_cells};
 use super::lighting::Solids;
 use super::models::{MeshJob, draw_mesh_pass, model_shadow_pipes};
@@ -58,11 +59,14 @@ pub(super) struct BothSides {
     shapes: Option<RenderPipeline>,
     models: Option<[RenderPipeline; 4]>,
     skins: Option<[RenderPipeline; 2]>,
+    /// Empties one map.
+    wipe: Option<RenderPipeline>,
 }
 
 impl BothSides {
     fn add(&mut self, gpu: &Gpu, r: &Renderer3d) {
         let dev = &gpu.device;
+        self.wipe.get_or_insert_with(|| wipe_pipe(dev));
         self.shapes
             .get_or_insert_with(|| shape_shadow_pipe(dev, &r.pipeline_layout, None));
         if r.model_pipes.is_some() {
@@ -89,6 +93,8 @@ pub(super) struct LampMaps {
     pub faces: Buffer,
     /// For each map that is drawn, what its matrix is read from, and the group with it.
     views: Vec<(Buffer, BindGroup)>,
+    /// What the texture holds.
+    pub holds: Vec<Held>,
 }
 
 impl LampMaps {
@@ -98,6 +104,7 @@ impl LampMaps {
             atlas: depth_map(gpu, "d3_lamp_shadows", size).create_view(&Default::default()),
             faces: uniform(gpu, size_of::<[FaceUniform; FACES]>()),
             views: Vec::new(),
+            holds: Vec::new(),
         }
     }
 
@@ -127,6 +134,11 @@ pub(super) struct LampView {
     pub casting: Vec<([f32; 3], f32)>,
     /// Which items of the list they are.
     pub items: Vec<u32>,
+    /// The places of maps that nothing in the picture can look at, which are left empty.
+    pub left_out: Vec<[u32; 4]>,
+    /// The places to empty one by one. Without `some_stay` the whole texture is emptied.
+    pub wipe: Vec<[u32; 4]>,
+    pub some_stay: bool,
     /// The maps to draw.
     pub maps: Vec<LampMap>,
     /// All maps by their place in the atlas, also those that are not drawn.
@@ -141,7 +153,9 @@ pub(super) struct LampMap {
     pub matrix: [[f32; 4]; 4],
     pub from_lamp: [[f32; 4]; 4],
     /// Left, top, width and height in texels.
-    rect: [u32; 4],
+    pub rect: [u32; 4],
+    /// Whether it is still right from the frame before.
+    pub stays: bool,
     view: ClipView,
     all: bool,
 }
@@ -154,6 +168,7 @@ impl LampMap {
 }
 
 /// What goes into one map.
+#[derive(Default)]
 pub(super) struct MapJobs {
     pub shapes: Vec<(u32, Primitive3d, bool)>,
     pub terrain: Vec<TerrainJob>,
@@ -296,6 +311,7 @@ impl Renderer3d {
                 };
                 if !all && !face_matters(&f3d.camera_view_proj, lamp, &face, anywhere) {
                     self.lamp_shadows.skipped += 1;
+                    out.left_out.push(face.rect);
                     continue;
                 }
                 self.lamp_shadows.drawn += 1;
@@ -305,6 +321,7 @@ impl Renderer3d {
                     matrix,
                     from_lamp: face.matrix,
                     rect: face.rect,
+                    stays: false,
                     view: ClipView::new(&matrix),
                     all,
                 });
@@ -314,7 +331,7 @@ impl Renderer3d {
 
     /// Uploads where one camera's maps are, and what each of them is drawn with.
     pub(super) fn upload_lamps(&mut self, gpu: &Gpu, lamps: &LampView) {
-        if !lamps.maps.is_empty() {
+        if !lamps.maps.is_empty() || !lamps.wipe.is_empty() {
             let mut pipes = std::mem::take(&mut self.lighting.both_sides);
             pipes.add(gpu, self);
             self.lighting.both_sides = pipes;
@@ -343,6 +360,9 @@ impl Renderer3d {
                 });
                 made.views.push((lights, group));
             }
+            if map.stays {
+                continue;
+            }
             let lights = LightsEnvUniform3d {
                 shadow_vp: map.matrix,
                 ..LightsEnvUniform3d::zeroed()
@@ -361,15 +381,29 @@ impl Renderer3d {
         let Some(active) = &self.lighting.active else {
             return;
         };
-        if lamps.casting.is_empty() {
+        if lamps.wipe.is_empty() && lamps.maps.iter().all(|map| map.stays) {
             return;
         }
-        let mut pass = depth_pass(enc, "d3_lamp_shadow_pass", &active.lamps.atlas);
-        for ((map, jobs), (_, group)) in lamps.maps.iter().zip(jobs).zip(&active.lamps.views) {
-            let [x, y, w, h] = map.rect;
-            let [left, top, wide, high] = map.rect.map(|v| v as f32);
+        let atlas = &active.lamps.atlas;
+        let mut pass = depth_pass(enc, "d3_lamp_shadow_pass", atlas, !lamps.some_stay);
+        let into = |pass: &mut wgpu::RenderPass<'_>, rect: [u32; 4]| {
+            let [left, top, wide, high] = rect.map(|v| v as f32);
             pass.set_viewport(left, top, wide, high, 0.0, 1.0);
-            pass.set_scissor_rect(x, y, w, h);
+            pass.set_scissor_rect(rect[0], rect[1], rect[2], rect[3]);
+        };
+        let wipe = self.lighting.both_sides.wipe.as_ref();
+        if let (Some(wipe), true) = (wipe, lamps.some_stay) {
+            pass.set_pipeline(wipe);
+            for &rect in &lamps.wipe {
+                into(&mut pass, rect);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        for ((map, jobs), (_, group)) in lamps.maps.iter().zip(jobs).zip(&active.lamps.views) {
+            if map.stays {
+                continue;
+            }
+            into(&mut pass, map.rect);
             pass.set_bind_group(0, group, &[]);
             self.draw_casting(&mut pass, &jobs.solids(), Some(&self.lighting.both_sides));
             self.draw_bbs(&mut pass, 2, &jobs.billboards);

@@ -104,6 +104,8 @@ impl Capturer {
         let mut composer = Composer::new(&gpu, OFFSCREEN_FORMAT, shaders, quality);
         #[cfg(feature = "d3")]
         composer.d3_mut().stream_at_once(true);
+        #[cfg(feature = "d3")]
+        composer.d3_mut().keep_lamp_maps(false);
         Capturer {
             gpu,
             composer,

@@ -28,6 +28,8 @@ pub struct CachedTerrain3d(
     pub [f32; 4],
     u8,
     pub Vec<Box3>,
+    /// Which upload made it, counted from 1. Another ground can have the same id and revision once this one is forgotten.
+    pub u64,
 );
 
 #[derive(Default)]
@@ -72,8 +74,10 @@ impl TerrainCache3d {
             let vb = mk(bytes(&m.vertices), Bu::VERTEX);
             let ib = mk(bytes(&m.indices), Bu::INDEX);
             self.uploads += 1;
-            self.entries
-                .insert(key, CachedTerrain3d(vb, ib, m.parts, m.bounds, 0, around));
+            self.entries.insert(
+                key,
+                CachedTerrain3d(vb, ib, m.parts, m.bounds, 0, around, self.uploads),
+            );
         }
         self.entries.get_mut(&key).expect("just ensured").4 = 0;
         Some(key)
