@@ -161,7 +161,7 @@ Some training tools write a `roughness` and a `metallic` for each splat into the
 
 Below a roughness of 0.3 a cloud stays at 0.3, because its splats do not face evenly enough for a sharp reflection. Round splats stay matt. A scan already has the highlights of its photographs in its colours, and the new ones come on top.
 
-Only the sun has shadows, as everywhere in Linterna, and the light between near surfaces of `Lighting3d` leaves clouds out.
+Point and spot lights have shadows on it with [`set_lamp_shadows`](lighting.md#shadows-from-lamps), but a cloud casts none from them. The light between near surfaces of `Lighting3d` leaves clouds out.
 
 ## A cloud that follows a skeleton
 

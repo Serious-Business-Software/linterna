@@ -1,7 +1,7 @@
 ---
 title: "More light in 3D"
 weight: 22
-description: "Up to 128 point and spot lights in a 3D scene, darker corners where surfaces meet, and light that bounces between near surfaces in their own colour: how to turn it on, what takes part, what it costs and its limits."
+description: "Up to 128 point and spot lights in a 3D scene, shadows from those lights, darker corners where surfaces meet, and light that bounces between near surfaces in their own colour: how to turn it on, what takes part, what it costs and its limits."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -41,6 +41,59 @@ Set `reach` to about the size of the things that should ground each other: 1 for
 
 `contact` and `bounce` do not depend on each other. With a `bounce` above `contact`, light is added without taking any away, so a closed corner can get brighter than it was. Keep them equal for a natural look. White surfaces then darken little where they meet, as in life, because they hand back most of what they keep out. Dark and coloured ones darken more. For stronger corners, lower `bounce`.
 
+## Shadows from lamps
+
+By themselves point and spot lights shine through walls. A second call lets them cast shadows:
+
+```rust
+use linterna::d3::Light3dKind;
+use linterna::prelude::*;
+
+fn light_the_hall(torch: WorldPos3, out: &mut DrawList3d) {
+    out.set_lighting(Lighting3d::default());
+    out.set_lamp_shadows(LampShadows3d::default());
+    out.push(
+        100,
+        DrawItem3d::Light {
+            kind: Light3dKind::Point { pos: torch, range: Fx::from_int(6) },
+            color: Color::Yellow,
+            intensity: Fx::from_int(3),
+            shadows: true,
+        },
+    );
+}
+```
+
+Only lights with `shadows: true` cast, and only things with `cast_shadows: true` are in their way. Call it on every frame, as `set_lighting`. Without `set_lighting` the scene gets `Lighting3d::LIGHTS_ONLY`. Without `set_lamp_shadows`, `shadows: true` on a point or spot light does nothing, and the scene is drawn as before, byte for byte.
+
+**Turn off `cast_shadows` on the lantern, and on the flame.** A lamp inside something that casts is a lamp in a closed box. Things nearer to it than a hundredth of its range never cast.
+
+**How many.** `LampShadows3d::new(4)` lets at most 4 lamps of each camera's view cast at the same time, and the default is 8. The [level of detail](drawing.md#detail-and-frame-rate-on-a-phone) can lower it:
+
+| Level | Lamps that cast | Map of a lamp, for each side | Graphics memory |
+|---|---|---|---|
+| `Full` | 8 | 512 | 48 MiB |
+| `High` | 8 | 256 | 12 MiB |
+| `Medium`, and `Quality::Reduced` at most | 4 | 256 | 6 MiB |
+| `Low` | 2 | 256 | 3 MiB |
+
+When more lamps ask, the near, strong and far-reaching ones win. So that nothing pops, the shadow of a lamp fades out before another takes its place: a lamp that matters less than a tenth more than the best one left out has a weak shadow. The price is that lamps which matter exactly the same get none at all. Nine equal torches around the camera, all with `shadows: true`, all shine through walls. Mark only the lamps that matter, and vary their strength.
+
+**What casts and what is shaded.** All that casts a shadow of the sun casts one here too, with one exception: clouds of splats. Shadows fall on all that the lights reach, lit particles and a `LiveSplatCloud` with `light` too. Each particle and each splat is dark or bright as a whole. A wall with `double_sided` casts from both sides. Any other casts only when its front faces the light, so give walls a thickness.
+
+**What it costs.** Measured on an Apple M4 Pro without a window at 1920 by 1080, in a room with torches where as many cast as the level lets. This is what the shadows add to a frame, in milliseconds:
+
+| Level | Still room, graphics | Still room, processor | 40 balls roll, graphics | 40 balls roll, processor |
+|---|---|---|---|---|
+| `Full` | 1.0 to 1.3 | 0.2 to 0.3 | 1.8 to 2.2 | 0.7 to 0.8 |
+| `High` | 0.7 to 1.0 | 0.2 to 0.3 | 1.4 to 1.6 | 0.6 to 0.7 |
+| `Medium` | 0.3 to 0.7 | 0.1 | 0.6 to 1.2 | 0.3 to 0.4 |
+| `Low` | 0.1 | 0.1 | 0.3 | 0.2 |
+
+A point light draws up to six maps and a spot light one, if its `outer_cone` is at most 60 degrees, so spots are much cheaper. A map in which nothing changed is kept for the next frame, also when the camera moves. A torch can flicker by its `intensity` or `color` and keep its maps, but one that moves or changes its `range` draws them again. Maps with characters, generated meshes, ground that players dig, blobs, billboards or models with [clusters](drawing.md#large-models) in them are drawn in every frame. Short ranges help most, since a lamp draws only what its range reaches.
+
+To measure it yourself, run `cargo run --release -p render --features d3 --example lamp_shadows`.
+
 ## What takes part
 
 | Kind | All 128 lights | Is darkened and lit by near surfaces | Darkens and lights near surfaces |
@@ -52,7 +105,7 @@ Set `reach` to about the size of the things that should ground each other: 1 for
 | Splats of a `LiveSplatCloud` with `light` | Yes | No | No |
 | Other splats, debug lines, sky | No | No | No |
 
-Everything is still drawn, in the same order of depth. Fog, tone mapping, shadows and the depth, normal, id and wireframe captures do not change.
+Everything is still drawn, in the same order of depth. Fog, tone mapping, the shadow of the sun and the depth, normal, id and wireframe captures do not change.
 
 The light that a surface hands on includes its `emissive`, so a glowing sign lights the wall right beside it. For light that travels further than `reach`, add a `Light`.
 
@@ -75,14 +128,16 @@ The first frame with the setting makes the pipelines for the kinds of things tha
 
 Lower levels of [detail](drawing.md#detail-and-frame-rate-on-a-phone) look for near surfaces in fewer places: 36 for each pixel at `Full`, 24 at `High`, 16 at `Medium` and 8 at `Low`. `Quality::Reduced` gets 16 at most.
 
-**No phone, browser or OpenGL ES device has been tried yet.** Measure your own game there with [`Play::speed_test`](drawing.md#detail-and-frame-rate-on-a-phone).
+**No phone has been tried yet.** In a browser, only a small scene with [shadows from lamps](#shadows-from-lamps) has been drawn, in desktop Chrome with WebGL2, and no times were measured there. Measure your own game there with [`Play::speed_test`](drawing.md#detail-and-frame-rate-on-a-phone).
 
 ## Limits
 
 - At most 128 point and spot lights shine in one camera's view. Lights that the view does not reach are dropped first, and then the ones pushed last. The console says so once.
-- Point and spot lights cast no shadows, with or without this setting. Keep their `range` short, or they shine through walls.
+- Point and spot lights cast shadows only with [`set_lamp_shadows`](#shadows-from-lamps), and at most 8 in a view. Keep the `range` of the others short, or they shine through walls.
+- Round things are made of flat parts, so near the edge of their lit side they can darken themselves a little.
+- Shadows of lamps have hard edges, and see-through things cast none. `set_shadow_radius_texels` is for the sun.
 - Only surfaces in the picture count. A wall just outside the edge, or hidden behind something, neither darkens nor lights the floor beside it, so the effect can change at the edges as the camera moves.
 - Light bounces once.
 - It is found at half the size of the picture, or a third at `Detail::Low`, so things a pixel or two wide do not get it.
 - A device that cannot draw to a texture of four whole numbers a pixel shows all the lights without the light between surfaces, and the console says so once. OpenGL ES 3.0 and WebGL2 require that format.
-- Every picture stands alone. Nothing is kept from the one before, so split screen, seeking and captures show the same frame the same way.
+- Every picture stands alone. Maps of lamps that are kept are the same as new ones, so split screen, seeking and captures show the same frame the same way.

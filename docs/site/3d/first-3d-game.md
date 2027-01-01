@@ -149,7 +149,7 @@ impl Game for OrbRun {
             }),
             ..Environment3d::default()
         });
-        // One sun. It is the only light that casts shadows.
+        // One sun. It casts shadows by itself.
         out.push(1, DrawItem3d::Light {
             kind: Light3dKind::Directional {
                 direction: Vec3Fx::new(Fx::ratio(-1, 2), Fx::from_int(-1), Fx::ratio(-1, 2)),

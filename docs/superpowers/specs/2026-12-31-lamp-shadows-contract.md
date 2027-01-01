@@ -2,7 +2,7 @@
 
 2026-12-31. Point and spot lights ("lamps") in a 3D scene cast shadows. Today only the sun does, so a torch shines through a wall and authors are told to keep ranges short. `DrawItem3d::Light` already has `shadows: bool`, which lamps ignore.
 
-Status: being built; `docs/LOG.md` has an entry for each step that is done. Changed after a first review, which rejected it for LS-10 and LS-11, and after a second, which approved it with the fixes that are now in. The table of LS-6 was measured in step 10 and kept. Everything here is drawing only: it never touches `Game::tick`, a state hash or a replay.
+Status: built, all 13 steps; `docs/LOG.md` has an entry for each. Changed after a first review, which rejected it for LS-10 and LS-11, and after a second, which approved it with the fixes that are now in. The table of LS-6 was measured in step 10 and kept. Everything here is drawing only: it never touches `Game::tick`, a state hash or a replay.
 
 ## Goals
 
@@ -71,7 +71,7 @@ Shadows are in the shaders of scenes with more light (`lit::derive`) only. Putti
 - **LS-20.** A face can be kept from the last frame only if drawing it again would give the same bits. The docs promise that a frame looks the same whatever came before, and that stays true. So a face has a key: its place in the atlas, its matrix, and for every caster, in the order of the list, its mesh, part, level, whether it is double sided, and matrix **relative to the lamp**, bit for bit. The order in which casters are drawn changes with the camera, but never the depth that comes out. For terrain the mesh is the number of its upload: its draw id and revision are not enough, since diagnostic pictures make the renderer forget a ground while the atlas still has it. For a packed model it is the key of the renderer's cache, whose entries are never replaced. If that changes, the key needs a counter. A face that was skipped has the key of an empty one. All keys go when the atlas is made again and in a frame without lamp shadows. Same place and same key: it is not drawn. `Renderer3d::keep_lamp_maps` turns this off for tests and measurements, and it is off in a `Capturer`, whose pictures need not follow each other.
 - **LS-21.** Matrices relative to the camera change whenever the camera moves, so for a face whose casters are all shapes, terrain or packed meshes without clusters, the matrices are made relative to the lamp, in a draw uniform more for each such caster and lamp, from the exact places of both. `Frame3d` keeps the places of casters and lamps in both ticks for this, and `rel_lerp` takes the lamp as the eye. Something that did not move between two ticks then gives the same bits at every `alpha`. Beyond 256 units from the lamp a rounding can differ, which draws the face again and never gives a wrong picture. A face with any other caster is drawn every frame, relative to the camera. Which of the two it is depends on this frame alone.
 - **LS-22.** The keys say what the atlas holds at that moment, so they also hold from one camera to the next, and no rule for frames with more cameras is needed. Each camera still fills the atlas in turn, and takes what the one before it left that is the same. A face is cleared by a triangle at depth 1 inside its own rectangle. When nothing in the atlas stays, all of it is cleared at once, which costs less.
-- **LS-23.** This part is built after step 10 has measured the rest. If in the still room there it would save less than a quarter of what lamp shadows cost, the numbers go to the owner before it is built or dropped. Step 10 found that filling the maps of the still room takes 33 to 44% of what lamp shadows cost the graphics card, and 53 to 77% of what they cost the processor, so it is worth building. With it built, the still room spends 37 to 68% less of the graphics card's time on lamp shadows and 62 to 73% less of the processor's, comparing included. Where balls roll in most maps it makes no clear difference, but for the 48 MiB of `Full`, where it costs about 0.1 to 0.2 ms, most likely to load the atlas.
+- **LS-23.** This part is built after step 10 has measured the rest. If in the still room there it would save less than a quarter of what lamp shadows cost, the numbers go to the owner before it is built or dropped. Step 10 found that filling the maps of the still room takes 33 to 44% of what lamp shadows cost the graphics card, and 53 to 77% of what they cost the processor, so it is worth building. With it built, the still room spends 37 to 68% less of the graphics card's time on lamp shadows and 62 to 73% less of the processor's, comparing included. Where balls roll in most maps it makes no clear difference, but for the 48 MiB of `Full`, where it costs about 0.1 to 0.2 ms, most likely to load the atlas. With very many casters the processor tells more: 4000 boxes under 8 lamps took 12.6 ms with every map anew and 4.9 kept when all kept still, and 13.1 and 15.3 ms when all moved.
 
 ## Tests that decide
 
@@ -86,7 +86,7 @@ Pictures are small and drawn without a window, on the software GPU of the gate t
 7. Each face is drawn or not as LS-10 says, and a picture with every face forced on is the same byte for byte, also with lit particles and with a face that is only reached by the move of LS-17.
 8. Two cameras each give the picture that they give alone.
 9. With kept maps on and off, a run of frames with moving and still things is the same byte for byte, in order, in reverse and after a jump. One terrain takes the place of another with the same revision in it.
-10. Every derived shader is portable. The web render check draws a lamp shadow in a real browser, and its result is written down.
+10. Every derived shader is portable. The web render check draws a lamp shadow in a real browser, and its result is written down. It did in step 13, in headless Chrome with WebGL2 on a software device: the picture is the native one but for a few pixels at edges, and still maps are kept there too.
 
 ## Steps
 
@@ -114,7 +114,7 @@ Splitting the sun's one map into several for near and far is the next contract, 
 
 ## Risks
 
-- **No phone, browser or Android device has drawn this.** The limits for them are guesses until step 10 runs there. The table is one place to change.
+- **No phone or Android device has drawn this**, and a browser only a small scene. The limits for them are guesses until the example of step 10 runs there. The table is one place to change.
 - Each face draws its casters again. Eight point lamps in one crowded room are up to 48 passes over it. LS-10, LS-11 and short ranges are what keep that down, and `view_stats` counts it.
 - One-sided walls seen from behind cast nothing, as with the sun, since the pipelines hide the backs of triangles. Give walls a thickness or `double_sided`.
 - The first frame with the setting makes lit pipelines, as `set_lighting` does now. The docs already say to turn that on while a level loads.

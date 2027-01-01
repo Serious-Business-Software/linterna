@@ -144,7 +144,7 @@ The GPU slows its own clock when it can, so small differences in its column mean
 ## Limits
 
 - Particles fade where they meet the emitter's own floor, and near the camera. Against walls and other things they have a hard edge.
-- They cast no shadows and take none.
+- They cast no shadows. Lit ones take those of [point and spot lights](lighting.md#shadows-from-lamps), but not that of the sun.
 - Particles are sorted within one emitter, and each emitter is sorted as one thing against other see-through items. Two clouds inside each other can show in the wrong order.
 - The floor is flat. Particles go through everything else.
 - A `.scene3d.json` level has no node for an emitter. Make it in `init`.

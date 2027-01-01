@@ -168,6 +168,8 @@ The answer has `ok` and a list of `findings` with the rule kind, a measure and a
 | An empty sky | The camera looks the wrong way: it looks along `-z`, or the scene is nearer than `near` or past `far` |
 | Shapes too large or small by two | A drawn box is one unit across at scale 1. Colliders take half sizes |
 | No shadows | No directional light with `shadows: true`, or `cast_shadows` is off |
+| A lamp shines through walls | No [`set_lamp_shadows`](lighting.md#shadows-from-lamps), `shadows: false` on the lamp, or too many lamps that matter the same |
+| A lamp with shadows lights nothing | It is inside something with `cast_shadows: true`, such as its own lantern |
 | Blocky shadows | A huge item casts shadows, so the one shadow map is spread thin |
 | Grey, washed-out colour | Fog too thick or too near, or `ambient_intensity` too high |
 | Things that streak across the screen | A draw id was reused for another thing |

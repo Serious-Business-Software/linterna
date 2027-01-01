@@ -21008,3 +21008,15 @@ First failing test: `crates/web/tests/webgl2_shadows_of_lamps.rs`, which does no
 Results: everywhere, the native frames are dark behind the wall and the post and as bright as before in front of them. On an Apple M4 Pro with `LINTERNA_LOCAL_TESTS=1`, in headless Chrome without WebGPU and with SwiftShader as the device: backend `Gl`, no errors, 2 lamps with 7 maps, all 7 kept in the frame after and 6 when the post moves. At least 99.95% of the pixels are within 4 of 255 of the native ones on Metal; the largest difference is 22, in the last frame. A frame with kept maps has the bytes of the one before. No times were taken, as the device is software. The check of R5-8 still passes.
 
 Gate flags: none.
+
+### [LS-step-13b] Docs for shadows from lamps
+
+Mode: DIRECT
+
+Plan: `lighting.md` gets a part on shadows from lamps: how to ask, what casts, how many, what they cost and how to keep that low. `drawing.md`, `splats.md`, `particles.md`, `checking.md`, the first 3D game, the known gaps, the guide and the changelog follow, and the contract says that it is built.
+
+First failing test: none (documents only).
+
+Results: `cargo xtask docs check` has no problems, and compiles the new example.
+
+Gate flags: `--no-test-reason "docs only"`.
