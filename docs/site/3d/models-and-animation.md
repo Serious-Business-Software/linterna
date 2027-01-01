@@ -466,6 +466,39 @@ Every joint of a row names its sheet and the number of its row. The first joint 
 
 A mistake stops the packing with the name of the joint, and a row that starts inside a collider is a warning. A model without cloth gives a rig that does nothing. An `xtask` from before cloth drops it without a word, so a game that needs it checks that `ClothRules3d::is_empty` is false. `docs/cloth-format.md` in the engine's repository has every field and two whole examples.
 
+## Skin, wax and leaves
+
+Light goes into skin and comes out again a little further on. Without that, ears in front of the sun are black and a face looks like painted stone. A material in a `.glb` that has two standard extensions, both of them, lets light in, and there is nothing to call:
+
+```json
+"extensions": {
+  "KHR_materials_diffuse_transmission": {
+    "diffuseTransmissionFactor": 0.5,
+    "diffuseTransmissionColorFactor": [1.0, 0.35, 0.25]
+  },
+  "KHR_materials_volume": {
+    "thicknessFactor": 0.01,
+    "attenuationDistance": 0.00367,
+    "attenuationColor": [0.368, 0.069, 0.0045]
+  }
+}
+```
+
+These are good numbers for a person in a model whose unit is a metre: red light goes 3.7 mm deep, green 1.4 and blue 0.7. `attenuationColor` is the share of each colour that is left at `attenuationDistance`. For a model at another scale change only `attenuationDistance`, which is in units of the world. `diffuseTransmissionFactor` and its colour set how strongly thin parts glow when the light is behind them. `thicknessFactor` only has to be above 0.
+
+The edge of light gets soft and warm, folds turn red in place of black, and thin parts let light through. It works with the sun and with point and spot lights. To shine through, a light needs shadows, since the shadow map tells how thick a part is: `shadows: true`, and [`set_lamp_shadows`](lighting.md#shadows-from-lamps) for lamps.
+
+- **Close the mesh.** Light shines in through holes, so the open neck of a head without a body glows.
+- **The sun in a wide scene.** Its one shadow map covers everything, and when its texels are more than a few times as large as light goes deep, light no longer shines through. Lamps have maps of their own and do better.
+- At `Detail::Medium` and `Low` and with `Quality::Reduced`, only the soft edge and the softer bumps are left.
+- The textures of the two extensions are not read. See-through parts and parts drawn with a `material_override` look as without them.
+
+With the head of a person as high as a picture of 1920 by 1080, and covering about a fifth of it, an Apple M4 Pro took 0.3 to 0.6 ms more for a frame at `Full` and `High`, and about 0.1 ms more at the lower levels. No phone and no browser has been tried. `cargo run --release -p render --features d3 --example skin_light -- MODEL.glb` measures your own model, and with a path for a PNG behind it draws it with and without.
+
+## Eyes that shine
+
+An eye looks alive when something shines in it. Give its material a `roughnessFactor` of 0.12 to 0.2 and no metal. Below that the highlight of a light is smaller than a pixel, and far above it is a grey smear. Then put a small point light without shadows near the camera, since the brow keeps the sun out. A sky with a bright `zenith` adds a soft gradient. Eyes need no light in their material.
+
 ## No models at all
 
 A game can make its art from [shapes](drawing.md#shapes), terrain, light and fog alone, with no asset step. Animate the parts of a figure by working out each part's `Pose3d` from the tick. That is a good way to start, and often enough to finish.

@@ -21103,3 +21103,15 @@ First failing test: none (an example).
 Results: on an Apple M4 Pro without a window at 1920 by 1080, with a head that covers about a fifth of the picture, 0.30 to 0.60 ms more at `Full` and `High` and 0.06 to 0.11 ms more at `Medium` and `Low`, in two runs. No phone and no browser was measured.
 
 Gate flags: `--no-test-reason "adds an example that draws and measures"`.
+
+### [SL-step-7] Docs for light in skin and eyes that shine
+
+Mode: DIRECT
+
+Plan: `models-and-animation.md` says what to write into a `.glb` for skin and for eyes, what it costs and where it ends. The known gaps, the guide and the changelog follow.
+
+First failing test: none (documents only).
+
+Results: `cargo xtask docs check` has no problems.
+
+Gate flags: `--no-test-reason "docs only"`.
