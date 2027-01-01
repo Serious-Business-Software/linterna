@@ -20911,3 +20911,15 @@ First failing test: `crates/render/tests/d3_lamp_shadows_close.rs`, two of whose
 Results: under a roof, sprites are as dark as without the lamp for five lamps from nearly overhead to slanting. Sprites of three shapes under five steep lamps do not darken themselves. A screen 0.3, 0.5 or 1 in front of a cloud casts its shadow on it. The edge has a margin of a texel and a half, without which a lamp slanting over it darkened it by 14 of 255. All 829 tests of `render` pass on this Mac with Metal. With maps of 256 texels instead of 512, tried once by hand, the 31 picture tests of lamps fail only where they name the size of the texture, and in one place a texel from the edge of a shadow, which is softer there.
 
 Gate flags: none.
+
+### [LS-fix-2] Tests: shadows of lamps at every level of detail
+
+Mode: DIRECT
+
+Plan: every picture test of lamp shadows ran at `Full`, with maps of 512 texels. These run at all four levels, so with maps of 256 too: a wall in front of a floor, a closed room that must not darken itself, and sprites with and without a roof.
+
+First failing test: none, since the behavior was there. `crates/render/tests/d3_lamp_shadows_at_levels.rs` passes on the parent.
+
+Results: the 3 tests pass on this Mac with Metal. No level shows a fault.
+
+Gate flags: `--coverage-only "the smaller maps were only checked by counts"`.
