@@ -265,14 +265,11 @@ impl Renderer3d {
             let lamp = &kept[k];
             out.casting.push((lamp.place, lamp.range));
             self.lamp_shadows.lamps += 1;
-            let faces = lamp_faces(lamp, block, side);
             let first = 6 * block as usize;
-            if faces.len() == 1 {
-                // The last two numbers of a light: one more than its first map, and how dark its shadows are.
-                let extra = &mut cells.texels[FIRST_LIGHT + 4 * k + 3];
-                (extra[2], extra[3]) = ((first as f32 + 1.0).to_bits(), share.to_bits());
-            }
-            for (at, face) in (first..).zip(faces) {
+            // The last two numbers of a light: one more than its first map, and how dark its shadows are.
+            let extra = &mut cells.texels[FIRST_LIGHT + 4 * k + 3];
+            (extra[2], extra[3]) = ((first as f32 + 1.0).to_bits(), share.to_bits());
+            for (at, face) in (first..).zip(lamp_faces(lamp, block, side)) {
                 let [x, y, w, h] = face.rect.map(|v| v as f32);
                 out.faces[at] = FaceUniform {
                     matrix: face.matrix,

@@ -27,8 +27,10 @@ fn lamp_reaches(light: Light, at: vec3<f32>, n: vec3<f32>, toward: f32) -> f32 {
     if (far >= light.point_pos.w) { return 1.0; }
     if (light.spot_extra.y > 0.5 && dot(way, light.spot_dir.xyz) < light.spot_extra.x - 1e-3) { return 1.0; }
     let first = u32(light.spot_extra.z) - 1u;
-    let beside = 1.5 * lamp_faces.all[first].texel.x * far * (1.25 - max(-dot(n, way), 0.0));
-    let place = (apart + n * beside) * (1.0 - min(toward / max(far, 1e-4), 0.9));
+    let texel = lamp_faces.all[first].texel.x;
+    let beside = 1.5 * texel * far * (1.25 - max(-dot(n, way), 0.0));
+    // Half a texel nearer as well, for a floor just where it meets a wall: `n` does not lead away from that.
+    let place = (apart + n * beside) * (1.0 - min(toward / max(far, 1e-4) + 0.5 * texel, 0.9));
     let single = lamp_faces.all[first].rect.z > 0.25;
     let face = lamp_faces.all[first + select(lamp_side(place), 0u, single)];
     let there = face.vp * vec4<f32>(place, 1.0);

@@ -20780,3 +20780,15 @@ First failing test: `crates/render/tests/d3_lamp_shadows_two_sides.rs`, whose as
 Results: planes, packed, skinned and generated meshes and terrain cast from both sides with `double_sided` and from one without. The sun goes by one side as before. All tests of `render` pass on this Mac with Metal.
 
 Gate flags: none.
+
+### [LS-step-7] Point lamps and wide spots cast shadows
+
+Mode: DIRECT
+
+Plan: the shaders are told of lamps with six maps too. Their passes were there since step 5.
+
+First failing test: `crates/render/tests/d3_lamp_shadows_of_points.rs` and `crates/render/tests/d3_lamp_shadows_choice.rs`, whose assertions fail on the parent (light comes through walls, and no shadow fades).
+
+Results: a wall on each of six sides of a lamp keeps its light off, nothing outside a closed room is lit, and no line is seen where two maps meet. The first run had one dark pixel exactly where a floor met a wall, since the move along the floor's normal stays in the plane of the wall. So LS-17 now also moves every lookup half a texel toward the lamp. Along a path past nine lamps, four of which cast, no shadow changes by more than 12 of 255 in a step of a tenth of a unit while the choice changes. 24 views are the same byte for byte with every map forced on, two cameras draw what each draws alone, and nine equal lamps cast nothing where eight do. All tests of `render` pass on this Mac with Metal.
+
+Gate flags: none.
