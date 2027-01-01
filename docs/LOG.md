@@ -20899,3 +20899,15 @@ In the room with rolling balls, those balls take 0.17 and 0.25 ms of the graphic
 Not measured: phones, browsers and OpenGL ES.
 
 Gate flags: `--no-test-reason "an example that measures, and no change to the engine"`.
+
+### [LS-fix-1] Sprites and splats take the shadows of things close to them
+
+Mode: DIRECT
+
+Plan: a review of the whole branch found two lookups that went too far toward the lamp. An upright billboard that casts left its own square at its side only, which for a lamp nearly overhead was most of the way to it, so such a lamp shone on the sprite through a roof. Now it also leaves over the upper or lower edge (LS-17). A splat went two of its radii and the thickness of the cloud toward the lamp, out of a shadow that clouds do not cast from lamps, and so lost those of things that touch it. Now it does not (LS-16).
+
+First failing test: `crates/render/tests/d3_lamp_shadows_close.rs`, two of whose three tests fail on the parent: a sprite under a roof has a green of 103 instead of 0, and a splat behind a close screen 116 instead of 0.
+
+Results: under a roof, sprites are as dark as without the lamp for five lamps from nearly overhead to slanting. Sprites of three shapes under five steep lamps do not darken themselves. A screen 0.3, 0.5 or 1 in front of a cloud casts its shadow on it. The edge has a margin of a texel and a half, without which a lamp slanting over it darkened it by 14 of 255. All 829 tests of `render` pass on this Mac with Metal. With maps of 256 texels instead of 512, tried once by hand, the 31 picture tests of lamps fail only where they name the size of the texture, and in one place a texel from the edge of a shadow, which is softer there.
+
+Gate flags: none.

@@ -60,21 +60,27 @@ const SHADOWS: &str = "fn lamp_light(light: Light, at: vec3<f32>, n: vec3<f32>) 
     return lamp_lit(light, at, n, 0.0);
 }
 ";
-/// The square of a billboard in a lamp's map is turned to the lamp, and would cut through the one in the picture.
+/// The square of a billboard in a lamp's map is turned to the lamp, and would cut through the one in the picture. The way
+/// to the lamp leaves an upright one at its side, or sooner over its upper or lower edge, past which a lookup
+/// can still touch it for a texel and a half.
 const BILLBOARD_SHADOWS: &str =
     "fn lamp_light(light: Light, at: vec3<f32>, n: vec3<f32>) -> Light {
     let own = draw.normal_cols[2].w;
     let to = light.point_pos.xyz - at;
-    let level = length(to.xz) / max(length(to), 1e-4);
-    return lamp_lit(light, at, n, select(own, -own / max(level, 1e-4), own < 0.0));
+    let far = max(length(to), 1e-4);
+    let l = to / far;
+    let level = max(length(l.xz), 1e-4);
+    let side = -own / level;
+    let touch = 1.5 * lamp_faces.all[u32(max(light.spot_extra.z, 1.0)) - 1u].texel.x * far / level;
+    let edge = max(abs(draw.model[1].y) + touch + sign(l.y) * (draw.model[3].y - at.y), 0.0) / max(abs(l.y), 1e-4);
+    return lamp_lit(light, at, n, select(own, min(side, edge), own < 0.0));
 }
 ";
-/// A splat has no side to step off from, so it goes toward the light, out of its own shadow as it does for the sun.
+/// A splat has no side to step off from, so it goes toward the light. Clouds are in no map, so it has no shadow of its own
+/// to get out of.
 const SPLAT_SHADOWS: &str = "fn lamp_light(light: Light, s: Splat) -> Light {
     let to = light.point_pos.xyz - s.at;
-    let l = to / max(length(to), 1e-4);
-    let deep = 2.0 * length(vec3<f32>(dot(l, s.a), dot(l, s.b), dot(l, s.c))) + cloud.size.w;
-    return lamp_lit(light, s.at, l, deep);
+    return lamp_lit(light, s.at, to / max(length(to), 1e-4), 0.0);
 }
 ";
 

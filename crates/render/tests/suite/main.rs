@@ -128,6 +128,8 @@ mod d3_lamp_shadows_billboards;
 mod d3_lamp_shadows_casters;
 #[path = "../d3_lamp_shadows_choice.rs"]
 mod d3_lamp_shadows_choice;
+#[path = "../d3_lamp_shadows_close.rs"]
+mod d3_lamp_shadows_close;
 #[path = "../d3_lamp_shadows_of_points.rs"]
 mod d3_lamp_shadows_of_points;
 #[path = "../d3_lamp_shadows_of_spots.rs"]
