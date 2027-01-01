@@ -20923,3 +20923,15 @@ First failing test: none, since the behavior was there. `crates/render/tests/d3_
 Results: the 3 tests pass on this Mac with Metal. No level shows a fault.
 
 Gate flags: `--coverage-only "the smaller maps were only checked by counts"`.
+
+### [LS-fix-3] No draw uniform for a sprite that no map holds
+
+Mode: DIRECT
+
+Plan: a billboard that casts took a draw uniform for each lamp that reaches it, also when none of that lamp's maps held it, as when they were left out. Now it takes one only when a map draws it.
+
+First failing test: none. Nothing that can be seen or counted changes, only how much is uploaded.
+
+Results: all 832 tests of `render` pass on this Mac with Metal.
+
+Gate flags: `--no-test-reason "the same draws and pictures with less to upload"`.

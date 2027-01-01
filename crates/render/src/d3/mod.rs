@@ -518,11 +518,15 @@ impl Renderer3d {
                 if !sight.reached(&place, (at, range)) {
                     continue;
                 }
-                draws.push(du);
+                let mut held = false;
                 for (map, jobs) in lamps.maps.iter().zip(&mut lamp_jobs) {
                     if map.lamp == k && map.holds(&place) {
                         jobs.billboards.push((idx, key));
+                        held = true;
                     }
+                }
+                if held {
+                    draws.push(du);
                 }
             }
         }
