@@ -45,6 +45,7 @@ pub use pipelines::*;
 pub use sight::ViewStats3d;
 pub use skin::*;
 pub use streaming::{StreamedPart3d, StreamingStats3d};
+pub use subsurface::SubsurfaceStats3d;
 pub use tex_decode::decode_block_mip;
 pub use upload::*;
 
@@ -259,6 +260,7 @@ impl Renderer3d {
         let small = cost.size(size, frame.plan.resolution_mode());
         let frames = build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, small);
         self.last_tonemap_passes = 0;
+        self.begin_subsurface();
         self.views.stats = ViewStats3d::default();
         self.lamp_shadows = LampShadowStats3d::default();
         if frames.is_empty() {
@@ -576,6 +578,7 @@ impl Renderer3d {
         self.upload_lines(gpu, f3d);
         self.upload_lamps(gpu, &lamps);
         self.prepare_lighting(gpu, f3d, curr_3d, lamps.cells.take());
+        self.prepare_subsurface(gpu, &mut draws, &solids, reduced_quality);
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));

@@ -256,6 +256,8 @@ mod d3_split_screen;
 mod d3_streaming;
 #[path = "../d3_streaming_coarse.rs"]
 mod d3_streaming_coarse;
+#[path = "../d3_subsurface.rs"]
+mod d3_subsurface;
 #[path = "../d3_subsurface_shaders.rs"]
 mod d3_subsurface_shaders;
 #[path = "../d3_texture_mipmaps.rs"]

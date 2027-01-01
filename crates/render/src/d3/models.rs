@@ -2,6 +2,7 @@ use super::cuts::Detail;
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
 use super::sight::{Jobs, Sight, vertex_box};
 use super::skin::PartMoves;
+use super::subsurface;
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_meta::LodRange3d;
@@ -13,7 +14,9 @@ use assets3d::l3d2_types::{
 use assets3d::material::MaterialAsset3d;
 use assets3d::model::ModelAsset3d;
 use assets3d::morph::MorphTargetAsset3d;
+use assets3d::subsurface::Subsurface3d;
 use assets3d::verts::L3dVertexWords;
+use bytemuck::Zeroable;
 use fixed::Fx;
 use game::d3::{AlphaMode3d, DrawItem3d, DrawList3d, Material3d, Mesh3dId, Shading3d};
 use render_core::clusters3d::{ClusterTree, DetailView};
@@ -322,6 +325,8 @@ pub struct CachedMaterial3d {
     pub bind_group: BindGroup,
     pub two_ch_normal: bool,
     pub two_ch_mr: bool,
+    /// For a material that light goes into.
+    pub inside: Option<Subsurface3d>,
 }
 
 pub struct CachedModel3d {
@@ -764,6 +769,7 @@ fn upload_model(gpu: &Gpu, pipes: &ModelPipelines, m: &ModelAsset3d) -> CachedMo
                 bind_group,
                 two_ch_normal: false,
                 two_ch_mr: false,
+                inside: None,
             }
         })
         .collect();
@@ -1058,7 +1064,7 @@ pub(super) fn mesh_uniform(
         AlphaMode3d::Mask { cutoff } => byte(cutoff),
         _ => -1.0,
     };
-    let du = DrawUniform3d {
+    let mut du = DrawUniform3d {
         model: model_m,
         normal_cols,
         base_color: base,
@@ -1072,8 +1078,12 @@ pub(super) fn mesh_uniform(
             f32::from(cmat.is_some_and(|c| c.mat.normal_tex.is_some() && c.two_ch_normal)),
             f32::from(cmat.is_some_and(|c| c.mat.metallic_roughness_tex.is_some() && c.two_ch_mr)),
         ],
-        _pad: [[0.0; 4]; 3],
+        ..DrawUniform3d::zeroed()
     };
+    // Another material in its place is not this one.
+    if let (None, Some(inside)) = (ov, cmat.and_then(|c| c.inside)) {
+        subsurface::into_uniform(&mut du, &inside);
+    }
     (du, dbl, alpha == AlphaMode3d::Blend)
 }
 

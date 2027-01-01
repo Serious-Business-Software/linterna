@@ -288,10 +288,13 @@ pub fn upload_l3d2_model(
         });
     }
     let tex_for = |idx: Option<u32>| idx.and_then(|i| tex_views.get(i as usize).cloned());
+    // A damaged list leaves the materials as they are without one.
+    let inside = view.subsurface().unwrap_or_default();
     let materials = meta
         .materials
         .iter()
-        .map(|mm| {
+        .enumerate()
+        .map(|(i, mm)| {
             let m = &mm.mat;
             let (bc, nm, mr, ao, em) = (
                 tex_for(m.base_color_tex).unwrap_or_else(|| pipes.default_white.clone()),
@@ -311,6 +314,10 @@ pub fn upload_l3d2_model(
                 bind_group,
                 two_ch_normal: mm.normal_is_rg,
                 two_ch_mr: mm.mr_is_rg,
+                inside: inside
+                    .iter()
+                    .find(|s| usize::from(s.material) == i)
+                    .copied(),
             }
         })
         .collect();

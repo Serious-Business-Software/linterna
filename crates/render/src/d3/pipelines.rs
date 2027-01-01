@@ -64,6 +64,7 @@ pub struct DrawUniform3d {
     pub uv_mat: [f32; 4],
     pub uv_off: [f32; 4],
     pub tex_flags: [f32; 4],
+    /// Free, but for a material that light goes into, which has its first two (`subsurface.rs`).
     pub _pad: [[f32; 4]; 3],
 }
 pub struct GpuMesh3d {
@@ -101,6 +102,7 @@ pub struct Renderer3d {
     pub(super) line_pipes: Option<super::lines::LinePipes>,
     pub(super) splat_pipes: Option<super::splats::SplatPipes>,
     pub(super) lighting: super::lighting::Lighting,
+    pub(super) subsurface: super::subsurface::Subsurface,
     pub(super) views: super::sight::Views,
     pub(super) cuts: super::cuts::Cuts,
     pub(super) streaming: super::streaming::Streaming,
@@ -344,6 +346,7 @@ impl Renderer3d {
             line_pipes: None,
             splat_pipes: None,
             lighting: Default::default(),
+            subsurface: Default::default(),
             views: Default::default(),
             cuts: Default::default(),
             streaming: Default::default(),

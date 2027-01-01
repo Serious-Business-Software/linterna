@@ -37,7 +37,7 @@ pub(super) enum Look {
 }
 
 /// Pipelines for the vertex formats of one kind of surface: those that hide the backs of triangles, then those that do not.
-type Sides<const N: usize> = [[RenderPipeline; N]; 2];
+pub(super) type Sides<const N: usize> = [[RenderPipeline; N]; 2];
 
 pub(super) struct LitPipes<const N: usize> {
     solid: Sides<N>,
@@ -82,7 +82,7 @@ impl Active {
 #[derive(Default)]
 pub(super) struct Lighting {
     pub active: Option<Active>,
-    layout: Option<BindGroupLayout>,
+    pub layout: Option<BindGroupLayout>,
     shapes: Option<LitPipes<1>>,
     models: Option<LitPipes<4>>,
     skins: Option<LitPipes<2>>,
@@ -158,7 +158,7 @@ impl<const N: usize> LitPipes<N> {
     }
 }
 
-fn sides<const N: usize>(
+pub(super) fn sides<const N: usize>(
     gpu: &Gpu,
     (layout, shader): (&wgpu::PipelineLayout, &wgpu::ShaderModule),
     entry: &str,
@@ -516,13 +516,17 @@ impl Renderer3d {
         }
         self.draw_ter(pass, solids.terrain, pipes.shapes);
         if let Some(pipes) = pipes.models {
+            let inside = self.subsurface_models().filter(|_| look == Look::Solid);
             for &job in solids.meshes {
-                draw_mesh_pass(self, pass, job, pipes, true);
+                let inside = inside.filter(|_| self.subsurface.has(job.draw_idx));
+                draw_mesh_pass(self, pass, job, inside.unwrap_or(pipes), true);
             }
         }
         if let Some(pipes) = pipes.skins {
+            let inside = self.subsurface_skins().filter(|_| look == Look::Solid);
             for &job in solids.skins {
-                draw_skinned_pass(self, pass, job, pipes, true);
+                let inside = inside.filter(|_| self.subsurface.has(job.draw_idx));
+                draw_skinned_pass(self, pass, job, inside.unwrap_or(pipes), true);
             }
         }
     }

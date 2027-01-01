@@ -21079,3 +21079,15 @@ First failing test: `crates/render/tests/d3_subsurface_shaders.rs`, which does n
 Results: the 4 new tests pass. All four shaders are valid and have nothing that WebGL2 lacks.
 
 Gate flags: none.
+
+### [SL-step-5] Light goes into skin and through ears
+
+Mode: DIRECT
+
+Plan: parts with such a material are drawn with their own pipelines, made when the first is seen. `Renderer3d::subsurface_stats` counts both. The numbers of the material go into free places of the uniform of a draw. Parts with a `material_override` and see-through parts are drawn as before.
+
+First failing test: `crates/render/tests/d3_subsurface.rs`, which does not compile on the parent, where `SubsurfaceStats3d` is missing.
+
+Results: the 9 new tests pass, and all of `assets3d`, `devtools` and `render` with `d3` (1266 tests), with no golden picture changed. A thin slab glows red with the sun, a point or a spot light behind it, and a thick one does not. The test found that the glow went out where one looks straight at the light, because the share that is mirrored was taken from it. That is fixed. Everything that lacks the material has the same bytes, also beside something that has it.
+
+Gate flags: none.
