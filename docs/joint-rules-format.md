@@ -57,7 +57,7 @@ Every field is optional, so `"spring": {}` is a spring with the values in the la
 | Field | Range | Meaning | Left out |
 | --- | --- | --- | --- |
 | `tail` | not checked | where the bone ends, in the joint's own space. `[0, 0, 0]` is the place of its first child, or for a bone at the end, as far again as it is from its parent. Give it for a bone with several children, like a hand. | `[0, 0, 0]` |
-| `hertz` | 0.1 to 20 | how often it swings in a second | 3 |
+| `hertz` | 0.1 to 20 | how often it swings in a second. A game lowers it to a quarter of its tick rate at most | 3 |
 | `damping` | 0.05 to 4 | how soon it comes to rest. From 1 on it does not swing past. | 0.5 |
 | `gravity` | -200 to 200 | units per second squared, down in the world | 0 |
 | `max_angle` | 0 to 180 | how far it gets from the animation | 60 |
@@ -70,7 +70,7 @@ Every field is optional, so `"spring": {}` is a spring with the values in the la
 
 ### `collider`
 
-A sphere or a capsule that goes with the joint and keeps the ends of springs out of it (JSP-37 to 43). `collider` is one object, or a list of them for a joint with several. The joint needs no spring or limit of its own. The same colliders push [cloth](cloth-format.md). This is a thigh, and a coat bone that it pushes:
+A sphere or a capsule that goes with the joint and keeps spring bones out of it, over their whole length (JSP-37 to 43 and 51). `collider` is one object, or a list of them for a joint with several. The joint needs no spring or limit of its own. The same colliders push [cloth](cloth-format.md). This is a thigh, and a coat bone that it pushes:
 
 ```json
 [

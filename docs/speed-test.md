@@ -45,7 +45,7 @@ Two more settings fix what the engine otherwise decides, in a window and offscre
 | no shadows | the courtyard with nothing casting a shadow |
 | no glow | the courtyard without tone mapping, glow or edge smoothing |
 | size 75%, size 50% | the courtyard drawn at a share of an iPhone 17 Pro's pixels along each side, then enlarged |
-| seven lamps | the courtyard with 7 lamps, the most lights a frame can have |
+| seven lamps | the courtyard with 7 lamps |
 | crowd | 600 blocks and 24 figures |
 | one minute | the courtyard for a minute, to see whether the phone gets warm |
 

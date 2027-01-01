@@ -95,6 +95,7 @@ An inputs object can also carry these optional fields, all left out of a replay 
 - `fingers`: an array of exactly five places, each `null` or `{"pos": [x, y]}` in screen space, for a game that takes several fingers. A finger keeps its place until it lifts.
 - `face`: the player's eyes and head, for a game that reads them: `gaze` (two numbers, tenths of a millimetre from the camera), `closed` (left and right, 0 to 100) and `head` (three numbers, tenths of a degree). Any of the three may be left out. See [Eyes and face](../build/face-and-eyes.md).
 - `crank`: a handheld's crank, for a game that reads one: `angle` and `change` (hundredths of a degree) and `docked`. See [Black and white handhelds](../platforms/one-bit-handhelds.md#the-crank).
+- `signal`: one answer from a host service such as the store, `{"kind": 1, "id": 0, "value": 1}`. A session has no services, so the answers are yours to give.
 - `ui`: one action for a game that declares widgets (see `ui` on [The commands](commands.md#ui)).
 
 An unknown field name is a `bad_inputs` error naming it. Replays always store all four players, each with both `axis` and `buttons`.

@@ -4,6 +4,10 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.21.0 (preview)
+
 - Security: Linux builds with screen reader support use `zbus` 5.19.3, which fixes RUSTSEC-2026-0752.
 - Added: 3D skeletons can have more than 64 bones, up to 65,536. Packing a model cuts its meshes into parts of at most 64 bones, which is what the graphics card takes at a time. A file that claims more than 65,536 is refused before it is loaded.
 - Added: `AnimState3d::set_track_bones` names the bones that an animation track moves, for skeletons of more than 64.
@@ -16,7 +20,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: a model can bring those too, in the extras of its joints. `BodyRules3d` reads them, and `SpringRig3d::from_rules` takes it as well as `JointRules3d`. Models without them pack to the same bytes as before.
 - Added: cloth for coats, cloaks, skirts and shrouds. `ClothRig3d` ties rows of bones into one sheet that swings, keeps the space between the rows closed, and is pushed by the colliders of springs and by colliders in the world. `ClothFeel3d::cloak` and `strip` are settings to start from, for a character of about 1.8 units. `ClothState3d` saves, hashes and replays. Cloth does not touch cloth.
 - Added: a model can bring its cloth, in the extras of its joints. `cargo xtask assets` packs it and warns of rows that start inside a collider, and `ClothRules3d::decode` and `ClothRig3d::from_rules` read it. `docs/cloth-format.md` has the format. Models without cloth pack to the same bytes as before.
-- Added: shadows from point and spot lights in 3D. `DrawList3d::set_lamp_shadows` with a `LampShadows3d` lets up to 8 lights with `shadows: true` cast them in each camera's view. They fade when another lamp takes their place, and maps in which nothing changed are kept. Scenes that do not ask are drawn as before.
+- Added: shadows from point and spot lights in 3D. `DrawList3d::set_lamp_shadows` with a `LampShadows3d` lets up to 8 lights with `shadows: true` cast them in each camera's view. They fade when another lamp takes their place, and maps in which nothing changed are kept. Scenes that do not ask are drawn as before. Tried in desktop Chrome with WebGL2, not on a phone yet.
 - Changed: a cloud of splats can follow a skeleton of up to 256 bones.
 - Changed: `Asset3dError` has two new kinds, `TooManyJoints` and `BadJointRule`, so a `match` on it that lists every kind needs two more arms.
 - Changed: `Skel3dError` has two new kinds, `BadJoint` and `RulesOfAnother`, so a `match` on it that lists every kind needs two more arms.

@@ -69,7 +69,9 @@ fn init_content(
     if let Some(t) = content.json::<Tuning>("dodge/tuning.json").map_err(|e| bad(e.to_string()))? {
         config.chaser_speed = t.chaser_speed.unwrap_or(config.chaser_speed);
     }
-    Ok(Dodge::init(&config, seed)?)
+    let mut state = Dodge::init(&config, seed)?;
+    state.mods = ModHost::new(&DODGE_MODS, content);
+    Ok(state)
 }
 ```
 

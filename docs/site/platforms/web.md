@@ -15,7 +15,7 @@ This page covers playing a Linterna game in a web page: how it is built, the fil
 
 ## Build the engine's browser games
 
-The engine's own browser games are Pong, Lantern, the playground and Teatime. From the engine workspace:
+The engine's own browser games are Pong, Lantern, the playground, Teatime, the garden and the video demo. From the engine workspace:
 
 ```sh
 cargo xtask web
@@ -23,9 +23,9 @@ cargo xtask web pong
 cargo xtask bundle pong --target web
 ```
 
-- `cargo xtask web` builds one wasm module that carries every game and copies it into one folder per game: `dist/web/pong/`, `dist/web/lantern/`, `dist/web/playground/` and `dist/web/teatime/`. It builds once, so it is quicker, but each page downloads every game.
-- `cargo xtask web <game>` (one of `pong`, `lantern`, `playground`, `teatime`, `garden`) builds a module that carries only that game's code and assets into `dist/web/<game>/`. It exits with an error that lists the choices for any other name.
-- `cargo xtask bundle <game> --target web` (`pong`, `lantern`, `playground`, `teatime` or `garden`) runs the one-game build and copies the result into `dist/web-bundle/<game>/` together with a short `README.md` that says how to serve it. The other target, `--target mac`, makes a macOS app and does not apply here. To release your own game, see [Release on every platform](releasing.md).
+- `cargo xtask web` builds one wasm module that carries every game and copies it into one folder per game: `dist/web/pong/`, `dist/web/lantern/`, `dist/web/playground/`, `dist/web/teatime/`, `dist/web/garden/` and `dist/web/video_demo/`. It builds once, so it is quicker, but each page downloads every game.
+- `cargo xtask web <game>` (one of `pong`, `lantern`, `playground`, `teatime`, `garden`, `video_demo`) builds a module that carries only that game's code and assets into `dist/web/<game>/`. It exits with an error that lists the choices for any other name.
+- `cargo xtask bundle <game> --target web` (`pong`, `lantern`, `playground`, `teatime`, `garden` or `video_demo`) runs the one-game build and copies the result into `dist/web-bundle/<game>/` together with a short `README.md` that says how to serve it. The other target, `--target mac`, makes a macOS app and does not apply here. To release your own game, see [Release on every platform](releasing.md).
 
 Every game folder holds the same three files: `index.html` (the game's page), `linterna_web.js` (the JavaScript glue) and `linterna_web_bg.wasm` (the module). Teatime's folder also has `embed.html` (the canvas and a Play button alone) and `play.js` (the script both of its pages share). The module is built with size-oriented release settings (`opt-level` `s`, LTO, one codegen unit, debug info stripped), and the build prints the module's size.
 

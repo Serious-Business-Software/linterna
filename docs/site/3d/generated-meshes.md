@@ -212,7 +212,7 @@ A position takes 32 bytes, and an index 2, or 4 in a mesh with more than 65,535 
 - A mesh has at most 1,048,576 positions and 6,291,456 indices. `new` refuses more.
 - There is no limit on how many meshes a frame has, only on all 3D things that one camera draws: 1,048,576 where a buffer can have 256 MB, as on most devices. Past it the game stops with a message, and nothing goes missing without one.
 - Vertex colours are kept in 8 bits of linear light, so very dark ones show steps. Put darkness into the material's `base_color` instead.
-- A flat sheet casts a shadow only when its front faces the light, also with `double_sided`, as packed models do. For a sheet that must shade from both sides, add the triangles again the other way round.
+- A flat sheet casts a shadow of the sun only when its front faces the sun, also with `double_sided`, as packed models do. Lamps cast shadows from both sides of a `double_sided` sheet. For a sheet that must shade the sun from both sides, add the triangles again the other way round.
 - A see-through mesh is sorted as one thing, by its place, and its own triangles are drawn in the order you give them.
 - There are no simpler versions for the distance and no morphs, with a skeleton or without. A mesh out of view costs nothing to draw, so cut a large ground into pieces.
 - A bone that is stretched more one way than another shades its surface a little wrong, as in packed models.

@@ -53,7 +53,7 @@ cargo xtask repro bug-reports/dodge-t812 --package samples --expect "/alive == t
 The test is then one check, `dodge_t812_meets_expectation`, that asserts the query at the report tick. It fails now with the reason (`dodge bug report at tick 812: expected /alive == true, but /alive is false`) and passes once the bug is fixed. The command says whether it fails now, and warns when the query already holds (then the test passes today, so check that it is the behavior the report is about). Run it like any test:
 
 ```sh
-cargo test -p samples --test bug_dodge_t812
+cargo test -p samples --test samples_tests bug_dodge_t812
 ```
 
 A query that can never hold at the report tick is refused rather than written as a test that would fail even after the fix: a pointer that is not in the state, or `==` against a value of another JSON type (`/alive == 1` for a boolean).

@@ -21020,3 +21020,15 @@ First failing test: none (documents only).
 Results: `cargo xtask docs check` has no problems, and compiles the new example.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [REL-21] Version 0.21.0
+
+Plan. Set the workspace version to 0.21.0, a minor bump for shadows from lamps, cloth, spring bones, joint limits and large skeletons, and write the changelog and the release notes. Read every page of the docs against the code first, and correct what is no longer true.
+
+Hypothesis. None.
+
+First failing test. None, documentation and version only.
+
+Results. About 50 statements were wrong, old or missing, among them example code for 2D skeletons and a test command that did not work, keys that belong to the window, limits of the agent interface, and the gaps of the new 3D features. `cargo xtask docs check` and the docs tests of `xtask` pass. Left for a step with code: the help of `cargo xtask web` does not name `video_demo`, and the first comment of `crates/starter/src/lib.rs` says arrows where player one has WASD.
+
+Gate flags. `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

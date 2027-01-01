@@ -21,14 +21,14 @@ Export from Spine (4.1 to 4.3 JSON) or DragonBones (5.5 `_ske.json`), then list 
 
 Give exactly one source: `spine`, `dragonbones`, or `path` for a `.skel.json` the engine wrote earlier. The name must be a lowercase identifier. `images` is the folder with one `<name>.png` for each attachment; each is packed as `<skeleton>/<image>`. `scale` is decimal text that converts the export's units into world units. `scale` and `ignore` apply only to imports. A source file may be at most 64 MiB.
 
-`cargo xtask assets <game>` then writes `src/skeletons/<name>.skel.json` (the engine's own format, documented in `docs/skeleton-format.md` in the engine repository) and `src/skeletons.rs`. That file holds `NAME: LazyLock<SkeletonId>`, a `register()` function you call once at start-up, and a module per skeleton with `bone`, `slot`, `anim`, `skin`, `ik` and `event` constants. Each constant is a `LazyLock`, so dereference it: `*knight::anim::WALK`.
+`cargo xtask assets <game>` then writes `src/skeletons/<name>.skel.json` (the engine's own format, documented in `docs/skeleton-format.md` in the engine repository) and `src/skeletons.rs`. That file holds one `LazyLock<SkeletonId>` per skeleton, named in capitals (`KNIGHT`), a `register()` function you call once at start-up, and a module per skeleton with `bone`, `slot`, `anim`, `skin`, `ik` and `event` constants. Each constant is a `LazyLock`, so dereference it: `*knight::anim::WALK`.
 
 Something the engine cannot play yet prints `unsupported: <feature> (<item>)` and stops the import. If you can live without it, put the feature text in `ignore` and the import carries on with a warning. Examples are `"blend modes"`, `"dark colours"`, `"sequences"` and `"deforms of weighted meshes"`.
 
 ## Play animations
 
 ```rust,fragment
-let mut knight = Skeleton::new(*skeletons::knight::NAME, 0, Self::TICK_RATE, ctx.tick());
+let mut knight = Skeleton::new(*skeletons::KNIGHT, 0, Self::TICK_RATE, ctx.tick());
 
 // In tick: play the walk loop on track 0, blended in over 6 ticks.
 knight.set(0, *knight::anim::WALK, TrackPlay { looping: true, mix_ticks: 6, ..TrackPlay::default() });
@@ -40,7 +40,7 @@ knight.update(ctx);
 - `set(track, anim, play)` starts an animation on a track, mixing from what was there. `queue` adds one to play after it, and `clear(track, mix_ticks)` fades a track out. There are at most 16 tracks, and a higher track draws over a lower one.
 - `TrackPlay` has `looping`, `speed`, `weight`, `blend`, `mix_ticks` and `delay`. `Blend::Add` adds only the bone timelines on top of the tracks below, for a breathing or aiming layer.
 - `set_skins` picks the skins to wear, `set_attachment` and `clear_attachment` swap one slot's image, and `set_flip(x, y)` mirrors the character.
-- `set_ik_target(IkId, Option<Vec2Fx>)` points an inverse kinematics chain (one or two bones) at a world position, such as a hand reaching for a door, and `None` lets go.
+- `set_ik_target(IkId, Option<Vec2Fx>)` points an inverse kinematics chain (one or two bones) at a point in skeleton space, such as a hand reaching for a door (subtract the position you draw the skeleton at), and `None` lets go.
 
 ## Events
 
@@ -51,12 +51,12 @@ Animations can carry named events (a footstep, a swing). `update` calls `ctx.emi
 ```rust,fragment
 let pose = knight.pose();
 let hand = pose.bone(*knight::bone::HAND_R);
-knight.draw(&pose, state.position, Space::World, false, 10, Color::White, &mut ids, out);
+knight.draw(&pose, state.position, Space::World, false, 10, Rgba::new(255, 255, 255, 255), &mut ids, out);
 ```
 
 `pose()` returns the bone transforms. `pose.bone(id)` gives one bone, and `bounds`, `contains` and `point` answer questions such as where a sword tip is or whether a click hit the character. `scene.follow_bone(node, &pose, bone, at)` keeps a scene node on a bone, so a held item moves with the hand.
 
-`draw(&pose, at, space, snap, layer, tint, &mut DrawIds, out)` pushes one `DrawItem::Mesh` per visible slot, with ids from `DrawIds`; `draw_bones` draws debug lines. The renderer blends vertices linearly between ticks, so the motion is smooth at any frame rate. Materials do not apply to meshes. A `tint` with `Color::Rgba` works as for sprites.
+`draw(&pose, at, space, snap, layer, tint, &mut DrawIds, out)` pushes one `DrawItem::Mesh` per visible slot, with ids from `DrawIds`; `draw_bones` draws debug lines. The renderer blends vertices linearly between ticks, so the motion is smooth at any frame rate. Materials do not apply to meshes. `tint` is an `Rgba`, and white leaves the images as they are.
 
 ## Limits
 

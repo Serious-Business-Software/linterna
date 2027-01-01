@@ -25,7 +25,7 @@ LINTERNA_NO_DEVICES=1 cargo test -p samples
 
 Keys for player one: WASD to move, J or Shift for Action, Space for Start, Backspace for Back, Escape to quit. Player two uses the arrow keys. Gamepads work too. [Keys, buttons and Escape](#keys-buttons-and-escape) lists every default.
 
-`crates/samples/src/dodge.rs` and `crates/samples/src/platformer.rs` are complete games of about 200 lines each, so reading one is a quick way to see a whole game.
+`crates/samples/src/dodge.rs` and `crates/samples/src/platformer.rs` are complete games of about 250 to 300 lines each, so reading one is a quick way to see a whole game.
 
 For a game in 3D, read this page first and then [Your first 3D game](../3d/first-3d-game.md): the starter and the commands are the same.
 
@@ -97,7 +97,7 @@ A game never sees keys. Each tick it gets `inputs.players[p]` for four players: 
 
 Players three and four have the gamepad column only. The stick deadzone is 0.25. Left Shift is both Action and Run for player one, so a game that uses both should rebind one. In a `bind` or `bindings` source, keys use winit's `KeyCode` names: `KeyA` to `KeyZ`, `Digit0` to `Digit9`, `ArrowUp`, `Space`, `Enter`, `Escape`, `Backspace`, `Tab`, `ShiftLeft`, `ControlLeft`, `AltLeft` (and their `Right` forms), `Slash`, `Period`, `Comma`, `Semicolon`, `Quote`, `BracketLeft`, `BracketRight`, `Minus`, `Equal`, `Backquote`, `Backslash`, `Numpad0` to `Numpad9`, `NumpadEnter` and `F1` to `F12`. Mouse buttons are `mouse:Left`, `mouse:Right` and `mouse:Middle`; gamepad buttons are `pad:South`, `East`, `West`, `North`, `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`, `LeftBumper`, `RightBumper`, `LeftTrigger`, `RightTrigger`, `Start`, `Select`, `LeftThumb` and `RightThumb`.
 
-These keys belong to the window: F3 shows and hides the debug overlay (see [The debug overlay](../build/debug-overlay.md)), F4 switches it to the profiler and Backquote opens the developer console (see [Profiling and the developer console](../build/profiling-and-console.md)), F9 saves a bug report (see [Watching and replaying a run](../concepts/replays.md)), F7 opens the game's tools where it has them (see [Tune a running game](../build/tuning-a-running-game.md)), F5 and F8 quick-save and quick-load when the game turned on `.saves()` (and has not set `QUICK_SAVE_KEYS` to false), and Escape closes the window by default, before the game sees it. The window takes the presses of F3, F5, F8 and F9 before the game sees them. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
+These keys belong to the window: F3 shows and hides the debug overlay (see [The debug overlay](../build/debug-overlay.md)), F4 switches it to the profiler and Backquote opens the developer console (see [Profiling and the developer console](../build/profiling-and-console.md)), F9 saves a bug report (see [Watching and replaying a run](../concepts/replays.md)), F7 opens the game's tools where it has them (see [Tune a running game](../build/tuning-a-running-game.md)), F6 rewinds in a debug build (see [Moments and rewind](../build/moments-and-rewind.md)), F5 and F8 quick-save and quick-load when the game turned on `.saves()` (and has not set `QUICK_SAVE_KEYS` to false), and Escape closes the window by default, before the game sees it. The window takes the presses of F3, F5, F8 and F9 before the game sees them. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
 
 ```rust,fragment
 impl Game for CoinRush {

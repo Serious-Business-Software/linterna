@@ -311,7 +311,7 @@ You have nothing to set for either of these:
 
 A ground of a million triangles can so be one model, from the grass at the player's feet to the hills. Run `cargo xtask assets <game>` to give it to a model that you packed before. Models packed before look as they did.
 
-Measured on a computer with no graphics card, where the processor draws the picture, at 1280 by 720. The first number is with every item drawn and one version of each whole part, as before %%ENGINE_VERSION%%:
+Measured on a computer with no graphics card, where the processor draws the picture, at 1280 by 720. The first number is with every item drawn and one version of each whole part, as before 0.19.0:
 
 | Scene | Triangles | Draw calls | A frame |
 |---|---|---|---|

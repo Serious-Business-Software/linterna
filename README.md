@@ -58,7 +58,7 @@ A test (`crates/app/tests/front_end_parity.rs`) runs those examples through the 
 
 ## 3D
 
-A 3D game is the same `Game` with one more draw method, so replays, tests, saves and the agent interface work unchanged. Turn on the `d3`, `skel3d`, `physics3d` and `nav3d` features for lit shapes and `.glb` models, skeletal animation with inverse kinematics, deterministic rigid bodies and characters, and navigation over several floors. An agent can look at a scene from any camera and ask what floats, overlaps or cannot be reached. 3D is new in 0.12 and a preview. Start with [Your first 3D game](docs/site/3d/first-3d-game.md), or play a sample:
+A 3D game is the same `Game` with one more draw method, so replays, tests, saves and the agent interface work unchanged. Turn on the `d3`, `skel3d`, `physics3d` and `nav3d` features for lit shapes and `.glb` models, shadows from the sun and from lamps, skeletal animation with inverse kinematics, joint limits, spring bones and cloth, deterministic rigid bodies and characters, and navigation over several floors. An agent can look at a scene from any camera and ask what floats, overlaps or cannot be reached. 3D is a preview. Start with [Your first 3D game](docs/site/3d/first-3d-game.md), or play a sample:
 
 ```sh
 cargo run -p samples --features d3 --bin arena_3d       # first person, with physics and an animated character
@@ -128,7 +128,7 @@ cargo deny check
 
 ## How it is built
 
-Linterna is written mostly by AI coding agents, with a human owner reviewing and deciding. Every change is one small step: a failing test first, at most 300 changed lines of engine source, and a merge gate that checks tests, determinism, lint, dependencies and performance before the step lands. Every crate forbids `unsafe` code except two small native crates for iOS and Android. Each step's plan and results are in [docs/LOG.md](docs/LOG.md), and the rules are in [docs/PROCESS.md](docs/PROCESS.md).
+Linterna is written mostly by AI coding agents, with a human owner reviewing and deciding. Every change is one small step: a failing test first, at most 300 changed lines of engine source, and a merge gate that checks tests, determinism, lint, dependencies and performance before the step lands. Every crate forbids `unsafe` code except three small native crates for Apple platforms and Android. Each step's plan and results are in [docs/LOG.md](docs/LOG.md), and the rules are in [docs/PROCESS.md](docs/PROCESS.md).
 
 ## Documentation
 
@@ -137,6 +137,7 @@ Linterna is written mostly by AI coding agents, with a human owner reviewing and
 - [docs/release.md](docs/release.md): release a game on the web, iOS, Mac and Android with one command, and write a builder for another system
 - [docs/ios.md](docs/ios.md) and [docs/android.md](docs/android.md): phones and tablets
 - [docs/cloud-protocol.md](docs/cloud-protocol.md): the cloud saves protocol
+- [docs/joint-rules-format.md](docs/joint-rules-format.md) and [docs/cloth-format.md](docs/cloth-format.md): joint limits, springs, colliders and cloth in a `.glb`
 - [docs/PROCESS.md](docs/PROCESS.md) and [docs/LOG.md](docs/LOG.md): how the engine is built, step by step
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to send a change
 

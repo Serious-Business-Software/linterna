@@ -18,7 +18,7 @@ A replay is one JSON file. It holds the inputs the game was given, not the state
 - `version` is 1, 2 when the session had a launch context (see [Determinism](determinism.md#what-the-engine-checks)), or 3 when it ran with content packs (see [Mods and content packs](../build/mods-and-content-packs.md)). Any other version is refused.
 - `game` is the game's `Game::NAME`. A replay is only accepted by the game it names.
 - `config` is the full config JSON the game started from, and `seed` is the session seed.
-- `inputs` has one entry per tick: `players` (four entries, each with an `axis` of `[x, y]`, every value -1, 0 or 1, and a `buttons` bitset), plus `mouse`, `aim`, `ui`, `motion`, `fingers`, `face` and `crank` when the tick had them. Axes are clamped to -1 to 1 before they are recorded.
+- `inputs` has one entry per tick: `players` (four entries, each with an `axis` of `[x, y]`, every value -1, 0 or 1, and a `buttons` bitset), plus `mouse`, `aim`, `ui`, `motion`, `fingers`, `face`, `crank` and `signal` when the tick had them. Axes are clamped to -1 to 1 before they are recorded.
 - `hashes` has the state hash after each tick, as 16 hex digits.
 - `events` has, for each tick, the events the game emitted with `ctx.emit` (`kind`, `id` and `value`). `event_positions` (positions for presentation), `launch` and `content` (the packs the run used, in load order, in a version 3 replay) appear only when there are some. A tick of an online match (see [Online play](../build/online-play.md)) also carries a `net` field in its `inputs` entry.
 
@@ -43,7 +43,7 @@ cargo run -p app --bin linterna -- game-verify run.json
 
 ## Share and question a run
 
-Two more ways to use a recording. A moment link opens the web build paused at an exact tick of a recorded run (see [Moments and rewind](../build/moments-and-rewind.md), which also covers the F6 rewind in debug builds). A saved replay can answer questions without anyone watching it, such as where the player was stuck or every tick a value changed (see [Replay queries](../build/replay-queries.md)).
+Two more ways to use a recording. A moment link opens the web build paused at an exact tick of a recorded run (see [Moments and rewind](../build/moments-and-rewind.md), which also covers the F6 rewind). A saved replay can answer questions without anyone watching it, such as where the player was stuck or every tick a value changed (see [Replay queries](../build/replay-queries.md)).
 
 ## Watch a run
 

@@ -17,7 +17,7 @@ cargo test -p samples                   # every sample, played headlessly
 
 Keys for player one: WASD to move, J or Shift for Action, Space for Start, Backspace for Back, Escape to quit. Player two uses the arrow keys. Gamepads work too. [Keys, buttons and Escape](#keys-buttons-and-escape) lists every default.
 
-`crates/samples/src/dodge.rs` and `crates/samples/src/platformer.rs` are complete games of about 200 lines each. Copying one is the quickest start.
+`crates/samples/src/dodge.rs` and `crates/samples/src/platformer.rs` are complete games of about 250 to 300 lines each. Copying one is the quickest start.
 
 ## Start a game
 
@@ -28,7 +28,7 @@ cargo xtask new coin_rush                       # crates/coin_rush, part of this
 cargo xtask new coin_rush --path ~/games/coin_rush   # a crate of its own, outside this repository
 ```
 
-Both copy `crates/starter`, a small complete game: move with the arrows or a stick, collect coins before the clock runs out, press Action to play again. Everything named `starter` is renamed (`coin_rush`, and `CoinRush` for the game type). Then:
+Both copy `crates/starter`, a small complete game: move with WASD, a stick or the D-pad, collect coins before the clock runs out, press Action to play again. Everything named `starter` is renamed (`coin_rush`, and `CoinRush` for the game type). Then:
 
 ```sh
 cargo run -p coin_rush      # play it (inside this repository)
@@ -99,7 +99,7 @@ An agent writes a tool and opens it in your window (see [tool](AGENT-INTERFACE.m
 - Drag a slider and the game changes as you drag. Undo, Redo and Revert step back and forth, and Pause stops the game.
 - Apply writes your changes to the config file, and Done writes them and closes the tool. Only the values you changed are touched. Closing with changes you have not applied asks first: Apply, Discard or Cancel.
 - Shift and F7 give the panel the keyboard, and again (or Escape) gives it back.
-- Tools exist only in debug builds on a desktop. Elsewhere `tools` does nothing. `config_file` does work in a release build, so a game that should ship with its built-in values sets it only when `cfg!(debug_assertions)` is true, as the platformer sample does.
+- Tools exist on a desktop, in debug builds and in release builds with the `tuning-tools` feature. Elsewhere `tools` does nothing. `config_file` does work in a release build, so a game that should ship with its built-in values sets it only when `cfg!(debug_assertions)` is true, as the platformer sample does.
 - Commit `tools/*.tool.json`, and ignore `.linterna/` and `tools/prefs.json`, which is how you like the panel.
 
 ## Keys, buttons and Escape
@@ -120,7 +120,7 @@ A game never sees keys. Each tick it gets `inputs.players[p]` for four players: 
 
 Players three and four have the gamepad column only. The stick deadzone is 0.25. Left Shift is both Action and Run for player one, so a game that uses both should rebind one. In a `bind` or `bindings` source, keys use winit's `KeyCode` names: `KeyA` to `KeyZ`, `Digit0` to `Digit9`, `ArrowUp`, `Space`, `Enter`, `Escape`, `Backspace`, `Tab`, `ShiftLeft`, `ControlLeft`, `AltLeft` (and their `Right` forms), `Slash`, `Period`, `Comma`, `Semicolon`, `Quote`, `BracketLeft`, `BracketRight`, `Minus`, `Equal`, `Backquote`, `Backslash`, `Numpad0` to `Numpad9`, `NumpadEnter` and `F1` to `F12`. Mouse buttons are `mouse:Left`, `mouse:Right` and `mouse:Middle`; gamepad buttons are `pad:South`, `East`, `West`, `North`, `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`, `LeftBumper`, `RightBumper`, `LeftTrigger`, `RightTrigger`, `Start`, `Select`, `LeftThumb` and `RightThumb`.
 
-Four keys belong to the window: F3 shows and hides the debug overlay (see [The debug overlay](#the-debug-overlay)), F7 opens the game's tools where it has them (see [Tuning a running game](#tuning-a-running-game)), F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
+These keys belong to the window: F3 shows and hides the debug overlay (see [The debug overlay](#the-debug-overlay)), F4 switches it to the profiler, Backquote opens the developer console, F5 and F8 quick-save and quick-load in a game with saves, F6 rewinds in a debug build, F7 opens the game's tools where it has them (see [Tuning a running game](#tuning-a-running-game)), F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
 
 ```rust
 impl Game for CoinRush {
@@ -207,7 +207,7 @@ out.push(
 );
 ```
 
-The `warren` game repository (see the README's list of games) lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
+The `warren` game repository lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
 
 ### Normal-mapped lighting
 
@@ -499,11 +499,11 @@ Press F9 while playing to save a bug report: a folder in `bug-reports/` with the
 
 ### Moment links
 
-A moment link opens the web build at an exact tick of a recorded run, paused there: `index.html#moment=1&tick=1800&end=<hash>&run=<data>`. The link carries the run's config, seed and inputs (deflated, base64url, in the fragment, which browsers never send to a server) and the state hash the run ends on. The Pong page's "Copy link to this moment" button copies a link to whatever tick it shows, in play or in playback, and Play and Pause resume and stop it. Opening a link re-runs the whole run and says whether it reaches its claimed end hash (`valid`), the base for checked speedrun boards. A run too large for 8000 characters is linked by a file name instead (`&file=pong-<hash>-<ticks>.json`, fetched from `replays/` next to the page); hosting those files is a `game::moment::ReplayStore` adapter's job. A run whose launch context holds a saved profile is never linked. In code: `web::moment::link_of(&session)`, `web::open_moment(game, fragment, file_text)` and, for any host, `game::moment::{link, open, run_of}`. The format is in `docs/superpowers/specs/2026-12-17-moment-links-and-rewind-design.md`.
+A moment link opens the web build at an exact tick of a recorded run, paused there: `index.html#moment=1&tick=1800&end=<hash>&run=<data>`. The link carries the run's config, seed and inputs (deflated, base64url, in the fragment, which browsers never send to a server) and the state hash the run ends on. The Pong page's "Copy link to this moment" button copies a link to whatever tick it shows, in play or in playback, and Play and Pause resume and stop it. Opening a link re-runs the whole run and says whether it reaches its claimed end hash (`valid`), the base for checked speedrun boards. A run too large for 8000 characters is linked by a file name instead (`&file=pong-<hash>-<ticks>-<digest>.json`, fetched from `replays/` next to the page); hosting those files is a `game::moment::ReplayStore` adapter's job. A run whose launch context holds a saved profile is never linked. In code: `web::moment::link_of(&session)`, `web::open_moment(game, fragment, file_text)` and, for any host, `game::moment::{link, open, run_of}`. The format is in `docs/superpowers/specs/2026-12-17-moment-links-and-rewind-design.md`.
 
 ### Rewind and branch
 
-In a debug build (and a web build with the `web` crate's `rewind` feature), F6 pauses the game and opens a scrub bar over the last 30 seconds. Left and Right move a tick (a second with Shift held); F6 or Enter plays on from there, and the input from then on replaces the old future: a new branch, exactly as a fresh run with the same inputs would play. The old future goes on as a ghost; a game shows it by returning one world position (the player, the ball) from `Game::ghost`. Release builds create no rewind at all.
+In a debug build (and a web build with the `web` crate's `rewind` feature), F6 pauses the game and opens a scrub bar over the last 30 seconds. Left and Right move a tick (a second with Shift held); F6 or Enter plays on from there, and the input from then on replaces the old future: a new branch, exactly as a fresh run with the same inputs would play. The old future goes on as a ghost; a game shows it by returning one world position (the player, the ball) from `Game::ghost`. Release builds have rewind only with `linterna`'s `rewind` feature.
 
 ## From bug report to failing test
 
@@ -526,7 +526,7 @@ cargo xtask repro bug-reports/dodge-t812 --package samples --expect "/alive == t
 The test then asserts the query at the report tick, so it fails now with the reason (`dodge bug report at tick 812: expected /alive == true, but /alive is false`) and passes once the bug is fixed. The command says whether it fails now and warns when the query already holds. Run it like any test:
 
 ```sh
-cargo test -p samples --test bug_dodge_t812
+cargo test -p samples --test samples_tests bug_dodge_t812
 ```
 
 The test loads the bundle and steps its recorded inputs without comparing the recorded hashes, so it still runs after your fix changes the game. `crates/samples/tests/bug_dodge_t120.rs` is a committed example. A crate whose tests are merged into `tests/suite/main.rs` gets the new module added there. The generated test uses the `linterna` facade (`linterna::repro`), so a crate that does not depend on it needs `linterna` as a dev-dependency. The test names the game type by `std::any::type_name`, its defining path; a game type defined in a private module and re-exported, or defined in a binary, needs that line edited. If the binary exits without writing a test (it does not play through `linterna::Play::run`, or was built without its `window` feature), the command fails and says so. A query that can never hold at the report tick, because its pointer is not in the state or because `==` compares with a value of another JSON type (`/alive == 1` for a boolean), is refused rather than written as a test that would fail even after the fix. Because the test steps the recorded inputs without checking hashes, a change to the game before the report tick can steer the run away from the bug, and the test then passes while the bug is still there: when a `--expect` test turns green, watch the report's replay (`linterna play <game> --replay replay.json`) to check that the run still reaches the situation it reported and that the fix is what made the test pass. A report folder written from a session whose state was edited (a loaded save, say) holds `no-bundle.txt` instead of `bundle.json`, saying why, and `repro` refuses it.
@@ -906,7 +906,7 @@ impl SaveGame for CoinRush {
 }
 ```
 
-A save the game cannot read is refused with a clear `SaveError`, never guessed at: `NewerState` (made by a newer version of the game), `NewerFormat` (a newer Linterna), `Migration` (no step from that version), `WrongGame`, `Corrupt` (the checksum at the end of every save does not match, or the state does not parse) and `NotASave`. `STATE_VERSION` covers the saved config's shape too.
+A save the game cannot read is refused with a clear `SaveError`, never guessed at: `NewerState` (made by a newer version of the game), `NewerFormat` (a newer Linterna), `Migration` (no step from that version), `WrongGame`, `Corrupt` (the checksum at the end of every save does not match, or the state does not parse), `NotASave`, `Refused` (it cannot be loaded here) and `Content` (its content packs are not the ones at hand). `STATE_VERSION` covers the saved config's shape too.
 
 A test that every game with saves should have: save at some tick, load, and check the hashes match the uninterrupted run.
 
@@ -945,7 +945,7 @@ fn adopt_profile(state: &mut State, host: HostProfile<'_>) -> Result<(), String>
 
 By default every load is refused (the toast says why), since the engine cannot tell whether a state holds a profile; a launch game with no profile copy returns `Ok(())`. Saves made before saves kept the context (format version 1) are refused in a launch game with a reason, and still load in any other. A loaded save from an earlier day plays on while its run lasts and restarts into today at the first restartable moment, like a session left open overnight; one saved at rest shows "Loaded" and restarts about a second later, which is intended. Quick-save keys are on by default (`SaveGame::QUICK_SAVE_KEYS`), so a daily-run game that must not be replayed from a save sets it to `false` and keeps its `SLOTS` away from the daily.
 
-Every new save is format version 2. A device still on Linterna 0.7 reports these saves as made by a newer Linterna, and cloud sync of those slots waits until it updates; nothing is lost.
+Every new save is format version 2, or 3 when it was made with content packs. A device still on Linterna 0.7 reports these saves as made by a newer Linterna, and cloud sync of those slots waits until it updates; nothing is lost.
 
 #### Suspend and continue
 
@@ -1374,7 +1374,7 @@ linterna::play::<MyGame>(config).seed(1).sounds(sounds).run()
   "events": { "hit": { "sound": "hit", "bus": "sfx", "volume": 0.8 } } }
 ```
 
-`crates/pong/audio.json` shows music, panning and falloff.
+`crates/pong/audio.json` shows volumes and panning, and `crates/teatime/audio.json` shows falloff and captions.
 
 Music and stopping follow events too, so they stay in step with `tick` and with replays. `music_events` switch the looping music, crossfading over `fade` seconds; `stop_events` stop every playing copy of a `sound`, or fade out a whole `bus` (`music`, `sfx` or `master`; the music bus takes the music with it). An event can do both and still play its own sound, after the stop:
 
@@ -1386,7 +1386,7 @@ Music and stopping follow events too, so they stay in step with `tick` and with 
 
 One event kind may appear in `events`, `music_events` and `stop_events` at once: the stop runs first, then the music switch, then the event's own sound. A `stop_events` entry names exactly one of `{"sound": "<name>", "fade": <seconds>}` (every playing copy of that one sound, the music too when it is that track, fades out, or stops at once without a `fade`, and nothing else on its bus is touched) or `{"bus": "<bus>", "fade": <seconds>}`. A bus fade fades what is playing at that moment; it does not lower the bus's volume, so a sound or a `music_events` track started afterwards plays at the usual level. To check the wiring in a test, make the player on a recording backend, `sounds.player(linterna::audio::NullBackend::recording())?`, hand it a tick's events with `handle_events(session.events(), 0.0, 10.0)` and read `backend().recorded()` (`crates/linterna/tests/sounds.rs` does this).
 
-Sound captions help players who cannot hear: give an event's sound a `"caption": "footsteps"` and turn them on with `linterna::play(config).captions(true)` (off by default). When the sound plays and is in earshot, its caption shows at the bottom centre for three seconds, as `< footsteps` or `footsteps >` when it comes from that side, at most three at once, at the player's UI text scale. Captions are plain text, not localized. Headless, `linterna::audio::captions::Captions::new(&config)` with `hear` and `lines` gives the same lines. In the browser they are off until the page calls the exported `set_captions(true)` (for example from its own accessibility toggle); `set_captions(false)` hides them again.
+Sound captions help players who cannot hear: give an event's sound a `"caption": "footsteps"` and turn them on with `linterna::play(config).captions(true)` (off by default). When the sound plays and is in earshot, its caption shows at the bottom centre for three seconds, as `< footsteps` or `footsteps >` when it comes from that side, at most three at once, at the player's UI text scale. A caption is plain text, or a string table key with `caption_key`, which wins over `caption`. Headless, `linterna::audio::captions::Captions::new(&config)` with `hear` and `lines` gives the same lines. In the browser they are off until the page calls the exported `set_captions(true)` (for example from its own accessibility toggle); `set_captions(false)` hides them again.
 
 A sound effect loops when its `events` entry says `"looping": true`, for ambience such as a crowd or a machine's hum. It plays until something stops it: an event in its own `stop_on` list (`"stop_on": ["victory", "music_title"]`), a `stop_events` entry naming its sound, or the event again, which starts the loop over instead of stacking a second copy.
 
@@ -1520,7 +1520,7 @@ Tracks apply in order, each on top of the ones below; a higher track with `blend
 
 **Drawing.** In `draw`, `body.draw(&body.pose(), at, Space::World, false, layer, Rgba::new(255, 255, 255, 255), &mut ids, out)` draws one mesh per visible slot, with ids that stay the same from tick to tick; `draw_bones` draws the bones and bounding boxes as lines for debugging. Between ticks the renderer moves each vertex in a straight line from one tick's pose to the next, rather than posing the skeleton again at the in-between time: at 60 ticks a second this cannot be seen, but at a low tick rate a fast swing is drawn along chords, so give games with quick limb swings a normal tick rate.
 
-**Saves and replays.** A `Skeleton` serializes by the skeleton's name and fingerprint, so call `skeletons::register()` in your `SaveGame::prepare` (and anywhere a state is loaded before your game first runs `init`); loading a save whose skeleton data has changed is an error rather than a wrong pose. Agents see a skeleton in `state` as its tracks and every bone's position by name.
+**Saves and replays.** A `Skeleton` serializes by the skeleton's name and fingerprint, so call `skeletons::register()` in your `SaveGame::prepare` (and anywhere a state is loaded before your game first runs `init`); a save whose skeleton data has changed uses the one skeleton of that name, and loading fails when there is none or several, or when a saved animation, skin, slot or IK count no longer matches. Agents see a skeleton in `state` as its tracks and every bone's position by name.
 
 `linterna skel-bench` times a character of about 40 bones with two tracks and four 200-vertex meshes and prints the figures.
 
@@ -1660,7 +1660,7 @@ fn render(state: &TagState, plan: &mut RenderPlan) {
 
 - **Cameras** replace the game's `view`. Screen items draw once, over all of them. The mouse and the sound listener follow the lowest camera id unless one sets `.pointer()` or `.listener()`.
 - **Render targets** draw either the world's items in a layer range (`.layers(-2..=3)`) through their own view, or their own list (`.list()`). Draw one anywhere with `DrawItem::Target`, in the world or on the screen. A target may draw only lower-numbered targets inside it.
-- **Post passes** run in the `World` stage (under the HUD), the `Final` stage (over it), or per camera and per target. The built-ins are `Bloom`, `Crt`, `Grade`, `Lut`, `Vignette`, `Pixelate` and `Chromatic`; `PostPass::Custom` runs your own. `plan.resolution(Resolution::Fixed { .. })` draws at a fixed low resolution and scales up by whole pixels.
+- **Post passes** run in the `World` stage (under the HUD), the `Final` stage (over it), or per camera and per target. The built-ins are `Bloom`, `Crt`, `Grade`, `Lut`, `Vignette`, `Pixelate`, `Chromatic` and `ColorFilter`; `PostPass::Custom` runs your own. `plan.resolution(Resolution::Fixed { .. })` draws at a fixed low resolution and scales up by whole pixels.
 - **Scene transitions** (`ScreenTransition` in the prelude) fade, wipe from an edge (`TransitionShape::Wipe(WipeFrom::Left)` and so on) or close an iris over a few ticks. Keep one in your state with a tick count `now` (ticks run, bumped at the end of `tick`): `ScreenTransition::new(TransitionShape::Iris, Rgba::new(0, 0, 0, 255), now, 20)`, optionally `.center([x, y])` in virtual screen pixels for the iris and `.hold(n)` for the covered ticks after the swap (2 by default). In `tick`, swap scenes when `swap_due(now)` (exactly one tick, the first fully covered one) and drop it once `done(now)`; in `render`, `if let Some(p) = t.post(now) { plan.post(PostStage::Final, p) }` after every other pass. The cover reaches the letterbox bars and hides the HUD, UI, captions and debug overlay too, and over the pass limit the plan keeps it and drops an earlier pass. A colour with alpha below 255 never fully hides the swap. For a plain fade of the scene alone under the HUD, a `PostPass::Grade` with a falling `exposure` in the `World` stage also works.
 - **Blend modes** need no shader: `out.push_blended(Space::World, 7, false, spark, BlendMode::Add)` adds the item's colour to what is below. `BlendMode::Multiply` darkens by it (shadows, tints) and `BlendMode::Screen` brightens without passing white; anything pushed another way stays `BlendMode::Alpha`, ordinary see-through drawing. Every item kind takes a mode, in the world or on the screen, on desktop and the web (WebGPU and WebGL2). An item drawn with a material keeps `Alpha`.
 - **Materials** are your own WGSL for one sprite. Register the source in `Game::shaders` and draw the item with `push_material`:
@@ -1692,7 +1692,7 @@ linterna::play::<Tag>(TagConfig::default())
     .run()
 ```
 
-With `shader_dir` set to a folder that exists, the window reads `<folder>/<name>.wgsl` for each registered shader about twice a second. A saved file that passes the checks draws from the next frame; one that fails prints its error with the line and column and the last good version keeps drawing; deleting the file goes back to the source embedded in the game. While the watch is on, a material that fails draws as magenta and black squares so it is easy to spot. The session is never restarted, so ticks and hashes carry on. The folder above exists only on your machine, so a shipped game simply embeds its shaders; the watch is not available on the web or iOS. `.quality(Quality::Reduced)` picks the cheaper tier (smaller bloom and targets), which WebGL2 and iOS use by default.
+With `shader_dir` set to a folder that exists, the window reads `<folder>/<name>.wgsl` for each registered shader about twice a second. A saved file that passes the checks draws from the next frame; one that fails prints its error with the line and column and the last good version keeps drawing; deleting the file goes back to the source embedded in the game. While the watch is on, a material that fails draws as magenta and black squares so it is easy to spot. The session is never restarted, so ticks and hashes carry on. The folder above exists only on your machine, so a shipped game simply embeds its shaders; the watch is not available on the web, iOS or Android. `.quality(Quality::Reduced)` picks the cheaper tier (smaller bloom and targets), which WebGL2, iOS and Android use by default.
 
 `linterna::screenshot` draws through the same plan and shaders, and `Screenshots::described` also returns a line naming the plan and any warning or shader fallback, which makes a good test that a shader still draws.
 
@@ -1768,7 +1768,8 @@ Linterna derives an accessibility tree from your `Game::ui` tree, `Layout`, `UiV
 ```html
 <button id="sr-toggle" type="button" aria-pressed="false">Screen reader support</button>
 <script type="module">
-  import { set_screen_reader } from "./pkg/web.js";
+  import init, { set_screen_reader } from "./linterna_web.js";
+  await init();
   const btn = document.getElementById("sr-toggle");
   btn.addEventListener("click", () => {
     const on = btn.getAttribute("aria-pressed") !== "true";
@@ -1793,6 +1794,8 @@ Everything is reachable through `linterna`:
 | `linterna::game` | Cameras, animation clips, particles, parallax, UI panels and text |
 | `linterna::nav` | Navigation meshes and path finding on them, including meshes that change |
 | `linterna::ai` | Behaviour trees, state machines and a blackboard |
+
+The other modules, those for 3D among them, are listed in [The rest of the engine](site/build/rest-of-the-engine.md).
 
 `Angle` (in the prelude) gives fixed-point `sin`, `cos` and a unit vector with `to_vec`, and `Angle::from_degrees(90)`.
 
@@ -1860,7 +1863,7 @@ impl HashState for Guard {
 
 Say what play should feel like as numbers, and let the engine check it or find the config values that make it so. Bots play the game headlessly by the thousand, each made human by a skill profile, and a report says which goals are met, with confidence intervals, replays of telling runs and difficulty curves. `crates/pong/pong.goals.json` and `crates/lantern/lantern.goals.json` are worked examples; `docs/goals-format.md` documents every field.
 
-**Write a bot.** A goal bot is a competent player of your game, written once; the engine supplies the skill levels. Implement `goals::Bot<G>` (`start(config, state, slot)` and `intent(state, tick, rng) -> Intent`) behind a `goals` feature of your game crate, keep it deterministic under the tick rules (no floats, clocks, threads or `HashMap` order; randomness only from the `rng` it is given), and register it by name with `.with_bots(&[goals::runner::<MyGame, MyBot>("my-bot", "what it does")])` beside the game's registration. Check it first with the `perfect` profile: it should rarely fail, or every number after it is about the bot, not the game.
+**Write a bot.** A goal bot is a competent player of your game, written once; the engine supplies the skill levels. Implement `goals::Bot<G>` (`start(config, state, slot)` and `intent(state, tick, rng) -> Intent`) behind a `goals` feature of your game crate, keep it deterministic under the tick rules (no floats, clocks, threads or `HashMap` order; randomness only from the `rng` it is given), and register it by name with `.bot(goals::runner::<MyGame, MyBot>("my-bot", "what it does"))?` right after the game in your `Catalog`. Check it first with the `perfect` profile: it should rarely fail, or every number after it is about the bot, not the game.
 
 **Write a goals file.** Name the game, seed, bot slots, the profiles to measure (presets such as `novice`, `average`, `expert`, `slow` and `one_handed`, or your own values), how a run ends, the metrics (time to an event, event counts, a final value, a category, a progress value for curves) and the goals (a percentile, mean or rate against a range). Add `params` (config pointers with a grid) and `budget.max_runs` for a tune.
 
@@ -1894,8 +1897,8 @@ A game outside this workspace depends on the engine as a git dependency pinned t
 
 ```toml
 [workspace.dependencies]
-linterna = { git = "ssh://git@github.com/Serious-Business-Software/linterna.git", rev = "<engine commit>", default-features = false }
-app = { git = "ssh://git@github.com/Serious-Business-Software/linterna.git", rev = "<engine commit>", default-features = false }
+linterna = { git = "https://github.com/Serious-Business-Software/linterna.git", rev = "<engine commit>", default-features = false }
+app = { git = "https://github.com/Serious-Business-Software/linterna.git", rev = "<engine commit>", default-features = false }
 ```
 
 With `default-features = false`, `app` brings none of the engine's own games. The game's repository has:

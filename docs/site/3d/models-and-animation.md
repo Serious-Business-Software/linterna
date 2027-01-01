@@ -31,13 +31,13 @@ This writes `packed/models/*.l3d` and `src/models.rs`, which has a constant for 
 
 `events` puts a named moment on a clip, in seconds, written as text. `"strict_extensions": true` makes the step fail on a glTF extension it only partly supports, in place of a warning.
 
-A packed model is much smaller than its `.glb`: textures and triangles are compressed. Models packed for a phone or a computer carry the smaller sizes of their textures with them. Models packed for the browser do not, to keep the download small, and the engine makes those sizes when it loads the model. A part of 500 triangles or more also gets simpler versions, with half and a quarter of the triangles, that are drawn when it is small on the screen. From 4,000 triangles there is one with an eighth, and from 8,000 one with a sixteenth. A part of 20,000 or more that does not move with bones or morphs is cut into [clusters](drawing.md#large-models) instead, so that its near side has all its detail and its far side less. Two settings change that, beside `path`:
+A packed model is much smaller than its `.glb`: textures and triangles are compressed. Models packed for a phone or a computer carry the smaller sizes of their textures with them. Models packed for the browser do not, to keep the download small, and the engine makes those sizes when it loads the model. A part of 500 triangles or more also gets simpler versions, with half and a quarter of the triangles, that are drawn when it is small on the screen. From 4,000 triangles there is one with an eighth, and from 8,000 one with a sixteenth. A part of 20,000 or more that does not move with bones or morphs is cut into [clusters](drawing.md#large-models) instead, so that its near side has all its detail and its far side less. Three settings change what is packed, beside `path`:
 
 - `"lods": false` keeps only the full version, and `"lods": [1.0, 0.4]` chooses the shares of triangles yourself. Either one also turns clusters off for that model.
 - `"stream": true` loads large still parts piece by piece as the cameras come near. See [Stream a huge model](drawing.md#stream-a-huge-model).
 - `"max_texture_size": 1024` shrinks larger textures.
 
-Neither changes the rig, the clips or the colliders, so a replay plays the same. Files packed by an engine before %%ENGINE_VERSION%% still load: run the step again to make them smaller.
+None of them changes the rig, the clips or the colliders, so a replay plays the same. Files packed by an engine before 0.17.0 still load: run the step again to make them smaller.
 
 `cargo xtask release` packs the textures again for the platform it builds, in the form its graphics hardware reads directly: one for iPhone and Android, one for the Mac, Linux and Windows. The browser gets the files in `packed/models`. You have nothing to set.
 
@@ -243,7 +243,7 @@ Keep to that order in every tick: clips, inverse kinematics, springs, limits. `r
 
 | Setting | What it does |
 | --- | --- |
-| `hertz` | how stiff it is: how often it swings in a second. 1 to 2 for long hair, 4 and more for something firm |
+| `hertz` | how stiff it is: how often it swings in a second. 1 to 2 for long hair, 4 and more for something firm. At most a quarter of the tick rate, and never above 20 |
 | `damping` | how soon it stops. It does not swing past from 1 on |
 | `gravity` | pulls the end down in the world, in units per second squared |
 | `max_angle` | how far it may get from its animated direction |
@@ -376,7 +376,7 @@ Colliders and wind go the same way. A joint can have a `collider`, or a list of 
 {"name": "thigh_l", "extras": {"linterna": {"collider": {"radius": 0.09, "to": [0, 0.42, 0], "groups": [0]}}}}
 ```
 
-Read them with `BodyRules3d` in the place of `JointRules3d`. Give `&rules` to `SpringRig3d::from_rules` and `&rules.joints` to `JointLimits3d::from_rules`. A game built with an engine from before cannot read the rules of a model that has colliders or wind.
+Read them with `BodyRules3d` in the place of `JointRules3d`. Give `&rules` to `SpringRig3d::from_rules` and `&rules.joints` to `JointLimits3d::from_rules`. An engine before 0.21.0 reads none of these rules.
 
 ## Coats, cloaks and skirts
 

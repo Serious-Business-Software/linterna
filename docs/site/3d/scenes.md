@@ -71,7 +71,7 @@ Numbers are whole numbers or text, such as `"0.75"`, never JSON decimals: text i
 | `Primitive` | A [shape](drawing.md#shapes), with an optional `size` |
 | `Model` | A packed model by `id`. Draw with `draw_models` |
 | `SplatCloud` | A packed [Gaussian splat cloud](splats.md#put-a-cloud-in-a-level) by `id`. Draw with `draw_splats` |
-| `Light` | `Directional`, `Point { range }` or `Spot { range, angle_deg }`, shining along the node's `-z` |
+| `Light` | `Directional`, `Point { range }` or `Spot { range, angle_deg }`, shining along the node's `-z`. `shadows` works for the sun. For the others, also call [`set_lamp_shadows`](lighting.md#shadows-from-lamps) |
 | `CameraBookmark` | A named camera. `scene.camera_bookmarks()` returns them all |
 | `Landmark` | A named place, for spawn points, goals and agents |
 | `Billboard` | A sprite by atlas name, with an optional `size` |

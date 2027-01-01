@@ -23,7 +23,7 @@ impl Game for MyGame {
 | `PointerAndPinch` | as `Pointer`, and two fingers turn the mouse wheel | nothing | maps and boards that zoom |
 | `Fingers` | as `Pointer`, and every finger is in `Inputs::fingers` | your game | two thumbs, and anything played with several fingers |
 
-The keys are the default key bindings of player one, so a game that reads `Inputs` buttons and axes works unchanged. These are the keys the engine presses whatever the game's bindings say, so a game that rebinds them away from the defaults loses touch control.
+The keys are the default key bindings of player one, so a game that reads `Inputs` buttons and axes works unchanged. These are the keys the engine presses whatever the game's bindings say, so a game that rebinds them away from the defaults loses touch control. K and P, which `DualControls` and `Pinball` press, are not bound by default: bind `key:KeyK` and `key:KeyP` in a game that uses those modes.
 
 ## Controls
 

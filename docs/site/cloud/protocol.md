@@ -29,7 +29,7 @@ A server for this protocol is not part of the engine. The engine repository at t
 
 The two unauthenticated requests are sent as `application/json`. The client sends the link-code request with the body `{}` and no `Content-Type`. `expires_at_ms` is milliseconds since the Unix epoch. The client trims spaces around a code the player typed and sends it otherwise as it is, so a server should compare codes without regard to case, spaces or dashes.
 
-A code should work once and briefly and be short enough to type. A device should have one live code at a time (a new one replaces it), revoking a device should cancel its codes, tokens and codes should be stored hashed, and the two unauthenticated requests should be rate limited by address. The engine cannot check any of that, and the protocol sets no minimum for code length, code alphabet, token length or token lifetime. A server author must choose those: an unauthenticated `POST /v1/devices` is the only barrier between a guesser and a player's saves.
+A code should work once and briefly and be short enough to type. A device should have one live code at a time (a new one replaces it), revoking a device should cancel its codes, tokens and codes should be stored hashed, and the two unauthenticated requests should be rate limited by address. The engine cannot check any of that. A code must have at least 30 bits of entropy and 6 ASCII letters or digits. The client refuses a shorter code and one that repeats a single character. The protocol sets no minimum for token length or token lifetime, so a server author must choose those: an unauthenticated `POST /v1/devices` is the only barrier between a guesser and a player's saves.
 
 ## Limits
 

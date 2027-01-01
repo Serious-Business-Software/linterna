@@ -198,5 +198,5 @@ The agent command line has the same as its `goals` command (see [The agent inter
 
 - A bot sees the present state and its input lands later. That keeps bots simple, but a bot that is exact only at the instant it decides will look worse at slow reaction times than a person would. The goals measure the bot as much as the game.
 - Goals measure what the bot can do. A game that bots cannot play well cannot be measured well, and the `perfect` profile is the check.
-- Only the engine's Pong and Lantern ship bots at this version. Any other game needs its own `Bot` and a registered runner.
+- Only the engine's Pong, Lantern and the 3D arena preview ship bots at this version. Any other game needs its own `Bot` and a registered runner.
 - A heat map that asks for `over_capture` is drawn over a capture only by the command line. The engine's library writes the plain map and says so.
