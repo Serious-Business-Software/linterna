@@ -565,7 +565,7 @@ impl Renderer3d {
                     p.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                     p.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
-                self.draw_ter(&mut p, &t_jobs, Some([&ap.solid_cull, &ap.solid_nocull]));
+                self.draw_ter(&mut p, &t_jobs, [&ap.solid_cull, &ap.solid_nocull]);
                 for &(di, key, si, dbl, detail) in &m_jobs {
                     if let Some(cm) = self.uploaded(key) {
                         let sm = &cm.submeshes[si];

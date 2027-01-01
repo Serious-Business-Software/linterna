@@ -1,6 +1,6 @@
 //! What scenes with more light (`game::d3::Lighting3d`) draw with. All of it is made when a game first asks for it.
 
-use super::lamps::{LampMaps, lighting_of};
+use super::lamps::{BothSides, LampMaps, lighting_of};
 use super::light_cells::{LightCells, MAX_LIGHTS, TEXTURE_SIZE};
 use super::lit::{Of, derive};
 use super::models::{
@@ -91,6 +91,7 @@ pub(super) struct Lighting {
     particles: Option<RenderPipeline>,
     splats: Option<RenderPipeline>,
     pub near: Option<NearPipes>,
+    pub both_sides: BothSides,
     messages: Vec<String>,
     /// Whether it has said that there are too many lights.
     told: bool,
@@ -513,7 +514,7 @@ impl Renderer3d {
             pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..mesh.index_count, 0, 0..1);
         }
-        self.draw_ter(pass, solids.terrain, Some(pipes.shapes));
+        self.draw_ter(pass, solids.terrain, pipes.shapes);
         if let Some(pipes) = pipes.models {
             for &job in solids.meshes {
                 draw_mesh_pass(self, pass, job, pipes, true);

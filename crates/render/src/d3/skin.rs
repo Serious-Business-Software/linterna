@@ -402,51 +402,14 @@ impl SkinnedPipelines {
             ],
             immediate_size: 0,
         });
-        let sh_pl = dev.create_pipeline_layout(&PipelineLayoutDescriptor {
-            label: Some("d3_skin_sh_pl"),
-            bind_group_layouts: &[Some(&r.frame_layout), Some(&skin_draw_layout)],
-            immediate_size: 0,
-        });
         let vls = SKIN_VERTEX_FORMATS.map(|f| compact_skin_vertex_layout(f).expect("skinned fmt"));
         let mk = |c, b| {
             vls.clone()
                 .map(|vl| super::make_solid_pipeline_v(dev, &pl, &sh, r.hdr_format, c, b, vl))
         };
-        let ds = wgpu::DepthStencilState {
-            format: TextureFormat::Depth24Plus,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
-            stencil: Default::default(),
-            bias: wgpu::DepthBiasState {
-                constant: 2,
-                slope_scale: 2.0,
-                clamp: 0.0,
-            },
-        };
-        let mk_sh = |vl: wgpu::VertexBufferLayout<'static>| {
-            let bufs = [Some(vl)];
-            dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("d3_skin_shadow"),
-                layout: Some(&sh_pl),
-                vertex: wgpu::VertexState {
-                    module: &sh,
-                    entry_point: Some("vs_shadow"),
-                    compilation_options: Default::default(),
-                    buffers: &bufs,
-                },
-                fragment: None,
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
-                    front_face: wgpu::FrontFace::Ccw,
-                    ..Default::default()
-                },
-                depth_stencil: Some(ds.clone()),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let shadow_pipe = vls.clone().map(mk_sh);
+        let sh_pl = depth_layout(dev, r, &skin_draw_layout);
+        let back = Some(wgpu::Face::Back);
+        let shadow_pipe = skin_shadow_pipes(dev, r, &skin_draw_layout, back);
         let mk_aov_one = |vs, topo, cull, cmp, dw, vl: wgpu::VertexBufferLayout<'static>| {
             let bufs = [Some(vl)];
             let aov_ds = wgpu::DepthStencilState {
@@ -859,6 +822,37 @@ pub(super) struct SkinnedJob {
     /// The packed model whose material it has, and which of its materials.
     pub mat: Option<(Mesh3dId, usize)>,
     pub dbl: bool,
+}
+
+/// For passes that need no more than a skinned model's place.
+fn depth_layout(
+    dev: &wgpu::Device,
+    r: &super::Renderer3d,
+    draw_layout: &BindGroupLayout,
+) -> wgpu::PipelineLayout {
+    dev.create_pipeline_layout(&PipelineLayoutDescriptor {
+        label: Some("d3_skin_sh_pl"),
+        bind_group_layouts: &[Some(&r.frame_layout), Some(draw_layout)],
+        immediate_size: 0,
+    })
+}
+
+/// The pipelines that draw skinned models into a shadow map.
+pub(super) fn skin_shadow_pipes(
+    dev: &wgpu::Device,
+    r: &super::Renderer3d,
+    draw_layout: &BindGroupLayout,
+    cull: Option<wgpu::Face>,
+) -> [wgpu::RenderPipeline; 2] {
+    let shader = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("d3_skin_shadow"),
+        source: wgpu::ShaderSource::Wgsl(SKIN_WGSL.into()),
+    });
+    let layout = depth_layout(dev, r, draw_layout);
+    SKIN_VERTEX_FORMATS.map(|format| {
+        let from = compact_skin_vertex_layout(format).expect("a format with bones");
+        super::make_shadow_pipe_v(dev, &layout, (&shader, "vs_shadow"), from, cull)
+    })
 }
 
 pub(super) fn draw_skinned_pass(

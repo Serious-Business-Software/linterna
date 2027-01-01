@@ -549,10 +549,6 @@ impl ModelPipelines {
             label: Some("d3_pbr_textured"),
             source: wgpu::ShaderSource::Wgsl(PBR_TEXTURED_WGSL.into()),
         });
-        let sh_sh = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("d3_model_shadow_wgsl"),
-            source: wgpu::ShaderSource::Wgsl(super::SHADOW_3D_WGSL.into()),
-        });
         let vls = ALL_VERTEX_FORMATS.map(compact_model_vertex_layout);
         let mk = |c, b| {
             vls.clone()
@@ -578,8 +574,7 @@ impl ModelPipelines {
             solid_nocull: mk(None, false),
             blend_cull: mk(Some(wgpu::Face::Back), true),
             blend_nocull: mk(None, true),
-            shadow_pipe: vls
-                .map(|vl| super::make_shadow_pipe_v(dev, &r.pipeline_layout, &sh_sh, vl)),
+            shadow_pipe: model_shadow_pipes(dev, r, Some(wgpu::Face::Back)),
             default_white,
             default_normal,
             sampler,
@@ -1166,6 +1161,19 @@ impl super::Renderer3d {
         }
         jobs
     }
+}
+
+/// The pipelines that draw models into a shadow map.
+pub(super) fn model_shadow_pipes(
+    dev: &wgpu::Device,
+    r: &super::Renderer3d,
+    cull: Option<wgpu::Face>,
+) -> [wgpu::RenderPipeline; 4] {
+    let shader = super::pipelines::shadow_shader(dev);
+    ALL_VERTEX_FORMATS.map(|format| {
+        let (layout, from) = (&r.pipeline_layout, compact_model_vertex_layout(format));
+        super::make_shadow_pipe_v(dev, layout, (&shader, "vs_main"), from, cull)
+    })
 }
 
 pub(super) fn draw_mesh_pass(

@@ -283,10 +283,9 @@ impl Renderer3d {
                 source: wgpu::ShaderSource::Wgsl(s.into()),
             })
         };
-        let (sh, tm_sh, sh_sh, bb_sh) = (
+        let (sh, tm_sh, bb_sh) = (
             mk_sh("d3_shaders", SHADERS_3D_WGSL),
             mk_sh("d3_tm", TONEMAP_3D_WGSL),
-            mk_sh("d3_sh_wgsl", SHADOW_3D_WGSL),
             mk_sh("d3_bb", BILLBOARD_3D_WGSL),
         );
         let mk_pipe =
@@ -296,7 +295,7 @@ impl Renderer3d {
         let (blend_cull, blend_nocull) =
             (mk_pipe(Some(wgpu::Face::Back), true), mk_pipe(None, true));
         let sky_pipe = make_sky_pipe(dev, &pipeline_layout, &sh, hdr_format);
-        let shadow_pipe = make_shadow_pipe(dev, &pipeline_layout, &sh_sh);
+        let shadow_pipe = shape_shadow_pipe(dev, &pipeline_layout, Some(wgpu::Face::Back));
         let atlas_layout = make_atlas_layout(dev);
         let ls = [&frame_layout, &draw_layout, &atlas_layout, &shadow_layout];
         let bb_pipes = [0, 1, 2].map(|i| make_bb_pipe(dev, ls, &bb_sh, hdr_format, i));
@@ -621,19 +620,30 @@ pub(super) fn depth_map(gpu: &Gpu, label: &str, [width, height]: [u32; 2]) -> wg
     })
 }
 
-fn make_shadow_pipe(
-    dev: &wgpu::Device,
-    layout: &PipelineLayout,
-    shader: &wgpu::ShaderModule,
-) -> wgpu::RenderPipeline {
-    make_shadow_pipe_v(dev, layout, shader, vertex_layout_3d())
+pub(super) fn shadow_shader(dev: &wgpu::Device) -> wgpu::ShaderModule {
+    dev.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("d3_sh_wgsl"),
+        source: wgpu::ShaderSource::Wgsl(SHADOW_3D_WGSL.into()),
+    })
 }
 
+/// The pipeline that draws shapes and terrain into a shadow map.
+pub(super) fn shape_shadow_pipe(
+    dev: &wgpu::Device,
+    layout: &PipelineLayout,
+    cull: Option<wgpu::Face>,
+) -> wgpu::RenderPipeline {
+    let shader = (&shadow_shader(dev), "vs_main");
+    make_shadow_pipe_v(dev, layout, shader, vertex_layout_3d(), cull)
+}
+
+/// Draws one side of every part into a shadow map, or with no `cull` both.
 pub fn make_shadow_pipe_v(
     dev: &wgpu::Device,
     layout: &PipelineLayout,
-    shader: &wgpu::ShaderModule,
+    (shader, entry): (&wgpu::ShaderModule, &str),
     vb: wgpu::VertexBufferLayout<'static>,
+    cull: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
     let ds = wgpu::DepthStencilState {
         format: TextureFormat::Depth24Plus,
@@ -652,13 +662,13 @@ pub fn make_shadow_pipe_v(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs_main"),
+            entry_point: Some(entry),
             compilation_options: Default::default(),
             buffers: &buffers,
         },
         fragment: None,
         primitive: wgpu::PrimitiveState {
-            cull_mode: Some(wgpu::Face::Back),
+            cull_mode: cull,
             front_face: wgpu::FrontFace::Ccw,
             ..Default::default()
         },

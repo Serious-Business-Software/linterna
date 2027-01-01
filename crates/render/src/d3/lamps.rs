@@ -5,9 +5,9 @@ use super::Renderer3d;
 use super::detail::{LampCost, lamp_cost};
 use super::light_cells::{CellLight, FIRST_LIGHT, LightCells, cell_lights, light_cells};
 use super::lighting::Solids;
-use super::models::{MeshJob, draw_mesh_pass};
-use super::pipelines::{DRAW_STRIDE, LightsEnvUniform3d, depth_map, depth_pass};
-use super::skin::{SkinnedJob, draw_skinned_pass};
+use super::models::{MeshJob, draw_mesh_pass, model_shadow_pipes};
+use super::pipelines::{DRAW_STRIDE, LightsEnvUniform3d, depth_map, depth_pass, shape_shadow_pipe};
+use super::skin::{SkinnedJob, draw_skinned_pass, skin_shadow_pipes};
 use super::splats::takes_light;
 use super::terrain::TerrainJob;
 use crate::gpu::Gpu;
@@ -18,7 +18,7 @@ use render_core::lamps3d::{
     Cone3d, Lamp3d, atlas_size, cast_shares, face_matters, face_side, lamp_faces,
 };
 use render_core::view3d::{ClipView, PlacedBox};
-use wgpu::{BindGroup, Buffer, BufferUsages, TextureView};
+use wgpu::{BindGroup, Buffer, BufferUsages, RenderPipeline, TextureView};
 
 /// 8 lamps with 6 maps each.
 const FACES: usize = 48;
@@ -48,6 +48,32 @@ pub struct LampShadowStats3d {
     pub kept: u32,
     /// The size of the texture with all maps.
     pub texture_bytes: u64,
+}
+
+/// Draw both sides of a part into a lamp's map. The sun goes by one, but lamps stand on both sides of walls. Each is made
+/// with the first maps after that kind of thing was drawn.
+#[derive(Default)]
+pub(super) struct BothSides {
+    /// For terrain as well.
+    shapes: Option<RenderPipeline>,
+    models: Option<[RenderPipeline; 4]>,
+    skins: Option<[RenderPipeline; 2]>,
+}
+
+impl BothSides {
+    fn add(&mut self, gpu: &Gpu, r: &Renderer3d) {
+        let dev = &gpu.device;
+        self.shapes
+            .get_or_insert_with(|| shape_shadow_pipe(dev, &r.pipeline_layout, None));
+        if r.model_pipes.is_some() {
+            self.models
+                .get_or_insert_with(|| model_shadow_pipes(dev, r, None));
+        }
+        if let Some(own) = &r.skin_pipes {
+            self.skins
+                .get_or_insert_with(|| skin_shadow_pipes(dev, r, &own.skin_draw_layout, None));
+        }
+    }
 }
 
 /// The light setting that a scene is drawn with. Lamp shadows need the shaders of one, so they bring the least.
@@ -271,6 +297,11 @@ impl Renderer3d {
 
     /// Uploads where one camera's maps are, and what each of them is drawn with.
     pub(super) fn upload_lamps(&mut self, gpu: &Gpu, lamps: &LampView) {
+        if !lamps.maps.is_empty() {
+            let mut pipes = std::mem::take(&mut self.lighting.both_sides);
+            pipes.add(gpu, self);
+            self.lighting.both_sides = pipes;
+        }
         let (camera, layout) = (&self.camera_buf, &self.frame_layout);
         let Some(active) = self.lighting.active.as_mut() else {
             return;
@@ -323,29 +354,38 @@ impl Renderer3d {
             pass.set_viewport(left, top, wide, high, 0.0, 1.0);
             pass.set_scissor_rect(x, y, w, h);
             pass.set_bind_group(0, group, &[]);
-            self.draw_casting(&mut pass, &jobs.solids());
+            self.draw_casting(&mut pass, &jobs.solids(), Some(&self.lighting.both_sides));
         }
     }
 
-    /// Draws what casts shadows into a map that the pass has been set to.
-    pub(super) fn draw_casting(&self, pass: &mut wgpu::RenderPass<'_>, casting: &Solids<'_>) {
-        pass.set_pipeline(&self.shadow_pipe);
-        for &(i, shape, _) in casting.shapes {
+    /// Draws what casts shadows into a map that the pass has been set to, and with `both` both sides of what has two.
+    pub(super) fn draw_casting(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        casting: &Solids<'_>,
+        both: Option<&BothSides>,
+    ) {
+        let one = &self.shadow_pipe;
+        let pipes = [one, both.and_then(|b| b.shapes.as_ref()).unwrap_or(one)];
+        for &(i, shape, dbl) in casting.shapes {
+            pass.set_pipeline(pipes[usize::from(dbl)]);
             let mesh = &self.primitives[&shape];
             pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
             pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
             pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw_indexed(0..mesh.index_count, 0, 0..1);
         }
-        self.draw_ter(pass, casting.terrain, None);
+        self.draw_ter(pass, casting.terrain, pipes);
         if let Some(mp) = &self.model_pipes {
-            let pipes = [&mp.shadow_pipe, &mp.shadow_pipe];
+            let one = &mp.shadow_pipe;
+            let pipes = [one, both.and_then(|b| b.models.as_ref()).unwrap_or(one)];
             for &job in casting.meshes {
                 draw_mesh_pass(self, pass, job, pipes, false);
             }
         }
         if let Some(sp) = &self.skin_pipes {
-            let pipes = [&sp.shadow_pipe, &sp.shadow_pipe];
+            let one = &sp.shadow_pipe;
+            let pipes = [one, both.and_then(|b| b.skins.as_ref()).unwrap_or(one)];
             for &job in casting.skins {
                 draw_skinned_pass(self, pass, job, pipes, false);
             }

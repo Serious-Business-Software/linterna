@@ -219,12 +219,10 @@ impl Renderer3d {
         &self,
         p: &mut wgpu::RenderPass<'_>,
         jobs: &[terrain::TerrainJob],
-        pipes: Option<[&wgpu::RenderPipeline; 2]>,
+        pipes: [&wgpu::RenderPipeline; 2],
     ) {
         for &(i, key, st, cnt, dbl) in jobs {
-            if let Some(ps) = pipes {
-                p.set_pipeline(ps[usize::from(dbl)]);
-            }
+            p.set_pipeline(pipes[usize::from(dbl)]);
             let ct = &self.terrain.entries[&key];
             p.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
             p.set_vertex_buffer(0, ct.0.slice(..));
@@ -549,7 +547,7 @@ impl Renderer3d {
             let mut pass = depth_pass(&mut enc, "d3_shadow_pass", shadow_view);
             if shadow_on {
                 pass.set_bind_group(0, &self.frame_group, &[]);
-                self.draw_casting(&mut pass, &casting);
+                self.draw_casting(&mut pass, &casting, None);
                 self.draw_bbs(&mut pass, 2, &bb_sh);
                 self.draw_splat_shadows(&mut pass);
             }

@@ -20768,3 +20768,15 @@ First failing test: `crates/render/tests/d3_lamp_shadows_of_spots.rs`, whose ass
 Results: every kind of receiver goes as dark behind a screen as without the lamp, within 1 of 255, the light that near surfaces hand on as well (LS-18). Floors, ramps and a ball under spots from 2.5 to 40 units away, 8 to 60 degrees wide, stay within 2 of 255 of the picture without shadows. `render` has 806 tests and all pass on this Mac with Metal.
 
 Gate flags: none.
+
+### [LS-step-6] Both sides of a thing keep a lamp's light off
+
+Mode: DIRECT
+
+Plan: parts with `double_sided` go into the maps of lamps with pipelines that hide no side (LS-12), made with the first maps after a kind of thing was drawn. The sun's map keeps its own.
+
+First failing test: `crates/render/tests/d3_lamp_shadows_two_sides.rs`, whose assertions fail on the parent (a plane with two sides and its back to the lamp casts nothing).
+
+Results: planes, packed, skinned and generated meshes and terrain cast from both sides with `double_sided` and from one without. The sun goes by one side as before. All tests of `render` pass on this Mac with Metal.
+
+Gate flags: none.
