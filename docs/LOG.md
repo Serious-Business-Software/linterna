@@ -20986,3 +20986,13 @@ Results: Apple M4 Pro, 1920 by 1080, 8 lamps of which 8, 8, 4 and 2 cast, a came
 | Low | 0.37 to 0.12, 0.30 to 0.11 | 0.22 to 0.07, 0.18 to 0.05 | 0.34 to 0.34, 0.31 to 0.28 | 0.21 to 0.23, 0.19 to 0.17 |
 
 Gate flags: `--no-test-reason "changes an example that measures, and documents"`.
+
+### [LS-fix-4] Tests for what tells two maps apart
+
+Mode: DIRECT
+
+Plan: a review of steps 11 and 12 compared about 17,000 random pictures with and without kept maps and found none that differ. It also put faults into the code that the tests let through. This adds a scene for each: a shape and a packed model that cast with one side or both, a model that changes its level of detail, and a map that is left out after what it held is gone.
+
+Results: with each of the four faults in `kept_maps.rs` the matching test fails, and without them all pass. The contract now says what many moving casters cost the processor, as the review measured it against the code before step 11. Left as they are: that cost, and that a caster can take one draw uniform more for each lamp, so the limit of draws of one camera, about a million, is reached with about 117,000 casters under 8 lamps.
+
+Gate flags: `--coverage-only "the scenes pass on the parent and fail with faults put into it"`.
