@@ -20947,3 +20947,13 @@ First failing test: `crates/render_core/tests/frame3d_places_between_items.rs` (
 Results: a thing and a ground that keep still have the same bits relative to a lamp at 7 points between two ticks while the camera moves. All 832 tests of `render` pass on this Mac with Metal, among them those that compare pictures of lamp shadows byte for byte with and without maps left out.
 
 Gate flags: none.
+
+### [LS-step-12a] The placing of casters has its own file
+
+Mode: DIRECT
+
+Plan: `place_casters` moves from `lamps.rs` to `kept_maps.rs`, where step 12b adds what it takes to keep maps. Nothing else changes.
+
+Results: clippy is clean and the tests of lamp shadows pass.
+
+Gate flags: `--no-test-reason "moves one function to another file without changing it"`.

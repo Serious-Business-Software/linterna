@@ -7,6 +7,7 @@ pub mod detail;
 pub mod fields;
 pub mod generated;
 pub mod generated_corners;
+mod kept_maps;
 mod lamps;
 pub mod light_cells;
 pub mod lighting;
