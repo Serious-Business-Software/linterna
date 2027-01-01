@@ -6,7 +6,9 @@ use super::detail::{LampCost, lamp_cost};
 use super::light_cells::{CellLight, FIRST_LIGHT, LightCells, cell_lights, light_cells};
 use super::lighting::Solids;
 use super::models::{MeshJob, draw_mesh_pass, model_shadow_pipes};
-use super::pipelines::{DRAW_STRIDE, LightsEnvUniform3d, depth_map, depth_pass, shape_shadow_pipe};
+use super::pipelines::{
+    DRAW_STRIDE, DrawUniform3d, LightsEnvUniform3d, depth_map, depth_pass, shape_shadow_pipe,
+};
 use super::skin::{SkinnedJob, draw_skinned_pass, skin_shadow_pipes};
 use super::splats::takes_light;
 use super::terrain::TerrainJob;
@@ -125,6 +127,8 @@ pub(super) struct LampView {
     pub cells: Option<LightCells>,
     /// Their places and ranges.
     pub casting: Vec<([f32; 3], f32)>,
+    /// Which items of the list they are.
+    items: Vec<u32>,
     /// The maps to draw.
     pub maps: Vec<LampMap>,
     /// All maps by their place in the atlas, also those that are not drawn.
@@ -135,8 +139,9 @@ pub(super) struct LampView {
 pub(super) struct LampMap {
     /// Whose it is, among those that cast.
     pub lamp: usize,
-    /// For places relative to the camera.
+    /// For places relative to the camera, or to the lamp when everything in it is placed so.
     matrix: [[f32; 4]; 4],
+    from_lamp: [[f32; 4]; 4],
     /// Left, top, width and height in texels.
     rect: [u32; 4],
     view: ClipView,
@@ -158,15 +163,65 @@ pub(super) struct MapJobs {
     pub skins: Vec<SkinnedJob>,
     /// Draw uniforms and atlases.
     pub billboards: Vec<(u32, usize)>,
+    /// For each of the others in this order, the item whose matrix it has, if it has just that.
+    pub items: Vec<Option<u32>>,
 }
 
 impl MapJobs {
+    /// The draw uniforms of what can stand as an item does.
+    fn standing(&mut self) -> impl Iterator<Item = &mut u32> {
+        let shapes = self.shapes.iter_mut().map(|j| &mut j.0);
+        let terrain = self.terrain.iter_mut().map(|j| &mut j.0);
+        let meshes = self.meshes.iter_mut().map(|j| &mut j.draw_idx);
+        shapes.chain(terrain).chain(meshes)
+    }
+
     pub fn solids(&self) -> Solids<'_> {
         Solids {
             shapes: &self.shapes,
             terrain: &self.terrain,
             meshes: &self.meshes,
             skins: &self.skins,
+        }
+    }
+}
+
+impl LampView {
+    /// Places what goes into a map relative to its lamp, when all of it can be. Such a map has the same bits in every frame
+    /// in which nothing in it moves, whatever the camera does.
+    pub fn place_casters(
+        &mut self,
+        f3d: &Frame3d,
+        jobs: &mut [MapJobs],
+        draws: &mut Vec<DrawUniform3d>,
+    ) {
+        // For each draw uniform, the one with the same thing relative to the lamp at hand.
+        let (mut moved, mut lamp) = (Vec::new(), usize::MAX);
+        for (map, jobs) in self.maps.iter_mut().zip(jobs) {
+            if map.lamp != lamp {
+                lamp = map.lamp;
+                moved.clear();
+            }
+            let from = self.items[lamp];
+            let place = |item: &Option<u32>| f3d.place_from(from, (*item)?);
+            let places: Option<Vec<_>> = jobs.items.iter().map(place).collect();
+            let Some(places) = places.filter(|_| jobs.billboards.is_empty()) else {
+                continue;
+            };
+            map.matrix = map.from_lamp;
+            for (draw, [x, y, z]) in jobs.standing().zip(places) {
+                let old = *draw as usize;
+                moved.resize(moved.len().max(old + 1), u32::MAX);
+                if moved[old] == u32::MAX {
+                    moved[old] = draws.len() as u32;
+                    let [a, b, c, _] = draws[old].model;
+                    draws.push(DrawUniform3d {
+                        model: [a, b, c, [x, y, z, 1.0]],
+                        ..DrawUniform3d::zeroed()
+                    });
+                }
+                *draw = moved[old];
+            }
         }
     }
 }
@@ -268,6 +323,7 @@ impl Renderer3d {
         for (block, (k, share)) in (0..).zip(casting) {
             let lamp = &kept[k];
             out.casting.push((lamp.place, lamp.range));
+            out.items.push(f3d.lights.0[cells.kept[k]].0);
             self.lamp_shadows.lamps += 1;
             let first = 6 * block as usize;
             // The last two numbers of a light: one more than its first map, and how dark its shadows are.
@@ -289,6 +345,7 @@ impl Renderer3d {
                 out.maps.push(LampMap {
                     lamp: block as usize,
                     matrix,
+                    from_lamp: face.matrix,
                     rect: face.rect,
                     view: ClipView::new(&matrix),
                     all,

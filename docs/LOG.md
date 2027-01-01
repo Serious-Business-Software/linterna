@@ -20935,3 +20935,15 @@ First failing test: none. Nothing that can be seen or counted changes, only how 
 Results: all 832 tests of `render` pass on this Mac with Metal.
 
 Gate flags: `--no-test-reason "the same draws and pictures with less to upload"`.
+
+### [LS-step-11] What goes into a lamp's map is placed relative to the lamp
+
+Mode: DIRECT
+
+Plan: the numbers from step 10 passed the bar of LS-23, and the owner asked for steps 11 and 12. `Frame3d::place_from` gives where one item is from another, from the exact places of both in both ticks, in scenes with shadows of lamps only. When all that a map holds are shapes, grounds and parts of packed models without clusters, each gets a draw uniform relative to the lamp, shared by the maps of that lamp, and the map is drawn with the lamp's own matrix (LS-21). A map with anything else is drawn as before.
+
+First failing test: `crates/render_core/tests/frame3d_places_between_items.rs` (`place_from` does not exist on the parent).
+
+Results: a thing and a ground that keep still have the same bits relative to a lamp at 7 points between two ticks while the camera moves. All 832 tests of `render` pass on this Mac with Metal, among them those that compare pictures of lamp shadows byte for byte with and without maps left out.
+
+Gate flags: none.

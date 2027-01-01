@@ -1143,6 +1143,9 @@ impl super::Renderer3d {
                     shown.seen && sight.sees(place)
                 });
                 shown.seen &= !detail.is_empty();
+                if let Detail::Level(_) = detail {
+                    shown = shown.of(inst.item_index);
+                }
                 let job = MeshJob {
                     draw_idx: draws.len() as u32,
                     mesh: ModelKey::Packed(mesh),

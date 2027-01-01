@@ -40,9 +40,19 @@ pub(super) struct Shown {
     /// Whether light of a lamp that casts shadows reaches it.
     lamplit: bool,
     place: PlacedBox,
+    /// The item of the list that it stands or moves with as a whole.
+    item: Option<u32>,
 }
 
 impl Shown {
+    /// The same for a part whose matrix is that of an item, with nothing else that moves or changes it.
+    pub fn of(self, item: u32) -> Self {
+        Shown {
+            item: Some(item),
+            ..self
+        }
+    }
+
     pub fn nowhere(self) -> bool {
         !self.seen && !self.casts && !self.lamplit
     }
@@ -84,11 +94,16 @@ impl<T: Copy> Jobs<T> {
         self.shadow = needed.map(|c| c.0).collect();
     }
 
-    /// What one map of a lamp has.
-    pub fn in_map(&self, map: &LampMap) -> Vec<T> {
+    /// What one map of a lamp has, and of which item each is.
+    pub fn in_map(&self, map: &LampMap, items: &mut Vec<Option<u32>>) -> Vec<T> {
         let lamplit = self.casting.iter().filter(|(_, s)| s.lamplit);
         let inside = lamplit.filter(|(_, s)| map.holds(&s.place));
-        inside.map(|c| c.0).collect()
+        inside
+            .map(|&(job, shown)| {
+                items.push(shown.item);
+                job
+            })
+            .collect()
     }
 }
 
@@ -130,6 +145,7 @@ impl Sight {
             casts: casts && self.shadows,
             lamplit: casts && self.lamplit(place),
             place: *place,
+            item: None,
         }
     }
 

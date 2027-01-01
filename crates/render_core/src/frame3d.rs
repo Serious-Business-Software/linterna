@@ -96,6 +96,23 @@ pub struct Frame3d {
     pub env: EnvUniform3d,
     pub skin_palettes: Vec<Vec<BoneMat3x4>>,
     pub morph_batches: Vec<Vec<(u16, f32)>>,
+    places: Places3d,
+}
+
+/// Where the items of a scene with shadows of lamps were and are, and how far between the two the frame is.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Places3d(Vec<Option<[WorldPos3; 2]>>, f32);
+
+impl Frame3d {
+    /// Where one item of the list is from another, when both are lights, grounds or things with a pose. While both keep
+    /// still it is bit for bit the same in every frame, which places relative to the camera are not. In a scene without
+    /// shadows of lamps there is none.
+    pub fn place_from(&self, other: u32, item: u32) -> Option<[f32; 3]> {
+        let Places3d(all, t) = &self.places;
+        let of = |k: u32| all.get(k as usize).copied().flatten();
+        let ([from, from_now], [to, to_now]) = (of(other)?, of(item)?);
+        Some(rel_lerp(from, to, from_now, to_now, *t))
+    }
 }
 
 pub(crate) fn fx_f(v: Fx) -> f32 {
@@ -430,6 +447,7 @@ fn build_one(
     );
     let (mut particles, mut splats, mut fields) = (Vec::new(), Vec::new(), Vec::new());
     let mut blobs = Vec::new();
+    let mut places = vec![None; cl.lamp_shadows().map_or(0, |_| cl.items().len())];
     for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
         let item_index = idx as u32;
         let prev_index = (!snap)
@@ -470,6 +488,7 @@ fn build_one(
                 |(_, p, s, _, _)| (p.pos, quat_f(p.rot), vec_f(s)),
             );
             let cam_rel_pos = rel_lerp(pe, pp, ce, pose.pos, t);
+            places.get_mut(idx).map(|p| p.insert([pp, pose.pos]));
             let (rot, cs) = (slerp_f(pr, quat_f(pose.rot), t), vec_f(sc));
             let scale = [0, 1, 2].map(|k| ps[k] + (cs[k] - ps[k]) * t);
             let dst = if material.alpha_mode == AlphaMode3d::Blend {
@@ -506,6 +525,7 @@ fn build_one(
                 cam_space_z: cz(cam_rel_pos),
             });
         } else if let Some((orig, cs)) = ter_orig(item) {
+            places.get_mut(idx).map(|p| p.insert([orig; 2]));
             terrains.push((*id, item_index, rel_lerp(pe, orig, ce, orig, t), cs));
         } else if let DrawItem3d::Field {
             field,
@@ -522,6 +542,7 @@ fn build_one(
             });
         } else if let Some(cp) = lpos(item) {
             let pp = p_it.and_then(lpos).unwrap_or(cp);
+            places.get_mut(idx).map(|p| p.insert([pp, cp]));
             lights.push((item_index, rel_lerp(pe, pp, ce, cp, t)));
         } else if let Some((cloud, pose, sc)) = splat_geom(item) {
             let (_, old, os) = p_it.and_then(splat_geom).unwrap_or((cloud, pose, sc));
@@ -570,6 +591,7 @@ fn build_one(
         env: EnvUniform3d(cl.environment()),
         skin_palettes,
         morph_batches,
+        places: Places3d(places, t),
     }
 }
 

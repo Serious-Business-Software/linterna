@@ -329,6 +329,7 @@ impl Renderer3d {
             let around = self.primitive_mesh(gpu, shape).around;
             let (model, normal_cols) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
             let shown = sight.shows(&around.placed(&model), inst.cast_shadows);
+            let shown = shown.of(inst.item_index);
             if shown.nowhere() {
                 return Some((None, shown));
             }
@@ -405,7 +406,7 @@ impl Renderer3d {
                 }
                 let (model, nc) = model_and_normal(orig, [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
                 for (&(m, st, cnt), around) in ct.2.iter().zip(&ct.5) {
-                    let shown = sight.shows(&around.placed(&model), cast);
+                    let shown = sight.shows(&around.placed(&model), cast).of(ii);
                     if shown.nowhere() {
                         continue;
                     }
@@ -439,12 +440,16 @@ impl Renderer3d {
         mesh_jobs.settle(&casts);
         self.cut_shadows(&mut mesh_jobs.shadow, &draws, |place| casts.needs(place));
         skin_jobs.settle(&casts);
-        let in_map = |map: &LampMap| MapJobs {
-            shapes: shapes.in_map(map),
-            terrain: t_jobs.in_map(map),
-            meshes: mesh_jobs.in_map(map),
-            skins: skin_jobs.in_map(map),
-            billboards: Vec::new(),
+        let in_map = |map: &LampMap| {
+            let mut items = Vec::new();
+            MapJobs {
+                shapes: shapes.in_map(map, &mut items),
+                terrain: t_jobs.in_map(map, &mut items),
+                meshes: mesh_jobs.in_map(map, &mut items),
+                skins: skin_jobs.in_map(map, &mut items),
+                billboards: Vec::new(),
+                items,
+            }
         };
         let mut lamp_jobs: Vec<MapJobs> = lamps.maps.iter().map(in_map).collect();
         for (jobs, map) in lamp_jobs.iter_mut().zip(&lamps.maps) {
@@ -530,6 +535,7 @@ impl Renderer3d {
                 }
             }
         }
+        lamps.place_casters(f3d, &mut lamp_jobs, &mut draws);
         self.cut_splats(&mut blend_draws, &sight.hidden);
         blend_draws.sort_by(|a, b| a.0.total_cmp(&b.0));
         let solids = lighting::Solids {
