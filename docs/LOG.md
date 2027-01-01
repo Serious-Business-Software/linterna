@@ -21043,3 +21043,15 @@ First failing test: none (documents only).
 Results: with the engine unchanged, a roughness of 0.13 and a small light near the camera make the eyes of a study head shine, so eyes need no code. Nothing lets light into skin, so that is to be built, for each material, in one pass and from the shadow maps there are. `docs/superpowers/specs/2027-01-01-skin-light-design.md` has the API, the cost and the ways turned down.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [SL-step-2] Read materials that light goes into
+
+Mode: DIRECT
+
+Plan: `Subsurface3d` is read from a material with both `KHR_materials_diffuse_transmission` and `KHR_materials_volume`, and kept in the optional chunk `SUBS`. Files where either stands alone or has textures are still reported as only partly understood.
+
+First failing test: `crates/assets3d/tests/subsurface.rs`, which does not compile on the parent, where `Subsurface3d` is missing.
+
+Results: the 7 new tests and all others of `assets3d` pass. `encode_l3d2_with_cloth` goes through the new function with no material and writes the bytes it wrote.
+
+Gate flags: none.

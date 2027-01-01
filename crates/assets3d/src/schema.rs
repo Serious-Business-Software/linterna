@@ -306,6 +306,32 @@ pub struct GlbMaterialExtensions {
     pub emissive_strength: Option<GlbEmissiveStrengthExt>,
     #[serde(rename = "KHR_materials_unlit")]
     pub unlit: Option<serde_json::Value>,
+    #[serde(rename = "KHR_materials_diffuse_transmission")]
+    pub diffuse_transmission: Option<GlbDiffuseTransmissionExt>,
+    #[serde(rename = "KHR_materials_volume")]
+    pub volume: Option<GlbVolumeExt>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbDiffuseTransmissionExt {
+    #[serde(rename = "diffuseTransmissionFactor")]
+    pub factor: Option<JsonDecimal>,
+    #[serde(rename = "diffuseTransmissionTexture")]
+    pub texture: Option<serde_json::Value>,
+    #[serde(rename = "diffuseTransmissionColorFactor")]
+    pub color_factor: Option<[JsonDecimal; 3]>,
+    #[serde(rename = "diffuseTransmissionColorTexture")]
+    pub color_texture: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbVolumeExt {
+    pub thickness_factor: Option<JsonDecimal>,
+    pub thickness_texture: Option<serde_json::Value>,
+    pub attenuation_distance: Option<JsonDecimal>,
+    pub attenuation_color: Option<[JsonDecimal; 3]>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

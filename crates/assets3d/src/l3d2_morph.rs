@@ -8,6 +8,7 @@ use crate::l3d2::{L3dView, write_l3d2_container};
 use crate::l3d2_meta::{L3d2Meta, ensure, validate_meta};
 use crate::l3d2_sim::{L3dSimBundle, encode_sim0};
 use crate::pages::{PAGE_LIST_TAG, PAGES_TAG, PagedPart3d, enc_pages};
+use crate::subsurface::{SUBSURFACE_TAG, Subsurface3d};
 use crate::{
     Asset3dError, Asset3dError::InvalidL3d, ChunkCodec, L3d2ChunkSpec, L3d2Header, L3d2Profile,
     SkinBindAsset3d,
@@ -197,6 +198,18 @@ pub fn encode_l3d2_with_cloth<'a>(
     rules: impl Into<RulesView3d<'a>>,
     cloth: &ClothRules3d,
 ) -> Result<Vec<u8>, Asset3dError> {
+    encode_l3d2_with_subsurface(i, clusters, pages, rules, cloth, &[])
+}
+
+/// As [`encode_l3d2_with_cloth`], with the materials that light goes into.
+pub fn encode_l3d2_with_subsurface<'a>(
+    i: &L3d2CookedInput,
+    clusters: &[(u32, ClusteredPart3d)],
+    pages: Option<Pages<'_>>,
+    rules: impl Into<RulesView3d<'a>>,
+    cloth: &ClothRules3d,
+    subsurface: &[Subsurface3d],
+) -> Result<Vec<u8>, Asset3dError> {
     let rules = rules.into();
     let (vl, il, tl) = (i.vertex_bytes.len(), i.index_bytes.len(), i.tex_bytes.len());
     validate_meta(&i.meta, vl, il, tl)?;
@@ -230,6 +243,12 @@ pub fn encode_l3d2_with_cloth<'a>(
         cloth.encode()
     });
     let cloth = cloth.transpose()?;
+    let subsurface = subsurface.last().map(|last| {
+        let there = usize::from(last.material) < i.meta.materials.len();
+        ensure(there, "subsurface material")?;
+        Subsurface3d::encode(subsurface)
+    });
+    let subsurface = subsurface.transpose()?;
     let (sim, meta, gc) = (encode_sim0(&i.sim), enc_meta(&i.meta), i.geometry_codec);
     let spec = |tag, codec, raw| L3d2ChunkSpec {
         tag,
@@ -255,6 +274,8 @@ pub fn encode_l3d2_with_cloth<'a>(
     chunks.extend(rules.map(|r| spec(JOINT_RULES_TAG, ChunkCodec::Raw, r)));
     let cloth = cloth.as_deref();
     chunks.extend(cloth.map(|c| spec(CLOTH_TAG, ChunkCodec::Raw, c)));
+    let subsurface = subsurface.as_deref();
+    chunks.extend(subsurface.map(|s| spec(SUBSURFACE_TAG, ChunkCodec::Raw, s)));
     chunks.extend(i.debug_edges.as_deref().map(|e| spec(*b"EDGE", gc, e)));
     let h = L3d2Header {
         header_flags: u16::from(i.debug_edges.is_some()),

@@ -29,6 +29,7 @@ mod pieces;
 pub mod schema;
 pub mod splat_extras;
 pub mod splats;
+pub mod subsurface;
 pub mod tex_decode;
 pub mod validate;
 pub mod verts;
@@ -69,6 +70,7 @@ pub use pages::{
 pub use schema::*;
 pub use splat_extras::*;
 pub use splats::*;
+pub use subsurface::{SUBSURFACE_EXTENSIONS, SUBSURFACE_TAG, Subsurface3d};
 pub use validate::parse_and_validate_glb;
 pub use verts::{L3D_MAGIC, L3dVertexWords, SubmeshAsset3d, build_submesh_vertices};
 pub use wire::{

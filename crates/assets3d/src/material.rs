@@ -1,5 +1,6 @@
 use crate::accessor::ParsedGlb;
 use crate::schema::{GlbTextureInfo, JsonDecimal};
+use crate::subsurface::reads_all;
 use crate::wire::Asset3dError;
 use fixed::{Fx, Vec2Fx};
 use game::Rgba;
@@ -85,13 +86,13 @@ pub fn extract_textures_and_diagnostics(
     strict_extensions: bool,
 ) -> Result<(Vec<DecodedTexture3d>, ImportDiagnostics), Asset3dError> {
     for req in &glb.root.extensions_required {
-        if !CORE_EXTS.contains(&req.as_str()) {
+        if !CORE_EXTS.contains(&req.as_str()) && !reads_all(glb, req) {
             return Err(Asset3dError::UnsupportedRequiredExtension(req.clone()));
         }
     }
     let mut diag = ImportDiagnostics::default();
     for used in &glb.root.extensions_used {
-        if !CORE_EXTS.contains(&used.as_str()) {
+        if !CORE_EXTS.contains(&used.as_str()) && !reads_all(glb, used) {
             if strict_extensions {
                 return Err(Asset3dError::UnsupportedUsedExtension(used.clone()));
             }
