@@ -20828,3 +20828,74 @@ First failing test: none (an example only).
 Results: the picture shows the shadows of pillars, crates and balls from several torches at once, with no light behind a pillar, no gaps where things touch the floor and no stripes.
 
 Gate flags: `--no-test-reason "an example that draws, and no change to the engine"`.
+
+### [LS-step-10b] What shadows of lamps cost, and the table of LS-6
+
+Mode: DIRECT
+
+Plan: the example of step 10a now measures the room at 1920 by 1080 for each level of detail: without shadows, with 1 to 8 lamps that cast and everything still, with 40 balls that roll, and with maps that hold nothing. Each scene gets 16 turns of 8 frames, in rotation, and the value that a quarter of its frames are below counts. Measured one scene after another, the clock speed of the graphics card hid the differences.
+
+First failing test: none (an example only, and a contract whose numbers stay).
+
+Results: Apple M4 Pro with Metal, without a window, release. The computer was busy with other builds, so the times are somewhat high; two runs differ by 0.26 ms at most in what shadows add, mostly by less than 0.1.
+
+| Level | Room | Maps | Shadow draws | Graphics ms, two runs | More than without | Processor ms, two runs | More than without |
+|---|---|---|---|---|---|---|---|
+| `Full` | no lamp casts | 0 | 0 | 1.57, 1.49 | +0.00, +0.00 | 0.29, 0.27 | +0.00, +0.00 |
+| `Full` | still, 1 may cast | 6 | 97 | 1.85, 1.77 | +0.28, +0.27 | 0.36, 0.34 | +0.07, +0.08 |
+| `Full` | still, 2 may cast | 12 | 253 | 2.02, 1.93 | +0.46, +0.44 | 0.44, 0.42 | +0.15, +0.16 |
+| `Full` | still, 3 may cast | 18 | 409 | 2.30, 2.15 | +0.73, +0.66 | 0.54, 0.48 | +0.25, +0.22 |
+| `Full` | still, 4 may cast | 24 | 521 | 2.38, 2.38 | +0.82, +0.89 | 0.56, 0.54 | +0.28, +0.27 |
+| `Full` | still, 5 may cast | 29 | 626 | 2.60, 2.48 | +1.04, +0.99 | 0.63, 0.59 | +0.34, +0.33 |
+| `Full` | still, 6 may cast | 35 | 799 | 2.97, 2.85 | +1.40, +1.36 | 0.73, 0.68 | +0.44, +0.41 |
+| `Full` | still, 7 may cast | 40 | 953 | 3.25, 3.14 | +1.69, +1.65 | 0.75, 0.75 | +0.47, +0.48 |
+| `Full` | still, 8 may cast | 45 | 1049 | 3.53, 3.39 | +1.97, +1.90 | 0.81, 0.81 | +0.52, +0.54 |
+| `Full` | still, 8, no casters | 42 | 0 | 2.88, 2.73 | +1.31, +1.23 | 0.41, 0.41 | +0.12, +0.14 |
+| `Full` | moving, 8 may cast | 44 | 1050 | 3.40, 3.17 | +1.83, +1.67 | 0.84, 0.81 | +0.55, +0.55 |
+| `Full` | moving, 8, only still casters | 45 | 832 | 3.22, 2.91 | +1.66, +1.42 | 0.75, 0.75 | +0.47, +0.48 |
+| `High` | no lamp casts | 0 | 0 | 1.50, 1.55 | +0.00, +0.00 | 0.26, 0.29 | +0.00, +0.00 |
+| `High` | still, 1 may cast | 6 | 97 | 1.61, 1.79 | +0.11, +0.23 | 0.35, 0.38 | +0.08, +0.08 |
+| `High` | still, 2 may cast | 12 | 255 | 1.76, 2.07 | +0.26, +0.52 | 0.40, 0.48 | +0.14, +0.19 |
+| `High` | still, 3 may cast | 18 | 412 | 2.00, 2.28 | +0.50, +0.73 | 0.49, 0.54 | +0.23, +0.24 |
+| `High` | still, 4 may cast | 24 | 524 | 2.16, 2.41 | +0.66, +0.86 | 0.52, 0.64 | +0.26, +0.34 |
+| `High` | still, 5 may cast | 29 | 629 | 2.39, 2.60 | +0.89, +1.04 | 0.61, 0.67 | +0.35, +0.38 |
+| `High` | still, 6 may cast | 35 | 802 | 2.58, 2.82 | +1.08, +1.27 | 0.67, 0.73 | +0.40, +0.44 |
+| `High` | still, 7 may cast | 39 | 962 | 2.87, 3.10 | +1.37, +1.54 | 0.78, 0.84 | +0.51, +0.55 |
+| `High` | still, 8 may cast | 43 | 1054 | 3.04, 3.29 | +1.54, +1.74 | 0.80, 0.87 | +0.54, +0.58 |
+| `High` | still, 8, no casters | 42 | 0 | 2.45, 2.61 | +0.95, +1.06 | 0.41, 0.48 | +0.14, +0.18 |
+| `High` | moving, 8 may cast | 46 | 1057 | 3.15, 3.21 | +1.65, +1.65 | 0.81, 0.88 | +0.54, +0.59 |
+| `High` | moving, 8, only still casters | 45 | 835 | 2.91, 3.06 | +1.41, +1.51 | 0.71, 0.80 | +0.45, +0.51 |
+| `Medium` | no lamp casts | 0 | 0 | 1.35, 1.31 | +0.00, +0.00 | 0.31, 0.28 | +0.00, +0.00 |
+| `Medium` | still, 1 may cast | 6 | 97 | 1.58, 1.50 | +0.23, +0.19 | 0.40, 0.37 | +0.09, +0.09 |
+| `Medium` | still, 2 may cast | 12 | 255 | 1.81, 1.69 | +0.46, +0.38 | 0.48, 0.44 | +0.17, +0.16 |
+| `Medium` | still, 3 may cast | 18 | 412 | 2.08, 1.98 | +0.73, +0.67 | 0.56, 0.53 | +0.25, +0.25 |
+| `Medium` | still, 4 may cast | 24 | 524 | 2.18, 2.16 | +0.83, +0.84 | 0.58, 0.61 | +0.27, +0.32 |
+| `Medium` | still, 5 may cast | 23 | 521 | 2.30, 2.21 | +0.95, +0.90 | 0.61, 0.60 | +0.31, +0.31 |
+| `Medium` | still, 6 may cast | 22 | 567 | 2.43, 2.35 | +1.08, +1.04 | 0.63, 0.60 | +0.32, +0.32 |
+| `Medium` | still, 7 may cast | 24 | 586 | 2.49, 2.38 | +1.14, +1.06 | 0.64, 0.60 | +0.33, +0.32 |
+| `Medium` | still, 8 may cast | 21 | 567 | 2.60, 2.43 | +1.25, +1.12 | 0.65, 0.61 | +0.34, +0.33 |
+| `Medium` | still, 8, no casters | 23 | 0 | 2.05, 1.99 | +0.70, +0.68 | 0.40, 0.39 | +0.09, +0.11 |
+| `Medium` | moving, 8 may cast | 22 | 561 | 2.49, 2.38 | +1.14, +1.07 | 0.65, 0.62 | +0.35, +0.34 |
+| `Medium` | moving, 8, only still casters | 21 | 439 | 2.31, 2.26 | +0.96, +0.95 | 0.58, 0.57 | +0.28, +0.28 |
+| `Low` | no lamp casts | 0 | 0 | 1.44, 1.42 | +0.00, +0.00 | 0.29, 0.30 | +0.00, +0.00 |
+| `Low` | still, 1 may cast | 6 | 97 | 1.67, 1.68 | +0.23, +0.26 | 0.35, 0.38 | +0.06, +0.09 |
+| `Low` | still, 2 may cast | 12 | 255 | 1.90, 1.88 | +0.46, +0.46 | 0.42, 0.46 | +0.13, +0.16 |
+| `Low` | still, 3 may cast | 12 | 295 | 2.00, 2.01 | +0.56, +0.59 | 0.44, 0.47 | +0.15, +0.17 |
+| `Low` | still, 4 may cast | 12 | 255 | 2.01, 2.01 | +0.57, +0.59 | 0.43, 0.46 | +0.13, +0.16 |
+| `Low` | still, 5 may cast | 12 | 242 | 2.02, 2.00 | +0.58, +0.59 | 0.43, 0.47 | +0.14, +0.17 |
+| `Low` | still, 6 may cast | 12 | 261 | 2.05, 2.02 | +0.61, +0.61 | 0.48, 0.47 | +0.18, +0.17 |
+| `Low` | still, 7 may cast | 12 | 261 | 2.06, 2.05 | +0.62, +0.63 | 0.46, 0.47 | +0.17, +0.17 |
+| `Low` | still, 8 may cast | 12 | 261 | 2.04, 2.02 | +0.60, +0.60 | 0.45, 0.45 | +0.16, +0.15 |
+| `Low` | still, 8, no casters | 11 | 0 | 1.80, 1.80 | +0.36, +0.39 | 0.34, 0.37 | +0.05, +0.07 |
+| `Low` | moving, 8 may cast | 11 | 252 | 2.04, 2.03 | +0.60, +0.61 | 0.45, 0.49 | +0.16, +0.19 |
+| `Low` | moving, 8, only still casters | 12 | 205 | 1.95, 1.95 | +0.51, +0.53 | 0.42, 0.43 | +0.13, +0.13 |
+
+The table of LS-6 stays. At its most lamps each level adds 1.9, 1.5 to 1.7, 1.1 to 1.3 and 0.6 ms of the graphics card, which goes down with the level as it should. Maps of 256 instead of 512 texels save 36 MiB and up to 0.4 ms, so `High` keeps 8 lamps and gives up sharpness.
+
+Still faces (LS-23): filling the maps of the still room, which is its time with 8 lamps less that with nothing in the maps, takes the graphics card 0.65 and 0.66 ms at `Full`, 0.59 and 0.68 at `High`, 0.55 and 0.44 at `Medium`, and 0.24 and 0.22 at `Low`. That is 33 to 44% of what shadows cost. Of the processor it takes 0.40, 0.39, 0.25 and 0.11 ms in the first run, 53 to 77% over both. So keeping them would save more than a quarter, and steps 11 and 12 need no question to the owner by LS-23. The other part of the cost is clearing the maps and looking them up, and only the clearing could be saved as well.
+
+In the room with rolling balls, those balls take 0.17 and 0.25 ms of the graphics card at `Full`. They are 218 of the 1,050 draws into its maps. How many maps have no ball in them, and could be kept, was not counted.
+
+Not measured: phones, browsers and OpenGL ES.
+
+Gate flags: `--no-test-reason "an example that measures, and no change to the engine"`.

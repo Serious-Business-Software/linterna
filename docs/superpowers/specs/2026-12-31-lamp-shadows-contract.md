@@ -2,7 +2,7 @@
 
 2026-12-31. Point and spot lights ("lamps") in a 3D scene cast shadows. Today only the sun does, so a torch shines through a wall and authors are told to keep ranges short. `DrawItem3d::Light` already has `shadows: bool`, which lamps ignore.
 
-Status: being built; `docs/LOG.md` has an entry for each step that is done. Changed after a first review, which rejected it for LS-10 and LS-11, and after a second, which approved it with the fixes that are now in. Numbers in the table of LS-6 are first choices, to be measured in step 10 and changed there if needed. Everything here is drawing only: it never touches `Game::tick`, a state hash or a replay.
+Status: being built; `docs/LOG.md` has an entry for each step that is done. Changed after a first review, which rejected it for LS-10 and LS-11, and after a second, which approved it with the fixes that are now in. The table of LS-6 was measured in step 10 and kept. Everything here is drawing only: it never touches `Game::tick`, a state hash or a replay.
 
 ## Goals
 
@@ -42,6 +42,8 @@ Shadows are in the shaders of scenes with more light (`lit::derive`) only. Putti
 | `Medium` | 4 | 256 | 1536 x 1024 | 6 MiB |
 | `Low` | 2 | 256 | 1536 x 512 | 3 MiB |
 
+  Step 10 measured these on an Apple M4 Pro, where the most lamps of a level cost the graphics card 1.9, 1.6, 1.2 and 0.6 ms, from `Full` to `Low`, and the processor 0.5, 0.6, 0.3 and 0.2 ms. Each lamp costs about the same as the one before, and `High` saves mostly memory. So the table stayed as it was first chosen. Nothing was measured on a phone, where the same table may cost several times as much; a lower row there is a change of numbers only.
+
   `Quality::Reduced` gets `Medium` at most. When a side is more than the device's largest texture, the side of a face is halved until it fits. The atlas has places for `n` lamps, two side by side, whether they are there or not, so a lamp that comes on makes no texture. It is always two blocks wide, and `n / 2` rounded up high.
 - **LS-7.** When a lamp with a score was left out, and the best score left out is `c`, a lamp that casts does so with the share `clamp((score / c - 1) * 10, 0, 1)`. So a lamp has faded out before it loses its place. Without one left out the share is 1. A lamp whose share is 0 would cast nothing that can be seen, so it gets no maps and no block. The price: lamps within a tenth of `c` have weak shadows, and lamps exactly equal to it have **none**. Nine equal lamps at equal distances therefore all shine through walls. No rule with a fixed number of places can avoid both that and popping. A test pins it, and the docs tell authors to mark only the lamps that matter and to vary their strength.
 
@@ -69,7 +71,7 @@ Shadows are in the shaders of scenes with more light (`lit::derive`) only. Putti
 - **LS-20.** A face can be kept from the last frame only if drawing it again would give the same bits. The docs promise that a frame looks the same whatever came before, and that stays true. So a face has a key: its place in the atlas, its matrix, and for every caster in order its mesh, part, level, whether it is double sided, and matrix **relative to the lamp**, bit for bit. For terrain the mesh is its draw id and revision, as in the renderer's own cache, and for a packed model the key of that cache, whose entries are never replaced. If that changes, the key needs a counter. A face that was skipped has the key of an empty one. All keys go when the atlas is made again, in a frame without lamp shadows, and in one with more than one camera. Same place and same key: it is not drawn.
 - **LS-21.** Matrices relative to the camera change whenever the camera moves, so for a face whose casters are all shapes, terrain or packed meshes without clusters, the matrices are made relative to the lamp, in a draw uniform more for each such caster and lamp, from the exact places of both. `Frame3d` keeps the places of casters and lamps in both ticks for this, and `rel_lerp` takes the lamp as the eye. Something that did not move between two ticks then gives the same bits at every `alpha`. Beyond 256 units from the lamp a rounding can differ, which draws the face again and never gives a wrong picture. A face with any other caster is drawn every frame, relative to the camera. Which of the two it is depends on this frame alone.
 - **LS-22.** Only frames with one camera keep faces. With more, each camera fills the atlas in turn. A face is cleared by a triangle at depth 1 inside its own rectangle.
-- **LS-23.** This part is built after step 10 has measured the rest. If in the still room there it would save less than a quarter of what lamp shadows cost, the numbers go to the owner before it is built or dropped.
+- **LS-23.** This part is built after step 10 has measured the rest. If in the still room there it would save less than a quarter of what lamp shadows cost, the numbers go to the owner before it is built or dropped. Step 10 found that filling the maps of the still room takes 33 to 44% of what lamp shadows cost the graphics card, and 53 to 77% of what they cost the processor, so it is worth building. Comparing what is in a face with the frame before costs the processor something that is not in these numbers.
 
 ## Tests that decide
 

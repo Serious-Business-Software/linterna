@@ -1,18 +1,32 @@
-//! Draws a room with torches whose lamps cast shadows, without a window.
+//! Measures what the shadows of lamps cost in a room with torches, without a window.
 //!
 //! It needs `--features d3` and does not compile without it.
 //!
-//! `cargo run --release -p render --features d3 --example lamp_shadows room.png` draws it without the shadows, and below
-//! that with them.
+//! `cargo run --release -p render --features d3 --example lamp_shadows` prints a table. With a path for a PNG behind it,
+//! it draws the room instead, without the shadows and with them.
+//!
+//! "no casters" has the maps, cleared and looked up but with nothing in them, so the row with 8 lamps above it takes as
+//! much longer as they take to fill. That is about what keeping them between frames could save.
 
-use anyhow::{Context, Result};
-use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
+use anyhow::Result;
+use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos, WorldPos3};
 use game::d3::{
     Camera3d, DrawItem3d, DrawList3d, Environment3d, LampShadows3d, Light3dKind, Lighting3d,
     Material3d, Pose3d, Primitive3d, Projection3d,
 };
-use game::{Color, DrawList, Rgba};
+use game::render::{Detail, Quality, RenderPlan};
+use game::{Color, DrawList, Rgba, View};
 use render::capture::Capturer;
+use render::compose::{Composer, GameFrame};
+use render::d3::{LampShadowStats3d, ViewStats3d};
+use render::gpu::Gpu;
+use std::time::Instant;
+
+const SIZE: [u32; 2] = [1920, 1080];
+/// Of each turn of a scene, those that count and those before them, and how many turns each has.
+const FRAMES: i32 = 8;
+const WARM: i32 = 2;
+const ROUNDS: i32 = 16;
 
 /// Whether things that keep still cast shadows, and whether those that move do.
 type Casters = [bool; 2];
@@ -149,6 +163,152 @@ fn room(frame: i32, lamps: usize, moves: bool, casters: Casters) -> DrawList3d {
     list
 }
 
+/// A scene, what it is drawn with, and what its frames took.
+struct Run {
+    name: String,
+    lamps: usize,
+    moves: bool,
+    casters: Casters,
+    composer: Composer,
+    stats: Vec<(ViewStats3d, LampShadowStats3d)>,
+    /// Milliseconds to list and submit a frame.
+    cpu: Vec<f64>,
+    /// Nanoseconds of the graphics card.
+    gpu: Vec<u64>,
+}
+
+/// The value that a quarter of them are below, since other work on a computer only ever adds time.
+fn low(mut all: Vec<f64>) -> f64 {
+    all.sort_by(f64::total_cmp);
+    all.get(all.len() / 4).copied().unwrap_or(f64::NAN)
+}
+
+impl Run {
+    fn new(
+        gpu: &Gpu,
+        detail: Detail,
+        (name, lamps): (String, usize),
+        moves: bool,
+        casters: Casters,
+    ) -> Self {
+        let format = render::pipeline::OFFSCREEN_FORMAT;
+        let mut composer = Composer::new(gpu, format, &[], Some(Quality::Full));
+        composer.set_detail(detail);
+        composer.time_frames(gpu);
+        Self {
+            name,
+            lamps,
+            moves,
+            casters,
+            composer,
+            stats: Vec::new(),
+            cpu: Vec::new(),
+            gpu: Vec::new(),
+        }
+    }
+
+    /// Draws the frames of one turn, of which the first ones do not count.
+    fn turn(&mut self, gpu: &Gpu, view: &wgpu::TextureView, round: i32) {
+        let (plan, flat, mut times) = (RenderPlan::default(), DrawList::default(), Vec::new());
+        for i in -WARM..FRAMES {
+            let list = room(round * FRAMES + i, self.lamps, self.moves, self.casters);
+            let look = View {
+                center: WorldPos::default(),
+                half_height: Fx::from_int(10),
+            };
+            let start = Instant::now();
+            let frame = GameFrame::still_3d(&flat, &list, &plan, look, None, 255, 0, 60);
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            self.composer.draw(gpu, &mut encoder, view, SIZE, &frame);
+            gpu.queue.submit([encoder.finish()]);
+            let cpu = start.elapsed().as_secs_f64() * 1e3;
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            times.clear();
+            self.composer.take_gpu_times(gpu, &mut times);
+            if i >= 0 && round >= 0 {
+                let d3 = self.composer.d3();
+                self.stats.push((d3.view_stats(), d3.lamp_shadow_stats()));
+                self.cpu.push(cpu);
+                self.gpu.append(&mut times);
+            }
+        }
+    }
+
+    fn times(&self) -> [f64; 2] {
+        let gpu = self.gpu.iter().map(|&t| t as f64 / 1e6);
+        [low(self.cpu.clone()), low(gpu.collect())]
+    }
+
+    fn row(&mut self, base: [f64; 2]) {
+        self.stats.sort_by_key(|s| s.0.shadow_draws);
+        let (v, l) = self.stats[self.stats.len() / 2];
+        let [cpu, gpu] = self.times();
+        println!(
+            "| {} | {} | {} | {} | {} | {} | {cpu:.2} | {:+.2} | {gpu:.2} | {:+.2} |",
+            self.name,
+            l.lamps,
+            l.drawn,
+            l.skipped,
+            v.shadow_draws,
+            v.shadow_triangles,
+            cpu - base[0],
+            gpu - base[1],
+        );
+    }
+}
+
+fn table() -> Result<()> {
+    let gpu = Gpu::new_headless_timed()?;
+    println!("{}, {} by {}", gpu.adapter_summary(), SIZE[0], SIZE[1]);
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("measured"),
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: render::pipeline::OFFSCREEN_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    for detail in Detail::ALL {
+        let run = |(name, lamps): (&str, usize), moves, casters| {
+            Run::new(&gpu, detail, (name.to_owned(), lamps), moves, casters)
+        };
+        let mut runs = vec![run(("no lamp casts", 0), false, ALL)];
+        for lamps in 1..=8 {
+            let name = format!("still, {lamps} may cast");
+            runs.push(run((&name, lamps), false, ALL));
+        }
+        runs.push(run(("still, 8, no casters", 8), false, [false, false]));
+        runs.push(run(("moving, 8 may cast", 8), true, ALL));
+        runs.push(run(
+            ("moving, 8, only still casters", 8),
+            true,
+            [true, false],
+        ));
+        // The scenes take turns, so that all of them see the same clock speeds. The first round makes pipelines.
+        for round in -1..ROUNDS {
+            for run in &mut runs {
+                run.turn(&gpu, &view, round);
+            }
+        }
+        let bytes = runs[8].composer.d3().lamp_shadow_stats().texture_bytes;
+        println!("\n{detail:?}: the maps take {} MiB\n", bytes >> 20);
+        println!(
+            "| room | lamps | maps | left out | shadow draws | shadow triangles | processor ms | more | graphics ms | more |"
+        );
+        println!("|---|---|---|---|---|---|---|---|---|---|");
+        let base = runs[0].times();
+        runs.iter_mut().for_each(|run| run.row(base));
+    }
+    Ok(())
+}
+
 fn picture(path: &str) -> Result<()> {
     let size = [960, 540];
     let mut capturer = Capturer::new()?;
@@ -169,6 +329,8 @@ fn picture(path: &str) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    let path = std::env::args().nth(1);
-    picture(&path.context("needs a path for a PNG")?)
+    match std::env::args().nth(1) {
+        Some(path) => picture(&path),
+        None => table(),
+    }
 }
