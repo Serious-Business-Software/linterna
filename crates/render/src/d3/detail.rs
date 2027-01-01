@@ -41,6 +41,29 @@ pub fn detail_cost(detail: Detail) -> DetailCost {
     }
 }
 
+/// The shadows of lamps at a level of detail. Six maps with this many texels along a side belong to each lamp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LampCost {
+    /// The most lamps of one camera's view that cast.
+    pub lamps: u32,
+    pub side: u32,
+}
+
+/// The numbers to change after measuring a phone.
+pub fn lamp_cost(detail: Detail, reduced: bool) -> LampCost {
+    let detail = match reduced {
+        true => detail.max(Detail::Medium),
+        false => detail,
+    };
+    let (lamps, side) = match detail {
+        Detail::Full => (8, 512),
+        Detail::High => (8, 256),
+        Detail::Medium => (4, 256),
+        Detail::Low => (2, 256),
+    };
+    LampCost { lamps, side }
+}
+
 impl DetailCost {
     /// The size to draw 3D at in a picture of `size`. A game that chose its own fixed size keeps it.
     pub fn size(&self, size: [u32; 2], resolution: Resolution) -> [u32; 2] {

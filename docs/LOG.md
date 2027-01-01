@@ -20732,3 +20732,15 @@ First failing test: `crates/render/tests/d3_lamp_shadow_shaders.rs`, whose asser
 Results: the picture comparison with the parent: 48 pictures of 240 x 160 (sixteen kinds of things from `every_kind.rs`, 21 lamps with `shadows: true`, sixteen cameras, each without the setting, with `Lighting3d::default()` and with `LIGHTS_ONLY`) are the same byte for byte on this Mac with Metal, and so are the numbers of `view_stats` and `lighting_stats`. A lookup outside the range of a light or the cone of a spot returns at once, since nothing shines there. Splats take `lamp_light(light, s)` and not `(light, at, n)`, because the depth of a splat's own shadow needs the splat; the contract says so now.
 
 Gate flags: none.
+
+### [LS-step-4a] How many lamps cast, and from which lights
+
+Mode: DIRECT
+
+Plan: step 4 of the contract passes the limit on lines, so what it stands on comes first: the table of LS-6 as `lamp_cost`, and `light_cells` saying which lights it kept, since only those can cast (LS-5).
+
+First failing test: `crates/render/tests/d3_lamp_shadow_levels.rs`, which does not compile on the parent (no `lamp_cost`, no `kept`).
+
+Results: nothing uses either yet.
+
+Gate flags: none.

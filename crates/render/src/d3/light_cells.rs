@@ -27,6 +27,8 @@ pub struct LightCells {
     pub texels: Vec<[u32; 4]>,
     /// How many lights in view were too many.
     pub left_out: usize,
+    /// Which of the lights these are, in the order of the texture.
+    pub kept: Vec<usize>,
 }
 
 /// A camera as the cells need it, in 64 bits.
@@ -123,10 +125,11 @@ impl View {
 /// The lists for one camera. When there are more than [`MAX_LIGHTS`], those that its view does not reach go first.
 pub fn light_cells(f: &Frame3d, lights: &[CellLight]) -> LightCells {
     let view = View::new(f);
-    let with_ball = |l: &CellLight| (*l, view.ball(l));
-    let mut kept: Vec<(CellLight, Ball)> = lights.iter().map(with_ball).collect();
+    let with_ball = |(at, l): (usize, &CellLight)| (*l, view.ball(l), at);
+    let mut kept: Vec<(CellLight, Ball, usize)> =
+        lights.iter().enumerate().map(with_ball).collect();
     if kept.len() > MAX_LIGHTS {
-        kept.retain(|&(_, ball)| view.in_view(ball));
+        kept.retain(|k| view.in_view(k.1));
     }
     let left_out = kept.len().saturating_sub(MAX_LIGHTS);
     kept.truncate(MAX_LIGHTS);
@@ -137,7 +140,7 @@ pub fn light_cells(f: &Frame3d, lights: &[CellLight]) -> LightCells {
     let kind = f32::from(u8::from(view.perspective));
     let [first, scale] = slices.map(|v| v as f32);
     texels[0] = [first, scale, kept.len() as f32, kind].map(f32::to_bits);
-    for (k, (light, ball)) in kept.iter().enumerate() {
+    for (k, (light, ball, _)) in kept.iter().enumerate() {
         for (i, part) in light.0.iter().enumerate() {
             texels[FIRST_LIGHT + 4 * k + i] = part.map(f32::to_bits);
         }
@@ -157,7 +160,11 @@ pub fn light_cells(f: &Frame3d, lights: &[CellLight]) -> LightCells {
             }
         }
     }
-    LightCells { texels, left_out }
+    LightCells {
+        texels,
+        left_out,
+        kept: kept.iter().map(|k| k.2).collect(),
+    }
 }
 
 pub(super) fn norm3(v: fixed::Vec3Fx) -> [f32; 3] {
