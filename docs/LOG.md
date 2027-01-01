@@ -21032,3 +21032,14 @@ First failing test. None, documentation and version only.
 Results. About 50 statements were wrong, old or missing, among them example code for 2D skeletons and a test command that did not work, keys that belong to the window, limits of the agent interface, and the gaps of the new 3D features. `cargo xtask docs check` and the docs tests of `xtask` pass. Left for a step with code: the help of `cargo xtask web` does not name `video_demo`, and the first comment of `crates/starter/src/lib.rs` says arrows where player one has WASD.
 
 Gate flags. `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+### [SL-step-1] Design for light in skin
+
+Mode: DIRECT
+
+Plan: characters look dry and opaque and their eyes dead. Measure what the engine has, then say what to add and what not.
+
+First failing test: none (documents only).
+
+Results: with the engine unchanged, a roughness of 0.13 and a small light near the camera make the eyes of a study head shine, so eyes need no code. Nothing lets light into skin, so that is to be built, for each material, in one pass and from the shadow maps there are. `docs/superpowers/specs/2027-01-01-skin-light-design.md` has the API, the cost and the ways turned down.
+
+Gate flags: `--no-test-reason "docs only"`.
