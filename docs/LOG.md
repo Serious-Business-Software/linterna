@@ -20685,3 +20685,15 @@ First failing test: `crates/devtools/tests/cloth_format_page.rs`, whose assertio
 Results: an example that no longer packs, warns, or does not hang as cloth fails the test.
 
 Gate flags: none.
+
+### [SEC-2] Fixed `zbus` again
+
+Mode: DIRECT
+
+Plan: RUSTSEC-2026-0752, new since the last gates, makes `cargo deny check` fail for every change, `develop` included: a D-Bus service can lock up when it registers objects while it answers calls. `zbus` 5.19.3 fixes it. It comes in only through the Linux screen reader support.
+
+First failing test: none, `cargo deny check` fails on the parent.
+
+Results: `cargo deny check` passes. Only `zbus` and `zbus_macros` change in `Cargo.lock`.
+
+Gate flags: `--no-test-reason "dependency update for an advisory, no code"`.
