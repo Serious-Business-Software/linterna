@@ -47,7 +47,7 @@ pub fn near_light_wgsl() -> String {
 
 /// Swaps one text for another where it stands exactly once, and otherwise stops with its name. `d3_lit_shaders` in the
 /// tests derives every shader, so this does not happen in a game.
-fn swap(of: Of, text: &mut String, from: &str, to: &str) {
+pub(super) fn swap(of: Of, text: &mut String, from: &str, to: &str) {
     let found = text.matches(from).count();
     assert!(
         found == 1,

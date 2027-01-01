@@ -29,6 +29,7 @@ pub mod splat_order;
 pub mod splat_pose;
 pub mod splats;
 mod streaming;
+pub mod subsurface;
 pub mod terrain;
 pub mod tex_decode;
 pub mod upload;

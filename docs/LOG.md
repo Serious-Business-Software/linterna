@@ -21067,3 +21067,15 @@ First failing test: `crates/devtools/tests/models3d_subsurface.rs`: on the paren
 Results: the 3 new tests and all others of `devtools` pass. All other chunks of a pack with such a material have the bytes of one without.
 
 Gate flags: none.
+
+### [SL-step-4] Shaders for materials that light goes into
+
+Mode: DIRECT
+
+Plan: `subsurface_wgsl` makes them from the text of the shaders for models and skinned models, with and without more light, as `lit::derive` does. The ordinary ones do not change, and nothing draws with the new ones yet.
+
+First failing test: `crates/render/tests/d3_subsurface_shaders.rs`, which does not compile on the parent, where `render::d3::subsurface` is missing.
+
+Results: the 4 new tests pass. All four shaders are valid and have nothing that WebGL2 lacks.
+
+Gate flags: none.
