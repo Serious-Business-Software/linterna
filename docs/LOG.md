@@ -20792,3 +20792,15 @@ First failing test: `crates/render/tests/d3_lamp_shadows_of_points.rs` and `crat
 Results: a wall on each of six sides of a lamp keeps its light off, nothing outside a closed room is lit, and no line is seen where two maps meet. The first run had one dark pixel exactly where a floor met a wall, since the move along the floor's normal stays in the plane of the wall. So LS-17 now also moves every lookup half a texel toward the lamp. Along a path past nine lamps, four of which cast, no shadow changes by more than 12 of 255 in a step of a tenth of a unit while the choice changes. 24 views are the same byte for byte with every map forced on, two cameras draw what each draws alone, and nine equal lamps cast nothing where eight do. All tests of `render` pass on this Mac with Metal.
 
 Gate flags: none.
+
+### [LS-step-8] Tests: every kind of caster under every kind of lamp
+
+Mode: DIRECT
+
+Plan: what the sun's map and the maps of lamps are drawn with is one function since step 5, so skinned, rigged and generated meshes, fields and blobs cast already. This step pins it: each kind under a spot, a point lamp and a wide spot, with and without `cast_shadows`, and a shadow that follows a bone.
+
+First failing test: none, since the behavior was there. `crates/render/tests/d3_lamp_shadows_casters.rs` passes on the parent.
+
+Results: the floor under each of ten kinds of casters is as dark as without the lamp, within 1 of 255, and beside them as bright as without shadows.
+
+Gate flags: `--coverage-only "step 5 draws every kind of caster with the function of the sun's map"`.

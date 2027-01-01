@@ -122,6 +122,8 @@ mod d3_lamp_shadow_levels;
 mod d3_lamp_shadow_lists;
 #[path = "../d3_lamp_shadow_shaders.rs"]
 mod d3_lamp_shadow_shaders;
+#[path = "../d3_lamp_shadows_casters.rs"]
+mod d3_lamp_shadows_casters;
 #[path = "../d3_lamp_shadows_choice.rs"]
 mod d3_lamp_shadows_choice;
 #[path = "../d3_lamp_shadows_of_points.rs"]
