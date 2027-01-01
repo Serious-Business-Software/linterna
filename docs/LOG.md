@@ -21091,3 +21091,15 @@ First failing test: `crates/render/tests/d3_subsurface.rs`, which does not compi
 Results: the 9 new tests pass, and all of `assets3d`, `devtools` and `render` with `d3` (1266 tests), with no golden picture changed. A thin slab glows red with the sun, a point or a spot light behind it, and a thick one does not. The test found that the glow went out where one looks straight at the light, because the share that is mirrored was taken from it. That is fixed. Everything that lacks the material has the same bytes, also beside something that has it.
 
 Gate flags: none.
+
+### [SL-step-6] What light in skin costs
+
+Mode: DIRECT
+
+Plan: an example draws a `.glb` with and without light in its materials, lit from the front, and from behind by the sun and by a lamp, or measures the graphics time of both at each level of detail.
+
+First failing test: none (an example).
+
+Results: on an Apple M4 Pro without a window at 1920 by 1080, with a head that covers about a fifth of the picture, 0.30 to 0.60 ms more at `Full` and `High` and 0.06 to 0.11 ms more at `Medium` and `Low`, in two runs. No phone and no browser was measured.
+
+Gate flags: `--no-test-reason "adds an example that draws and measures"`.
