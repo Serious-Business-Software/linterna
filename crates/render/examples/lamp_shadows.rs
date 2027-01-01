@@ -5,8 +5,8 @@
 //! `cargo run --release -p render --features d3 --example lamp_shadows` prints a table. With a path for a PNG behind it,
 //! it draws the room instead, without the shadows and with them.
 //!
-//! "no casters" has the maps, cleared and looked up but with nothing in them, so the row with 8 lamps above it takes as
-//! much longer as they take to fill. That is about what keeping them between frames could save.
+//! "every map anew" draws all maps in every frame, and the others keep those in which nothing changed. "no casters" has
+//! the maps, cleared and looked up but with nothing in them.
 
 use anyhow::Result;
 use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos, WorldPos3};
@@ -189,12 +189,13 @@ impl Run {
         detail: Detail,
         (name, lamps): (String, usize),
         moves: bool,
-        casters: Casters,
+        (casters, keep): (Casters, bool),
     ) -> Self {
         let format = render::pipeline::OFFSCREEN_FORMAT;
         let mut composer = Composer::new(gpu, format, &[], Some(Quality::Full));
         composer.set_detail(detail);
         composer.time_frames(gpu);
+        composer.d3_mut().keep_lamp_maps(keep);
         Self {
             name,
             lamps,
@@ -244,10 +245,11 @@ impl Run {
         let (v, l) = self.stats[self.stats.len() / 2];
         let [cpu, gpu] = self.times();
         println!(
-            "| {} | {} | {} | {} | {} | {} | {cpu:.2} | {:+.2} | {gpu:.2} | {:+.2} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {cpu:.2} | {:+.2} | {gpu:.2} | {:+.2} |",
             self.name,
             l.lamps,
             l.drawn,
+            l.kept,
             l.skipped,
             v.shadow_draws,
             v.shadow_triangles,
@@ -276,20 +278,31 @@ fn table() -> Result<()> {
     });
     let view = texture.create_view(&Default::default());
     for detail in Detail::ALL {
-        let run = |(name, lamps): (&str, usize), moves, casters| {
-            Run::new(&gpu, detail, (name.to_owned(), lamps), moves, casters)
+        let run = |(name, lamps): (&str, usize), moves, (casters, keep)| {
+            Run::new(
+                &gpu,
+                detail,
+                (name.to_owned(), lamps),
+                moves,
+                (casters, keep),
+            )
         };
-        let mut runs = vec![run(("no lamp casts", 0), false, ALL)];
+        let mut runs = vec![run(("no lamp casts", 0), false, (ALL, true))];
         for lamps in 1..=8 {
             let name = format!("still, {lamps} may cast");
-            runs.push(run((&name, lamps), false, ALL));
+            runs.push(run((&name, lamps), false, (ALL, true)));
         }
-        runs.push(run(("still, 8, no casters", 8), false, [false, false]));
-        runs.push(run(("moving, 8 may cast", 8), true, ALL));
+        let anew = ("still, 8, every map anew", 8);
+        runs.push(run(anew, false, (ALL, false)));
+        let none = ("still, 8, no casters", 8);
+        runs.push(run(none, false, ([false, false], true)));
+        runs.push(run(("moving, 8 may cast", 8), true, (ALL, true)));
+        let anew = ("moving, 8, every map anew", 8);
+        runs.push(run(anew, true, (ALL, false)));
         runs.push(run(
             ("moving, 8, only still casters", 8),
             true,
-            [true, false],
+            ([true, false], true),
         ));
         // The scenes take turns, so that all of them see the same clock speeds. The first round makes pipelines.
         for round in -1..ROUNDS {
@@ -300,9 +313,9 @@ fn table() -> Result<()> {
         let bytes = runs[8].composer.d3().lamp_shadow_stats().texture_bytes;
         println!("\n{detail:?}: the maps take {} MiB\n", bytes >> 20);
         println!(
-            "| room | lamps | maps | left out | shadow draws | shadow triangles | processor ms | more | graphics ms | more |"
+            "| room | lamps | maps drawn | kept | left out | shadow draws | shadow triangles | processor ms | more | graphics ms | more |"
         );
-        println!("|---|---|---|---|---|---|---|---|---|---|");
+        println!("|---|---|---|---|---|---|---|---|---|---|---|");
         let base = runs[0].times();
         runs.iter_mut().for_each(|run| run.row(base));
     }

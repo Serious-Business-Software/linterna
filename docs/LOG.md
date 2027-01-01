@@ -20969,3 +20969,20 @@ First failing test: `crates/render/tests/d3_lamp_shadows_kept.rs`, whose asserti
 Results: the contract changed in three places. A ground is told apart by the number of its upload, because its id and revision were not enough: after diagnostic pictures a new ground cast the shadow of a forgotten one, which a test showed first. Keys hold from one camera to the next, since they say what the atlas holds, so split screens keep what both halves share. A `Capturer` keeps nothing unless told to, because its pictures need not follow each other, and tests that count draws of the same scene stay true. All 840 tests of `render` pass on this Mac with Metal. They were also run once with keeping on in every `Capturer`: every test that compares pictures passed, and those that count draws failed as they must.
 
 Gate flags: none.
+
+### [LS-step-12c] What kept maps save
+
+Mode: DIRECT
+
+Plan: the example `lamp_shadows` draws the still and the moving room with every map anew too, and says how many maps were kept.
+
+Results: Apple M4 Pro, 1920 by 1080, 8 lamps of which 8, 8, 4 and 2 cast, a camera that moves in every frame, two runs on a computer with other work. Milliseconds that lamp shadows add, with every map anew and then with kept maps. A first run under heavier load is left out; in it the moving room at `Full` came out 1.8 ms slower with kept maps, which did not show again.
+
+| detail | still, graphics | still, processor | moving, graphics | moving, processor |
+|---|---|---|---|---|
+| Full | 2.09 to 1.31, 1.67 to 0.95 | 0.84 to 0.32, 0.69 to 0.23 | 1.95 to 2.16, 1.66 to 1.76 | 0.83 to 0.77, 0.70 to 0.67 |
+| High | 1.73 to 1.01, 1.29 to 0.68 | 0.71 to 0.25, 0.59 to 0.16 | 1.59 to 1.58, 1.39 to 1.35 | 0.73 to 0.66, 0.66 to 0.64 |
+| Medium | 1.21 to 0.70, 0.66 to 0.32 | 0.42 to 0.14, 0.31 to 0.10 | 1.22 to 1.23, 0.65 to 0.64 | 0.43 to 0.41, 0.32 to 0.31 |
+| Low | 0.37 to 0.12, 0.30 to 0.11 | 0.22 to 0.07, 0.18 to 0.05 | 0.34 to 0.34, 0.31 to 0.28 | 0.21 to 0.23, 0.19 to 0.17 |
+
+Gate flags: `--no-test-reason "changes an example that measures, and documents"`.
