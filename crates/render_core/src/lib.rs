@@ -19,6 +19,8 @@ pub mod frame3d;
 pub mod game_frame;
 pub mod image;
 pub mod instance;
+#[cfg(feature = "d3")]
+pub mod lamps3d;
 pub mod mesh;
 #[cfg(feature = "d3")]
 pub mod mesh3d_gen;

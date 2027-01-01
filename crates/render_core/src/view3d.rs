@@ -112,6 +112,20 @@ pub struct PlacedBox {
     size: [f64; 3],
 }
 
+impl PlacedBox {
+    /// Whether a ball may touch the box. It may say so of one that passes a slanted box closely.
+    pub fn meets_ball(&self, place: [f32; 3], radius: f32) -> bool {
+        let past = [0, 1, 2].map(|r| {
+            let half: f64 = self.axes.iter().map(|a| a[r].abs()).sum();
+            let place = f64::from(place[r]);
+            let rounding = ROUNDING * (self.size[r] + place.abs());
+            ((self.middle[r] - place).abs() - half - rounding).max(0.0)
+        });
+        // `max` takes 0 over what is not a number, which meets.
+        dot(past, past).sqrt() <= f64::from(radius)
+    }
+}
+
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -169,6 +183,29 @@ impl ClipView {
 
     pub fn sees(&self, b: &PlacedBox) -> bool {
         !self.sides.iter().any(|s| s.hides(b, self.reach))
+    }
+
+    /// Whether one side hides all of these points, and so everything between them.
+    pub fn hides_all(&self, points: &[[f64; 3]]) -> bool {
+        self.sides.iter().any(|&Side(n, w)| {
+            let room = self.reach * dot(n, n).sqrt();
+            points.iter().all(|&p| {
+                let size = dot(n.map(f64::abs), p.map(f64::abs)) + w.abs();
+                dot(n, p) + w + room + ROUNDING * size < 0.0
+            })
+        })
+    }
+
+    /// How deep a ball reaches into the view, by the side that it reaches past least, as a share of its radius: 1 from
+    /// where its middle is inside, and 0 when the view does not reach it.
+    pub fn ball_inside(&self, place: [f64; 3], radius: f64) -> f64 {
+        let past = |&Side(n, w): &Side| {
+            let length = dot(n, n).sqrt();
+            // A view without an end has no side there.
+            (length > 1e-12).then(|| (dot(n, place) + w) / length + self.reach)
+        };
+        let least = self.sides.iter().filter_map(past).fold(radius, f64::min);
+        ((least + radius) / radius).clamp(0.0, 1.0)
     }
 }
 

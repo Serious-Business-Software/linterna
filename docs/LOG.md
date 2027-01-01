@@ -20708,3 +20708,15 @@ First failing test: `crates/game/tests/lamp_shadows_3d.rs`, which does not compi
 Results: `clear` and `is_empty` know it, and it leaves `lighting` alone. The prelude of `linterna` has it beside `Lighting3d`.
 
 Gate flags: none.
+
+### [LS-step-2] Which lamps cast, and the maps they have
+
+Mode: DIRECT
+
+Plan: LS-5 to LS-10 as plain functions in `render_core::lamps3d`, which needs no GPU: the score and share of a lamp, the size of the atlas, the faces of a block with their matrices relative to the lamp, and whether a face can be looked up. `view3d` tells how deep a ball reaches into a view, whether a side hides all of some points, and whether a ball meets a box.
+
+First failing test: `crates/render_core/tests/lamps_3d.rs`, which does not compile on the parent (no `lamps3d`).
+
+Results: a lamp behind the camera needs the one face that looks ahead, when the view is 90 degrees wide. A tight test of a cone against a face takes the nearest way in the face, on an edge or a corner, so a cone of 122 degrees leaves out the face behind it and one of 126 does not.
+
+Gate flags: none.
