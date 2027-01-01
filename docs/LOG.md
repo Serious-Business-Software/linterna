@@ -21055,3 +21055,15 @@ First failing test: `crates/assets3d/tests/subsurface.rs`, which does not compil
 Results: the 7 new tests and all others of `assets3d` pass. `encode_l3d2_with_cloth` goes through the new function with no material and writes the bytes it wrote.
 
 Gate flags: none.
+
+### [SL-step-3] Pack materials that light goes into
+
+Mode: DIRECT
+
+Plan: `cargo xtask assets` reads them and writes the chunk. They count for the fingerprint for drawing and not for that of the simulation.
+
+First failing test: `crates/devtools/tests/models3d_subsurface.rs`: on the parent the pack has no chunk and there is a warning for each of the two extensions.
+
+Results: the 3 new tests and all others of `devtools` pass. All other chunks of a pack with such a material have the bytes of one without.
+
+Gate flags: none.

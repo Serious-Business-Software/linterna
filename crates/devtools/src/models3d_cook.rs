@@ -11,11 +11,12 @@ use assets3d::body_rules::RulesView3d;
 use assets3d::cloth_rules::ClothRules3d;
 use assets3d::joint_rules::JointRules3d;
 use assets3d::l3d2_meta::{L3d2Meta, L3d2MipSlice, L3d2SubmeshMeta, L3d2TexDesc};
-use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_cloth};
+use assets3d::l3d2_morph::{L3d2CookedInput, encode_l3d2_with_subsurface};
 use assets3d::l3d2_rows::encode_texture_rows;
 use assets3d::l3d2_sim::{L3dSimBundle, encode_sim0};
 use assets3d::l3d2_types::{ChunkCodec, IndexWidth, L3d2Profile, MAX_RAW_CHUNK_BYTES};
 use assets3d::model::ModelAsset3d;
+use assets3d::subsurface::Subsurface3d;
 use assets3d::verts::SubmeshAsset3d;
 use assets3d::wire::Asset3dError;
 use game::d3::AlphaMode3d;
@@ -147,8 +148,8 @@ fn render_fingerprint(
     model: &ModelAsset3d,
     opts: &ModelPackOptions,
     max_tex: u32,
-    more_detail: bool,
-    stream: bool,
+    (more_detail, stream): (bool, bool),
+    subsurface: &[Subsurface3d],
 ) -> Result<[u8; 32], Asset3dError> {
     let mut buf = Vec::with_capacity(64);
     buf.extend_from_slice(&model.fingerprint);
@@ -170,6 +171,10 @@ fn render_fingerprint(
     }
     if stream {
         buf.push(3);
+    }
+    if !subsurface.is_empty() {
+        buf.push(4);
+        buf.extend(Subsurface3d::encode(subsurface)?);
     }
     sha256_bytes(&buf)
 }
@@ -223,6 +228,18 @@ pub fn cook_model_with_cloth<'a>(
     stream: bool,
     rules: impl Into<RulesView3d<'a>>,
     cloth: &ClothRules3d,
+) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
+    cook_model_with_subsurface(model, opts, stream, rules, cloth, &[])
+}
+
+/// As [`cook_model_with_cloth`], with the materials that light goes into. They count for the `render_fingerprint` only.
+pub fn cook_model_with_subsurface<'a>(
+    model: &ModelAsset3d,
+    opts: &ModelPackOptions,
+    stream: bool,
+    rules: impl Into<RulesView3d<'a>>,
+    cloth: &ClothRules3d,
+    subsurface: &[Subsurface3d],
 ) -> Result<(Vec<u8>, Vec<String>), Asset3dError> {
     if stream && opts.keep_edges {
         return Err(Asset3dError::InvalidL3d("a streamed model with its edges"));
@@ -390,7 +407,13 @@ pub fn cook_model_with_cloth<'a>(
     };
     let input = L3d2CookedInput {
         profile: opts.profile,
-        render_fingerprint: render_fingerprint(model, opts, max_tex, more_detail, stream)?,
+        render_fingerprint: render_fingerprint(
+            model,
+            opts,
+            max_tex,
+            (more_detail, stream),
+            subsurface,
+        )?,
         sim: sim_bundle,
         meta: L3d2Meta {
             submeshes,
@@ -410,6 +433,6 @@ pub fn cook_model_with_cloth<'a>(
         true => (&clusters[..], None),
         false => (&[][..], Some((&pages[..], &page_bytes[..]))),
     };
-    let bytes = encode_l3d2_with_cloth(&input, clusters, pages, &rules, &cloth)?;
+    let bytes = encode_l3d2_with_subsurface(&input, clusters, pages, &rules, &cloth, subsurface)?;
     Ok((bytes, notes))
 }

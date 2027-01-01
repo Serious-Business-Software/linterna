@@ -84,6 +84,8 @@ mod models3d_stage_profile;
 mod models3d_static_placement;
 #[path = "../models3d_streamed.rs"]
 mod models3d_streamed;
+#[path = "../models3d_subsurface.rs"]
+mod models3d_subsurface;
 #[path = "../models3d_web_size.rs"]
 mod models3d_web_size;
 #[path = "../models3d_whole_levels.rs"]
