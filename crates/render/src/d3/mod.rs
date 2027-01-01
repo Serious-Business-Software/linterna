@@ -121,6 +121,16 @@ const QUAD: Box3 = Box3 {
     half: [1.0, 1.0, 0.0],
 };
 
+/// How far toward a lamp a billboard is out of its own shadow, whose square is turned to the lamp: half its diagonal, or
+/// for one that stays upright half its width along the ground, as a number below 0. One that does not turn is in it.
+fn own_shadow(mode: BillboardMode, [width, height]: [f32; 2]) -> f32 {
+    match mode {
+        BillboardMode::Spherical => 0.5 * width.hypot(height),
+        BillboardMode::CylindricalY => -0.5 * width.abs(),
+        BillboardMode::Fixed(_) => 0.0,
+    }
+}
+
 fn bb_model(
     m: BillboardMode,
     cr: [[f32; 4]; 4],
@@ -434,6 +444,7 @@ impl Renderer3d {
             terrain: t_jobs.in_map(map),
             meshes: mesh_jobs.in_map(map),
             skins: skin_jobs.in_map(map),
+            billboards: Vec::new(),
         };
         let mut lamp_jobs: Vec<MapJobs> = lamps.maps.iter().map(in_map).collect();
         for (jobs, map) in lamp_jobs.iter_mut().zip(&lamps.maps) {
@@ -469,7 +480,8 @@ impl Renderer3d {
                 -1.0
             };
             let ([tr, tg, tb], a) = (lin(tint.rgba()), f32::from(tint.rgba().a) / 255.0);
-            let p3 = [r.page as f32, nr.page as f32, f32::from(ns.is_some()), 0.0];
+            let own = if cs { own_shadow(mode, bb.size) } else { 0.0 };
+            let p3 = [r.page as f32, nr.page as f32, f32::from(ns.is_some()), own];
             let mut du = DrawUniform3d::zeroed();
             du.model = bb_model(mode, f3d.camera_rot, p, bb.size, None);
             du.normal_cols = [u(r), u(nr), p3];
@@ -492,6 +504,27 @@ impl Renderer3d {
                     draws.push(du);
                 }
             }
+            for (k, &(at, range)) in lamps.casting.iter().enumerate().filter(|_| cs) {
+                let from = [0, 1, 2].map(|i| p[i] - at[i]);
+                let long = from[0].hypot(from[1]).hypot(from[2]).max(1e-6);
+                du.model = bb_model(
+                    mode,
+                    f3d.camera_rot,
+                    p,
+                    bb.size,
+                    Some(from.map(|v| v / long)),
+                );
+                let (place, idx) = (QUAD.placed(&du.model), draws.len() as u32);
+                if !sight.reached(&place, (at, range)) {
+                    continue;
+                }
+                draws.push(du);
+                for (map, jobs) in lamps.maps.iter().zip(&mut lamp_jobs) {
+                    if map.lamp == k && map.holds(&place) {
+                        jobs.billboards.push((idx, key));
+                    }
+                }
+            }
         }
         self.cut_splats(&mut blend_draws, &sight.hidden);
         blend_draws.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -509,7 +542,8 @@ impl Renderer3d {
         };
         let mut shadows = vec![(&casting, bb_sh.len())];
         let in_maps: Vec<_> = lamp_jobs.iter().map(MapJobs::solids).collect();
-        shadows.extend(in_maps.iter().map(|solids| (solids, 0)));
+        let squares = lamp_jobs.iter().map(|jobs| jobs.billboards.len());
+        shadows.extend(in_maps.iter().zip(squares));
         self.tally(sight.stats, &solids, &blend_draws, bb_mask.len(), &shadows);
         let vp = f3d.viewport_px;
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);

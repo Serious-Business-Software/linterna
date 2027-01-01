@@ -60,6 +60,15 @@ const SHADOWS: &str = "fn lamp_light(light: Light, at: vec3<f32>, n: vec3<f32>) 
     return lamp_lit(light, at, n, 0.0);
 }
 ";
+/// The square of a billboard in a lamp's map is turned to the lamp, and would cut through the one in the picture.
+const BILLBOARD_SHADOWS: &str =
+    "fn lamp_light(light: Light, at: vec3<f32>, n: vec3<f32>) -> Light {
+    let own = draw.normal_cols[2].w;
+    let to = light.point_pos.xyz - at;
+    let level = length(to.xz) / max(length(to), 1e-4);
+    return lamp_lit(light, at, n, select(own, -own / max(level, 1e-4), own < 0.0));
+}
+";
 /// A splat has no side to step off from, so it goes toward the light, out of its own shadow as it does for the sun.
 const SPLAT_SHADOWS: &str = "fn lamp_light(light: Light, s: Splat) -> Light {
     let to = light.point_pos.xyz - s.at;
@@ -81,6 +90,7 @@ pub fn derive(of: Of, source: &str) -> String {
     // A light of a list is taken through its shadows here and nowhere else.
     let (taken, shadows) = match of {
         Of::Splats => ("s", SPLAT_SHADOWS),
+        Of::Billboards => ("in.wp, n", BILLBOARD_SHADOWS),
         _ => (&*format!("{at}, n"), SHADOWS),
     };
     let each = format!(

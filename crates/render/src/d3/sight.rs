@@ -134,8 +134,12 @@ impl Sight {
     }
 
     fn lamplit(&self, place: &PlacedBox) -> bool {
-        let reached = |&(at, range): &([f32; 3], f32)| place.meets_ball(at, range);
-        self.lamps.iter().any(|l| self.unseen_too || reached(l))
+        self.lamps.iter().any(|&l| self.reached(place, l))
+    }
+
+    /// Whether light of a lamp at a place and with this range reaches something.
+    pub fn reached(&self, place: &PlacedBox, (at, range): ([f32; 3], f32)) -> bool {
+        self.unseen_too || place.meets_ball(at, range)
     }
 
     /// Whether a piece of a part in view is in view.

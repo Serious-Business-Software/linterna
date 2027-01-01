@@ -20804,3 +20804,15 @@ First failing test: none, since the behavior was there. `crates/render/tests/d3_
 Results: the floor under each of ten kinds of casters is as dark as without the lamp, within 1 of 255, and beside them as bright as without shadows.
 
 Gate flags: `--coverage-only "step 5 draws every kind of caster with the function of the sun's map"`.
+
+### [LS-step-9] Billboards cast shadows of lamps
+
+Mode: DIRECT
+
+Plan: for each lamp that reaches it, a billboard that casts gets a draw uniform with its square turned to that lamp (LS-13), and the maps that its square is in draw it. As a receiver it moves toward the lamp, out of that square (LS-17). One that does not cast is in no map, so it does not move and takes shadows from things close to it. The contract says so now.
+
+First failing test: `crates/render/tests/d3_lamp_shadows_billboards.rs`, whose assertions fail on the parent (no billboard casts).
+
+Results: spherical, upright and fixed sprites cast as wide as they are from spots and point lamps, each lamp sees their front when two shine at once, and what the alpha cut leaves out casts nothing. Sprites of 1 by 3 do not darken themselves by more than 2 of 255 under five lamps from three cameras, and with the move taken out the same test fails. All tests of `render` pass on this Mac with Metal.
+
+Gate flags: none.

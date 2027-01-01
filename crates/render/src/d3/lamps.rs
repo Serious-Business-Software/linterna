@@ -133,6 +133,8 @@ pub(super) struct LampView {
 
 /// One map, for one camera.
 pub(super) struct LampMap {
+    /// Whose it is, among those that cast.
+    pub lamp: usize,
     /// For places relative to the camera.
     matrix: [[f32; 4]; 4],
     /// Left, top, width and height in texels.
@@ -154,6 +156,8 @@ pub(super) struct MapJobs {
     pub terrain: Vec<TerrainJob>,
     pub meshes: Vec<MeshJob>,
     pub skins: Vec<SkinnedJob>,
+    /// Draw uniforms and atlases.
+    pub billboards: Vec<(u32, usize)>,
 }
 
 impl MapJobs {
@@ -283,6 +287,7 @@ impl Renderer3d {
                 self.lamp_shadows.drawn += 1;
                 let matrix = from_camera(&face.matrix, lamp.place);
                 out.maps.push(LampMap {
+                    lamp: block as usize,
                     matrix,
                     rect: face.rect,
                     view: ClipView::new(&matrix),
@@ -352,6 +357,7 @@ impl Renderer3d {
             pass.set_scissor_rect(x, y, w, h);
             pass.set_bind_group(0, group, &[]);
             self.draw_casting(&mut pass, &jobs.solids(), Some(&self.lighting.both_sides));
+            self.draw_bbs(&mut pass, 2, &jobs.billboards);
         }
     }
 
