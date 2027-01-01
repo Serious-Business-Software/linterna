@@ -1,7 +1,6 @@
 //! How much detail each part of a model is drawn with: one of its whole versions, or the clusters that a camera picked.
 
 use super::models::{CachedSubmesh3d, LodView, MeshJob, lod_draw_range};
-use super::sight::CastView;
 use super::streaming::Streaming;
 use super::{DrawUniform3d, Renderer3d};
 use assets3d::{ClusteredPart3d, L3d2Meta, L3dView};
@@ -138,12 +137,12 @@ impl LodView {
 }
 
 impl Renderer3d {
-    /// Leaves clusters out of the shadow map that can darken nothing in view.
+    /// Leaves clusters out of a shadow map that it does not need.
     pub(super) fn cut_shadows(
         &mut self,
         jobs: &mut Vec<MeshJob>,
         draws: &[DrawUniform3d],
-        view: &CastView,
+        needs: impl Fn(&PlacedBox) -> bool,
     ) {
         let mut cuts = std::mem::take(&mut self.cuts);
         jobs.retain_mut(|job| {
@@ -153,7 +152,7 @@ impl Renderer3d {
             let part = self.uploaded(job.mesh).map(|m| &m.submeshes[job.submesh]);
             if let Some(tree) = part.and_then(|p| p.clusters.as_ref()) {
                 let model = &draws[job.draw_idx as usize].model;
-                job.detail = cuts.show(tree, picked, model, |place| view.needs(place));
+                job.detail = cuts.show(tree, picked, model, &needs);
             }
             !job.detail.is_empty()
         });

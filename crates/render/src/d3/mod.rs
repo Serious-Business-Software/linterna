@@ -35,6 +35,7 @@ pub use aov::*;
 pub use blobs::BlobStats3d;
 pub use fields::FieldStats3d;
 pub use generated::GeneratedStats3d;
+pub use lamps::LampShadowStats3d;
 pub use lighting::LightingStats3d;
 pub use models::*;
 pub use pieces::{ONE_PIECE_RGB, cluster_rgb, detail_level_rgb};
@@ -48,6 +49,7 @@ pub use upload::*;
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
 use game::d3::{AlphaMode3d, BillboardMode, DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d};
+use lamps::{LampMap, MapJobs};
 use light_cells::{CellLight, cell_lights, norm3};
 use lighting::Look;
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
@@ -248,6 +250,7 @@ impl Renderer3d {
         let frames = build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, small);
         self.last_tonemap_passes = 0;
         self.views.stats = ViewStats3d::default();
+        self.lamp_shadows = LampShadowStats3d::default();
         if frames.is_empty() {
             self.finish_generated_frame();
             self.release_lighting();
@@ -305,7 +308,8 @@ impl Renderer3d {
         let curr_3d = lists[1];
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
         self.cuts.clear();
-        let mut sight = self.sight(f3d, Some(curr_3d));
+        let lamps = self.choose_lamps(gpu, curr_3d, f3d, reduced_quality);
+        let mut sight = self.sight_by(f3d, curr_3d, &lamps);
         let (mut draws, mut shapes) = (Vec::new(), Jobs::new());
         let mut pack_prim = |inst: &render_core::frame3d::Instance3d| {
             let DrawKind3d::Primitive(shape) = inst.kind else {
@@ -422,8 +426,18 @@ impl Renderer3d {
         shapes.settle(&casts);
         t_jobs.settle(&casts);
         mesh_jobs.settle(&casts);
-        self.cut_shadows(&mut mesh_jobs.shadow, &draws, &casts);
+        self.cut_shadows(&mut mesh_jobs.shadow, &draws, |place| casts.needs(place));
         skin_jobs.settle(&casts);
+        let in_map = |map: &LampMap| MapJobs {
+            shapes: shapes.in_map(map),
+            terrain: t_jobs.in_map(map),
+            meshes: mesh_jobs.in_map(map),
+            skins: skin_jobs.in_map(map),
+        };
+        let mut lamp_jobs: Vec<MapJobs> = lamps.maps.iter().map(in_map).collect();
+        for (jobs, map) in lamp_jobs.iter_mut().zip(&lamps.maps) {
+            self.cut_shadows(&mut jobs.meshes, &draws, |place| map.holds(place));
+        }
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
         let (mut bb_mask, mut bb_sh) = (Vec::new(), Vec::new());
         for bb in &f3d.billboards {
@@ -492,8 +506,9 @@ impl Renderer3d {
             meshes: &mesh_jobs.shadow,
             skins: &skin_jobs.shadow,
         };
-        let shadows = shadow_on.then_some((&casting, bb_sh.len()));
-        self.tally(sight.stats, &solids, &blend_draws, bb_mask.len(), shadows);
+        let mut shadows = vec![(casting, bb_sh.len())];
+        shadows.extend(lamp_jobs.iter().map(|jobs| (jobs.solids(), 0)));
+        self.tally(sight.stats, &solids, &blend_draws, bb_mask.len(), &shadows);
         let vp = f3d.viewport_px;
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
         let p00: f32 = (0..4).map(|k| cvp[k][0] * crot[0][k]).sum();
@@ -511,7 +526,7 @@ impl Renderer3d {
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         self.sync_skin_buffers(gpu, &skins);
         self.upload_lines(gpu, f3d);
-        self.prepare_lighting(gpu, f3d, curr_3d);
+        self.prepare_lighting(gpu, f3d, curr_3d, lamps.cells);
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));

@@ -20744,3 +20744,15 @@ First failing test: `crates/render/tests/d3_lamp_shadow_levels.rs`, which does n
 Results: nothing uses either yet.
 
 Gate flags: none.
+
+### [LS-step-4b] Two reasons for a caster, and a list for each map
+
+Mode: DIRECT
+
+Plan: LS-11: lamps and their maps are chosen before anything is packed. A part outside the view is kept when the sun casts at all, as before, or when it meets the light of a lamp that casts. Each map then has its own list, cut at clusters, from casters that the sun's filter leaves in place. Nothing draws the maps yet: `Renderer3d::lamp_shadow_stats` and `view_stats` count what the next step draws.
+
+First failing test: `crates/render/tests/d3_lamp_shadow_lists.rs`, which does not compile on the parent (no `lamp_shadow_stats`).
+
+Results: the picture comparison with the commit before step 3, with the scenes of that step: 48 pictures are the same byte for byte on this Mac with Metal, and so are their `view_stats` and `lighting_stats`. The sun's draws and triangles do not change when lamps cast too. A lamp with the share 0 of LS-7 gets no maps at all, which the contract now says: nobody could see them.
+
+Gate flags: none.

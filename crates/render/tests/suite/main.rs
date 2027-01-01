@@ -118,6 +118,8 @@ mod d3_l3d2_lod_selection;
 mod d3_l3d2_upload_and_draw;
 #[path = "../d3_lamp_shadow_levels.rs"]
 mod d3_lamp_shadow_levels;
+#[path = "../d3_lamp_shadow_lists.rs"]
+mod d3_lamp_shadow_lists;
 #[path = "../d3_lamp_shadow_shaders.rs"]
 mod d3_lamp_shadow_shaders;
 #[path = "../d3_large_skeletons.rs"]

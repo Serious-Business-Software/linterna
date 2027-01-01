@@ -43,7 +43,7 @@ Shadows are in the shaders of scenes with more light (`lit::derive`) only. Putti
 | `Low` | 2 | 256 | 1536 x 512 | 3 MiB |
 
   `Quality::Reduced` gets `Medium` at most. When a side is more than the device's largest texture, the side of a face is halved until it fits. The atlas has places for `n` lamps, two side by side, whether they are there or not, so a lamp that comes on makes no texture. It is always two blocks wide, and `n / 2` rounded up high.
-- **LS-7.** When a lamp with a score was left out, and the best score left out is `c`, a lamp that casts does so with the share `clamp((score / c - 1) * 10, 0, 1)`. So a lamp has faded out before it loses its place. Without one left out the share is 1. The price: lamps within a tenth of `c` have weak shadows, and lamps exactly equal to it have **none**. Nine equal lamps at equal distances therefore all shine through walls. No rule with a fixed number of places can avoid both that and popping. A test pins it, and the docs tell authors to mark only the lamps that matter and to vary their strength.
+- **LS-7.** When a lamp with a score was left out, and the best score left out is `c`, a lamp that casts does so with the share `clamp((score / c - 1) * 10, 0, 1)`. So a lamp has faded out before it loses its place. Without one left out the share is 1. A lamp whose share is 0 would cast nothing that can be seen, so it gets no maps and no block. The price: lamps within a tenth of `c` have weak shadows, and lamps exactly equal to it have **none**. Nine equal lamps at equal distances therefore all shine through walls. No rule with a fixed number of places can avoid both that and popping. A test pins it, and the docs tell authors to mark only the lamps that matter and to vary their strength.
 
 ## The maps
 

@@ -1,5 +1,6 @@
 //! Leaves out what no camera sees. What is left out of a picture may still cast a shadow into it.
 
+use super::lamps::{LampMap, LampView};
 use super::lighting::Solids;
 use super::models::{MeshJob, lod_draw_range};
 use super::pipelines::LightsEnvUniform3d;
@@ -30,25 +31,29 @@ pub(super) struct Views {
     unseen_too: bool,
 }
 
-/// Whether a part goes into the picture and into the shadow map.
+/// Whether a part goes into the picture and into shadow maps.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Shown {
     pub seen: bool,
+    /// Whether the sun casts shadows, and so may this.
     pub casts: bool,
+    /// Whether light of a lamp that casts shadows reaches it.
+    lamplit: bool,
     place: PlacedBox,
 }
 
 impl Shown {
     pub fn nowhere(self) -> bool {
-        !self.seen && !self.casts
+        !self.seen && !self.casts && !self.lamplit
     }
 }
 
 /// The draws of one kind of surface.
 pub(super) struct Jobs<T> {
     pub seen: Vec<T>,
-    /// What casts, and where it is.
-    casting: Vec<(T, PlacedBox)>,
+    /// What may cast, and where it is.
+    casting: Vec<(T, Shown)>,
+    /// What the map of the sun has.
     pub shadow: Vec<T>,
 }
 
@@ -68,17 +73,22 @@ impl<T: Copy> Jobs<T> {
 
     /// For what is drawn into the picture in another way.
     pub fn cast(&mut self, job: T, shown: Shown) {
-        self.casting
-            .extend(shown.casts.then_some((job, shown.place)));
+        let casts = shown.casts || shown.lamplit;
+        self.casting.extend(casts.then_some((job, shown)));
     }
 
     /// Keeps in `shadow` what can darken something in view.
     pub fn settle(&mut self, view: &CastView) {
-        let casting = self.casting.drain(..);
-        self.shadow = casting
-            .filter(|(_, p)| view.needs(p))
-            .map(|c| c.0)
-            .collect();
+        let sunlit = self.casting.iter().filter(|(_, s)| s.casts);
+        let needed = sunlit.filter(|(_, s)| view.needs(&s.place));
+        self.shadow = needed.map(|c| c.0).collect();
+    }
+
+    /// What one map of a lamp has.
+    pub fn in_map(&self, map: &LampMap) -> Vec<T> {
+        let lamplit = self.casting.iter().filter(|(_, s)| s.lamplit);
+        let inside = lamplit.filter(|(_, s)| map.holds(&s.place));
+        inside.map(|c| c.0).collect()
     }
 }
 
@@ -99,8 +109,10 @@ impl CastView {
 pub(super) struct Sight {
     view: ClipView,
     unseen_too: bool,
-    /// Whether any light casts shadows here.
+    /// Whether the sun casts shadows here.
     shadows: bool,
+    /// The places and ranges of the lamps that do.
+    lamps: Vec<([f32; 3], f32)>,
     /// The depths of see-through things that were left out. Clouds of splats are cut at them as if they were there, so that
     /// the splats keep their order.
     pub hidden: Vec<f32>,
@@ -116,8 +128,14 @@ impl Sight {
         Shown {
             seen,
             casts: casts && self.shadows,
+            lamplit: casts && self.lamplit(place),
             place: *place,
         }
+    }
+
+    fn lamplit(&self, place: &PlacedBox) -> bool {
+        let reached = |&(at, range): &([f32; 3], f32)| place.meets_ball(at, range);
+        self.lamps.iter().any(|l| self.unseen_too || reached(l))
     }
 
     /// Whether a piece of a part in view is in view.
@@ -158,6 +176,10 @@ impl Renderer3d {
         self.views.unseen_too = on;
     }
 
+    pub(super) fn draws_unseen(&self) -> bool {
+        self.views.unseen_too
+    }
+
     /// The view of one camera in a diagnostic picture. The edges of a `wire` one are lines a pixel wide, drawn up to 0.02
     /// nearer to the camera than the surface.
     pub(super) fn sight_of_diagnostic(&self, f3d: &Frame3d, wire: bool) -> Sight {
@@ -192,20 +214,29 @@ impl Renderer3d {
         Sight {
             shadows: sun.unwrap_or(false),
             view: ClipView::new(&f3d.camera_view_proj),
+            lamps: Vec::new(),
             unseen_too: self.views.unseen_too,
             hidden: Vec::new(),
             stats: self.views.stats,
         }
     }
 
-    /// Adds up what one camera's picture and its shadow map draw.
+    /// The view of one camera in a scene whose lamps may cast shadows.
+    pub(super) fn sight_by(&self, f3d: &Frame3d, list: &DrawList3d, lamps: &LampView) -> Sight {
+        Sight {
+            lamps: lamps.casting.clone(),
+            ..self.sight(f3d, Some(list))
+        }
+    }
+
+    /// Adds up what one camera's picture and its shadow maps draw.
     pub(super) fn tally(
         &mut self,
         mut stats: ViewStats3d,
         solids: &Solids<'_>,
         blended: &[(f32, BlendDraw)],
         billboards: usize,
-        shadows: Option<(&Solids<'_>, usize)>,
+        shadows: &[(Solids<'_>, usize)],
     ) {
         let mesh = |job: &MeshJob| {
             let part = &self.uploaded(job.mesh)?.submeshes[job.submesh];
@@ -244,8 +275,8 @@ impl Renderer3d {
                 stats.triangles += triangles as u64;
             }
         }
-        if let Some((casting, squares)) = shadows {
-            let (draws, triangles) = solid(casting, squares);
+        for (casting, squares) in shadows {
+            let (draws, triangles) = solid(casting, *squares);
             stats.shadow_draws += draws;
             stats.shadow_triangles += triangles;
         }

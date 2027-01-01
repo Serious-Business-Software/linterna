@@ -1,7 +1,7 @@
 //! What scenes with more light (`game::d3::Lighting3d`) draw with. All of it is made when a game first asks for it.
 
 use super::lamps::{LampMaps, lighting_of};
-use super::light_cells::{MAX_LIGHTS, TEXTURE_SIZE, cell_lights, light_cells};
+use super::light_cells::{LightCells, MAX_LIGHTS, TEXTURE_SIZE};
 use super::lit::{Of, derive};
 use super::models::{
     ALL_VERTEX_FORMATS, MeshJob, compact_model_vertex_layout, compact_skin_vertex_layout,
@@ -264,6 +264,7 @@ impl Renderer3d {
     /// Gives back the textures. Called for every frame without the setting, also those without 3D.
     pub(crate) fn release_lighting(&mut self) {
         self.lighting.active = None;
+        self.lamp_shadows = Default::default();
     }
 
     /// Draws as on a device that can or cannot find the light between surfaces, whatever this one can. For tests.
@@ -346,11 +347,19 @@ impl Renderer3d {
     }
 
     /// Uploads this camera's lists of lights, and makes the pipelines for the kinds of things that it draws.
-    pub(super) fn prepare_lighting(&mut self, gpu: &Gpu, f3d: &Frame3d, list: &DrawList3d) {
-        let (Some(active), Some(setting)) = (&self.lighting.active, lighting_of(list)) else {
+    pub(super) fn prepare_lighting(
+        &mut self,
+        gpu: &Gpu,
+        f3d: &Frame3d,
+        list: &DrawList3d,
+        cells: Option<LightCells>,
+    ) {
+        let setting = lighting_of(list);
+        let (Some(active), Some(setting), Some(mut cells)) =
+            (&self.lighting.active, setting, cells)
+        else {
             return;
         };
-        let mut cells = light_cells(f3d, &cell_lights(list, f3d));
         if let Some(near) = &active.near {
             let header = near::header(f3d, setting, near.cost).map(|t| t.map(f32::to_bits));
             cells.texels[1..4].copy_from_slice(&header);

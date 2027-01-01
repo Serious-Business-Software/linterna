@@ -337,6 +337,11 @@ fn looks(item: &DrawItem3d) -> Option<(Color, bool, Option<SplatLight3d>)> {
     }
 }
 
+/// Whether the light of a scene falls on a cloud.
+pub(super) fn takes_light(item: &DrawItem3d) -> bool {
+    looks(item).is_some_and(|look| look.2.is_some())
+}
+
 /// Which of the clouds with its id the cloud at `i` is.
 fn nth(f3d: &Frame3d, i: usize) -> u32 {
     let same = |s: &&SplatInstance3d| s.draw_id == f3d.splats[i].draw_id;
