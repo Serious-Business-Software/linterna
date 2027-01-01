@@ -236,7 +236,7 @@ impl Renderer3d {
         solids: &Solids<'_>,
         blended: &[(f32, BlendDraw)],
         billboards: usize,
-        shadows: &[(Solids<'_>, usize)],
+        shadows: &[(&Solids<'_>, usize)],
     ) {
         let mesh = |job: &MeshJob| {
             let part = &self.uploaded(job.mesh)?.submeshes[job.submesh];

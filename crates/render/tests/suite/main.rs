@@ -122,6 +122,8 @@ mod d3_lamp_shadow_levels;
 mod d3_lamp_shadow_lists;
 #[path = "../d3_lamp_shadow_shaders.rs"]
 mod d3_lamp_shadow_shaders;
+#[path = "../d3_lamp_shadows_of_spots.rs"]
+mod d3_lamp_shadows_of_spots;
 #[path = "../d3_large_skeletons.rs"]
 mod d3_large_skeletons;
 #[path = "../d3_light_cells.rs"]

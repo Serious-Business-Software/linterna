@@ -257,7 +257,10 @@ impl Renderer3d {
             return;
         }
         match lamps::lighting_of(frame.curr_3d) {
-            Some(setting) => self.begin_lighting(gpu, setting, small, reduced),
+            Some(setting) => {
+                let atlas = self.lamp_atlas(gpu, frame.curr_3d, reduced);
+                self.begin_lighting(gpu, setting, (small, atlas), reduced);
+            }
             None => self.release_lighting(),
         }
         self.begin_splat_frame();
@@ -308,7 +311,7 @@ impl Renderer3d {
         let curr_3d = lists[1];
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
         self.cuts.clear();
-        let lamps = self.choose_lamps(gpu, curr_3d, f3d, reduced_quality);
+        let mut lamps = self.choose_lamps(gpu, curr_3d, f3d, reduced_quality);
         let mut sight = self.sight_by(f3d, curr_3d, &lamps);
         let (mut draws, mut shapes) = (Vec::new(), Jobs::new());
         let mut pack_prim = |inst: &render_core::frame3d::Instance3d| {
@@ -506,8 +509,9 @@ impl Renderer3d {
             meshes: &mesh_jobs.shadow,
             skins: &skin_jobs.shadow,
         };
-        let mut shadows = vec![(casting, bb_sh.len())];
-        shadows.extend(lamp_jobs.iter().map(|jobs| (jobs.solids(), 0)));
+        let mut shadows = vec![(&casting, bb_sh.len())];
+        let in_maps: Vec<_> = lamp_jobs.iter().map(MapJobs::solids).collect();
+        shadows.extend(in_maps.iter().map(|solids| (solids, 0)));
         self.tally(sight.stats, &solids, &blend_draws, bb_mask.len(), &shadows);
         let vp = f3d.viewport_px;
         let (cvp, crot) = (f3d.camera_view_proj, f3d.camera_rot);
@@ -526,7 +530,8 @@ impl Renderer3d {
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         self.sync_skin_buffers(gpu, &skins);
         self.upload_lines(gpu, f3d);
-        self.prepare_lighting(gpu, f3d, curr_3d, lamps.cells);
+        self.upload_lamps(gpu, &lamps);
+        self.prepare_lighting(gpu, f3d, curr_3d, lamps.cells.take());
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));
@@ -541,46 +546,15 @@ impl Renderer3d {
         let (_, _, shadow_view, shadow_group) = self.shadow.as_ref().expect("just ensured");
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
-            let da = RenderPassDepthStencilAttachment {
-                view: shadow_view,
-                depth_ops: Some(ops(LoadOp::Clear(1.0))),
-                stencil_ops: None,
-            };
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("d3_shadow_pass"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(da),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = depth_pass(&mut enc, "d3_shadow_pass", shadow_view);
             if shadow_on {
-                pass.set_pipeline(&self.shadow_pipe);
                 pass.set_bind_group(0, &self.frame_group, &[]);
-                for &(i, shape, _) in &shapes.shadow {
-                    let mesh = &self.primitives[&shape];
-                    pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
-                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                    pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-                }
-                self.draw_ter(&mut pass, &t_jobs.shadow, None);
-                if let Some(mp) = &self.model_pipes {
-                    let pipes = [&mp.shadow_pipe, &mp.shadow_pipe];
-                    for &job in &mesh_jobs.shadow {
-                        draw_mesh_pass(self, &mut pass, job, pipes, false);
-                    }
-                }
-                if let Some(sp) = &self.skin_pipes {
-                    let pipes = [&sp.shadow_pipe, &sp.shadow_pipe];
-                    for &job in &skin_jobs.shadow {
-                        draw_skinned_pass(self, &mut pass, job, pipes, false);
-                    }
-                }
+                self.draw_casting(&mut pass, &casting);
                 self.draw_bbs(&mut pass, 2, &bb_sh);
                 self.draw_splat_shadows(&mut pass);
             }
         }
+        self.draw_lamp_maps(&mut enc, &lamps, &lamp_jobs);
         self.draw_near_light(&mut enc, f3d, &solids, shadow_group);
         {
             let ca = RenderPassColorAttachment {

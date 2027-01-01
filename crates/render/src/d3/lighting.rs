@@ -290,22 +290,23 @@ impl Renderer3d {
         runs
     }
 
-    /// Makes what the setting of this scene needs for a picture of `size`.
+    /// Makes what the setting of this scene needs for a picture of `size` and an `atlas` of lamp shadows.
     pub(super) fn begin_lighting(
         &mut self,
         gpu: &Gpu,
         setting: Lighting3d,
-        size: [u32; 2],
+        (size, atlas): ([u32; 2], [u32; 2]),
         reduced: bool,
     ) {
         if self.lighting.layout.is_none() {
             self.lighting.layout = Some(frame_layout(gpu));
         }
         let active = self.lighting.active.take();
+        let active = active.filter(|a| a.lamps.size == atlas);
         let mut active = active.unwrap_or_else(|| {
             let cells = texture(gpu, TEXTURE_SIZE, wgpu::TextureUsages::COPY_DST);
             let none = texture(gpu, [1, 1], wgpu::TextureUsages::empty());
-            let lamps = LampMaps::none(gpu);
+            let lamps = LampMaps::new(gpu, atlas);
             let group = self.lighting_group(gpu, [&cells, &none], &lamps);
             Active {
                 cells,

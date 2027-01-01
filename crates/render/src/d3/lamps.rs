@@ -3,22 +3,37 @@
 
 use super::Renderer3d;
 use super::detail::{LampCost, lamp_cost};
-use super::light_cells::{CellLight, LightCells, cell_lights, light_cells};
+use super::light_cells::{CellLight, FIRST_LIGHT, LightCells, cell_lights, light_cells};
 use super::lighting::Solids;
-use super::models::MeshJob;
-use super::pipelines::depth_map;
-use super::skin::SkinnedJob;
+use super::models::{MeshJob, draw_mesh_pass};
+use super::pipelines::{DRAW_STRIDE, LightsEnvUniform3d, depth_map, depth_pass};
+use super::skin::{SkinnedJob, draw_skinned_pass};
 use super::splats::takes_light;
 use super::terrain::TerrainJob;
 use crate::gpu::Gpu;
+use bytemuck::Zeroable;
 use game::d3::{DrawItem3d, DrawList3d, Lighting3d, Primitive3d};
 use render_core::frame3d::Frame3d;
-use render_core::lamps3d::{Cone3d, Lamp3d, cast_shares, face_matters, face_side, lamp_faces};
+use render_core::lamps3d::{
+    Cone3d, Lamp3d, atlas_size, cast_shares, face_matters, face_side, lamp_faces,
+};
 use render_core::view3d::{ClipView, PlacedBox};
-use wgpu::{Buffer, BufferUsages, TextureView};
+use wgpu::{BindGroup, Buffer, BufferUsages, TextureView};
 
-/// The matrix, the place in the atlas and the size of a texel of 8 lamps with 6 maps each.
-const FACES_BYTES: u64 = 48 * 96;
+/// 8 lamps with 6 maps each.
+const FACES: usize = 48;
+
+/// One map as the shaders read it.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct FaceUniform {
+    /// For places relative to the lamp.
+    matrix: [[f32; 4]; 4],
+    /// Left, top, width and height as shares of the atlas.
+    rect: [f32; 4],
+    /// The size of a texel at distance 1, then nothing.
+    texel: [f32; 4],
+}
 
 /// What shadows from lamps took in the last frame, over all its cameras.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,22 +58,38 @@ pub(super) fn lighting_of(list: &DrawList3d) -> Option<Lighting3d> {
 
 /// What the shaders read the maps from. Without lamp shadows there is one texel and no light names a map.
 pub(super) struct LampMaps {
+    pub size: [u32; 2],
     pub atlas: TextureView,
     pub faces: Buffer,
+    /// For each map that is drawn, what its matrix is read from, and the group with it.
+    views: Vec<(Buffer, BindGroup)>,
 }
 
 impl LampMaps {
-    pub(super) fn none(gpu: &Gpu) -> LampMaps {
+    pub(super) fn new(gpu: &Gpu, size: [u32; 2]) -> LampMaps {
         LampMaps {
-            atlas: depth_map(gpu, "d3_lamp_shadows", [1, 1]).create_view(&Default::default()),
-            faces: gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("d3_lamp_shadows"),
-                size: FACES_BYTES,
-                usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            size,
+            atlas: depth_map(gpu, "d3_lamp_shadows", size).create_view(&Default::default()),
+            faces: uniform(gpu, size_of::<[FaceUniform; FACES]>()),
+            views: Vec::new(),
         }
     }
+
+    fn bytes(&self) -> u64 {
+        match self.size {
+            [1, 1] => 0,
+            [width, height] => u64::from(width) * u64::from(height) * 4,
+        }
+    }
+}
+
+fn uniform(gpu: &Gpu, size: usize) -> Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("d3_lamp_shadows"),
+        size: size as u64,
+        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }
 
 /// The lamps that cast in one camera's picture, and the lists of all lights that shine in it.
@@ -70,10 +101,16 @@ pub(super) struct LampView {
     pub casting: Vec<([f32; 3], f32)>,
     /// The maps to draw.
     pub maps: Vec<LampMap>,
+    /// All maps by their place in the atlas, also those that are not drawn.
+    faces: Vec<FaceUniform>,
 }
 
 /// One map, for one camera.
 pub(super) struct LampMap {
+    /// For places relative to the camera.
+    matrix: [[f32; 4]; 4],
+    /// Left, top, width and height in texels.
+    rect: [u32; 4],
     view: ClipView,
     all: bool,
 }
@@ -132,6 +169,21 @@ impl Renderer3d {
         self.lamp_shadows
     }
 
+    /// How many lamps of one camera's view can cast here, and the texels along a side of their maps.
+    fn lamp_room(&self, gpu: &Gpu, list: &DrawList3d, reduced: bool) -> Option<(u32, u32)> {
+        let setting = list.lamp_shadows()?;
+        let LampCost { lamps, side } = lamp_cost(self.detail, reduced);
+        let most = lamps.min(u32::from(setting.most));
+        let largest = gpu.device.limits().max_texture_dimension_2d;
+        Some((most, face_side(most, side, largest)))
+    }
+
+    /// The size of the texture with the maps of this scene, which is one texel without any.
+    pub(super) fn lamp_atlas(&self, gpu: &Gpu, list: &DrawList3d, reduced: bool) -> [u32; 2] {
+        let room = self.lamp_room(gpu, list, reduced);
+        room.map_or([1, 1], |(most, side)| atlas_size(most, side))
+    }
+
     /// Lists the lights of one camera's view, and picks those that cast shadows and the maps that they need. It comes
     /// before anything is listed to draw, since things out of view are only kept when light of these reaches them.
     pub(super) fn choose_lamps(
@@ -145,13 +197,9 @@ impl Renderer3d {
             return LampView::default();
         }
         let lights = cell_lights(list, f3d);
-        let cells = light_cells(f3d, &lights);
+        let mut cells = light_cells(f3d, &lights);
         let mut out = LampView::default();
-        if let Some(setting) = list.lamp_shadows() {
-            let LampCost { lamps, side } = lamp_cost(self.detail, reduced);
-            let most = lamps.min(u32::from(setting.most));
-            let largest = gpu.device.limits().max_texture_dimension_2d;
-            let side = face_side(most, side, largest);
+        if let Some(room) = self.lamp_room(gpu, list, reduced) {
             let casts = |k: usize| {
                 let item = &list.items()[f3d.lights.0[k].0 as usize].2;
                 matches!(item, DrawItem3d::Light { shadows: true, .. })
@@ -166,7 +214,7 @@ impl Renderer3d {
                     .into_iter()
                     .any(|i| matches!(i, DrawItem3d::Particles { cloud } if cloud.lit))
                 || f3d.splats.iter().any(|s| takes_light(item(s.item_index)));
-            self.list_maps(&mut out, f3d, &kept, (most, side), anywhere);
+            self.list_maps(&mut out, f3d, (&kept, &mut cells), room, anywhere);
         }
         out.cells = Some(cells);
         out
@@ -176,7 +224,7 @@ impl Renderer3d {
         &mut self,
         out: &mut LampView,
         f3d: &Frame3d,
-        kept: &[Lamp3d],
+        (kept, cells): (&[Lamp3d], &mut LightCells),
         (most, side): (u32, u32),
         anywhere: bool,
     ) {
@@ -185,20 +233,121 @@ impl Renderer3d {
         let shares = cast_shares(&view, kept, most as usize);
         // One with no share casts nothing that could be seen.
         let casting = shares.into_iter().filter(|s| s.1 > 0.0);
-        for (block, (k, _)) in (0..).zip(casting) {
+        let [wide, high] = atlas_size(most, side).map(|v| v as f32);
+        out.faces = vec![FaceUniform::zeroed(); FACES];
+        for (block, (k, share)) in (0..).zip(casting) {
             let lamp = &kept[k];
             out.casting.push((lamp.place, lamp.range));
             self.lamp_shadows.lamps += 1;
-            for face in lamp_faces(lamp, block, side) {
+            let faces = lamp_faces(lamp, block, side);
+            let first = 6 * block as usize;
+            if faces.len() == 1 {
+                // The last two numbers of a light: one more than its first map, and how dark its shadows are.
+                let extra = &mut cells.texels[FIRST_LIGHT + 4 * k + 3];
+                (extra[2], extra[3]) = ((first as f32 + 1.0).to_bits(), share.to_bits());
+            }
+            for (at, face) in (first..).zip(faces) {
+                let [x, y, w, h] = face.rect.map(|v| v as f32);
+                out.faces[at] = FaceUniform {
+                    matrix: face.matrix,
+                    rect: [x / wide, y / high, w / wide, h / high],
+                    texel: [face.texel, 0.0, 0.0, 0.0],
+                };
                 if !all && !face_matters(&f3d.camera_view_proj, lamp, &face, anywhere) {
                     self.lamp_shadows.skipped += 1;
                     continue;
                 }
                 self.lamp_shadows.drawn += 1;
+                let matrix = from_camera(&face.matrix, lamp.place);
                 out.maps.push(LampMap {
-                    view: ClipView::new(&from_camera(&face.matrix, lamp.place)),
+                    matrix,
+                    rect: face.rect,
+                    view: ClipView::new(&matrix),
                     all,
                 });
+            }
+        }
+    }
+
+    /// Uploads where one camera's maps are, and what each of them is drawn with.
+    pub(super) fn upload_lamps(&mut self, gpu: &Gpu, lamps: &LampView) {
+        let (camera, layout) = (&self.camera_buf, &self.frame_layout);
+        let Some(active) = self.lighting.active.as_mut() else {
+            return;
+        };
+        let made = &mut active.lamps;
+        self.lamp_shadows.texture_bytes = made.bytes();
+        let write = |to: &Buffer, bytes: &[u8]| gpu.queue.write_buffer(to, 0, bytes);
+        if !lamps.faces.is_empty() {
+            write(&made.faces, bytemuck::cast_slice(&lamps.faces));
+        }
+        for (k, map) in lamps.maps.iter().enumerate() {
+            if k == made.views.len() {
+                let lights = uniform(gpu, size_of::<LightsEnvUniform3d>());
+                let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+                let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("d3_lamp_shadows"),
+                    layout,
+                    entries: &[
+                        entry(0, camera.as_entire_binding()),
+                        entry(1, lights.as_entire_binding()),
+                    ],
+                });
+                made.views.push((lights, group));
+            }
+            let lights = LightsEnvUniform3d {
+                shadow_vp: map.matrix,
+                ..LightsEnvUniform3d::zeroed()
+            };
+            write(&made.views[k].0, bytemuck::bytes_of(&lights));
+        }
+    }
+
+    /// Draws what each of one camera's maps holds.
+    pub(super) fn draw_lamp_maps(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        lamps: &LampView,
+        jobs: &[MapJobs],
+    ) {
+        let Some(active) = &self.lighting.active else {
+            return;
+        };
+        if lamps.casting.is_empty() {
+            return;
+        }
+        let mut pass = depth_pass(enc, "d3_lamp_shadow_pass", &active.lamps.atlas);
+        for ((map, jobs), (_, group)) in lamps.maps.iter().zip(jobs).zip(&active.lamps.views) {
+            let [x, y, w, h] = map.rect;
+            let [left, top, wide, high] = map.rect.map(|v| v as f32);
+            pass.set_viewport(left, top, wide, high, 0.0, 1.0);
+            pass.set_scissor_rect(x, y, w, h);
+            pass.set_bind_group(0, group, &[]);
+            self.draw_casting(&mut pass, &jobs.solids());
+        }
+    }
+
+    /// Draws what casts shadows into a map that the pass has been set to.
+    pub(super) fn draw_casting(&self, pass: &mut wgpu::RenderPass<'_>, casting: &Solids<'_>) {
+        pass.set_pipeline(&self.shadow_pipe);
+        for &(i, shape, _) in casting.shapes {
+            let mesh = &self.primitives[&shape];
+            pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+        }
+        self.draw_ter(pass, casting.terrain, None);
+        if let Some(mp) = &self.model_pipes {
+            let pipes = [&mp.shadow_pipe, &mp.shadow_pipe];
+            for &job in casting.meshes {
+                draw_mesh_pass(self, pass, job, pipes, false);
+            }
+        }
+        if let Some(sp) = &self.skin_pipes {
+            let pipes = [&sp.shadow_pipe, &sp.shadow_pipe];
+            for &job in casting.skins {
+                draw_skinned_pass(self, pass, job, pipes, false);
             }
         }
     }

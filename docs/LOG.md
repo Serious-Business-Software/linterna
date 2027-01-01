@@ -20756,3 +20756,15 @@ First failing test: `crates/render/tests/d3_lamp_shadow_lists.rs`, which does no
 Results: the picture comparison with the commit before step 3, with the scenes of that step: 48 pictures are the same byte for byte on this Mac with Metal, and so are their `view_stats` and `lighting_stats`. The sun's draws and triangles do not change when lamps cast too. A lamp with the share 0 of LS-7 gets no maps at all, which the contract now says: nobody could see them.
 
 Gate flags: none.
+
+### [LS-step-5] Spot lights cast shadows
+
+Mode: DIRECT
+
+Plan: the atlas is made and given back with everything else of the light setting, so a change of its size makes the groups of LS-14 again by itself. All maps of a camera are drawn in one pass, each with its own part of the atlas and its own group for its matrix. What the sun's map is drawn with is now one function (`draw_casting`) that both use, so skinned, rigged, generated and field meshes and blobs cast from here on too, and step 8 only tests them. Maps of point lamps and wide spots are drawn already, but the shaders are not told of them until step 7.
+
+First failing test: `crates/render/tests/d3_lamp_shadows_of_spots.rs`, whose assertions fail on the parent (light comes through walls).
+
+Results: every kind of receiver goes as dark behind a screen as without the lamp, within 1 of 255, the light that near surfaces hand on as well (LS-18). Floors, ramps and a ball under spots from 2.5 to 40 units away, 8 to 60 degrees wide, stay within 2 of 255 of the picture without shadows. `render` has 806 tests and all pass on this Mac with Metal.
+
+Gate flags: none.
