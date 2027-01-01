@@ -20,6 +20,9 @@ async fn pause(ms: i32) {
     let _ = JsFuture::from(wait).await;
 }
 
+#[cfg(feature = "d3")]
+pub mod lamps;
+
 async fn gpu() -> Result<Gpu, String> {
     let document = web_sys::window()
         .and_then(|w| w.document())

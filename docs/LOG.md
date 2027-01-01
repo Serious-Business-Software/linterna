@@ -20996,3 +20996,15 @@ Plan: a review of steps 11 and 12 compared about 17,000 random pictures with and
 Results: with each of the four faults in `kept_maps.rs` the matching test fails, and without them all pass. The contract now says what many moving casters cost the processor, as the review measured it against the code before step 11. Left as they are: that cost, and that a caster can take one draw uniform more for each lamp, so the limit of draws of one camera, about a million, is reached with about 117,000 casters under 8 lamps.
 
 Gate flags: `--coverage-only "the scenes pass on the parent and fail with faults put into it"`.
+
+### [LS-step-13a] Shadows of lamps in a browser
+
+Mode: DIRECT
+
+Plan: the contract wants a lamp shadow drawn in a real browser (test 10). `web::render_check::lamps` has a scene that both sides draw: a wall beside a point lamp and a post under a spot light. With `d3` the web build exports `lamp_check()`, which draws it without shadows, with them, again, and with the post moved, and reports the errors of the device, the counts of maps and the pixels. The test serves the page and compares with the native picture, as the check of R5-8 does, and has its own target directory, since that one builds the same file without 3D.
+
+First failing test: `crates/web/tests/webgl2_shadows_of_lamps.rs`, which does not compile on the parent, where `web::render_check::lamps` is missing.
+
+Results: everywhere, the native frames are dark behind the wall and the post and as bright as before in front of them. On an Apple M4 Pro with `LINTERNA_LOCAL_TESTS=1`, in headless Chrome without WebGPU and with SwiftShader as the device: backend `Gl`, no errors, 2 lamps with 7 maps, all 7 kept in the frame after and 6 when the post moves. At least 99.95% of the pixels are within 4 of 255 of the native ones on Metal; the largest difference is 22, in the last frame. A frame with kept maps has the bytes of the one before. No times were taken, as the device is software. The check of R5-8 still passes.
+
+Gate flags: none.

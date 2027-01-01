@@ -122,7 +122,11 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+pub mod lamps;
+
 #[cfg(target_arch = "wasm32")]
 mod browser;
+#[cfg(all(target_arch = "wasm32", feature = "d3"))]
+pub use browser::lamps::lamp_check;
 #[cfg(target_arch = "wasm32")]
 pub use browser::render_check;

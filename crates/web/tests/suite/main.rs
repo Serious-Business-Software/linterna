@@ -140,3 +140,5 @@ mod web_window_change;
 mod web_window_events;
 #[path = "../webgl2_runs_every_engine_shader.rs"]
 mod webgl2_runs_every_engine_shader;
+#[path = "../webgl2_shadows_of_lamps.rs"]
+mod webgl2_shadows_of_lamps;
