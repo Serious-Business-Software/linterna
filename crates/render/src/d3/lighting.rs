@@ -1,5 +1,6 @@
 //! What scenes with more light (`game::d3::Lighting3d`) draw with. All of it is made when a game first asks for it.
 
+use super::lamps::{LampMaps, lighting_of};
 use super::light_cells::{MAX_LIGHTS, TEXTURE_SIZE, cell_lights, light_cells};
 use super::lit::{Of, derive};
 use super::models::{
@@ -69,6 +70,7 @@ pub(super) struct Active {
     /// The camera and lights, without light between surfaces.
     group: wgpu::BindGroup,
     pub near: Option<Near>,
+    pub lamps: LampMaps,
 }
 
 impl Active {
@@ -193,7 +195,8 @@ pub(super) fn texture(
     })
 }
 
-/// The camera and lights of the ordinary shaders, then the lists of lights and the light between surfaces.
+/// The camera and lights of the ordinary shaders, the lists of lights, the light between surfaces, and the shadows of
+/// lamps: their maps, how to read them, and where each is.
 fn frame_layout(gpu: &Gpu) -> BindGroupLayout {
     let uniform = wgpu::BindingType::Buffer {
         ty: wgpu::BufferBindingType::Uniform,
@@ -202,6 +205,11 @@ fn frame_layout(gpu: &Gpu) -> BindGroupLayout {
     };
     let numbers = wgpu::BindingType::Texture {
         sample_type: wgpu::TextureSampleType::Uint,
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    };
+    let depth = wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Depth,
         view_dimension: wgpu::TextureViewDimension::D2,
         multisampled: false,
     };
@@ -219,6 +227,12 @@ fn frame_layout(gpu: &Gpu) -> BindGroupLayout {
                 entry(1, uniform),
                 entry(2, numbers),
                 entry(3, numbers),
+                entry(4, depth),
+                entry(
+                    5,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                ),
+                entry(6, uniform),
             ],
         })
 }
@@ -290,11 +304,13 @@ impl Renderer3d {
         let mut active = active.unwrap_or_else(|| {
             let cells = texture(gpu, TEXTURE_SIZE, wgpu::TextureUsages::COPY_DST);
             let none = texture(gpu, [1, 1], wgpu::TextureUsages::empty());
-            let group = self.lighting_group(gpu, [&cells, &none]);
+            let lamps = LampMaps::none(gpu);
+            let group = self.lighting_group(gpu, [&cells, &none], &lamps);
             Active {
                 cells,
                 group,
                 near: None,
+                lamps,
             }
         });
         if near::wanted(setting) && self.surveys_here(gpu) {
@@ -309,6 +325,7 @@ impl Renderer3d {
         &self,
         gpu: &Gpu,
         textures: [&wgpu::Texture; 2],
+        lamps: &LampMaps,
     ) -> wgpu::BindGroup {
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
         let views: [TextureView; 2] = textures.map(|t| t.create_view(&Default::default()));
@@ -321,13 +338,16 @@ impl Renderer3d {
                 entry(1, self.lights_buf.as_entire_binding()),
                 entry(2, wgpu::BindingResource::TextureView(&views[0])),
                 entry(3, wgpu::BindingResource::TextureView(&views[1])),
+                entry(4, wgpu::BindingResource::TextureView(&lamps.atlas)),
+                entry(5, wgpu::BindingResource::Sampler(&self.shadow_sampler)),
+                entry(6, lamps.faces.as_entire_binding()),
             ],
         })
     }
 
     /// Uploads this camera's lists of lights, and makes the pipelines for the kinds of things that it draws.
     pub(super) fn prepare_lighting(&mut self, gpu: &Gpu, f3d: &Frame3d, list: &DrawList3d) {
-        let (Some(active), Some(setting)) = (&self.lighting.active, list.lighting()) else {
+        let (Some(active), Some(setting)) = (&self.lighting.active, lighting_of(list)) else {
             return;
         };
         let mut cells = light_cells(f3d, &cell_lights(list, f3d));

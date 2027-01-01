@@ -7,6 +7,7 @@ pub mod detail;
 pub mod fields;
 pub mod generated;
 pub mod generated_corners;
+mod lamps;
 pub mod light_cells;
 pub mod lighting;
 pub mod lines;
@@ -252,7 +253,7 @@ impl Renderer3d {
             self.release_lighting();
             return;
         }
-        match frame.curr_3d.lighting() {
+        match lamps::lighting_of(frame.curr_3d) {
             Some(setting) => self.begin_lighting(gpu, setting, small, reduced),
             None => self.release_lighting(),
         }

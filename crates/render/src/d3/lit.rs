@@ -35,6 +35,7 @@ impl Of {
 }
 
 const CELLS_WGSL: &str = include_str!("cells.wgsl");
+const LAMPS_WGSL: &str = include_str!("lamps.wgsl");
 const NEAR_WGSL: &str = include_str!("near.wgsl");
 const NEAR_LIGHT_WGSL: &str = include_str!("near_light.wgsl");
 const SURFACE_WGSL: &str = include_str!("surface.wgsl");
@@ -55,6 +56,19 @@ fn swap(of: Of, text: &mut String, from: &str, to: &str) {
     *text = text.replace(from, to);
 }
 
+const SHADOWS: &str = "fn lamp_light(light: Light, at: vec3<f32>, n: vec3<f32>) -> Light {
+    return lamp_lit(light, at, n, 0.0);
+}
+";
+/// A splat has no side to step off from, so it goes toward the light, out of its own shadow as it does for the sun.
+const SPLAT_SHADOWS: &str = "fn lamp_light(light: Light, s: Splat) -> Light {
+    let to = light.point_pos.xyz - s.at;
+    let l = to / max(length(to), 1e-4);
+    let deep = 2.0 * length(vec3<f32>(dot(l, s.a), dot(l, s.b), dot(l, s.c))) + cloud.size.w;
+    return lamp_lit(light, s.at, l, deep);
+}
+";
+
 /// The shader of `of` for a scene with more light, made from its ordinary `source`. Those of surfaces have three
 /// fragment entry points: `fs_lit` with all lights, `fs_near` with the light between surfaces too, and `fs_survey`.
 pub fn derive(of: Of, source: &str) -> String {
@@ -64,8 +78,13 @@ pub fn derive(of: Of, source: &str) -> String {
         Of::Particles | Of::Splats => "at",
         _ => "in.world_pos",
     };
+    // A light of a list is taken through its shadows here and nowhere else.
+    let (taken, shadows) = match of {
+        Of::Splats => ("s", SPLAT_SHADOWS),
+        _ => (&*format!("{at}, n"), SHADOWS),
+    };
     let each = format!(
-        "for (var found = first_light({at}); found.at < 128u; found = next_light(found)) {{ let one = light_at(found.at);"
+        "for (var found = first_light({at}); found.at < 128u; found = next_light(found)) {{ let one = lamp_light(light_at(found.at), {taken});"
     );
     let every = "for (var i: u32 = 0u; i < 8u; i = i + 1u) {";
     swap(of, &mut text, every, &each);
@@ -77,7 +96,7 @@ pub fn derive(of: Of, source: &str) -> String {
     if of.is_surface() {
         see_near(of, &mut text);
     }
-    for part in [NEAR_WGSL, CELLS_WGSL] {
+    for part in [NEAR_WGSL, CELLS_WGSL, LAMPS_WGSL, shadows] {
         text.push_str(part);
     }
     text

@@ -557,22 +557,7 @@ impl Renderer3d {
         if self.shadow.as_ref().is_some_and(|s| s.0 == res) {
             return;
         }
-        let size = wgpu::Extent3d {
-            width: res,
-            height: res,
-            depth_or_array_layers: 1,
-        };
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("d3_shadow"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: TextureFormat::Depth24Plus,
-            usage,
-            view_formats: &[],
-        });
+        let tex = depth_map(gpu, "d3_shadow", [res; 2]);
         let view = tex.create_view(&Default::default());
         let entries = [
             Bge {
@@ -591,6 +576,24 @@ impl Renderer3d {
         });
         self.shadow = Some((res, tex, view, bg));
     }
+}
+
+/// A texture that shadows are drawn into and read from.
+pub(super) fn depth_map(gpu: &Gpu, label: &str, [width, height]: [u32; 2]) -> wgpu::Texture {
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: TextureFormat::Depth24Plus,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
 }
 
 fn make_shadow_pipe(

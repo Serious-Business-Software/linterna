@@ -171,7 +171,7 @@ impl Renderer3d {
             cost,
             groups: made
                 .each_ref()
-                .map(|t| self.lighting_group(gpu, [&active.cells, t])),
+                .map(|t| self.lighting_group(gpu, [&active.cells, t], &active.lamps)),
             views: made.map(|t| t.create_view(&Default::default())),
             depth: depth.create_view(&Default::default()),
         });

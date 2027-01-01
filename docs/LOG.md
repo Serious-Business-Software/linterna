@@ -20720,3 +20720,15 @@ First failing test: `crates/render_core/tests/lamps_3d.rs`, which does not compi
 Results: a lamp behind the camera needs the one face that looks ahead, when the view is 90 degrees wide. A tight test of a cone against a face takes the nearest way in the face, on an edge or a corner, so a cone of 122 degrees leaves out the face behind it and one of 126 does not.
 
 Gate flags: none.
+
+### [LS-step-3] The shaders of lit scenes can read the shadows of lamps
+
+Mode: DIRECT
+
+Plan: LS-14 to LS-17, LS-19 and LS-2: three more bindings in the lit frame layout, `lamps.wgsl` with the lookup, and `lamp_light` around the one place where `derive` takes a light from a list. A scene with lamp shadows and no `set_lighting` is drawn as with `LIGHTS_ONLY`. No light names a map yet, so nothing casts.
+
+First failing test: `crates/render/tests/d3_lamp_shadow_shaders.rs`, whose assertions fail on the parent (no `lamp_light` in a derived text, and lamp shadows alone draw 8 lamps).
+
+Results: the picture comparison with the parent: 48 pictures of 240 x 160 (sixteen kinds of things from `every_kind.rs`, 21 lamps with `shadows: true`, sixteen cameras, each without the setting, with `Lighting3d::default()` and with `LIGHTS_ONLY`) are the same byte for byte on this Mac with Metal, and so are the numbers of `view_stats` and `lighting_stats`. A lookup outside the range of a light or the cone of a spot returns at once, since nothing shines there. Splats take `lamp_light(light, s)` and not `(light, at, n)`, because the depth of a splat's own shadow needs the splat; the contract says so now.
+
+Gate flags: none.
