@@ -20816,3 +20816,15 @@ First failing test: `crates/render/tests/d3_lamp_shadows_billboards.rs`, whose a
 Results: spherical, upright and fixed sprites cast as wide as they are from spots and point lamps, each lamp sees their front when two shine at once, and what the alpha cut leaves out casts nothing. Sprites of 1 by 3 do not darken themselves by more than 2 of 255 under five lamps from three cameras, and with the move taken out the same test fails. All tests of `render` pass on this Mac with Metal.
 
 Gate flags: none.
+
+### [LS-step-10a] An example with a room of torches
+
+Mode: DIRECT
+
+Plan: `crates/render/examples/lamp_shadows.rs` draws a hall with 21 pillars, 120 crates, 40 balls and 8 torches, without shadows and with them. Step 10 is split, since the example with its measurements is over 300 lines: 10b adds those and settles the table of LS-6.
+
+First failing test: none (an example only).
+
+Results: the picture shows the shadows of pillars, crates and balls from several torches at once, with no light behind a pillar, no gaps where things touch the floor and no stripes.
+
+Gate flags: `--no-test-reason "an example that draws, and no change to the engine"`.
