@@ -84,6 +84,8 @@ mod in_play;
 mod inputs_read;
 #[path = "../keep_awake.rs"]
 mod keep_awake;
+#[path = "../lamp_shadows_3d.rs"]
+mod lamp_shadows_3d;
 #[path = "../launch_dates.rs"]
 mod launch_dates;
 #[path = "../launch_decimal_profiles.rs"]

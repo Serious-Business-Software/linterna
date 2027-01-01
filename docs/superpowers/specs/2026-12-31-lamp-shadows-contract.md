@@ -2,7 +2,7 @@
 
 2026-12-31. Point and spot lights ("lamps") in a 3D scene cast shadows. Today only the sun does, so a torch shines through a wall and authors are told to keep ranges short. `DrawItem3d::Light` already has `shadows: bool`, which lamps ignore.
 
-Status: design, nothing is built. Changed after a first review, which rejected it for LS-10 and LS-11, and after a second, which approved it with the fixes that are now in. Numbers in the table of LS-6 are first choices, to be measured in step 10 and changed there if needed. Everything here is drawing only: it never touches `Game::tick`, a state hash or a replay.
+Status: being built; `docs/LOG.md` has an entry for each step that is done. Changed after a first review, which rejected it for LS-10 and LS-11, and after a second, which approved it with the fixes that are now in. Numbers in the table of LS-6 are first choices, to be measured in step 10 and changed there if needed. Everything here is drawing only: it never touches `Game::tick`, a state hash or a replay.
 
 ## Goals
 

@@ -205,6 +205,24 @@ impl Default for Lighting3d {
         }
     }
 }
+/// Shadows from point and spot lights, off until [`DrawList3d::set_lamp_shadows`]. Lights with `shadows: true` cast
+/// them, from things with `cast_shadows: true`.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LampShadows3d {
+    /// How many lights of a camera's view cast at the same time. The level of detail can lower it.
+    pub most: u8,
+}
+impl LampShadows3d {
+    pub const fn new(most: u8) -> LampShadows3d {
+        LampShadows3d { most }
+    }
+}
+impl Default for LampShadows3d {
+    fn default() -> Self {
+        Self::new(8)
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DrawSlice3d {
     pub offset: u32,
@@ -380,6 +398,7 @@ pub struct DrawList3d {
     environment: Option<Environment3d>,
     effects: Effects3d,
     lighting: Option<Lighting3d>,
+    lamp_shadows: Option<LampShadows3d>,
     streaming_memory: Option<u32>,
     items: Vec<(u32, bool, DrawItem3d)>,
     skin_matrices: Vec<Affine3>,
@@ -399,6 +418,7 @@ impl DrawList3d {
         environment: None,
         effects: Effects3d::ALL,
         lighting: None,
+        lamp_shadows: None,
         streaming_memory: None,
         items: Vec::new(),
         skin_matrices: Vec::new(),
@@ -419,6 +439,7 @@ impl DrawList3d {
             && !self.linear_model_factors
             && self.environment.is_none()
             && self.lighting.is_none()
+            && self.lamp_shadows.is_none()
             && self.streaming_memory.is_none()
             && self.skin_matrices.is_empty()
             && self.morph_weights.is_empty()
@@ -460,6 +481,14 @@ impl DrawList3d {
     }
     pub fn lighting(&self) -> Option<Lighting3d> {
         self.lighting
+    }
+    /// Lets point and spot lights cast shadows in this frame. For 0 lights it is the same as not asking. A scene
+    /// without [`Lighting3d`] then has [`Lighting3d::LIGHTS_ONLY`].
+    pub fn set_lamp_shadows(&mut self, shadows: LampShadows3d) {
+        self.lamp_shadows = (shadows.most > 0).then_some(shadows);
+    }
+    pub fn lamp_shadows(&self) -> Option<LampShadows3d> {
+        self.lamp_shadows
     }
     /// How much graphics memory the finer parts of all streamed models may take together, up to 4096 MiB. Without it, it
     /// is 64 for this frame. What does not fit is drawn coarser, and with 0 everything streamed is. Another number than

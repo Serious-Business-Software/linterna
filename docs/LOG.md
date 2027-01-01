@@ -20697,3 +20697,14 @@ First failing test: none, `cargo deny check` fails on the parent.
 Results: `cargo deny check` passes. Only `zbus` and `zbus_macros` change in `Cargo.lock`.
 
 Gate flags: `--no-test-reason "dependency update for an advisory, no code"`.
+### [LS-step-1] A list can ask for lamp shadows
+
+Mode: DIRECT
+
+Plan: LS-1: `LampShadows3d` with `most`, and its setter on `DrawList3d`. Nothing reads it yet. Asking for 0 lamps leaves the list as if nobody had asked, so the renderer has one case less.
+
+First failing test: `crates/game/tests/lamp_shadows_3d.rs`, which does not compile on the parent (no `LampShadows3d`).
+
+Results: `clear` and `is_empty` know it, and it leaves `lighting` alone. The prelude of `linterna` has it beside `Lighting3d`.
+
+Gate flags: none.
