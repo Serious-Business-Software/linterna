@@ -70,6 +70,8 @@ mod fixed_contact_events;
 mod fixed_contact_results;
 #[path = "../fixed_contacts.rs"]
 mod fixed_contacts;
+#[path = "../fixed_edited_worlds.rs"]
+mod fixed_edited_worlds;
 #[path = "../fixed_falling_flight.rs"]
 mod fixed_falling_flight;
 #[path = "../fixed_free_flight.rs"]

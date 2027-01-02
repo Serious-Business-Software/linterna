@@ -21829,3 +21829,17 @@ Results: the new test and the other tests of `physics` pass. The new test fails 
 What does not gain: a batch that removes one body still searches all colliders. The code is that of pull requests 153, 154 and 155, with the test outside the source.
 
 Gate flags: `--refactor "removals look up colliders instead of searching; the new test compares them with results recorded before"`.
+
+### [PF-step-22] A tick with commands may skip the solver too
+
+Mode: DIRECT
+
+Plan: a command ends what steps 18 and 20 know about free space, so a game that gives commands in every tick solved every tick. Now such a tick looks at the simple bounds first: if every body is dynamic, never sleeps or sweeps, and has one box that is not turned, upright box or circle at its middle, and none of them are near each other, it only moves the bodies. Everything is checked before anything is written; in any other case the full tick runs as before. Hypothesis: the same bodies, events, errors and snapshots, and much less time for worlds of free bodies that are edited in every tick.
+
+First failing test: none (a refactor). `crates/physics/tests/fixed_edited_worlds.rs` passes on the parent and on the candidate. It sets a body's velocity to what it is in every tick of 500 random worlds, and compares them with solved ticks without commands; it also covers shapes that come to touch by the smallest step and a contact that ends by a command.
+
+Results: the new test and the other tests of `physics` pass. The new test fails when turned boxes, offsets, bodies that may sleep or overlaps are let through, when shapes that only touch do not count, when the speed is not checked after gravity, and when gravity or turning is left out. From the pull request (release build, one Mac, 1,024 boxes of which some are replaced in each tick): 476 to 75 microseconds a tick.
+
+What does not gain: a world with a fixed body, such as a floor, and a tick after one with a contact. The code is that of pull request 156, with the test outside the source.
+
+Gate flags: `--refactor "a tick with commands only moves bodies that are not near each other; the new test compares it with solved ticks"`.

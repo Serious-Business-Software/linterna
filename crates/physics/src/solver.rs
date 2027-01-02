@@ -3176,6 +3176,18 @@ impl PhysicsBackend for FixedWorld {
                 .retain(|key, _| !again.contains(&key.first) && !again.contains(&key.second));
         }
         let moving = next.apply_commands(&staged.regular)?;
+        if !staged.regular.is_empty()
+            && parked.is_none()
+            && before.is_empty()
+            && next.separate_batch().is_some()
+        {
+            next.check_checkpoint_budget()?;
+            *self = next;
+            return Ok(TickResult {
+                tick: self.topology.tick(),
+                ..TickResult::default()
+            });
+        }
         next.check_envelope()?;
         next.integrate_velocities(&moving)?;
         next.solve_contacts(&moving)?;

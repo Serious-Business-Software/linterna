@@ -52,6 +52,10 @@ impl FixedWorld {
             };
             bounds.push((lo.x, hi.x, lo.y, hi.y));
         }
+        Self::disjoint(&mut bounds)
+    }
+
+    fn disjoint(bounds: &mut [(Fx, Fx, Fx, Fx)]) -> Option<()> {
         bounds.sort_unstable();
         // A crowded column must not turn this speculative check quadratic.
         let mut budget = bounds.len().saturating_mul(32);
@@ -65,6 +69,79 @@ impl FixedWorld {
                     return None;
                 }
             }
+        }
+        Some(())
+    }
+
+    // After a command batch, no previous separation proof can be used.
+    // Merge aligned owner streams and test simple bounds without allocating
+    // convex geometry, pairs or per-body trees. Fall back on any ambiguity.
+    pub(super) fn separate_batch(&mut self) -> Option<()> {
+        if !self.topology.joints.is_empty()
+            || !self.joint_warm.is_empty()
+            || !self.contact_warm.is_empty()
+            || !self.topology.parked.is_empty()
+            || self.bodies.len() != self.topology.colliders.len()
+            || self.bodies.len() != self.topology.bodies.len()
+            || self.config.limits.max_shape_extent > Fx::from_int(1024)
+        {
+            return None;
+        }
+        let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
+        let accel = self.config.gravity.scale(dt);
+        let mut bounds = Vec::with_capacity(self.bodies.len());
+        let mut poses = Vec::with_capacity(self.bodies.len());
+        for (((id, b), (owner, def)), col) in self
+            .bodies
+            .iter()
+            .zip(&self.topology.bodies)
+            .zip(self.topology.colliders.values())
+        {
+            if id != owner
+                || col.body != *id
+                || b.sleeping
+                || b.parked
+                || !matches!(
+                    def.kind,
+                    BodyKind::Dynamic {
+                        ccd: false,
+                        can_sleep: false,
+                        ..
+                    }
+                )
+                || col.local_pose != LocalPose::default()
+            {
+                return None;
+            }
+            let pad = match &col.shape {
+                ColliderShape::Convex(ConvexShape::Box { half_extents })
+                    if b.pose.rotation == Angle(0) =>
+                {
+                    *half_extents
+                }
+                ColliderShape::Convex(ConvexShape::Aabb { half_extents }) => *half_extents,
+                ColliderShape::Convex(ConvexShape::Circle { radius }) => {
+                    Vec2Fx::new(*radius, *radius)
+                }
+                _ => return None,
+            };
+            let center = relative_vec(&self.config, b.pose.position).ok()?;
+            let lo = center.sub(pad);
+            let hi = center.add(pad);
+            bounds.push((lo.x, hi.x, lo.y, hi.y));
+            self.config
+                .validate_velocity(b.velocity.linear, b.velocity.angular)
+                .ok()?;
+            let v = b.velocity.linear.add(accel);
+            self.config.validate_velocity(v, b.velocity.angular).ok()?;
+            let angle = next_rotation(b.pose.rotation, b.velocity.angular, self.config.tick_hz);
+            poses.push(advance(&self.config, b.pose, v.scale(dt), angle).ok()?);
+        }
+        Self::disjoint(&mut bounds)?;
+        for (b, pose) in self.bodies.values_mut().zip(poses) {
+            b.velocity.linear = b.velocity.linear.add(accel);
+            b.still = 0;
+            b.pose = pose;
         }
         Some(())
     }
