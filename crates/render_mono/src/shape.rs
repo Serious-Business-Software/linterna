@@ -73,6 +73,15 @@ pub(crate) fn turned(
     })
 }
 
+// The visible row implies 0 <= row < h. For h <= 255 the radicand
+// is at most 255² << 16 and its root at most 65280. With w <= 32767
+// the width product fits i32. Preserve the two original truncations.
+fn small_inset(w: i32, h: i32, row: i32) -> i32 {
+    let off = 2 * row + 1 - h;
+    let part = (((h * h - off * off) as u32) << 16).isqrt() as i32;
+    ((w * 256 - w * part / h) / 2 + 127) >> 8
+}
+
 impl Canvas {
     /// Fills a convex shape.
     pub fn convex(&mut self, points: &[Point], ink: &Ink) {
@@ -85,7 +94,15 @@ impl Canvas {
 
     /// Fills the ellipse inside a box of whole pixels, so it keeps its shape as it moves.
     pub fn ellipse(&mut self, [x0, y0, x1, y1]: [i32; 4], ink: &Ink) {
-        let [w, h] = [x1 - x0, y1 - y0].map(|v| i64::from(v.max(0)));
+        let [w, h] = [x1 - x0, y1 - y0].map(|v| v.max(0));
+        if w <= 32767 && h <= 255 {
+            for y in self.rows(y0, y1) {
+                let side = small_inset(w, h, y - y0);
+                self.span(y, x0 + side, x1 - side, ink);
+            }
+            return;
+        }
+        let [w, h] = [w, h].map(i64::from);
         for y in self.rows(y0, y1) {
             let off = 2 * i64::from(y - y0) + 1 - h;
             // How wide the row is, in 256ths of a pixel.
@@ -185,6 +202,21 @@ fn edge_offsets_keep_floor_rounding_on_both_paths() {
             for dy in [0, rise / 2, rise - 1] {
                 let expected = (i64::from(run) * i64::from(dy)).div_euclid(i64::from(rise));
                 assert_eq!(i64::from(edge_offset(run, dy, rise)), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn small_ellipses_match_wide_rows() {
+    for h in 1..=255 {
+        for y in 0..h {
+            let off = 2 * i64::from(y) + 1 - i64::from(h);
+            let part = i64::from(isqrt_u64(((i64::from(h).pow(2) - off * off) as u64) << 16));
+            for w in [0, 1, 3, 17, 42, 255, 400, 32767] {
+                let wide = i64::from(w);
+                let expected = ((wide * 256 - wide * part / i64::from(h)) / 2 + 127) >> 8;
+                assert_eq!(i64::from(small_inset(w, h, y)), expected);
             }
         }
     }

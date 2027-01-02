@@ -21688,3 +21688,29 @@ playdate median_instructions 510000 510000
 playdate p99_instructions 1090000 1090000
 playdate heap_bytes 158959 158959
 playdate stack_bytes 16092 16092
+
+### PERF · Narrow ellipse scanlines
+
+Plan to target the wide-math finding with a checked small-shape kernel and compare both fixtures on all platforms.
+
+The wide-math finding led to a bounded fast path with a wide fallback. Compared 261,120 scanline cases. Playdate replay median fell from 510k to 490k instructions and p99 from 1.09M to 1.08M for 134 more device bytes. Fishing Chrome median stayed flat and simulator median rose from 15.27 to 16.67 us. Web gzip grew 489 bytes, Android 664 bytes and iOS 8 bytes. Zero measured allocations in both scenarios. Passed 903 Rust tests, eight Python tests, library Clippy and budget checks.
+web allocations 0 0
+web reallocations 0 0
+web allocated_bytes 0 0
+web sampled_live_max_bytes 130519 130519
+web frame_median_ns 25000.0 25000.0
+web frame_p99_ns 40000.0 40000.0
+web gzip_bytes 536151 536640
+ios_sim allocations 0 0
+ios_sim reallocations 0 0
+ios_sim allocated_bytes 0 0
+ios_sim sampled_live_max_bytes 135395 135395
+ios_sim frame_median_ns 15270.5 16666.5
+ios_sim frame_p99_ns 27646.0 28166.5
+ios executable_bytes 1374712 1374720
+android executable_bytes 1418344 1419008
+playdate device_bytes 496858 496992
+playdate median_instructions 510000 490000
+playdate p99_instructions 1090000 1080000
+playdate heap_bytes 158959 158959
+playdate stack_bytes 16092 16092
