@@ -21277,3 +21277,15 @@ First failing test: none (a refactor). `crates/nav3d/tests/headroom_matches_each
 Results: the 2 new tests and all 25 tests of `nav3d` pass. They fail when a ray right at the top is left out, when the middle of the floor is compared instead of the start of the ray, when the ray starts at the floor itself, and when it is too long. The original measurement, on the machine it was made on, was 2.9 to 7.9% less time to build flat grids, where the largest was faster in only five pairs of eight, and 4.1 to 4.5% less for two floors. It was not measured again here. The change to the example `portal_cost` is left out.
 
 Gate flags: `--refactor "floors above the whole mesh need no ray; the new test tries every triangle alone"`.
+
+### [PF-step-11] Blob tiles look up their place in a table
+
+Mode: DIRECT
+
+Plan: `blob_index` went through up to 47 masks to find the place of one. There are only 256 masks, so find all places when the crate is built and read them from a table. `blob_index` can now also be used in constants. Hypothesis: each mask keeps its place, and the loop that picks blob tiles gets cheaper.
+
+First failing test: none for the places (a refactor). `crates/world/tests/blob_index_by_hand.rs` passes on the parent and on the candidate. For each of the 256 rings of neighbours it takes away loose corners by hand and counts how many of the 47 kinds are smaller. The author's `crates/world/tests/const_blob_indices.rs` does not compile on the parent (E0015), where `blob_index` is not a constant function. It compares all places in a constant with `BLOB_MASKS`.
+
+Results: the 2 new tests and all 322 tests of `world` with all features pass. Both fail when one corner is forgotten in the table and when the places start at 1. The original measurement, on the machine it was made on, was 87.60 µs before and 14.21 µs after for 65,536 masks, and 3.5 to 5.1% less time to decorate rooms with blob tiles. It was not measured again here. The author's example `decor_cost`, which measures this step and the two after it, is left out.
+
+Gate flags: `--refactor "the places of blob tiles come from a table, compared with places found by hand; blob_index is now const"`.

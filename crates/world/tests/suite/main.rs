@@ -4,12 +4,16 @@ mod autotile_incremental;
 mod autotile_masks;
 #[path = "../autotile_masks_basic.rs"]
 mod autotile_masks_basic;
+#[path = "../blob_index_by_hand.rs"]
+mod blob_index_by_hand;
 #[path = "../chunk_cache.rs"]
 mod chunk_cache;
 #[path = "../chunk_vault.rs"]
 mod chunk_vault;
 #[path = "../compact_chunks.rs"]
 mod compact_chunks;
+#[path = "../const_blob_indices.rs"]
+mod const_blob_indices;
 #[path = "../cut_never_fills.rs"]
 mod cut_never_fills;
 #[path = "../depth_pairs.rs"]
