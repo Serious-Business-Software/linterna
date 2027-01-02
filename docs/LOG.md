@@ -21588,3 +21588,30 @@ ios_sim allocated_bytes 1300800 129600 -90.04
 ios_sim sampled_live_max_bytes 134855 135007 0.11
 android executable_bytes 1413776 1416432 0.19
 ios executable_bytes 1358224 1358256 0.0
+
+### PERF · Reuse frame labels
+
+Plan: write display arguments into the prior frame’s label buffers and enforce zero warmed allocation calls.
+
+Write formatting arguments to bounded reusable strings. The final six title allocations fell to zero. Both probes verified no allocation or reallocation over 1200 warmed frames across eight runs. Timings are mixed under load. Web p99 rose to 62.50 µs and simulator p99 to 70.96 µs. Playdate heap +104 bytes, PDX -52 bytes. Both checksums, Playdate replay, 900 tests including doctests, Clippy and formatting passed.
+playdate median_instructions 510000 510000 0.0
+playdate p99_instructions 1100000 1090000 -0.91
+playdate max_instructions 4740000 4740000 0.0
+playdate device_bytes 496943 496891 -0.01
+playdate program_bytes 705028 705108 0.01
+playdate stack_bytes 16092 16092 0.0
+playdate heap_bytes 158855 158959 0.07
+web frame_median_ns 35000.0 35000.0 0.0
+web frame_p99_ns 47500.0 62500.0 31.58
+web bundle_bytes 1174552 1176065 0.13
+web gzip_bytes 535696 535815 0.02
+web linear_bytes 1769472 1769472 0.0
+web allocations 7200 0 -100.0
+web allocated_bytes 129600 0 -100.0
+ios_sim frame_median_ns 26979.0 27292.0 1.16
+ios_sim frame_p99_ns 41854.0 70958.5 69.54
+ios_sim allocations 7200 0 -100.0
+ios_sim allocated_bytes 129600 0 -100.0
+ios_sim sampled_live_max_bytes 135007 135219 0.16
+android executable_bytes 1416432 1418216 0.13
+ios executable_bytes 1358256 1374688 1.21

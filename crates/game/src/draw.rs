@@ -873,6 +873,7 @@ impl ClipRect {
 #[derive(Default)]
 struct DrawScratch {
     lines: Vec<Vec<StrokeRing>>,
+    labels: Vec<String>,
 }
 
 impl DrawList {
@@ -891,11 +892,28 @@ impl DrawList {
         rings
     }
 
+    /// Format a label into storage from the previous frame. Pass the
+    /// result to a text item. Large or unused buffers expire on clear.
+    pub fn label(&mut self, value: core::fmt::Arguments<'_>) -> String {
+        let scratch = self.scratch.get_or_insert_with(Default::default);
+        let mut text = scratch.labels.pop().unwrap_or_default();
+        text.clear();
+        core::fmt::write(&mut text, value).expect("display failed while writing a label");
+        text
+    }
+
     pub fn clear(&mut self) {
         if let Some(scratch) = &mut self.scratch {
             scratch.lines.clear();
+            scratch.labels.clear();
             // Pop in drawing order so long strokes keep their own capacity.
             for (_, _, item) in self.items.iter_mut().rev() {
+                if let DrawItem::Text { text, .. } = item
+                    && scratch.labels.len() < 16
+                    && text.capacity() <= 256
+                {
+                    scratch.labels.push(core::mem::take(text));
+                }
                 if let DrawItem::Polyline { rings, .. } = item
                     && scratch.lines.len() < 16
                     && rings.len() == 1
@@ -1113,4 +1131,29 @@ fn open_line_reuses_storage_without_carrying_vertices() {
     assert!(
         matches!(&saved.items()[0].2,DrawItem::Polyline {rings,..} if rings[0].points.len()==51)
     );
+}
+
+#[test]
+fn labels_reuse_capacity_without_stale_suffixes() {
+    let mut list = DrawList::default();
+    let text = list.label(format_args!("Score {}", 9999));
+    let ptr = text.as_ptr();
+    list.push(
+        1,
+        false,
+        DrawItem::Text {
+            pos: WorldPos::default(),
+            text,
+            font: FontId::DEFAULT,
+            px: 12,
+            color: Color::White,
+            align: Align::Left,
+            max_width: None,
+            layer: 0,
+        },
+    );
+    list.clear();
+    let short = list.label(format_args!("{} m", 5));
+    assert_eq!(short, "5 m");
+    assert_eq!(short.as_ptr(), ptr);
 }

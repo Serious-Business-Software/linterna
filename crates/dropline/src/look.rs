@@ -2,7 +2,7 @@
 //! fish are black with a white edge, which reads on any of them.
 
 use crate::{DropLine, Kind, LINE, Phase, ROD, SUB, State, sprites};
-use alloc::string::String;
+use core::fmt::Arguments;
 use handheld::game::FillShape;
 use handheld::prelude::*;
 
@@ -78,7 +78,15 @@ impl Pen<'_> {
         });
     }
 
-    fn text(&mut self, text: String, [x, y]: [i32; 2], px: u16, align: Align, color: Color) {
+    fn text(
+        &mut self,
+        value: Arguments<'_>,
+        [x, y]: [i32; 2],
+        px: u16,
+        align: Align,
+        color: Color,
+    ) {
+        let text = self.out.label(value);
         self.push(DrawItem::Text {
             pos: WorldPos::from_units(Fx::from_int(x), Fx::from_int(y)),
             text,
@@ -109,21 +117,22 @@ pub fn draw(state: &State, out: &mut DrawList) {
     tackle(state, &mut pen);
     hud(state, &mut pen);
     match state.phase {
-        Phase::Title => {
-            let lines = [
-                "Crank: let the line down, reel it in",
-                "A: fish     B: go on from last time",
-            ];
-            card(&mut pen, "Drop Line".into(), lines.map(String::from));
-        }
-        Phase::Over => {
-            let best = format!("Best today: {}", state.best);
-            card(
-                &mut pen,
-                format!("{} points", state.score),
-                [best, "A: once more".into()],
-            );
-        }
+        Phase::Title => card(
+            &mut pen,
+            format_args!("Drop Line"),
+            [
+                format_args!("Crank: let the line down, reel it in"),
+                format_args!("A: fish     B: go on from last time"),
+            ],
+        ),
+        Phase::Over => card(
+            &mut pen,
+            format_args!("{} points", state.score),
+            [
+                format_args!("Best today: {}", state.best),
+                format_args!("A: once more"),
+            ],
+        ),
         Phase::Fishing => {}
     }
 }
@@ -236,14 +245,27 @@ fn hud(state: &State, pen: &mut Pen) {
     pen.rect([0, 0, 400, 22], BLACK);
     let secs = state.left.div_ceil(DropLine::TICK_RATE);
     let deep = (state.line / SUB - LINE[0]) / 10;
-    let shown = [
-        (format!("Score {}", state.score), 8, Align::Left),
-        (format!("{deep} m"), 200, Align::Center),
-        (format!("{}:{:02}", secs / 60, secs % 60), 392, Align::Right),
-    ];
-    for (text, x, align) in shown {
-        pen.text(text, [x, 3], 16, align, Color::White);
-    }
+    pen.text(
+        format_args!("Score {}", state.score),
+        [8, 3],
+        16,
+        Align::Left,
+        Color::White,
+    );
+    pen.text(
+        format_args!("{deep} m"),
+        [200, 3],
+        16,
+        Align::Center,
+        Color::White,
+    );
+    pen.text(
+        format_args!("{}:{:02}", secs / 60, secs % 60),
+        [392, 3],
+        16,
+        Align::Right,
+        Color::White,
+    );
     if state.phase != Phase::Fishing {
         return;
     }
@@ -274,7 +296,7 @@ fn hud(state: &State, pen: &mut Pen) {
     pen.oval([knob[0] - 3, knob[1] - 3, 6, 6], WHITE);
 }
 
-fn card(pen: &mut Pen, title: String, lines: [String; 2]) {
+fn card(pen: &mut Pen, title: Arguments<'_>, lines: [Arguments<'_>; 2]) {
     pen.rect([48, 118, 304, 92], BLACK);
     pen.rect([50, 120, 300, 88], WHITE);
     pen.rect([53, 123, 294, 82], BLACK);
