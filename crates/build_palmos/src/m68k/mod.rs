@@ -168,7 +168,7 @@ impl Bus for RamBus {
     }
 }
 
-/// Motorola 68000 CPU register file and cycle-accurate execution state.
+/// Motorola 68000 CPU register file and execution state.
 #[derive(Clone, Debug)]
 pub struct Cpu {
     pub d: [u32; 8],
@@ -277,13 +277,26 @@ impl Cpu {
         }
     }
 
-    /// Handles a `BusError` by dispatching Vector 2 (Bus Error) or Vector 3 (Address Error).
+    /// Handles a `BusError` by pushing the 14-byte MC68000 Group 0 frame and dispatching Vector 2 or 3.
     pub fn handle_bus_error(&mut self, bus: &mut impl Bus, err: BusError, fault_pc: u32) {
-        let vector = match err {
-            BusError::BusError(_) => VEC_BUS_ERROR,
-            BusError::AddressError(_) => VEC_ADDRESS_ERROR,
+        let (vector, access_addr) = match err {
+            BusError::BusError(addr) => (VEC_BUS_ERROR, addr),
+            BusError::AddressError(addr) => (VEC_ADDRESS_ERROR, addr),
         };
-        self.raise_exception(bus, vector, fault_pc, 50);
+        let old_sr = self.sr;
+        self.set_sr((old_sr | SR_SUPERVISOR) & !SR_TRACE);
+        let ok = self.push_u32(bus, fault_pc).is_ok()
+            && self.push_u16(bus, old_sr).is_ok()
+            && self.push_u16(bus, 0).is_ok()
+            && self.push_u32(bus, access_addr).is_ok()
+            && self.push_u16(bus, 0x0015).is_ok();
+        match (ok, bus.read_u32(u32::from(vector) * 4)) {
+            (true, Ok(addr)) => {
+                self.pc = addr & ADDR_MASK;
+                self.cycles = self.cycles.wrapping_add(50);
+            }
+            _ => self.halted = true,
+        }
     }
 
     /// Delivers a hardware interrupt at priority `level` (1..=7) through `vector`.

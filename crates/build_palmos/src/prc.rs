@@ -3,7 +3,7 @@
 //! Layout per the Palm File Format Specification:
 //! - 78-byte big-endian database header (`dmHdrAttrResDB = 0x0001` set in attributes)
 //! - `num_records` x 10-byte resource entries (`[u8; 4]` kind, `u16` id, `u32` file offset)
-//! - 2-byte zero pad aligning payloads to an even byte boundary for Motorola 68000 fetches
+//! - 2-byte zero pad aligning the first resource payload to an even file offset (Palm OS Data Manager aligns chunks on install)
 //! - Concatenated resource payloads, each bounded by [`MAX_RESOURCE_BYTES`].
 
 use anyhow::{Result, bail, ensure};
@@ -97,10 +97,22 @@ impl PrcDatabase {
         let mut name_buf = [0u8; 32];
         let raw_name = self.name.as_bytes();
         ensure!(
-            !raw_name.is_empty() && raw_name.len() <= 31,
-            "invalid PRC database name length: {}",
-            raw_name.len()
+            !self.name.is_empty()
+                && self.name.len() <= 31
+                && self.name.is_ascii()
+                && !self.name.contains('\0'),
+            "invalid PRC database name: {:?}",
+            self.name
         );
+        for res in &self.resources {
+            ensure!(
+                res.data.len() <= MAX_RESOURCE_BYTES,
+                "PRC resource {:?} #{} exceeds {} bytes",
+                String::from_utf8_lossy(&res.kind),
+                res.id,
+                MAX_RESOURCE_BYTES
+            );
+        }
         name_buf[..raw_name.len()].copy_from_slice(raw_name);
         out.extend_from_slice(&name_buf);
         out.extend_from_slice(&self.attributes.to_be_bytes());

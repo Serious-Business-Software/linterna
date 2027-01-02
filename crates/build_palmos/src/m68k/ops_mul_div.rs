@@ -1,6 +1,6 @@
 //! Motorola 68000 `CMP`/`CMPA`/`CMPI`, `NEG`, `EXT.W`/`EXT.L`, `MULU`/`MULS`, and `DIVU`/`DIVS`.
 
-use super::ea::Size;
+use super::ea::{Size, is_data_alterable};
 use super::ops_arith::decode_size;
 use super::{Bus, BusError, Cpu, SR_CARRY, SR_EXTEND, SR_OVERFLOW, VEC_ZERO_DIVIDE};
 
@@ -21,12 +21,20 @@ impl Cpu {
         };
         let mode = ((op >> 3) & 7) as u8;
         let reg = (op & 7) as usize;
+        if !is_data_alterable(mode, reg) {
+            return Ok(None);
+        }
         let Some((dst, ea_cyc)) = self.resolve_ea(bus, mode, reg, size)? else {
             return Ok(None);
         };
         let cur = self.read_target(bus, dst, size)?;
         self.alu_sub(cur, imm, 0, size, false, false);
-        Ok(Some((if size == Size::Long { 14 } else { 8 }) + ea_cyc))
+        let base = if size == Size::Long {
+            if mode == 0 { 14 } else { 12 }
+        } else {
+            8
+        };
+        Ok(Some(base + ea_cyc))
     }
 
     /// Executes `CMP`/`CMPA` (`0xBxxx`, bits 8..6 in `0..=3` or `7`).
@@ -41,6 +49,9 @@ impl Cpu {
         let ea_reg = (op & 7) as usize;
         if opmode == 3 || opmode == 7 {
             let size = if opmode == 3 { Size::Word } else { Size::Long };
+            if size == Size::Byte && mode == 1 {
+                return Ok(None);
+            }
             let Some((src, ea_cyc)) = self.resolve_ea(bus, mode, ea_reg, size)? else {
                 return Ok(None);
             };
@@ -59,6 +70,9 @@ impl Cpu {
         let Some(size) = decode_size(opmode) else {
             return Ok(None);
         };
+        if size == Size::Byte && mode == 1 {
+            return Ok(None);
+        }
         let Some((src, ea_cyc)) = self.resolve_ea(bus, mode, ea_reg, size)? else {
             return Ok(None);
         };
@@ -91,6 +105,9 @@ impl Cpu {
         };
         let mode = ((op >> 3) & 7) as u8;
         let reg = (op & 7) as usize;
+        if !is_data_alterable(mode, reg) {
+            return Ok(None);
+        }
         let Some((dst, ea_cyc)) = self.resolve_ea(bus, mode, reg, size)? else {
             return Ok(None);
         };
@@ -105,7 +122,13 @@ impl Cpu {
         if !self.write_target(bus, dst, size, res)? {
             return Ok(None);
         }
-        Ok(Some((if size == Size::Long { 6 } else { 4 }) + ea_cyc))
+        let base = match (mode == 0, size == Size::Long) {
+            (true, false) => 4,
+            (true, true) => 6,
+            (false, false) => 8,
+            (false, true) => 12,
+        };
+        Ok(Some(base + ea_cyc))
     }
 
     /// Executes `MULU.W`/`MULS.W` (`0xCxxx`, bits 7..6 == `11`) and `DIVU.W`/`DIVS.W` (`0x8xxx`, bits 7..6 == `11`).
@@ -120,6 +143,9 @@ impl Cpu {
         let signed = (op & 0x0100) != 0;
         let mode = ((op >> 3) & 7) as u8;
         let ea_reg = (op & 7) as usize;
+        if mode == 1 {
+            return Ok(None);
+        }
         let Some((src, ea_cyc)) = self.resolve_ea(bus, mode, ea_reg, Size::Word)? else {
             return Ok(None);
         };
@@ -135,7 +161,8 @@ impl Cpu {
             return Ok(Some(70 + ea_cyc));
         }
         if rhs == 0 {
-            self.raise_exception(bus, VEC_ZERO_DIVIDE, op_pc, 38 + ea_cyc);
+            let _ = op_pc;
+            self.raise_exception(bus, VEC_ZERO_DIVIDE, self.pc, 38 + ea_cyc);
             return Ok(Some(0));
         }
         if signed {

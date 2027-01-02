@@ -1,6 +1,6 @@
 //! Motorola 68000 operand sizes, effective addressing modes, and flag helpers.
 
-use super::{ADDR_MASK, Bus, BusError, Cpu, SR_CARRY, SR_NEGATIVE, SR_OVERFLOW, SR_ZERO};
+use super::{Bus, BusError, Cpu, SR_CARRY, SR_NEGATIVE, SR_OVERFLOW, SR_ZERO};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Size {
@@ -41,6 +41,14 @@ pub enum Target {
     AddrReg(usize),
     Mem(u32),
     Imm(u32),
+}
+
+pub(crate) fn is_data_alterable(mode: u8, reg: usize) -> bool {
+    mode != 1 && !(mode == 7 && reg >= 2)
+}
+
+pub(crate) fn is_mem_alterable(mode: u8, reg: usize) -> bool {
+    mode >= 2 && !(mode == 7 && reg >= 2)
 }
 
 impl Cpu {
@@ -92,48 +100,44 @@ impl Cpu {
         let res = match mode {
             0 => (Target::DataReg(reg), 0),
             1 => (Target::AddrReg(reg), 0),
-            2 => (Target::Mem(self.a[reg] & ADDR_MASK), 4 + long_add),
+            2 => (Target::Mem(self.a[reg]), 4 + long_add),
             3 => {
-                let addr = self.a[reg] & ADDR_MASK;
+                let addr = self.a[reg];
                 self.a[reg] = self.a[reg].wrapping_add(Self::step_len(reg, size));
                 (Target::Mem(addr), 4 + long_add)
             }
             4 => {
                 self.a[reg] = self.a[reg].wrapping_sub(Self::step_len(reg, size));
-                (Target::Mem(self.a[reg] & ADDR_MASK), 6 + long_add)
+                (Target::Mem(self.a[reg]), 6 + long_add)
             }
             5 => {
                 let disp = self.fetch_u16(bus)? as i16 as i32;
-                let addr = self.a[reg].wrapping_add(disp as u32) & ADDR_MASK;
+                let addr = self.a[reg].wrapping_add(disp as u32);
                 (Target::Mem(addr), 8 + long_add)
             }
             6 => {
                 let ext = self.fetch_u16(bus)?;
-                let addr =
-                    self.a[reg].wrapping_add(self.decode_brief_index(ext) as u32) & ADDR_MASK;
+                let addr = self.a[reg].wrapping_add(self.decode_brief_index(ext) as u32);
                 (Target::Mem(addr), 10 + long_add)
             }
             7 => match reg {
                 0 => {
-                    let addr = (self.fetch_u16(bus)? as i16 as i32 as u32) & ADDR_MASK;
+                    let addr = self.fetch_u16(bus)? as i16 as i32 as u32;
                     (Target::Mem(addr), 8 + long_add)
                 }
                 1 => {
-                    let addr = self.fetch_u32(bus)? & ADDR_MASK;
+                    let addr = self.fetch_u32(bus)?;
                     (Target::Mem(addr), 12 + long_add)
                 }
                 2 => {
                     let base = self.pc;
                     let disp = self.fetch_u16(bus)? as i16 as i32;
-                    (
-                        Target::Mem(base.wrapping_add(disp as u32) & ADDR_MASK),
-                        8 + long_add,
-                    )
+                    (Target::Mem(base.wrapping_add(disp as u32)), 8 + long_add)
                 }
                 3 => {
                     let base = self.pc;
                     let ext = self.fetch_u16(bus)?;
-                    let addr = base.wrapping_add(self.decode_brief_index(ext) as u32) & ADDR_MASK;
+                    let addr = base.wrapping_add(self.decode_brief_index(ext) as u32);
                     (Target::Mem(addr), 10 + long_add)
                 }
                 4 => {

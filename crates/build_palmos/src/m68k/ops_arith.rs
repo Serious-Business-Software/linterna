@@ -1,6 +1,6 @@
 //! Motorola 68000 `ADD`/`ADDA`/`ADDI`/`ADDQ`/`ADDX` and `SUB`/`SUBA`/`SUBI`/`SUBQ`/`SUBX`.
 
-use super::ea::{Size, Target};
+use super::ea::{Size, Target, is_data_alterable, is_mem_alterable};
 use super::{Bus, BusError, Cpu, SR_CARRY, SR_EXTEND, SR_NEGATIVE, SR_OVERFLOW, SR_ZERO};
 
 pub(crate) fn decode_size(bits: u16) -> Option<Size> {
@@ -20,6 +20,7 @@ impl Cpu {
         carry_in: u32,
         size: Size,
         set_x: bool,
+        keep_z: bool,
     ) -> u32 {
         let mask = size.mask();
         let sign = size.sign_bit();
@@ -29,7 +30,7 @@ impl Cpu {
         let res = (sum64 as u32) & mask;
         let carry = (sum64 & (u64::from(mask) + 1)) != 0;
         let overflow = ((!(a ^ b)) & (a ^ res) & sign) != 0;
-        self.update_arith_flags(res, size, carry, overflow, set_x, carry_in != 0);
+        self.update_arith_flags(res, size, carry, overflow, set_x, keep_z);
         res
     }
 
@@ -115,6 +116,9 @@ impl Cpu {
             };
             return Ok(Some(8));
         }
+        if !is_data_alterable(mode, reg) {
+            return Ok(None);
+        }
         let Some((dst, ea_cyc)) = self.resolve_ea(bus, mode, reg, size)? else {
             return Ok(None);
         };
@@ -122,7 +126,7 @@ impl Cpu {
         let res = if is_sub {
             self.alu_sub(cur, imm, 0, size, true, false)
         } else {
-            self.alu_add(cur, imm, 0, size, true)
+            self.alu_add(cur, imm, 0, size, true, false)
         };
         if !self.write_target(bus, dst, size, res)? {
             return Ok(None);
@@ -164,7 +168,14 @@ impl Cpu {
             } else {
                 self.a[reg].wrapping_add(val)
             };
-            return Ok(Some((if size == Size::Long { 6 } else { 8 }) + ea_cyc));
+            let base = if size == Size::Long && (mode <= 1 || (mode == 7 && ea_reg == 4)) {
+                8
+            } else if size == Size::Long {
+                6
+            } else {
+                8
+            };
+            return Ok(Some(base + ea_cyc));
         }
         if (op & 0x0130) == 0x0100 && opmode <= 6 {
             let Some(size) = decode_size(opmode) else {
@@ -188,7 +199,7 @@ impl Cpu {
             let res = if is_sub {
                 self.alu_sub(dv, sv, x, size, true, true)
             } else {
-                self.alu_add(dv, sv, x, size, true)
+                self.alu_add(dv, sv, x, size, true, true)
             };
             self.write_target(bus, dst, size, res)?;
             return Ok(Some(cyc));
@@ -197,6 +208,10 @@ impl Cpu {
             return Ok(None);
         };
         let to_ea = (opmode & 4) != 0;
+        if (to_ea && !is_mem_alterable(mode, ea_reg)) || (!to_ea && size == Size::Byte && mode == 1)
+        {
+            return Ok(None);
+        }
         let Some((ea, ea_cyc)) = self.resolve_ea(bus, mode, ea_reg, size)? else {
             return Ok(None);
         };
@@ -205,7 +220,7 @@ impl Cpu {
             let res = if is_sub {
                 self.alu_sub(dv, self.d[reg], 0, size, true, false)
             } else {
-                self.alu_add(dv, self.d[reg], 0, size, true)
+                self.alu_add(dv, self.d[reg], 0, size, true, false)
             };
             if !self.write_target(bus, ea, size, res)? {
                 return Ok(None);
@@ -216,10 +231,17 @@ impl Cpu {
             let res = if is_sub {
                 self.alu_sub(self.d[reg], sv, 0, size, true, false)
             } else {
-                self.alu_add(self.d[reg], sv, 0, size, true)
+                self.alu_add(self.d[reg], sv, 0, size, true, false)
             };
             self.write_target(bus, Target::DataReg(reg), size, res)?;
-            Ok(Some((if size == Size::Long { 8 } else { 4 }) + ea_cyc))
+            let base = if size == Size::Long && mode >= 2 && !(mode == 7 && ea_reg == 4) {
+                6
+            } else if size == Size::Long {
+                8
+            } else {
+                4
+            };
+            Ok(Some(base + ea_cyc))
         }
     }
 
@@ -239,6 +261,9 @@ impl Cpu {
         };
         let mode = ((op >> 3) & 7) as u8;
         let reg = (op & 7) as usize;
+        if !is_data_alterable(mode, reg) {
+            return Ok(None);
+        }
         let Some((dst, ea_cyc)) = self.resolve_ea(bus, mode, reg, size)? else {
             return Ok(None);
         };
@@ -246,11 +271,17 @@ impl Cpu {
         let res = if ((op >> 8) & 0xF) == 0x4 {
             self.alu_sub(cur, imm, 0, size, true, false)
         } else {
-            self.alu_add(cur, imm, 0, size, true)
+            self.alu_add(cur, imm, 0, size, true, false)
         };
         if !self.write_target(bus, dst, size, res)? {
             return Ok(None);
         }
-        Ok(Some((if size == Size::Long { 16 } else { 8 }) + ea_cyc))
+        let base = match (mode == 0, size == Size::Long) {
+            (true, false) => 8,
+            (true, true) => 16,
+            (false, false) => 12,
+            (false, true) => 20,
+        };
+        Ok(Some(base + ea_cyc))
     }
 }

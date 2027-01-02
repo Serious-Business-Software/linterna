@@ -21258,3 +21258,15 @@ First failing test: `crates/build_palmos/tests/cpu_flow_and_traps.rs`, where all
 Results: all 4 new tests in `crates/build_palmos/tests/cpu_flow_and_traps.rs` pass (34 total in `build_palmos`), including exact 266-cycle timing on a 10-iteration `DBF` + `BSR`/`LINK`/`UNLK`/`RTS` loop, `STOP` cycle advancement and level-4 interrupt wake, and full `TRAP #0` + Line-A `0xA123` SysTrap + `RTE` roundtrips; `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: none.
+
+### [PALMOS-s1a-10] Fix 68000 review findings: ADDX Z, DIV0 PC, EA checks, Group 0 frame, ROXL/ROXR, and cycle counts
+
+Mode: DIRECT
+
+Plan: fix Stage 1a review findings in `crates/build_palmos`: preserve `Z` in `ADDX` when `X == 0`, stack next PC on Vector 5 zero divide, reject `CMPM`/`ABCD`/`SBCD` and illegal `An`/PC-relative EA writes, keep incremented `An` in `MOVEM (An)+`, keep 32-bit internal addresses in `LEA`/`PEA`, push the 14-byte MC68000 Group 0 Bus/Address Error frame, implement `ROXL`/`ROXR`, fix `LINK A7` order, correct M68000PM/AD Sec. 8 cycle counts, and re-validate mutated `PrcDatabase` fields in `to_bytes`.
+
+First failing test: `crates/build_palmos/tests/cpu_review_fixes.rs`, where all 6 tests fail on the parent before these fixes.
+
+Results: all 6 new tests in `crates/build_palmos/tests/cpu_review_fixes.rs` pass (40 total in `build_palmos`); `cargo fmt --all --check`, `cargo clippy -p build_palmos --all-targets -- -D warnings`, and `port_check.py check palmos --stage 0 --base feat/palmos-s0` pass cleanly.
+
+Gate flags: none.

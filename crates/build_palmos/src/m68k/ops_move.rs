@@ -1,6 +1,6 @@
 //! Motorola 68000 `MOVE`, `MOVEA`, and `MOVEQ` instructions.
 
-use super::ea::{Size, Target};
+use super::ea::{Size, Target, is_data_alterable};
 use super::{ADDR_MASK, Bus, BusError, Cpu};
 
 impl Cpu {
@@ -20,7 +20,9 @@ impl Cpu {
         let src_reg = (op & 7) as usize;
         let dst_mode = ((op >> 6) & 7) as u8;
         let dst_reg = ((op >> 9) & 7) as usize;
-        if size == Size::Byte && (src_mode == 1 || dst_mode == 1) {
+        if (size == Size::Byte && (src_mode == 1 || dst_mode == 1))
+            || (dst_mode != 1 && !is_data_alterable(dst_mode, dst_reg))
+        {
             return Ok(None);
         }
         let Some((src, src_cyc)) = self.resolve_ea(bus, src_mode, src_reg, size)? else {
@@ -36,7 +38,12 @@ impl Cpu {
         if dst_mode != 1 {
             self.set_nz_clear_vc(val, size);
         }
-        Ok(Some(4 + src_cyc + dst_cyc))
+        let adj_dst = if dst_mode == 4 {
+            dst_cyc.saturating_sub(2)
+        } else {
+            dst_cyc
+        };
+        Ok(Some(4 + src_cyc + adj_dst))
     }
 
     /// Executes `MOVEQ #imm8, Dn` (`0x7xxx`, bit 8 == 0).
@@ -67,7 +74,12 @@ impl Cpu {
             return Ok(None);
         };
         self.a[dst_reg] = addr;
-        Ok(Some(cyc.max(4)))
+        let cyc = if mode == 6 || (mode == 7 && reg == 3) {
+            12
+        } else {
+            cyc.max(4)
+        };
+        Ok(Some(cyc))
     }
 
     /// Executes `SWAP Dn` (`0x4840..0x4847`) or `PEA <ea>` (`0x4848..0x487F`).
@@ -91,6 +103,11 @@ impl Cpu {
             return Ok(None);
         };
         self.push_u32(bus, addr)?;
+        let cyc = if mode == 6 || (mode == 7 && reg == 3) {
+            12
+        } else {
+            cyc
+        };
         Ok(Some(8 + cyc))
     }
 
@@ -159,6 +176,11 @@ impl Cpu {
             return Ok(Some(12 + count * per_reg));
         }
 
+        if (!to_reg && (mode == 3 || (mode == 7 && reg >= 2)))
+            || (to_reg && (mode == 4 || (mode == 7 && reg == 4)))
+        {
+            return Ok(None);
+        }
         let Some((Target::Mem(mut addr), ea_cyc)) = self.resolve_ea(bus, mode, reg, Size::Word)?
         else {
             return Ok(None);
@@ -194,7 +216,7 @@ impl Cpu {
             }
         }
         Ok(Some(
-            (if to_reg { 12 } else { 8 }) + ea_cyc + count * per_reg,
+            (if to_reg { 12 } else { 8 }) + ea_cyc.saturating_sub(4) + count * per_reg,
         ))
     }
 
