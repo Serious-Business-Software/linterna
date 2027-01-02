@@ -22163,3 +22163,17 @@ First failing test: `crates/skel3d/tests/blend_sync.rs` (`sync_keeps_different_l
 Results: `blend_sync` (2 tests), `blend_space_2d` (2 tests) and `blend_space_1d` (3 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
 
 Gate flags: none.
+
+### [BLD-step-4] Add wrap-safe root motion extraction and pose stripping
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/root_motion.rs` with `RootRotation3d`, `RootMotionConfig3d`, `RootMotion3d`, `extract_clip_root_motion`, `extract_sync_root_motion` and `strip_root_motion`. Wrap-safe clip integration splits across loop boundaries so cycling clips never teleport backward, Y-twist decomposition strips yaw while preserving pelvis lean and vertical bob, and weighted root-motion blending pairs directly with `SyncStep3d`.
+
+Hypothesis: on Linterna's `hero_actor.l3d` skeleton with a 1.0 s walk (0.80 m stride) and 0.6 s run (1.20 m stride) blended 50/50 under `SyncClock3d` plus root motion, planted feet stay within 1.5 cm worst single-tick slide and 0.5 cm mean per-tick slide across 3 cycles (~3.0 m travel), while unsynchronized playback slides over 3x worse.
+
+First failing test: `crates/skel3d/tests/root_motion_and_foot_slide.rs` (`foot_sliding_is_minimal_when_synced_with_root_motion_on_hero_actor`). On the parent it does not compile (`E0432`) because the root motion API does not exist.
+
+Results: `root_motion_and_foot_slide` (2 tests), `blend_sync` (2 tests), `blend_space_2d` (2 tests) and `blend_space_1d` (3 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.

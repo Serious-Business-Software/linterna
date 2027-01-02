@@ -16,6 +16,7 @@ pub mod instance;
 pub mod limits;
 mod oval;
 mod q30;
+pub mod root_motion;
 mod rules;
 pub mod springs;
 mod straight;
@@ -33,6 +34,10 @@ pub use data::{Bone3dId, BoneData3d, Clip3dId, MAX_BONES_3D, Skel3dError, Skelet
 pub use ik::{LookAtIk3d, TwoBoneIk3d};
 pub use instance::{Skeleton3d, select_top_8_morphs};
 pub use limits::{JointLimit3d, JointLimits3d};
+pub use root_motion::{
+    RootMotion3d, RootMotionConfig3d, RootRotation3d, extract_clip_root_motion,
+    extract_sync_root_motion, strip_root_motion,
+};
 pub use springs::{SpringBone3d, SpringRig3d, SpringState3d, SpringWorld3d};
 pub use sync::{SyncClipStep3d, SyncClock3d, SyncEventMode3d, SyncPhase3d, SyncStep3d};
 pub use timeline::{
