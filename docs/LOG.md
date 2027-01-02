@@ -21957,3 +21957,15 @@ First failing test: none, as nothing may change. `crates/render_core/tests/crowd
 Results: its 4 tests pass on the parent and here, and so do the other tests of `render_core`. Three faults that were put in on purpose each fail at least one of them: walking although the new list jumps back, walking although the old one does, and not comparing the kind.
 
 Gate flags: `--refactor "the item before is found without a map and is the same one"`.
+
+### [CR-step-3] One palette for characters in the same pose
+
+Mode: DIRECT
+
+Plan: a game can put a pose into the draw list once and give its slice to many characters. `render_core` still blended the bones between two ticks for each of them. Now draws whose bones go from the same slice to the same slice have one palette. Both slices count, as two characters can come to one pose from different ones, and one of them can appear in it at once. It makes no difference whether a character is a packed model or a generated mesh. Morphs stay with each draw. `Frame3d::shared_skin_palettes` says whether any palette has more than one draw, which the renderer uses in a later step. Bones that go from a pose to itself are only converted and no longer blended.
+
+First failing test: `crates/render_core/tests/crowd_palettes.rs`, which does not compile on the parent, where `shared_skin_palettes` is missing. Six draws with three ways into their pose get three palettes, with the blended place of the bone in each. Equal poses that were listed apart are not compared and keep a palette each.
+
+Results: its 2 tests and the other 105 of `render_core` pass. With only the new pose as the key, which was tried on purpose, the first test finds one palette instead of three.
+
+Gate flags: none.

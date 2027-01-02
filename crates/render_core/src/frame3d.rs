@@ -94,7 +94,10 @@ pub struct Frame3d {
     pub terrains: Vec<(u32, u32, [f32; 3], bool)>,
     pub lights: LightsUniform3d,
     pub env: EnvUniform3d,
+    /// Draws whose bones move from the same pose to the same pose have one palette.
     pub skin_palettes: Vec<Vec<BoneMat3x4>>,
+    /// Whether any two draws have the same palette.
+    pub shared_skin_palettes: bool,
     pub morph_batches: Vec<Vec<(u16, f32)>>,
     places: Places3d,
 }
@@ -289,30 +292,56 @@ fn splat_bones(
         _ => now.iter().copied().map(affine_rows).collect(),
     })
 }
-/// The bones of a mesh that the game made. Another mesh since the last tick is another body on the same skeleton, so its
-/// motion goes on.
-fn rigged_bones(
-    [pl, cl]: [&DrawList3d; 2],
-    before: Option<&DrawItem3d>,
-    now: DrawSlice3d,
-    t: f32,
-) -> Vec<BoneMat3x4> {
-    let now = cl.skin_slice(now);
-    let before = match before {
-        Some(DrawItem3d::RiggedMesh { skin_pose, .. }) => pl.skin_slice(*skin_pose),
-        _ => &[],
-    };
-    if before.len() == now.len() {
-        lerp_bones(before, now, t)
-    } else {
-        now.iter().copied().map(affine_rows).collect()
+/// The bones of a camera's picture. Both slices tell a palette from another: two bodies can come to one pose from different
+/// ones, and one of them can appear in it at once.
+#[derive(Default)]
+struct Palettes {
+    shared: bool,
+    indices: HashMap<(Option<DrawSlice3d>, DrawSlice3d), u32>,
+    rows: Vec<Vec<BoneMat3x4>>,
+}
+
+impl Palettes {
+    /// The palette for bones that go from `before`, if there is one that fits, to `now`.
+    fn index(
+        &mut self,
+        [pl, cl]: [&DrawList3d; 2],
+        before: Option<DrawSlice3d>,
+        now: DrawSlice3d,
+        t: f32,
+    ) -> u32 {
+        *self
+            .indices
+            .entry((before, now))
+            .and_modify(|_| self.shared = true)
+            .or_insert_with(|| {
+                let current = cl.skin_slice(now);
+                let previous = before.map(|s| pl.skin_slice(s));
+                let rows = match previous {
+                    Some(old) if old.len() == current.len() => lerp_bones(old, current, t),
+                    _ => current.iter().copied().map(affine_rows).collect(),
+                };
+                let index = self.rows.len() as u32;
+                self.rows.push(rows);
+                index
+            })
     }
 }
+
 fn lerp_bones(before: &[Affine3], now: &[Affine3], t: f32) -> Vec<BoneMat3x4> {
+    if std::ptr::eq(before, now) {
+        return now.iter().copied().map(affine_rows).collect();
+    }
     let pairs = before.iter().zip(now);
     let between = |(&pa, &ca): (&Affine3, &Affine3)| {
         let (pr, cr) = (affine_rows(pa), affine_rows(ca));
-        [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| pr[r][c] + (cr[r][c] - pr[r][c]) * t))
+        let mut out = pr;
+        for r in 0..3 {
+            for c in 0..4 {
+                out[r][c] += (cr[r][c] - pr[r][c]) * t;
+            }
+        }
+        out
     };
     pairs.map(between).collect()
 }
@@ -326,12 +355,13 @@ fn affine_rows(a: Affine3) -> BoneMat3x4 {
     ]
 }
 fn interp_skin(
+    palettes: &mut Palettes,
     pl: &DrawList3d,
     cl: &DrawList3d,
     p_it: Option<&DrawItem3d>,
     c_it: &DrawItem3d,
     t: f32,
-) -> (Vec<BoneMat3x4>, Vec<(u16, f32)>) {
+) -> (u32, Vec<(u16, f32)>) {
     let DrawItem3d::SkinnedMesh {
         mesh: cmesh,
         skin_pose: cs,
@@ -339,7 +369,7 @@ fn interp_skin(
         ..
     } = *c_it
     else {
-        return (Vec::new(), Vec::new());
+        unreachable!("expected skinned mesh");
     };
     let c_mats = cl.skin_slice(cs);
     let prev_match = p_it.and_then(|it| match *it {
@@ -351,10 +381,7 @@ fn interp_skin(
         } if pmesh == cmesh && pl.skin_slice(ps).len() == c_mats.len() => Some((ps, pm)),
         _ => None,
     });
-    let pal = match prev_match {
-        Some((ps, _)) => lerp_bones(pl.skin_slice(ps), c_mats, t),
-        None => c_mats.iter().copied().map(affine_rows).collect(),
-    };
+    let pal = palettes.index([pl, cl], prev_match.map(|(ps, _)| ps), cs, t);
     let c_m = cl.morph_slice(cm);
     let mut morphs = Vec::new();
     if let Some((_, pm)) = prev_match {
@@ -440,7 +467,7 @@ fn build_one(
         mut billboards,
         mut terrains,
         mut lights,
-        mut skin_palettes,
+        mut palettes,
         mut morph_batches,
     ) = (
         Vec::new(),
@@ -448,7 +475,7 @@ fn build_one(
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        Vec::new(),
+        Palettes::default(),
         Vec::new(),
     );
     let (mut particles, mut splats, mut fields) = (Vec::new(), Vec::new(), Vec::new());
@@ -481,17 +508,20 @@ fn build_one(
                 ..
             } = kind
             {
-                let (pal, morphs) = interp_skin(pl, cl, p_it, item, t);
-                *palette_index = skin_palettes.len() as u32;
+                let (pal, morphs) = interp_skin(&mut palettes, pl, cl, p_it, item, t);
+                *palette_index = pal;
                 *morph_index = morph_batches.len() as u32;
-                skin_palettes.push(pal);
                 morph_batches.push(morphs);
             }
             if let (DrawKind3d::RiggedMesh(index), DrawItem3d::RiggedMesh { skin_pose, .. }) =
                 (&mut kind, item)
             {
-                *index = skin_palettes.len() as u32;
-                skin_palettes.push(rigged_bones([pl, cl], p_it, *skin_pose, t));
+                // Another mesh since the last tick is another body on the same skeleton, so its motion goes on.
+                let before = match p_it {
+                    Some(DrawItem3d::RiggedMesh { skin_pose, .. }) => Some(*skin_pose),
+                    _ => None,
+                };
+                *index = palettes.index([pl, cl], before, *skin_pose, t);
             }
             if let (DrawKind3d::Blob(index), DrawItem3d::Blob { blob, .. }) = (&mut kind, item) {
                 *index = blobs.len() as u32;
@@ -567,8 +597,8 @@ fn build_one(
             let (_, old, os) = p_it.and_then(splat_geom).unwrap_or((cloud, pose, sc));
             let (ps, cs) = (vec_f(os), vec_f(sc));
             let palette = splat_bones([pl, cl], p_it, item, t).map(|bones| {
-                skin_palettes.push(bones);
-                skin_palettes.len() as u32 - 1
+                palettes.rows.push(bones);
+                palettes.rows.len() as u32 - 1
             });
             splats.push(SplatInstance3d {
                 draw_id: *id,
@@ -608,7 +638,8 @@ fn build_one(
         terrains,
         lights: LightsUniform3d(lights),
         env: EnvUniform3d(cl.environment()),
-        skin_palettes,
+        skin_palettes: palettes.rows,
+        shared_skin_palettes: palettes.shared,
         morph_batches,
         places: Places3d(places, t),
     }
