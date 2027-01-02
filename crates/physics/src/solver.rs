@@ -547,16 +547,17 @@ impl FixedWorld {
                 // Static membership is fixed throughout this pass. Build
                 // the target list lazily in the original collider order.
                 if rotation != pose.rotation {
+                    let topology = &self.topology;
                     let targets = rotation_targets.get_or_insert_with(|| {
                         if deltas.len() == self.bodies.len() {
                             return Vec::new();
                         }
-                        self.topology
+                        let targets = topology
                             .colliders
                             .iter()
                             .filter(|(_, def)| {
                                 matches!(
-                                    self.topology.body(def.body).map(|b| b.kind),
+                                    topology.body(def.body).map(|b| b.kind),
                                     Some(BodyKind::Static)
                                 )
                             })
@@ -565,7 +566,14 @@ impl FixedWorld {
                                 def,
                                 placed: None,
                             })
-                            .collect::<Vec<_>>()
+                            .collect::<Vec<_>>();
+                        if !targets.is_empty()
+                            && deltas.len() >= 8
+                            && self.clear_rotations().is_some()
+                        {
+                            return Vec::new();
+                        }
+                        targets
                     });
                     if !targets.is_empty()
                         && let Some(limited) =
