@@ -89,15 +89,21 @@ impl Ui {
             (current, before) if current != before => current,
             _ => 0,
         };
-        self.focused = order.first().map(|_| {
+        self.focused = order.first().map(|&first| {
+            let direction = edge(1);
+            // Most ticks only need to know that the widget is still there, which is less work than where it is.
+            if direction == 0 {
+                let still = |&id: &u32| id == first || order.contains(&id);
+                return self.focused.filter(still).unwrap_or(first);
+            }
             let index = order
                 .iter()
                 .position(|&id| Some(id) == self.focused)
                 .unwrap_or(0);
-            let next = match edge(1) {
-                1 => index.checked_sub(1).unwrap_or(order.len() - 1),
-                -1 => (index + 1) % order.len(),
-                _ => index,
+            let next = if direction == 1 {
+                index.checked_sub(1).unwrap_or(order.len() - 1)
+            } else {
+                (index + 1) % order.len()
             };
             order[next]
         });
@@ -114,7 +120,11 @@ impl Ui {
         let down = left(inputs);
         let was_down = left(previous);
         self.hovered = None;
-        self.pressed = self.pressed.filter(|id| order.contains(id));
+        // The focused widget is in the order.
+        let focused = self.focused;
+        self.pressed = self
+            .pressed
+            .filter(|id| Some(*id) == focused || order.contains(id));
         let released = if down { None } else { self.pressed.take() };
         UiTick {
             ui: self,

@@ -21377,3 +21377,15 @@ First failing test: none (a refactor). `crates/world/tests/hex_range_matches_a_p
 Results: the new test and the other hex tests of `world` pass. The new test fails when the offset points the other way, when its two parts overlap, and when a later way of the same cost replaces the first. The original measurement, on the machine it was made on, was 924,686 bytes less for a radius of 128, and times from 2.7% less to 0.8% more. It was not measured again here. This is pull request 134.
 
 Gate flags: `--refactor "bounded hex searches keep two bytes for a cell; the new test compares them with a plain search, also at the corners of the map"`.
+
+### [PF-step-15] Idle focus asks only whether the widget is there
+
+Mode: DIRECT
+
+Plan: `Ui::tick` looked up the place of the focused widget in every tick, and needs the place only when a direction is pressed. Ask whether the widget is in the list instead, which compiles to faster code than finding where it is, and skip that for the first widget and for a pressed widget that has the focus. Hypothesis: the same focus and presses, and less time for long lists.
+
+First failing test: none (a refactor). `crates/game/tests/ui_focus_follows_a_changing_order.rs` passes on the parent and on the candidate. It runs 40,000 ticks with random directions and clicks while the list changes, is empty or has a widget twice, and compares focus, presses and clicks with a plain model.
+
+Results: the new test and the other `ui_` tests of `game` pass. The new test fails when a focus other than the first is lost in an idle tick, when a press is kept only with the focus, when a press stays after its widget is gone, and when going up from the first widget does not reach the last. The original measurement, on the machine it was made on, was 50 to 88% less time for late widgets in lists of 16 to 4096. It was not measured again here. This is pull request 135.
+
+Gate flags: `--refactor "an idle tick asks only whether the focused widget is still there; the new test compares focus and clicks with a plain model"`.

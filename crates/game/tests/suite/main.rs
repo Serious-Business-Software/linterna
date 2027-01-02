@@ -336,6 +336,8 @@ mod typewriter_dialogue;
 mod ui;
 #[path = "../ui_actions_round_trip_and_stay_optional.rs"]
 mod ui_actions_round_trip_and_stay_optional;
+#[path = "../ui_focus_follows_a_changing_order.rs"]
+mod ui_focus_follows_a_changing_order;
 #[path = "../ui_panel.rs"]
 mod ui_panel;
 #[path = "../ui_state_turns_actions_into_events.rs"]
