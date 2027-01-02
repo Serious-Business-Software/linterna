@@ -21312,3 +21312,15 @@ First failing test: none (documents only).
 Results: throwaway spike compiled three `pocket_coin`-scale variants against `fixed` and `game` (`--no-default-features --target wasm32-unknown-unknown`) and measured 120 frames via `wasm-encoder` basic-block instrumentation and eager-compiled `wasmi` fuel under an audited NMOS 6502 cost model (fixed-ROM A/X/Y `JSR` helpers for bounds-checked memory 94/98 cyc, quarter-square `i64.mul` 990 cyc, and both ZP-colored 48 cyc and conservative-spilling 160 cyc calls). Zero-alloc `NesGame` + direct host calls (`nes_step_direct`: 541 static ops, 68 B data, 0 heap alloc proven via trapping allocator, 298.5 avg / 645 max dynamic raw ops, 483.1 avg / 753 max fuel) totals 15,461 to 16,528 cycles avg (26.0% to 27.7% of 30.05 fps 59,561-cycle budget) and 28,844 to 31,532 cycles max (48.4% to 52.9% of budget; 47.1% to 51.6% peak headroom). `game::Game::tick` with a 512 B bump arena (`nes_step_game_direct`) leaves only 4.0% to 11.1% peak headroom (52,950 to 57,206 max cycles), and `DrawList` + `alloc` (`nes_step_drawlist`, 282,096 B data, 77,570 to 80,597 cycles avg) fails both 7 KiB PRG-RAM and 30.05 fps. `port_check.py check nes --stage 0` passes.
 
 Gate flags: --no-test-reason "docs only".
+
+### [NES-s0-2] Price unchanged Game with DrawList via proto/gb-fast design and fix division costs
+
+Mode: DIRECT
+
+Plan: update `docs/superpowers/specs/2027-01-01-nes-port-contract.md` per the PR 138 review: price an unchanged `game::Game` with its `DrawList` and lean allocation using the `proto/gb-fast` design (byte-level SSA narrowing, zero-page and fixed Work RAM allocation with no software stack, `--global-base=0x6000` direct PRG-RAM addressing, constant multiply/divide via shifts, 2 KiB quarter-square table, dirty-only redraw, and `--cfg=linterna_no_default_font`), remove the NES-only `NesGame` trait proposal (falling back to one shared trait with Lynx PR 124 only if Stage 2 misses), correct general `i32.div` (2,270 cycles) and `i64.div` (8,600 cycles) costs, and keep the three desktop keyboard bindings in `nes::pad::action_map()`.
+
+First failing test: none (documents only).
+
+Results: under the `proto/gb-fast` byte-SSA / fixed-address / dirty-redraw design, the compiled `nes_step_drawlist` spike totals ~37,133 2A03 cycles avg (62.3% of 59,561-cycle 30.05 fps budget; 37.7% headroom) and ~40,500 cycles peak (68.0%; 32.0% headroom), cross-checked against `proto/gb-fast`'s empirical ~25,500 SM83 cycles, ~6.4 KiB cartridge RAM (fits 7,168 B PRG-RAM), and ~81 KiB code (17.0% of 512 KiB PRG-ROM). `port_check.py check nes --stage 0` passes after rebasing onto `origin/develop`.
+
+Gate flags: --no-test-reason "docs only".
