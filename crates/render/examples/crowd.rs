@@ -131,6 +131,11 @@ fn main() {
     }
     let (mesh, bounds) = surface();
     #[cfg(feature = "crowd-profile")]
+    if std::env::args().any(|s| s == "--readback") {
+        readback_bench(&mesh);
+        return;
+    }
+    #[cfg(feature = "crowd-profile")]
     if std::env::args().any(|s| s == "--profile" || s == "--tail") {
         profile(&mesh);
         return;
@@ -701,4 +706,105 @@ fn shared_hidden_reuses_bounds_before_preparation() {
     assert_eq!(stats.prepared_hidden, 8);
     assert_eq!(stats.hits, 1016);
     assert_eq!(cap.composer().d3().view_stats().hidden, 1024);
+}
+
+fn sequence_frames<'a>(
+    lists: &'a [DrawList3d; 2],
+    overlay: &'a DrawList,
+    plan: &'a game::render::RenderPlan,
+    count: usize,
+) -> Vec<render_core::game_frame::GameFrame<'a>> {
+    let view = game::View {
+        center: fixed::WorldPos::default(),
+        half_height: Fx::from_int(10),
+    };
+    (0..count)
+        .map(|i| {
+            render_core::game_frame::GameFrame::still_3d(
+                overlay,
+                &lists[i % 2],
+                plan,
+                view,
+                None,
+                255,
+                0,
+                60,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn sequence_preserves_frame_order_and_padding() {
+    let (mesh, _) = surface();
+    let lists = [false, true].map(|hidden| grid(&mesh, 4, 16, 8, 0, hidden));
+    let mut cap = Capturer::new().unwrap();
+    let overlay = DrawList::default();
+    let plan = game::render::RenderPlan::default();
+    let frames = sequence_frames(&lists, &overlay, &plan, 5);
+    let size = [137, 101];
+    let expected = [0, 1].map(|i| cap.capture_frame(&frames[i], size).unwrap().0.pixels);
+    assert!(expected[0] != expected[1]);
+    for n in [0, 1, 2, 5] {
+        let mut delivered = 0;
+        cap.capture_frames(&frames[..n], size, |image, _| {
+            assert!(image.pixels == expected[delivered % 2]);
+            delivered += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(delivered, n);
+    }
+    assert!(
+        cap.capture_frames(&frames, size, |_, _| anyhow::bail!("stop"))
+            .is_err()
+    );
+    assert!(cap.capture_frame(&frames[0], size).unwrap().0.pixels == expected[0]);
+}
+
+#[cfg(feature = "crowd-profile")]
+fn readback_bench(mesh: &RiggedMesh3d) {
+    use render::crowd_profile::take;
+    let mut cap = Capturer::new().unwrap();
+    let overlay = DrawList::default();
+    let plan = game::render::RenderPlan::default();
+    println!("actors,pair,mode,frames,elapsed_us,wait_us");
+    for actors in [100, 1000] {
+        let lists =
+            [0, 1].map(|tick| grid(mesh, (actors - 1_u32).isqrt() + 1, actors, 8, tick, false));
+        let frames = sequence_frames(&lists, &overlay, &plan, 121);
+        let expected = [0, 1].map(|i| cap.capture_frame(&frames[i], SIZE).unwrap().0.pixels);
+        let mut index = 0;
+        cap.capture_frames(&frames[..12], SIZE, |image, _| {
+            assert!(image.pixels == expected[index % 2]);
+            index += 1;
+            Ok(())
+        })
+        .unwrap();
+        for pair in 1..=8 {
+            for overlap in [pair % 2 == 0, pair % 2 != 0] {
+                let mut count = 0;
+                let mut consume = |image, _| {
+                    black_box(image);
+                    count += 1;
+                    Ok(())
+                };
+                take();
+                let start = Instant::now();
+                if overlap {
+                    cap.capture_frames(&frames, SIZE, &mut consume).unwrap();
+                } else {
+                    for frame in &frames {
+                        let (image, report) = cap.capture_frame(frame, SIZE).unwrap();
+                        consume(image, report).unwrap();
+                    }
+                }
+                let elapsed = start.elapsed().as_secs_f64() * 1e6;
+                let wait = take().wait_us;
+                assert_eq!(count, frames.len());
+                let mode = if overlap { "overlap" } else { "sync" };
+                println!("{actors},{pair},{mode},{count},{elapsed:.3},{wait:.3}");
+            }
+        }
+    }
 }

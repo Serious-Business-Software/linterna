@@ -14,6 +14,8 @@ pub struct Readback {
     bytes_per_row: u32,
 }
 
+pub(crate) type Mapping = std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>;
+
 impl Readback {
     pub fn new(gpu: &Gpu, size: [u32; 2]) -> Readback {
         let bytes_per_row = (size[0] * 4).div_ceil(ROW_ALIGN) * ROW_ALIGN;
@@ -56,20 +58,37 @@ impl Readback {
     }
 
     pub(crate) fn read(&mut self, gpu: &Gpu) -> anyhow::Result<RgbaImage> {
+        let rx = self.map();
+        self.collect(gpu, None, rx)
+    }
+
+    pub(crate) fn map(&self) -> Mapping {
         let slice = self.buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
+        rx
+    }
+
+    pub(crate) fn collect(
+        &mut self,
+        gpu: &Gpu,
+        submission_index: Option<wgpu::SubmissionIndex>,
+        rx: Mapping,
+    ) -> anyhow::Result<RgbaImage> {
         #[cfg(feature = "crowd-profile")]
         let start = std::time::Instant::now();
-        gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
+        gpu.device.poll(wgpu::PollType::Wait {
+            submission_index,
+            timeout: None,
+        })?;
         rx.recv().context("readback callback never ran")??;
         #[cfg(feature = "crowd-profile")]
         crate::crowd_profile::record(|c| {
             c.wait_us += start.elapsed().as_secs_f64() * 1e6;
         });
-        let data = slice.get_mapped_range()?;
+        let data = self.buffer.slice(..).get_mapped_range()?;
         let row = (self.size[0] * 4) as usize;
         let mut pixels = Vec::with_capacity(row * self.size[1] as usize);
         for y in 0..self.size[1] as usize {
