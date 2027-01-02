@@ -3,8 +3,7 @@
 
 use crate::{DropLine, Kind, LINE, Phase, ROD, SUB, State, sprites};
 use alloc::string::String;
-use alloc::vec::Vec;
-use handheld::game::{FillShape, StrokeRing};
+use handheld::game::FillShape;
 use handheld::prelude::*;
 
 const BLACK: Rgba = Rgba::rgb(0, 0, 0);
@@ -54,13 +53,11 @@ impl Pen<'_> {
         self.fill(at, FillShape::Ellipse, color);
     }
 
-    fn line(&mut self, points: Vec<Vec2Fx>, width: i32, color: Rgba) {
+    fn line(&mut self, points: impl IntoIterator<Item = Vec2Fx>, width: i32, color: Rgba) {
+        let rings = self.out.open_line(points);
         self.push(DrawItem::Polyline {
             origin: WorldPos::default(),
-            rings: vec![StrokeRing {
-                points,
-                closed: false,
-            }],
+            rings,
             width: Fx::from_int(width),
             color,
             layer: 0,
@@ -163,7 +160,7 @@ fn sea(state: &State, pen: &mut Pen) {
                 let up = Angle::from_degrees_fx(Fx::from_int(turn % 360)).sin() * Fx::from_int(2);
                 px(i * 8, top + row) + Vec2Fx::new(Fx::ZERO, up)
             };
-            pen.line((0..=50).map(wave).collect(), 2, BLACK);
+            pen.line((0..=50).map(wave), 2, BLACK);
         }
     }
     // Bubbles, each at its own pace.
@@ -205,8 +202,8 @@ fn tackle(state: &State, pen: &mut Pen) {
     let tip = px(boat + ROD, top - 37 + bob);
     // White beside black shows on any grey.
     let end = px(hook[0] + 1, hook[1] - 6);
-    pen.line(vec![tip + px(1, 0), end + px(1, 0)], 1, WHITE);
-    pen.line(vec![tip, end], 1, BLACK);
+    pen.line([tip + px(1, 0), end + px(1, 0)], 1, WHITE);
+    pen.line([tip, end], 1, BLACK);
     if top > -30 {
         pen.sprite(sprites::BOAT, 0, [boat, top - 17 + bob], false);
     }
@@ -230,7 +227,7 @@ fn tackle(state: &State, pen: &mut Pen) {
     if state.stung % 6 > 2 {
         for [x, y] in [[-14, -10], [14, -10], [-14, 12], [14, 12]] {
             let near = px(hook[0] + x / 2, hook[1] + y / 2);
-            pen.line(vec![near, px(hook[0] + x, hook[1] + y)], 3, WHITE);
+            pen.line([near, px(hook[0] + x, hook[1] + y)], 3, WHITE);
         }
     }
 }
@@ -268,7 +265,7 @@ fn hud(state: &State, pen: &mut Pen) {
     };
     let way = crank.direction();
     let end = Vec2Fx::new(way.x * Fx::from_int(17), -(way.y * Fx::from_int(17)));
-    pen.line(vec![px(x, y), px(x, y) + end], 5, BLACK);
+    pen.line([px(x, y), px(x, y) + end], 5, BLACK);
     let knob = [
         x + ((end.x.raw() + 32_768) >> 16),
         y + ((end.y.raw() + 32_768) >> 16),
