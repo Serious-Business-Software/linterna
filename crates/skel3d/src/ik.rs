@@ -27,7 +27,7 @@ pub struct LookAtIk3d {
 
 impl Pose3dEval {
     pub fn world_pos(&self, id: Bone3dId) -> Vec3Fx {
-        self.world_trs(id).0.translation
+        self.world_affine(id).translation
     }
 
     pub fn world_rot(&self, id: Bone3dId) -> QuatFx {
@@ -35,6 +35,14 @@ impl Pose3dEval {
     }
 
     pub(crate) fn world_trs(&self, id: Bone3dId) -> (Affine3, QuatFx) {
+        self.compose_chain::<true>(id)
+    }
+
+    pub(crate) fn world_affine(&self, id: Bone3dId) -> Affine3 {
+        self.compose_chain::<false>(id).0
+    }
+
+    fn compose_chain<const ROTATION: bool>(&self, id: Bone3dId) -> (Affine3, QuatFx) {
         // Rounding depends on the order, so the matrices are joined from the root down, but bones only know the way up.
         // One walk up marks every so many bones, and then each stretch is walked again, the one at the root first.
         let there = |id: Bone3dId| Some(id).filter(|b| usize::from(b.0) < self.local.len());
@@ -59,7 +67,9 @@ impl Pose3dEval {
             for bone in stretch[..count].iter().rev() {
                 let l = self.local[usize::from(bone.0)];
                 aff = aff.then(Affine3::from_trs(l.pos, l.rot, l.scale));
-                rot = rot.mul(l.rot);
+                if ROTATION {
+                    rot = rot.mul(l.rot);
+                }
             }
         }
         (aff, rot)
@@ -82,7 +92,8 @@ impl Pose3dEval {
         {
             return;
         }
-        let (p_u, r_u_cur) = (self.world_pos(ik.upper), self.world_rot(ik.upper));
+        let (upper, r_u_cur) = self.world_trs(ik.upper);
+        let p_u = upper.translation;
         let (p_l_cur, p_e_cur) = (self.world_pos(ik.lower), self.world_pos(ik.effector));
         let (seg1, seg2) = (p_l_cur.sub_sat(p_u), p_e_cur.sub_sat(p_l_cur));
         let (len1, len2) = (seg1.length(), seg2.length());
@@ -129,7 +140,8 @@ impl Pose3dEval {
         if w == Fx::ZERO || bi >= self.local.len() {
             return;
         }
-        let (b_pos, b_rot) = (self.world_pos(ik.bone), self.world_rot(ik.bone));
+        let (bone, b_rot) = self.world_trs(ik.bone);
+        let b_pos = bone.translation;
         let Some(to_q30) = ik.target_local.sub_sat(b_pos).normalize_q30() else {
             return;
         };

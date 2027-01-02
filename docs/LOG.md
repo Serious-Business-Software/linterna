@@ -21929,3 +21929,17 @@ First failing test: `crates/build_nes/tests/cpu_hardware_quirks.rs`, which obser
 Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 14 tests in `build_nes` pass (confirming unmodified dummy writes on memory RMW ops, `JSR` lo-push-hi bus order, cold/warm RESET `SP -= 3` and flag preservation, plus all 185 151-opcode reference vectors).
 
 Gate flags: none.
+
+### [CR-step-1] Poses go straight into the draw list
+
+Mode: DIRECT
+
+Plan: the steps CR split pull requests 104 and 105, which make crowds of animated characters cheaper to draw, into parts that the gate can judge one by one. This one is the work of `skel3d` before a frame reaches the renderer. `DrawList3d::reserve_skin_pose` hands out room in the list, and a skeleton writes its matrices there instead of into two vectors of its own. A pose that is set by hand is no longer copied to draw it, unless a morph that is set by hand changes it. Callers that need no rotation of a bone no longer get one multiplied up the chain. When many colliders are placed, the bones are joined once from the first to the last one that is needed, in the order of a single bone, so the rounding is the same. A broken save can have a bone before its parent, and then each collider walks its own chain as before.
+
+Hypothesis: every matrix and every collider keeps its numbers, bit for bit, and a character is drawn with fewer allocations and multiplications. Nothing here measures time.
+
+First failing test: none, as nothing may change. `crates/skel3d/tests/crowd_transforms.rs` keeps the behaviour and passes on the parent too. It compares eight colliders that are placed together with each one alone, also on a broken save, the skin behind another one in the list with `SkeletonData3d::skinning_matrices`, and a pose and morphs that are both set by hand.
+
+Results: its 4 tests pass on the parent and here, and so do the other tests of `skel3d`. Each of four faults that were put in on purpose fails at least one of them: bones joined the other way round, no way out for the broken save, the morphs left out, and the inverse bind on the wrong side.
+
+Gate flags: `--refactor "poses are written straight into the draw list with the same numbers"`.
