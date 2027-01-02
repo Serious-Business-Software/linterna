@@ -21399,3 +21399,12 @@ The generic polygon manifold path repeats normalization and projects eight edges
 Use four gaps for canonical rectangles and preserve clipping, orientation and tie order. Sliding median fell from 4273.03 to 3975.26 µs vs Godot 913.50 across eight runs. First stationary tick fell from 4363.17 to 4188.60 µs. Harness grew 0.23 KiB. Release physics and geometry tests, Clippy, formatting and both 150-tick state comparisons passed.
 slide 8971adc453f3f868dc2ed964e829bb9b170ae53e34788d9698229de3f2ff8a4d
 contacts 040169055b71980ad35a0eee4efb3be397f83d7bfb9f7244e0d1aabe268e5d14
+
+### PERF · Dynamic physics diagnostics
+
+Plan: detect repeated solver, geometry and command work, check both revisions and measure scanner overhead.
+
+Seven diagnostics with positive and negative fixtures. All matched the pre-optimization sources. The full scan found 12 leads in these categories, including guarded fallbacks. Eight alternating pairs over 3719 sources measured 368.41 vs 366.40 ms and 116.77 vs 116.55 MiB, effectively flat. Tool grew 288 bytes. All 31 tests and strict Clippy passed.
+Elapsed ms 368.408875 366.40175 -0.5448090793144011
+Peak RSS MiB 116.7734375 116.546875 -0.19401886666220447
+Tool KiB 4043.1875 4043.46875 0.006956145367986721
