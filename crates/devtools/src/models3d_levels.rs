@@ -2,6 +2,7 @@
 
 use crate::models3d_cluster_levels::{ClusterMesh, cluster_levels};
 use crate::models3d_lod::{AUTO_LOD_MIN_TRIS, DEFAULT_LOD_RATIOS, shared_vb_lods};
+use crate::models3d_moving_levels::moving_levels;
 use crate::models3d_opt::{OptimizedSubmesh, decode_qtangent_cpu};
 use crate::models3d_qem::submesh_lod_inputs;
 use assets3d::{ClusteredPart3d, IndexWidth, LodRange3d, VertexFormatId};
@@ -40,16 +41,34 @@ impl PartLevels {
             None if rigid && opt.morphs.is_empty() && !see_through && tris >= CLUSTER_MIN_TRIS => {
                 Self::clustered(opt)
             }
+            None if !rigid && !see_through => Self::moving(opt),
             None => Self::automatic(opt),
+        }
+    }
+
+    /// The versions that a part with this many triangles is worth.
+    fn ratios(tris: usize) -> Vec<f32> {
+        let far = FAR_RATIOS.iter().filter(|r| tris >= r.1).map(|r| r.0);
+        DEFAULT_LOD_RATIOS.into_iter().chain(far).collect()
+    }
+
+    /// Versions of a whole part that bones or morph targets move, each drawn from where its error is a pixel.
+    fn moving(opt: &OptimizedSubmesh) -> Self {
+        let ratios = Self::ratios(opt.indices_u32.len() / 3);
+        let (indices, lods) = moving_levels(opt, &submesh_lod_inputs(opt), &normals(opt), &ratios);
+        let far = ratios.len() > DEFAULT_LOD_RATIOS.len();
+        Self {
+            missing: if far { ratios.len() - lods.len() } else { 0 },
+            indices,
+            lods,
+            clusters: None,
         }
     }
 
     /// The versions of the whole part that its size is worth.
     fn automatic(opt: &OptimizedSubmesh) -> Self {
         let tris = opt.indices_u32.len() / 3;
-        let far = FAR_RATIOS.iter().filter(|r| tris >= r.1).map(|r| r.0);
-        let ratios: Vec<f32> = DEFAULT_LOD_RATIOS.into_iter().chain(far).collect();
-        Self::whole(opt, &ratios, true)
+        Self::whole(opt, &Self::ratios(tris), true)
     }
 
     fn whole(opt: &OptimizedSubmesh, ratios: &[f32], automatic: bool) -> Self {

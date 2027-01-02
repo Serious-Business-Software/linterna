@@ -21472,3 +21472,17 @@ First failing test: none, the behavior is kept. `crates/devtools/tests/models3d_
 Results: the digest is the same on the parent and here.
 
 Gate flags: `--refactor "the same errors from a faster search"`.
+
+### [DC-step-5] Versions of moving parts are as close as they say
+
+Mode: DIRECT
+
+Plan: a part with bones or morphs is made simpler as a whole, up to 13 times, and each version is measured against the full mesh: in place, in look, and in what turning bones would pull apart (`models3d_bend.rs`). Each is drawn from where its error is a pixel, and the mix that draws the fewest triangles is packed.
+
+Hypothesis: vertices with different bones could not be joined and distances went by the size of a part, so dense characters were drawn with 2 to 4 times the triangles that a pixel needs. Measured errors should halve the triangles of a runner of 300,000 in the two views of a field.
+
+First failing test: `crates/devtools/tests/models3d_skin_levels.rs` (`every_version_is_as_close_as_it_says_when_bent`). On the parent: `smooth at 0.5: 2048 triangles are 0.012224332 off and not 0.0063237506`.
+
+Results: the test passes. Bent joints still pull the versions far apart (0.07 on the test arm), and say so, which step 6 mends. Do not release this step without it.
+
+A first try made these versions from clusters. It claimed 0.35 where the last version was 0.06 off, because errors of groups of groups add up.

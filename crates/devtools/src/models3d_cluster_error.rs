@@ -1,5 +1,6 @@
 //! How far a simpler piece of a surface is from the piece it was made from: in place, and in how it looks.
 
+use crate::models3d_bend::Bend;
 use crate::models3d_lod_attrs::Channel;
 use crate::models3d_qem::{dot3, sort3, tri_cross};
 use rayon::prelude::*;
@@ -14,6 +15,8 @@ pub(crate) struct Piece<'a> {
     pub normals: &'a [[f32; 3]],
     pub attrs: &'a [[f32; 8]],
     pub channels: &'a [Channel],
+    /// The bones that the vertices follow.
+    pub bend: Option<&'a Bend>,
 }
 
 fn minus(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -175,9 +178,10 @@ impl<'a> Surface<'a> {
 }
 
 impl Piece<'_> {
-    /// What it costs to show the vertex `v` as the point of `t` with these `shares`: a slide of a texture as its length on
-    /// the surface, and another colour or slope as the size of the triangle that shows it, by how much it differs.
-    fn change(&self, v: usize, t: [u32; 3], shares: [f64; 3]) -> f64 {
+    /// What it costs to show the vertex `v` as the point of `t` with these `shares`, which is `far` from it: a slide of a
+    /// texture as its length on the surface, another colour or slope as the size of the triangle that shows it, by how
+    /// much it differs, and other bones as how much further they can pull it.
+    fn change(&self, v: usize, t: [u32; 3], shares: [f64; 3], far: f64) -> f64 {
         let mix =
             |f: &dyn Fn(usize) -> f64| (0..3).map(|c| f(t[c] as usize) * shares[c]).sum::<f64>();
         let normal = [0, 1, 2].map(|k| mix(&|v| f64::from(self.normals[v][k])));
@@ -194,7 +198,9 @@ impl Piece<'_> {
         }
         let n = tri_cross(self.pos, t);
         let size = dot3(n, n).sqrt().sqrt();
-        (look.min(1.0) * size).max(slide[0].max(slide[1]).sqrt())
+        let pulled = self.bend.map_or(0.0, |b| b.apart(self.pos, v, t, shares));
+        let still = (look.min(1.0) * size).max(slide[0].max(slide[1]).sqrt());
+        still.max(far + pulled)
     }
 
     /// The largest distance between the surfaces of `old` and `new`, or the largest change of look if that is more.
@@ -234,7 +240,7 @@ impl Piece<'_> {
         let corners = gone.par_chunks(MANY).map(|gone| {
             let (mut worst, mut last) = (0.0f64, 0);
             for v in gone.iter().map(|&v| v as usize) {
-                let cost = |square: f64, t, shares| square.sqrt().max(self.change(v, t, shares));
+                let cost = |square: f64, t, shares| self.change(v, t, shares, square.sqrt());
                 worst = worst.max(after.least(self.pos[v], &mut last, cost));
             }
             worst

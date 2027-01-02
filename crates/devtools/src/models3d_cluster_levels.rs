@@ -171,6 +171,7 @@ fn simplify(
         normals: &normals,
         attrs: &attrs,
         channels,
+        bend: None,
     };
     let error = piece.error(&old, &new);
     let there = |t: [u32; 3]| t.map(|v| vertices[v as usize]);

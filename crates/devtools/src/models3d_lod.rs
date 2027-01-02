@@ -31,7 +31,7 @@ pub const AUTO_LOD_MIN_TRIS: usize = 500;
 pub const DEFAULT_LOD_RATIOS: [f32; 3] = [1.0, 0.5, 0.25];
 const MIN_NORMAL_DOT: f64 = 0.1;
 /// The distance at which one unit is about a pixel, in a picture of 720 lines and a view of 60 degrees.
-const PIXEL_LINES: f64 = 720.0;
+pub(crate) const PIXEL_LINES: f64 = 720.0;
 
 fn normalize_ratios(ratios: &[f32]) -> Vec<f32> {
     let mut targets: Vec<f32> = ratios
@@ -55,7 +55,7 @@ pub(crate) struct Collapse<'a> {
     quadrics: Vec<Quadric>,
     heap: BTreeSet<(u64, u32, u32)>,
     edge_key: BTreeMap<(u32, u32), u64>,
-    live_tris: usize,
+    pub(crate) live_tris: usize,
     max_qem_err: f64,
     attrs: Option<AttrQuadrics>,
     /// The squared distance that the largest allowed attribute error counts as when ordering collapses.
