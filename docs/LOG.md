@@ -21861,3 +21861,15 @@ First failing test: `crates/build_lynx/tests/suzy_math_and_bounds.rs`, where all
 Results: all 4 new tests in `suzy_math_and_bounds.rs` pass (29 total in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-13] Track beam position during Suzy blits and count unsupported SCB features
+
+Mode: DIRECT
+
+Plan: track elapsed blit ticks against the VBlank window during `Suzy::blit_sprite` so blits starting in VBlank that spill into active display flag front-buffer tearing (fault #8); count unsupported SCB features (non-4bpp, flips, draw-up/left, unsupported sprite types, quadrant offset 1) in `unsupported_sprite_faults` and terminate the SCB chain when the high byte of `next_scb` is 0 (fault #10).
+
+First failing test: `crates/build_lynx/tests/suzy_tearing_and_scb.rs`, which failed on the parent.
+
+Results: 2 new tests in `suzy_tearing_and_scb.rs` pass (31 total in `build_lynx`), verifying mid-blit tearing past VBlank (7,632 ticks), unsupported SCB fault counting, and high-byte-zero chain termination; `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.

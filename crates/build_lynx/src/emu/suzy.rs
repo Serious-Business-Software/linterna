@@ -37,6 +37,7 @@ pub struct Suzy {
     pub sprites_drawn: u64,
     pub busy_write_faults: u64,
     pub busy_read_faults: u64,
+    pub unsupported_sprite_faults: u64,
     pub joystick: u8, // $FCB0 (active high)
     pub switches: u8, // $FCB1 (bit 0 = Pause, active high)
 }
@@ -169,16 +170,20 @@ impl Suzy {
     }
 
     /// Walks the linked SCB chain from `scbnext`, blitting 4bpp literal or packed sprites into DRAM.
+    /// Ends when the high byte of `next_scb` is 0 (matching real Suzy hardware).
+    /// Tracks elapsed blit ticks against the VBlank window (`3 * 2544` ticks when `in_vblank` is true)
+    /// so front-buffer writes that spill out of VBlank are flagged as tearing.
     pub fn run_sprite_engine(
         &mut self,
         mem: &mut Memory,
         disp: &mut Display,
         in_vblank: bool,
     ) -> u64 {
+        let vblank_limit = if in_vblank { 3 * 2_544 } else { 0 };
         let (mut ticks, mut ptr) = (0u64, self.scbnext);
         let (mut hsize, mut vsize, mut pen) = (0x0100u16, 0x0100u16, [0u8; 16]);
         for _ in 0..1024 {
-            if ptr == 0 {
+            if (ptr & 0xFF00) == 0 {
                 break;
             }
             ticks += 200;
@@ -207,15 +212,28 @@ impl Suzy {
                 }
             }
             if (ctl1 & 0x04) == 0 && data != 0 {
-                let (opaque, literal) = ((ctl0 & 0x07) <= 1, (ctl1 & 0x80) != 0);
-                ticks += self.blit_sprite(
+                let stype = ctl0 & 0x07;
+                if (ctl0 >> 6) != 3
+                    || (ctl0 & 0x30) != 0
+                    || (ctl1 & 0x03) != 0
+                    || !matches!(stype, 0 | 1 | 4)
+                {
+                    self.unsupported_sprite_faults += 1;
+                }
+                let (opaque, literal) = (stype <= 1, (ctl1 & 0x80) != 0);
+                let (blit, quad_fault) = self.blit_sprite(
                     mem,
                     disp,
-                    in_vblank,
+                    ticks,
+                    vblank_limit,
                     (data, hpos, vpos, hsize, vsize),
                     &pen,
                     (opaque, literal),
                 );
+                ticks += blit;
+                if quad_fault {
+                    self.unsupported_sprite_faults += 1;
+                }
                 self.sprites_drawn += 1;
             }
             ptr = next;
@@ -226,24 +244,31 @@ impl Suzy {
         ticks
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn blit_sprite(
         &self,
         mem: &mut Memory,
         disp: &mut Display,
-        in_vblank: bool,
+        base_ticks: u64,
+        vblank_limit: u64,
         geom: (u16, i16, i16, u16, u16),
         pen: &[u8; 16],
         flags: (bool, bool),
-    ) -> u64 {
+    ) -> (u64, bool) {
         let (mut data, hpos, vpos, hsize, vsize) = geom;
         let (opaque, literal) = flags;
         let (mut ticks, mut y_acc) = (0u64, i32::from(vpos) << 8);
         let (vstep, hstep) = (i32::from(vsize.max(1)), i32::from(hsize.max(1)));
         let cost_per_px: u64 = if opaque { 4 } else { 6 };
         let mut row = Vec::with_capacity(SCREEN_W);
+        let mut quad_fault = false;
         for _ in 0..SCREEN_H * 2 {
             let len = mem.read_dram(data);
-            if len <= 1 {
+            if len == 0 {
+                break;
+            }
+            if len == 1 {
+                quad_fault = true;
                 break;
             }
             row.clear();
@@ -263,7 +288,8 @@ impl Suzy {
                             if (0..SCREEN_W as i32).contains(&px) {
                                 let off = py as usize * BYTES_PER_LINE + (px as usize / 2);
                                 let addr = self.vidbas.wrapping_add(off as u16);
-                                disp.check_dram_write(addr, in_vblank);
+                                let cur_vb = base_ticks + ticks < vblank_limit;
+                                disp.check_dram_write(addr, cur_vb);
                                 let old = mem.read_dram(addr);
                                 let new = if (px & 1) == 0 {
                                     (old & 0x0F) | (color << 4)
@@ -281,7 +307,7 @@ impl Suzy {
             y_acc += vstep;
             data = end;
         }
-        ticks
+        (ticks, quad_fault)
     }
 }
 
