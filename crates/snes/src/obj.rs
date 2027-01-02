@@ -305,3 +305,181 @@ struct Pixels<'a> {
     source: Source<'a>,
     tint: [u32; 2],
 }
+
+impl Pixels<'_> {
+    fn of_sprite<'a>(
+        pages: &'a mut Vec<(usize, Option<Page>)>,
+        look: &Look,
+        sprite: SpriteId,
+        at: u16,
+    ) -> Option<Pixels<'a>> {
+        let rect = sprite.rect(at)?;
+        let bytes: &'static [u8] = sprite.atlas().pages.get(usize::from(rect.page))?;
+        let key = bytes.as_ptr() as usize;
+        let at = pages.iter().position(|p| p.0 == key).unwrap_or_else(|| {
+            pages.push((key, decode_atlas_page(bytes)));
+            pages.len() - 1
+        });
+        let page = pages[at].1.as_ref()?;
+        let whole = SourceRect {
+            x: 0,
+            y: 0,
+            w: rect.w,
+            h: rect.h,
+        };
+        let s = look.source.unwrap_or(whole);
+        let w = s.w.min(rect.w.saturating_sub(s.x));
+        let h = s.h.min(rect.h.saturating_sub(s.y));
+        if w == 0 || h == 0 {
+            return None;
+        }
+        Some(Pixels {
+            source: Source::Page {
+                page,
+                xs: spread(rect.x.saturating_add(s.x), w, look.size[0], look.flips[0]),
+                ys: spread(rect.y.saturating_add(s.y), h, look.size[1], look.flips[1]),
+            },
+            tint: look.tint,
+        })
+    }
+
+    fn of_shape(look: &Look) -> Pixels<'static> {
+        let [w, h] = look.size;
+        let rows = match look.art {
+            Art::Ellipse => shape::ellipse(u32::from(w), u32::from(h)),
+            _ => alloc::vec![[0, w]; usize::from(h)],
+        };
+        Pixels {
+            source: Source::Shape(rows),
+            tint: look.tint,
+        }
+    }
+
+    fn row(&self, x: usize, y: usize, out: &mut [u8]) {
+        match &self.source {
+            Source::Page { page, xs, ys } => {
+                let row = page.row(ys[y]);
+                for (out, x) in out.iter_mut().zip(&xs[x..]) {
+                    *out = row.get(usize::from(*x)).copied().unwrap_or(0);
+                }
+            }
+            Source::Shape(rows) => {
+                let [from, to] = rows[y].map(usize::from);
+                for (i, out) in out.iter_mut().enumerate() {
+                    *out = u8::from((from..to).contains(&(x + i)));
+                }
+            }
+        }
+    }
+
+    /// The colours that a block uses, up to the 15 that a palette holds, with the colour that the screen gets.
+    /// Others become the nearest of those.
+    fn colors_of(&self, block: &[u8; 256]) -> Vec<(u8, u16)> {
+        let mut seen = [false; 256];
+        let mut out: Vec<(u8, u16)> = Vec::new();
+        let mut kept: Vec<u16> = Vec::new();
+        let mut last = 0;
+        for &index in block {
+            if index == last || core::mem::replace(&mut seen[usize::from(index)], true) {
+                continue;
+            }
+            last = index;
+            if index == 0 {
+                continue;
+            }
+            let mut color = match &self.source {
+                Source::Page { page, .. } => tinted(page.colors[usize::from(index)], self.tint),
+                Source::Shape(_) => self.tint[0] as u16,
+            };
+            if !kept.contains(&color) {
+                if kept.len() < 15 {
+                    kept.push(color);
+                } else {
+                    color = nearest(&kept, color);
+                }
+            }
+            out.push((index, color));
+        }
+        out
+    }
+}
+
+/// Which pixel of `count` from `first` on each of `size` pixels shows.
+fn spread(first: u16, count: u16, size: u16, flip: bool) -> Vec<u16> {
+    let (mut at, mut rest) = (0, 0);
+    let mut out: Vec<u16> = Vec::with_capacity(usize::from(size));
+    for _ in 0..size {
+        out.push(first.saturating_add(at));
+        rest += u32::from(count);
+        while rest >= u32::from(size) {
+            rest -= u32::from(size);
+            at += 1;
+        }
+    }
+    if flip {
+        out.reverse();
+    }
+    out
+}
+
+/// A colour of the screen as a tint and then a flash change it.
+fn tinted(color: u16, [tint, flash]: [u32; 2]) -> u16 {
+    const WHITE: u32 = 0xFFFF_FFFF;
+    if tint == WHITE && flash == 0 {
+        return color;
+    }
+    let mut out = 0;
+    for (shift, channel) in [(0, 0), (5, 8), (10, 16)] {
+        let c = u32::from(color >> shift & 31);
+        let c = (c * (tint >> channel & 255) + 127) / 255;
+        let strength = flash >> 24;
+        let c = (c * (255 - strength) + (flash >> channel & 255) * 31 / 255 * strength + 127) / 255;
+        out |= (c as u16) << shift;
+    }
+    out
+}
+
+/// A colour's bytes as one number, red lowest.
+pub(crate) fn packed(c: Rgba) -> u32 {
+    u32::from_le_bytes([c.r, c.g, c.b, c.a])
+}
+
+/// The colour of `colors` that looks most like `target`.
+pub(crate) fn nearest(colors: &[u16], target: u16) -> u16 {
+    let far = |color: &&u16| {
+        let (a, b) = (bgr555_to_rgb(**color), bgr555_to_rgb(target));
+        let square = |i: usize| (i32::from(a[i]) - i32::from(b[i])).pow(2);
+        square(0) + square(1) + square(2)
+    };
+    colors.iter().min_by_key(far).copied().unwrap_or(target)
+}
+
+/// What a pixel of each colour adds to the first two bytes of a row of a tile and, 8 further, to the other two.
+const PLANES: [[u16; 2]; 16] = {
+    let mut out = [[0u16; 2]; 16];
+    let mut c = 0;
+    while c < 16 {
+        out[c] = [
+            (c & 1 | (c >> 1 & 1) << 8) as u16,
+            (c >> 2 & 1 | (c >> 3 & 1) << 8) as u16,
+        ];
+        c += 1;
+    }
+    out
+};
+
+/// The tile of the 8x8 pixels at the start of `block`, which has 16 in a row, with the colours that `slots` gives.
+fn encode(block: &[u8], slots: &[u8; 256]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for (y, row) in block.chunks(16).take(8).enumerate() {
+        let (mut low, mut high) = (0u16, 0u16);
+        for &pixel in &row[..8] {
+            let [a, b] = PLANES[usize::from(slots[usize::from(pixel)] & 15)];
+            low = low << 1 | a;
+            high = high << 1 | b;
+        }
+        out[2 * y..2 * y + 2].copy_from_slice(&low.to_le_bytes());
+        out[16 + 2 * y..18 + 2 * y].copy_from_slice(&high.to_le_bytes());
+    }
+    out
+}
