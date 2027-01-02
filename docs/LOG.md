@@ -21179,3 +21179,15 @@ First failing test: `crates/build_gameboy/tests/cartridge_screen.rs`, with the e
 Results: the 3 new tests pass, with no write outside VBlank. A picture that changes in all 360 cells takes 8 VBlanks. The sample wrote 546 bytes outside VBlank in each game frame, 348 of them lost. It now writes none there.
 
 Gate flags: over 300 source lines, because the new file replaces the old copy code and neither half works alone. `--allow-protected-edits crates/build_gameboy/tests/emulator_screen.rs` (new in step 1; it now checks that writes are lost, not just counted).
+
+### [GB-step-6] A compact form for a game's state
+
+Mode: DIRECT
+
+Plan: a cartridge has to write a game's state into a few KiB, and the engine's JSON saves need floating point, which the translator refuses. `gameboy::codec` is a serde format for that: numbers at their own size, lengths and variants as `u32`, no names. It is our own because no crate in the lock file does this. It refuses states that it could not read back, such as ones with skipped or untagged fields.
+
+First failing test: `crates/gameboy/tests/compact_state.rs`, which does not compile on the parent (no such module).
+
+Results: the 4 new tests pass, also with every byte of a state cut off or damaged.
+
+Gate flags: over 300 source lines; a serde format has to have every method of both traits.

@@ -8,6 +8,7 @@ extern crate alloc;
 pub use {fixed, game};
 
 pub mod apu;
+pub mod codec;
 pub mod device;
 pub mod font;
 pub mod pace;
