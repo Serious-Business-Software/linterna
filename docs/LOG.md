@@ -22157,3 +22157,9 @@ Parent failed with E0432. The new audio test passed after implementation.
 First failing test in `score_render.rs`.
 
 Parent failed with E0432. The new audio test passed after implementation.
+
+## MUS-step-7 Preserve beat phase across output rate changes and end resampled stingers at their exact duration.
+
+First failing test in `score_clock.rs`.
+
+Parent failed with two sample assertions. The new audio test passed after implementation.

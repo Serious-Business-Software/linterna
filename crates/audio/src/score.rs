@@ -139,7 +139,7 @@ struct Trigger {
 struct Hit {
     fade: Option<Fade>,
     data: Arc<SoundData>,
-    position: Option<f64>,
+    elapsed: Option<u128>,
 }
 
 struct Loop {
@@ -157,7 +157,9 @@ pub struct ScorePlayer {
     after_bridge: Option<usize>,
     hits: Vec<Hit>,
     beat: u32,
-    // One frame adds bpm units. One beat costs 60 * output rate units.
+    // The clock is a common multiple of the output rates seen so far.
+    // Each frame advances clock / rate ticks, even across route changes.
+    clock: u64,
     phase: u64,
     rate: u32,
     bpm: u16,
@@ -220,6 +222,7 @@ impl ScorePlayer {
             hits: Vec::with_capacity(8),
             beat: 0,
             phase: 0,
+            clock: 0,
             rate: 0,
             bpm: score.bpm,
             fade: score.fade_seconds,
@@ -244,7 +247,7 @@ impl ScorePlayer {
             self.hits.push(Hit {
                 fade: None,
                 data: data.clone(),
-                position: None,
+                elapsed: None,
             });
         }
     }
@@ -267,7 +270,7 @@ impl ScorePlayer {
 
     fn next_beat(&mut self) {
         for hit in &mut self.hits {
-            hit.position.get_or_insert(0.);
+            hit.elapsed.get_or_insert(0);
         }
         self.beat += 1;
         let end = self.beat == self.loops[self.current].beats;
@@ -292,7 +295,7 @@ impl ScorePlayer {
         let target = clamp_unit(value);
         if target != self.target {
             self.target = target;
-            self.remaining = (self.fade * self.rate as f32).round() as u64;
+            self.remaining = (self.fade * self.clock as f32).round() as u64;
             if self.remaining == 0 && (self.rate != 0 || self.fade == 0.) {
                 self.intensity = target;
             }
@@ -303,12 +306,32 @@ impl ScorePlayer {
         if self.rate == rate {
             return;
         }
-        if self.rate != 0 {
-            self.phase = (u128::from(self.phase) * u128::from(rate) / u128::from(self.rate)) as u64;
-            self.remaining =
-                (self.remaining as f64 * rate as f64 / self.rate as f64).round() as u64;
-        } else if self.intensity != self.target {
-            self.remaining = (self.fade * rate as f32).round() as u64;
+        let hz = u64::from(rate);
+        if self.clock == 0 {
+            self.clock = hz;
+            if self.intensity != self.target {
+                self.remaining = (self.fade * rate as f32).round() as u64;
+            }
+        } else if !self.clock.is_multiple_of(hz) {
+            let (mut a, mut b) = (self.clock, hz);
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            // Bound products even for a succession of unrelated prime rates.
+            // If necessary rebase once to the new rate, rounding to the nearest tick.
+            let clock = (self.clock / a)
+                .checked_mul(hz)
+                .filter(|&c| c <= 1_000_000_000_000)
+                .unwrap_or(hz);
+            let scale = |n: u128| {
+                (n * u128::from(clock) + u128::from(self.clock / 2)) / u128::from(self.clock)
+            };
+            self.phase = scale(self.phase.into()) as u64;
+            self.remaining = scale(self.remaining.into()).min(u64::MAX.into()) as u64;
+            for hit in &mut self.hits {
+                hit.elapsed = hit.elapsed.map(scale);
+            }
+            self.clock = clock;
         }
         if self.remaining == 0 {
             self.intensity = self.target;
@@ -319,7 +342,8 @@ impl ScorePlayer {
     /// Add interleaved stereo. Each stem spans exactly its section, including silent stems.
     pub fn mix(&mut self, out: &mut [f32], rate: u32, volume: f32) {
         self.change_rate(rate.max(1));
-        let unit = 60 * u64::from(self.rate);
+        let unit = 60 * self.clock;
+        let step = self.clock / u64::from(self.rate);
         let volume = clamp_unit(volume);
         for frame in out.chunks_exact_mut(2) {
             let section = &mut self.loops[self.current];
@@ -335,19 +359,33 @@ impl ScorePlayer {
                 alive
             });
             self.hits.retain_mut(|hit| {
-                let Some(pos) = &mut hit.position else {
+                let Some(elapsed) = &mut hit.elapsed else {
                     return true;
                 };
                 let (level, alive) = Fade::advance(&mut hit.fade);
-                add_sample(frame, &hit.data, *pos, volume * level, false);
-                *pos += hit.data.sample_rate as f64 / self.rate as f64;
-                alive && *pos < hit.data.frames() as f64
+                let hz = u128::from(hit.data.sample_rate);
+                let end = hit.data.frames() as u128 * u128::from(self.clock);
+                let pos = *elapsed * hz;
+                if pos >= end {
+                    return false;
+                }
+                add_sample(
+                    frame,
+                    &hit.data,
+                    pos as f64 / self.clock as f64,
+                    volume * level,
+                    false,
+                );
+                *elapsed += u128::from(step);
+                alive && *elapsed * hz < end
             });
             if self.remaining > 0 {
-                self.intensity += (self.target - self.intensity) / self.remaining as f32;
-                self.remaining -= 1;
+                let ticks = step.min(self.remaining);
+                self.intensity +=
+                    (self.target - self.intensity) * (ticks as f32 / self.remaining as f32);
+                self.remaining -= ticks;
             }
-            self.phase += u64::from(self.bpm);
+            self.phase += u64::from(self.bpm) * step;
             while self.phase >= unit {
                 self.phase -= unit;
                 self.next_beat();
