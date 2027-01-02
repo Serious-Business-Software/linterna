@@ -21186,3 +21186,15 @@ First failing test: `crates/build_palmos/tests/dirty_memory_and_vectors.rs`, whi
 Results: all 4 new tests in `crates/build_palmos/tests/dirty_memory_and_vectors.rs` pass (11 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: none.
+
+### [PALMOS-s1a-4] Implement 68000 effective addressing and MOVE/MOVEA/MOVEQ
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ea.rs` (all 12 Motorola 68000 effective addressing modes and cycle tables) and `crates/build_palmos/src/m68k/ops_move.rs` (`MOVE`, `MOVEA`, `MOVEQ`), and wire them into `Cpu::step`.
+
+First failing test: `crates/build_palmos/tests/cpu_move_vectors.rs`, where all 3 tests fail on the parent because move opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_move_vectors.rs` pass (14 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.

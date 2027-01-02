@@ -1,6 +1,9 @@
 //! Motorola 68000 (MC68EC000 / DragonBall EZ) CPU core, 24-bit big-endian memory bus,
 //! dirty-memory initialization, and exception vector dispatch.
 
+pub mod ea;
+mod ops_move;
+
 /// Status Register flags (Motorola M68000PM/AD Sec. 1.2).
 pub const SR_CARRY: u16 = 0x0001;
 pub const SR_OVERFLOW: u16 = 0x0002;
@@ -285,11 +288,16 @@ impl Cpu {
                 return self.cycles.wrapping_sub(before);
             }
         };
-        if opcode == 0x4E71 {
-            // NOP: 4 cycles.
-            self.cycles = self.cycles.wrapping_add(4);
-        } else {
-            self.raise_exception(bus, VEC_ILLEGAL, op_pc, 34);
+        let res = match opcode >> 12 {
+            1..=3 => self.exec_move(bus, opcode),
+            4 if opcode == 0x4E71 => Ok(Some(4)),
+            7 => Ok(self.exec_moveq(opcode)),
+            _ => Ok(None),
+        };
+        match res {
+            Ok(Some(cyc)) => self.cycles = self.cycles.wrapping_add(cyc),
+            Ok(None) => self.raise_exception(bus, VEC_ILLEGAL, op_pc, 34),
+            Err(err) => self.handle_bus_error(bus, err, op_pc),
         }
         self.cycles.wrapping_sub(before)
     }
