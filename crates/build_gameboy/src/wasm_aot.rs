@@ -59,16 +59,18 @@ struct CodeStream {
     labels: Vec<Option<(u16, u16)>>,
     fixups: Vec<JumpFixup>,
     far_jump_addr: u16,
+    next_bank_addr: u16,
 }
 
 impl CodeStream {
-    fn new(start_bank: u16, far_jump_addr: u16) -> CodeStream {
+    fn new(start_bank: u16, far_jump_addr: u16, next_bank_addr: u16) -> CodeStream {
         CodeStream {
             start_bank,
             banks: vec![Vec::with_capacity(0x4000)],
             labels: Vec::new(),
             fixups: Vec::new(),
             far_jump_addr,
+            next_bank_addr,
         }
     }
 
@@ -94,29 +96,20 @@ impl CodeStream {
         self.labels[lbl.0] = Some((self.cur_rom_bank(), self.cur_addr()));
     }
 
-    /// Ensures `needed` contiguous bytes fit in the current 16 KiB ROM bank (leaving 12 bytes for a bank-hop stub).
+    /// Ensures `needed` contiguous bytes fit in the current 16 KiB ROM bank (leaving 3 bytes for the jump to the next one).
     fn ensure_room(&mut self, needed: usize) -> Result<()> {
         ensure!(
             needed + 16 <= 0x4000,
             "single SM83 instruction sequence ({needed} bytes) exceeds 16 KiB ROM bank"
         );
         let cur_len = self.banks[self.cur_bank_idx()].len();
-        if cur_len + needed + 12 > 0x4000 {
-            let next_bank = self.cur_rom_bank() + 1;
+        if cur_len + needed + 3 > 0x4000 {
             ensure!(
-                next_bank < 512,
+                self.cur_rom_bank() + 1 < 512,
                 "compiled Game Boy ROM exceeded 512 MBC5 banks (8 MiB)"
             );
-            // Emit 9-byte jump to `(next_bank, 0x4000)` at tail of current bank:
-            // LD BC, next_bank; LD HL, 0x4000; JP far_jump
-            let idx = self.cur_bank_idx();
-            let tail = &mut self.banks[idx];
-            tail.push(0x01);
-            tail.extend_from_slice(&next_bank.to_le_bytes());
-            tail.push(0x21);
-            tail.extend_from_slice(&0x4000u16.to_le_bytes());
-            tail.push(0xC3);
-            tail.extend_from_slice(&self.far_jump_addr.to_le_bytes());
+            let [lo, hi] = self.next_bank_addr.to_le_bytes();
+            self.push_bytes(&[0xC3, lo, hi]); // JP next_bank
             self.banks.push(Vec::with_capacity(0x4000));
         }
         Ok(())
@@ -464,7 +457,7 @@ fn link_cartridge(
     let (bank0, syms) = build_bank0(&init)?;
 
     // Compile all Wasm function bodies into switchable ROM banks starting at Bank 2
-    let mut code = CodeStream::new(2, syms.far_jump);
+    let mut code = CodeStream::new(2, syms.far_jump, syms.next_bank);
     let mut func_entries: Vec<(u16, u16)> = Vec::with_capacity(module.bodies.len());
 
     for (func_idx, body) in module.bodies.iter().enumerate() {

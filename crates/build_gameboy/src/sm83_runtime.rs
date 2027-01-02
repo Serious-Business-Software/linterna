@@ -163,6 +163,8 @@ pub struct Bank0Symbols {
     pub unwind_0: u16,
     pub unwind_1: u16,
     pub far_jump: u16,
+    /// Goes on at the start of the next ROM bank, with every register and flag as it was.
+    pub next_bank: u16,
     pub push_const32: u16,
     pub push_const64: u16,
     pub global_get: u16,
@@ -247,6 +249,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     let lbl_unwind_0 = a.label();
     let lbl_unwind_1 = a.label();
     let lbl_far_jump = a.label();
+    let lbl_next_bank = a.label();
     let lbl_far_ret = a.label();
     let lbl_push_const32 = a.label();
     let lbl_push_const64 = a.label();
@@ -1148,6 +1151,20 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     a.ldh_imm8_a(HR_BANK + 1);
     a.jp_hl();
 
+    // `next_bank`: code that fills a bank jumps here, from between any two instructions, so nothing may change.
+    a.bind(lbl_next_bank);
+    a.push(StackReg16::AF);
+    a.ldh_a_imm8(HR_BANK);
+    a.add_a_imm8(1);
+    a.ldh_imm8_a(HR_BANK);
+    a.ld_mem16_a(0x2000);
+    a.ldh_a_imm8(HR_BANK + 1);
+    a.adc_a_imm8(0);
+    a.ldh_imm8_a(HR_BANK + 1);
+    a.ld_mem16_a(0x3000);
+    a.pop(StackReg16::AF);
+    a.jp_imm16(0x4000);
+
     // Emit frame prologue/epilogue/unwind and all 73 `VmOp` + 19 `MemOp` handlers
     let core_labels = crate::sm83_ops::CoreLabels {
         trap: lbl_trap,
@@ -1182,6 +1199,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
         unwind_0: sym_addr(&a, lbl_unwind_0),
         unwind_1: sym_addr(&a, lbl_unwind_1),
         far_jump: sym_addr(&a, lbl_far_jump),
+        next_bank: sym_addr(&a, lbl_next_bank),
         push_const32: sym_addr(&a, lbl_push_const32),
         push_const64: sym_addr(&a, lbl_push_const64),
         global_get: sym_addr(&a, lbl_global_get),

@@ -21155,3 +21155,15 @@ First failing test: `crates/build_gameboy/tests/cartridge_ram.rs`. It does not c
 Results: the 3 new tests pass. The sample has 128 KiB: a page for its stack and data, and one for what it allocates.
 
 Gate flags: none.
+
+### [GB-step-4] Code that goes on in the next ROM bank keeps its registers
+
+Mode: DIRECT
+
+Plan: translated code that fills a ROM bank ended it with a jump that first loaded the target into `BC` and `HL`. A `br_table` holds its index in `HL` between arms, so a table over the edge of a bank compared with 0x4000 and took the default arm. The jump to the next bank now goes through a kernel routine that changes no register and no flag, so it is safe between any two instructions. It takes 3 bytes of each bank, not 9.
+
+First failing test: `crates/build_gameboy/tests/jump_tables.rs`. It moves a table over the edge a few bytes at a time, checks that at least 20 of the places put it over the edge, and tries every arm. On the parent 31 places gave wrong results.
+
+Results: no wrong results.
+
+Gate flags: none.
