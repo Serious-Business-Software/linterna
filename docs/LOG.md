@@ -21281,3 +21281,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-14] Fixed places for variables
+
+Mode: DIRECT
+
+Plan: `frames` gives each function a fixed place in the low 8 KiB, which the CPU reaches fastest. Functions that are never active together share it. `plan` decides which values need no place at all.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
