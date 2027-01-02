@@ -21401,3 +21401,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-24] Code for numbers
+
+Mode: DIRECT
+
+Plan: arithmetic on as many words as a number needs.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
