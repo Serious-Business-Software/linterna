@@ -94,7 +94,14 @@ impl RagdollState {
         let prev_b = bone_world_poses(rig, prev_root, prev_pose);
         let curr_b = bone_world_poses(rig, curr_root, curr_pose);
         let rest_b = bone_world_poses(rig, Pose3d::default(), &rig.setup_pose_eval());
-        let mut entries = Vec::new();
+        let mut state = Self {
+            entries: Vec::new(),
+            joints: Vec::new(),
+            tick_hz,
+            blend_elapsed: 0,
+            blend_duration: 0,
+            blend_snapshot: None,
+        };
         let mut poses = Vec::with_capacity(def.bodies.len());
         let mut rest_rots = Vec::with_capacity(def.bodies.len());
 
@@ -106,23 +113,36 @@ impl RagdollState {
             rest_rots.push(rest_b[bi].rotation.mul(b.local_rot));
             if include[idx] {
                 let vel = body_velocity(p0, p1, tick_hz);
-                let body = spawn_body(world, b, def, p1, vel, is_dyn[idx])?;
-                entries.push(RagdollBodyEntry {
+                let body = match spawn_body(world, b, def, p1, vel, is_dyn[idx]) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        state.remove(world);
+                        return Err(e);
+                    }
+                };
+                state.entries.push(RagdollBodyEntry {
                     bone: b.bone,
                     body,
                     dynamic: is_dyn[idx],
                 });
             }
         }
-        let joints = spawn_joints(world, rig, def, &entries, (&curr_b, &poses, &rest_rots))?;
-        Ok(Self {
-            entries,
-            joints,
-            tick_hz,
-            blend_elapsed: 0,
-            blend_duration: 0,
-            blend_snapshot: None,
-        })
+        match spawn_joints(
+            world,
+            rig,
+            def,
+            &state.entries,
+            (&curr_b, &poses, &rest_rots),
+        ) {
+            Ok(joints) => {
+                state.joints = joints;
+                Ok(state)
+            }
+            Err(e) => {
+                state.remove(world);
+                Err(e)
+            }
+        }
     }
 
     /// Updates kinematic anchor bodies of a partial ragdoll to match the animation at this tick.
@@ -157,7 +177,14 @@ impl RagdollState {
     }
 
     /// Starts blending live physics bodies back to animation over `duration_ticks`.
+    /// Does nothing if no physics bodies are active.
     pub fn begin_blend_back(&mut self, duration_ticks: u32) {
+        if !self.is_active() {
+            self.blend_elapsed = 0;
+            self.blend_duration = 0;
+            self.blend_snapshot = None;
+            return;
+        }
         self.blend_elapsed = 0;
         self.blend_duration = duration_ticks.max(1);
         self.blend_snapshot = None;

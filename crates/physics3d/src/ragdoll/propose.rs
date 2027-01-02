@@ -1,9 +1,11 @@
 //! Proposing a [`RagdollDef`] from a [`SkeletonData3d`].
 
+use super::runtime::bone_world_poses;
 use super::{
     RAGDOLL_DEFAULT_FILTER, RagdollBodyDef, RagdollDef, RagdollError, RagdollJoint, RagdollShape,
 };
-use fixed::{Angle, Fx, QuatFx, Vec3Fx};
+use fixed::{Affine3, Angle, Fx, QuatFx, Vec3Fx};
+use game::d3::Pose3d;
 use skel3d::{Bone3dId, BoneData3d, JointLimit3d, JointLimits3d, SkeletonData3d};
 
 /// Proposes a validated [`RagdollDef`] from a skeleton's rest geometry.
@@ -26,26 +28,47 @@ pub fn propose_ragdoll_with(
             children[usize::from(p.0)].push(i);
         }
     }
+    let rest_world = rig.setup_world_transforms();
+    let rest_poses = bone_world_poses(rig, Pose3d::default(), &rig.setup_pose_eval());
     let min_span = Fx::ratio(1, 20);
     let mut bodies = Vec::new();
     for (i, b) in bones.iter().enumerate() {
         let id = Bone3dId(i as u16);
-        let span = bone_span(bones, &children[i]);
+        let parent_step = match b.parent {
+            Some(p) => rest_poses[i].rotation.conjugate().rotate(
+                rest_world[i]
+                    .translation
+                    .sub_sat(rest_world[usize::from(p.0)].translation),
+            ),
+            None => Vec3Fx::ZERO,
+        };
+        let ref_dir = if parent_step == Vec3Fx::ZERO {
+            Vec3Fx::Y
+        } else {
+            parent_step.normalize_or_zero()
+        };
+        let span = bone_span(
+            i,
+            &children[i],
+            &rest_world,
+            rest_poses[i].rotation,
+            ref_dir,
+            min_span,
+        );
         let len = span.length();
         let is_root = b.parent.is_none();
-        if !is_root && children[i].is_empty() && b.rest_pos.length() < min_span {
+        if !is_root && children[i].is_empty() && parent_step.length() < min_span {
             continue;
         }
         let (shape, local_offset, local_rot, mass) = if len < min_span {
-            let r = b
-                .rest_pos
+            let r = parent_step
                 .length()
                 .mul_sat(Fx::ratio(3, 10))
                 .clamp(Fx::ratio(3, 50), Fx::ratio(1, 5));
-            let offset = if b.rest_pos == Vec3Fx::ZERO {
+            let offset = if parent_step == Vec3Fx::ZERO {
                 Vec3Fx::ZERO
             } else {
-                b.rest_pos.normalize_or_zero().scale_sat(r)
+                parent_step.normalize_or_zero().scale_sat(r)
             };
             let m = if is_root {
                 Fx::from_int(6)
@@ -117,19 +140,36 @@ fn ancestor_in(bodies: &[RagdollBodyDef], bones: &[BoneData3d], mut cur: Option<
     false
 }
 
-fn bone_span(bones: &[BoneData3d], kids: &[usize]) -> Vec3Fx {
+fn bone_span(
+    idx: usize,
+    kids: &[usize],
+    rest_world: &[Affine3],
+    bone_rot: QuatFx,
+    ref_dir: Vec3Fx,
+    min_span: Fx,
+) -> Vec3Fx {
+    let inv = bone_rot.conjugate();
+    let origin = rest_world[idx].translation;
+    let to_child = |c: usize| inv.rotate(rest_world[c].translation.sub_sat(origin));
     if kids.len() == 1 {
-        return bones[kids[0]].rest_pos;
+        return to_child(kids[0]);
     }
     let mut best = Vec3Fx::ZERO;
     let mut best_len = Fx::ZERO;
+    let mut best_cos = Fx::ONE.neg();
     for &c in kids {
-        let p = bones[c].rest_pos;
+        let p = to_child(c);
         let l = p.length();
-        let beats = (p.y > Fx::ZERO && (best.y <= Fx::ZERO || l > best_len))
-            || (best.y <= Fx::ZERO && l > best_len);
+        if l < min_span {
+            continue;
+        }
+        let cos = p.normalize_or_zero().dot(ref_dir);
+        let beats = best_len == Fx::ZERO
+            || (cos > Fx::ZERO
+                && (best_cos <= Fx::ZERO || cos > best_cos || (cos == best_cos && l > best_len)))
+            || (best_cos <= Fx::ZERO && cos <= Fx::ZERO && l > best_len);
         if beats {
-            (best, best_len) = (p, l);
+            (best, best_len, best_cos) = (p, l, cos);
         }
     }
     best

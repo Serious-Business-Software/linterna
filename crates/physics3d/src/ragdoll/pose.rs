@@ -21,11 +21,12 @@ impl RagdollState {
         root: Pose3d,
         fallback: &Pose3dEval,
     ) -> Pose3dEval {
-        let mut out = fallback.clone();
         let bones = rig.bones();
-        if out.local.len() < bones.len() {
-            out.local = rig.rest_local_trs();
-        }
+        let mut out = if fallback.local.len() < bones.len() {
+            rig.setup_pose_eval()
+        } else {
+            fallback.clone()
+        };
         let rt = rig.root_transform();
         let rt_rot = root_rotation(rt);
         let inv_rt = rt.inverse().unwrap_or(Affine3::IDENTITY);
@@ -77,9 +78,13 @@ impl RagdollState {
         out
     }
 
-    /// World pose of the first dynamic ragdoll body's bone, or `None` if no dynamic body exists.
+    /// World pose of the root-most dynamic ragdoll body's bone, or `None` if no dynamic body exists.
     pub fn root_pose<P: Physics3dBackend>(&self, world: &P, def: &RagdollDef) -> Option<Pose3d> {
-        let entry = self.entries.iter().find(|e| e.dynamic)?;
+        let entry = self
+            .entries
+            .iter()
+            .filter(|e| e.dynamic)
+            .min_by_key(|e| e.bone)?;
         let bdef = def.bodies.iter().find(|b| b.bone == entry.bone)?;
         let st = world.body_state(entry.body)?;
         let (pos, rot) = bone_pose_from_body(st.pose, bdef);

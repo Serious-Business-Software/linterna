@@ -50,13 +50,27 @@ impl RagdollState {
         let prev_b = bone_world_poses(rig, prev_root, prev_pose);
         let curr_b = bone_world_poses(rig, curr_root, curr_pose);
         let rest_b = bone_world_poses(rig, Pose3d::default(), &rig.setup_pose_eval());
-        let (mut entries, mut poses, mut rest_rots) = (Vec::new(), Vec::new(), Vec::new());
+        let mut state = Self {
+            entries: Vec::new(),
+            joints: Vec::new(),
+            tick_hz,
+            blend_elapsed: 0,
+            blend_duration: 0,
+            blend_snapshot: None,
+        };
+        let (mut poses, mut rest_rots) = (Vec::new(), Vec::new());
         for b in &def.bodies {
             let bi = usize::from(b.bone.0);
             let p0 = body_pose_from_bone(prev_b[bi], b);
             let p1 = body_pose_from_bone(curr_b[bi], b);
-            let body = spawn_body(world, b, def, p1, body_velocity(p0, p1, tick_hz), true)?;
-            entries.push(RagdollBodyEntry {
+            let body = match spawn_body(world, b, def, p1, body_velocity(p0, p1, tick_hz), true) {
+                Ok(id) => id,
+                Err(e) => {
+                    state.remove(world);
+                    return Err(e);
+                }
+            };
+            state.entries.push(RagdollBodyEntry {
                 bone: b.bone,
                 body,
                 dynamic: true,
@@ -64,18 +78,25 @@ impl RagdollState {
             poses.push(p1);
             rest_rots.push(rest_b[bi].rotation.mul(b.local_rot));
         }
-        let joints = spawn_joints(world, rig, def, &entries, (&curr_b, &poses, &rest_rots))?;
-        Ok(Self {
-            entries,
-            joints,
-            tick_hz,
-            blend_elapsed: 0,
-            blend_duration: 0,
-            blend_snapshot: None,
-        })
+        match spawn_joints(
+            world,
+            rig,
+            def,
+            &state.entries,
+            (&curr_b, &poses, &rest_rots),
+        ) {
+            Ok(joints) => {
+                state.joints = joints;
+                Ok(state)
+            }
+            Err(e) => {
+                state.remove(world);
+                Err(e)
+            }
+        }
     }
 
-    /// Removes every spawned joint and body from `world`.
+    /// Removes every spawned joint and body from `world` and clears any active recovery blend.
     pub fn remove<P: Physics3dBackend>(&mut self, world: &mut P) {
         self.joints
             .drain(..)
@@ -83,6 +104,9 @@ impl RagdollState {
         self.entries
             .drain(..)
             .for_each(|e| _ = world.remove_body(e.body));
+        self.blend_elapsed = 0;
+        self.blend_duration = 0;
+        self.blend_snapshot = None;
     }
 
     pub fn entries(&self) -> &[RagdollBodyEntry] {
@@ -153,7 +177,10 @@ pub(crate) fn spawn_body<P: Physics3dBackend>(
             restitution: b.restitution,
             is_sensor: false,
         });
-        ok.ok_or(RagdollError::BodySpawnFailed { bone: b.bone })?;
+        if ok.is_none() {
+            world.remove_body(body);
+            return Err(RagdollError::BodySpawnFailed { bone: b.bone });
+        }
     }
     Ok(body)
 }
@@ -203,7 +230,13 @@ pub(crate) fn spawn_joints<P: Physics3dBackend>(
             anchor_b: b.local_rot.conjugate().rotate(b.local_offset.neg()),
             kind,
         });
-        joints.push(j.ok_or(RagdollError::JointSpawnFailed { bone: b.bone })?);
+        let Some(jid) = j else {
+            for prev in joints {
+                world.remove_joint(prev);
+            }
+            return Err(RagdollError::JointSpawnFailed { bone: b.bone });
+        };
+        joints.push(jid);
     }
     Ok(joints)
 }
@@ -298,7 +331,13 @@ fn shift_limits(lims: [Angle; 2], q: QuatFx, axis: Vec3Fx) -> [Angle; 2] {
     let half = Angle::atan2(Fx(((dot >> 16) >> 14) as i32), Fx(w >> 14));
     let cur = Angle::ZERO.shortest_delta(Angle(half.0.wrapping_shl(1)));
     let bound = Angle::ZERO.shortest_delta(Angle::from_degrees(179));
-    let a = (Angle::ZERO.shortest_delta(lims[0]) - cur).clamp(-bound, bound);
-    let b = (Angle::ZERO.shortest_delta(lims[1]) - cur).clamp(-bound, bound);
+    let lo = i64::from(lims[0].0 as i32);
+    let hi = if lims[1] == Angle::HALF_TURN {
+        1i64 << 31
+    } else {
+        i64::from(lims[1].0 as i32)
+    };
+    let a = (lo - cur).clamp(-bound, bound);
+    let b = (hi - cur).clamp(-bound, bound);
     [Angle(a.min(b) as i32 as u32), Angle(a.max(b) as i32 as u32)]
 }

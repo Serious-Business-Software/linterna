@@ -22205,3 +22205,17 @@ First failing test: `crates/samples/tests/ragdoll_demo.rs` (`ragdoll_sample_anim
 Results: all 3 tests in `crates/samples/tests/ragdoll_demo.rs` pass both with default features and with `--features d3`, all tests in `physics3d` pass, `cargo clippy -p physics3d -p samples --all-targets -- -D warnings` and `--features d3` are clean, minimal-feature checks on `linterna` and `samples` pass, and changed engine source lines are 0 (game source lines: 458, limit 600).
 
 Gate flags: none.
+
+### [RAG-step-7] Fix ragdoll proposal geometry, half-turn hinge limits, spawn rollback, root pose and blend cleanup
+
+Mode: DIRECT
+
+Plan: fix eight edge-case bugs in `crates/physics3d/src/ragdoll/`: compute proposed bone spans and leaf offsets in each bone's world-scaled local frame so rotated leaf bones, scaled rigs and branching torsos align properly; treat `Angle::HALF_TURN` as positive 180 degrees for upper hinge limits in `shift_limits` so `[0, 180]` is not inverted to `[-179, 0]`; roll back already-spawned bodies and joints when `start` or `start_partial` fails partway through; select the root-most dynamic bone in `root_pose` regardless of `def.bodies` ordering; reset `out` via `rig.setup_pose_eval()` in `read_pose` when `fallback` has fewer bones than `rig` so parent links stay intact; clear active blend state in `remove` and ignore `begin_blend_back` on an inactive ragdoll.
+
+Hypothesis: every edge case verified in `crates/physics3d/tests/ragdoll_edge_cases.rs` fails by assertion on parent `c0bca73dc` and passes after these fixes without regressing existing `physics3d` or `samples` ragdoll tests.
+
+First failing test: `crates/physics3d/tests/ragdoll_edge_cases.rs` (5 of 6 tests fail by assertion on parent `c0bca73dc` in 0.05 s: `propose_aligns_rotated_leaf_branching_torso_and_scaled_rig`, `hinge_limit_at_180_degrees_stays_on_positive_side`, `out_of_order_bodies_empty_fallback_and_multi_root_work`, `start_and_start_partial_roll_back_on_backend_failure`, `blend_and_remove_lifecycle_and_crossing_half_turn_velocity`).
+
+Results: all 6 tests in `crates/physics3d/tests/ragdoll_edge_cases.rs`, all existing `physics3d` tests, and all 3 tests in `crates/samples/tests/ragdoll_demo.rs` (default and `--features d3`) pass; `cargo fmt --all -- --check` and `cargo clippy -p physics3d -p samples --all-targets -- -D warnings` (plus `--features d3`) are clean; minimal-feature checks on `linterna` and `samples` pass; `cargo xtask docs check` reports 0 problems; changed engine source lines are 207 (limit 300).
+
+Gate flags: none.
