@@ -21718,3 +21718,122 @@ First failing test: `crates/sega8_hw/tests/stage1_evidence.rs`, which fails to c
 Results: 4 new Stage 1 evidence tests in `stage1_evidence.rs` (`timing` 3,334 T DJNZ loop / 59,736 T frame, `video-timing` 18 T active write dropped, `dirty-memory` FF/55/seeded across GG and SMS, `trap-vector` RST 0x38 ROM handler) and all 17 previous tests pass (21 total); `fmt`, `clippy -D warnings`, and `port_check.py check gamegear --stage 1 --base feat/gamegear-s0` pass.
 
 Gate flags: none.
+### [LYNX-s1-1] Create build_lynx crate and 64 KB DRAM / MAPCTL bus
+
+Mode: DIRECT
+
+Plan: create the `crates/build_lynx` crate with `#![forbid(unsafe_code)]` and `emu::memory::Memory`, implementing 64 KB shared DRAM with `DirtyPattern` (`AllFf`, `All55`, `Seeded(u64)`) power-on fills, `MAPCTL` (`$FFF9`) CPU overlay decoding, and separate direct physical-DRAM access for Suzy and Mikey Display DMA.
+
+First failing test: `crates/build_lynx/tests/dirty_memory.rs`, which fails to compile on the parent where `build_lynx` does not exist.
+
+Results: 2 new tests in `dirty_memory.rs` pass, `cargo fmt --all --check` and `cargo clippy -p build_lynx --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: --allow-new-member build_lynx.
+
+### [LYNX-s1-2] GTE/CMD 65SC02 CPU state, timing, and load/store/stack ops
+
+Mode: DIRECT
+
+Plan: implement `emu::cpu::Cpu` and `Bus` with reset/IRQ/NMI vector service, exact 65SC02 cycle counting, 4/5-tick Lynx page-mode DRAM master-tick accounting, addressing modes (including CMOS `(zp)`), and load/store/transfer/stack/flag instructions (`LDA`/`LDX`/`LDY`/`STA`/`STX`/`STY`/`STZ`/`PHX`/`PLX`/`PHY`/`PLY`).
+
+First failing test: `crates/build_lynx/tests/cpu_load_store.rs`, which fails to compile on the parent where `emu::cpu` does not exist.
+
+Results: 2 new tests in `cpu_load_store.rs` pass (plus 2 existing tests in `dirty_memory.rs`), verifying exact cycle counts, CMOS `STZ`/`PHX`/`PLY`/`LDA (zp)`, and 4-tick sequential vs 5-tick non-sequential DRAM timing; `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-3] GTE/CMD 65SC02 ALU, shifts, BCD, and CMOS bit ops
+
+Mode: DIRECT
+
+Plan: implement `emu::cpu_alu` for all GTE/CMD 65SC02 arithmetic, logic, shift/rotate, compare, inc/dec, CMOS BCD decimal mode (+1 cycle and valid N/Z flags), and CMOS `BIT #imm`/`BIT zp,X`/`BIT abs,X`, `INA`/`DEA`, `TRB`/`TSB` instructions.
+
+First failing test: `crates/build_lynx/tests/cpu_alu_cmos.rs`, which fails on the parent because ALU and CMOS instructions are not yet dispatched.
+
+Results: 2 new tests in `cpu_alu_cmos.rs` pass (6 total in `build_lynx`), covering binary overflow, CMOS BCD `ADC`/`SBC` extra cycles, `INA`/`DEA`, `BIT #imm` flag preservation, `TSB`/`TRB`, and shifts; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-4] GTE/CMD 65SC02 flow, traps, NOPs, and reference vectors
+
+Mode: DIRECT
+
+Plan: implement `emu::cpu_flow` for branches (`BPL`..`BEQ`, CMOS `BRA`), `JMP abs`/`JMP (abs)` (CMOS page-boundary fix)/`JMP (abs,X)`, `JSR`/`RTS`/`RTI`, `BRK`/IRQ/NMI vector service (clearing `D` on CMOS 65SC02), and GTE/CMD 65SC02 undefined-opcode NOP timings (treating WDC/Rockwell `RMB`/`SMB`/`BBR`/`BBS`/`WAI`/`STP` as 1-byte 1-cycle NOPs), verified by published 65SC02 reference and trap-vector tests.
+
+First failing test: `crates/build_lynx/tests/cpu_reference.rs`, which fails on the parent because flow, trap-vector, and NOP instructions are not yet implemented.
+
+Results: 3 new tests in `cpu_reference.rs` pass (9 total in `build_lynx`), verifying CMOS `JMP (abs)` page-boundary fix, `JMP (abs,X)`, `BRA` page-crossing timing, `JSR`/`RTS`, Bruce Clark 65C02 BCD edge cases, WDC/Rockwell-only opcodes as GTE NOPs, and `BRK`/`NMI` vector traps; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-5] Mikey timers, interrupt controller, and master-tick timing
+
+Mode: DIRECT
+
+Plan: implement `emu::mikey::Mikey` with Timers 0-7 (prescalers 1 MHz to 15.625 kHz and hardware timer linking), `INTRST` (`$FD80`) / `INTSET` (`$FD81`) interrupt controller, DRAM refresh accounting, and 59.90 Hz (267,120 master ticks/frame) verification alongside a known 65SC02 loop timing test.
+
+First failing test: `crates/build_lynx/tests/mikey_timing.rs`, which fails to compile on the parent where `emu::mikey` does not exist.
+
+Results: 2 new tests in `mikey_timing.rs` pass (11 total in `build_lynx`), verifying linked Timer 0/2 VBlank IRQ at exactly 267,120 master ticks (59.90 Hz), DRAM refresh counting, and a 16-iteration `DEX`/`BNE` loop taking exactly 81 CPU cycles; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-6] Mikey LCD Display DMA, RGB444 palette, and video-timing checks
+
+Mode: DIRECT
+
+Plan: implement `emu::display::Display` for 160x102 4bpp Display DMA (reading physical DRAM directly under `MAPCTL`, charging 34,680 ticks/frame), 12-bit RGB444 palette (`$FDA0-$FDBF`), VBlank-end `DISPADR` (`$FD94-$FD95`) latching, hardware tearing fault detection on active-display front-buffer writes, and separate VBlank discipline counters.
+
+First failing test: `crates/build_lynx/tests/video_timing.rs`, which fails to compile on the parent where `emu::display` does not exist.
+
+Results: 2 new tests in `video_timing.rs` pass (13 total in `build_lynx`), verifying active-display front-buffer tear detection, safe back-buffer writes, VBlank-end `DISPADR` latching, 34,680-tick Display DMA across 102 lines including under `$FC00-$FDFF`, and RGB444 palette expansion; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-7] Suzy math coprocessor and SCB sprite engine
+
+Mode: DIRECT
+
+Plan: implement `emu::suzy::Suzy` with 16x16 unsigned/signed hardware multiply (including the documented `$8000` signed quirk), unsigned 32/16 divide (`$FFFFFFFF` + `MATH_WARNING` on divide-by-zero), SCB chain traversal, literal and packed 4bpp scaling/transparent blitting to physical DRAM, CPU bus-stall timing, and busy-write fault detection.
+
+First failing test: `crates/build_lynx/tests/suzy_sprites.rs`, which fails to compile on the parent where `emu::suzy` does not exist.
+
+Results: 2 new tests in `suzy_sprites.rs` pass (15 total in `build_lynx`), verifying 16x16 multiply, 32/16 divide, divide-by-zero `MATH_WARNING`, 4bpp transparent sprite blitting to the back buffer with zero tearing, and busy-write fault rejection; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-8] Atari Lynx RSA key constants and boot-block sign/verify HLE
+
+Mode: DIRECT
+
+Plan: add `emu::rsa_keys` holding only the owner-approved published 408-bit RSA modulus and exponents (citing David Huseby's `lynxenc` / AtariAge community, zero Atari boot ROM code) and `emu::boot` implementing pure-Rust 408-bit `mod_pow`, delta-encoded 50-byte framing, `sign_boot_frame`, and `verify_boot_frame`.
+
+First failing test: `crates/build_lynx/tests/rsa_boot.rs`, which fails to compile on the parent where `emu::boot` does not exist.
+
+Results: 2 new tests in `rsa_boot.rs` pass (17 total in `build_lynx`), proving `(m^d)^3 mod N == m` round-trip recovery of an original 65SC02 boot block and rejecting 1-byte tampered blocks; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-9] Cartridge reader, Mikey audio registers, and 93C46 EEPROM
+
+Mode: DIRECT
+
+Plan: implement `emu::io` (`Cartridge` `.lnx` parser & `RCART0` `$FCB2` block reader, Mikey 4-channel LFSR audio + stereo registers `$FD20-$FD50`, and 93C46 128-byte serial EEPROM).
+
+First failing test: `crates/build_lynx/tests/io_devices.rs`, which fails to compile on the parent where `emu::io` does not exist.
+
+Results: 2 new tests in `io_devices.rs` pass (19 total in `build_lynx`), verifying `.lnx` header parsing, `RCART0` block shifting, Mikey audio registers, and 93C46 bit-bang EWEN/WRITE/READ; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-10] Unified LynxMachine bus, signed boot HLE, and Stage 1 evidence
+
+Mode: DIRECT
+
+Plan: add `emu::machine::LynxMachine` unifying CPU, DRAM/`MAPCTL`, Mikey timers, Display DMA, Suzy, audio registers, cartridge reader, 93C46 EEPROM, and clean-room RSA boot HLE, and update the 5 Stage 1 evidence rows in `docs/superpowers/specs/2027-01-01-lynx-port-contract.md` to `pass`.
+
+First failing test: `crates/build_lynx/tests/cart_and_io.rs`, which fails to compile on the parent where `emu::machine` does not exist.
+
+Results: 2 new tests in `cart_and_io.rs` pass (21 total tests across 9 test files in `build_lynx`), verifying signed `.lnx` boot across all 3 dirty-RAM patterns, `JOYSTICK`/`SWITCHES`, Mikey audio registers, `RCART0`, and 93C46 EEPROM persistence across power cycle; `port_check.py check lynx --stage 1 --base feat/lynx-s0` passes.
+
+Gate flags: none.
