@@ -100,16 +100,22 @@ impl Renderer {
         let places = [Place::world(&scene.view, size), Place::screen()];
         let mut order = core::mem::take(&mut self.order);
         order.clear();
-        order.extend(list.items().iter().enumerate().map(|(i, (.., item))| {
+        let keys = list.items().iter().enumerate().map(|(i, (.., item))| {
             let layer = (i16::from(layer(item)) + 128) as u16;
             (
                 u16::from(list.space(i) == Space::Screen) << 8 | layer,
                 i as u32,
             )
-        }));
-        order.sort_unstable();
-        for &(_, i) in &order {
-            let i = i as usize;
+        });
+        // Space and layer are the primary key. The original index breaks
+        // ties, so a monotone stream already has the exact drawing order.
+        let ordered = keys.clone().is_sorted();
+        if !ordered {
+            order.extend(keys);
+            order.sort_unstable();
+        }
+        let direct = if ordered { list.items().len() } else { 0 };
+        for i in (0..direct).chain(order.iter().map(|&(_, i)| i as usize)) {
             let clip = list.clip(i).map(|c| {
                 let [x, y] = [c.x, c.y].map(i32::from);
                 [x, y, x + i32::from(c.w), y + i32::from(c.h)]

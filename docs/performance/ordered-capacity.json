@@ -1,0 +1,625 @@
+{
+  "web": {
+    "highest_passing": 8192,
+    "levels": [
+      {
+        "metrics": {
+          "allocations": 0,
+          "count": 128,
+          "frame_median_ns": 10000.0,
+          "frame_p99_ns": 20000.0,
+          "live_bytes": 22440,
+          "pixels": 2206526575
+        },
+        "runs": [
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 10000,
+            "frame_p99_ns": 20000,
+            "live_bytes": 22440,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 10000,
+            "frame_p99_ns": 20000,
+            "live_bytes": 22440,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 10000,
+            "frame_p99_ns": 20000,
+            "live_bytes": 22440,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 10000,
+            "frame_p99_ns": 20000,
+            "live_bytes": 22440,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 10000,
+            "frame_p99_ns": 20000,
+            "live_bytes": 22440,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 10000,
+            "frame_p99_ns": 20000,
+            "live_bytes": 22440,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 10000,
+            "frame_p99_ns": 20000,
+            "live_bytes": 22440,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 10000,
+            "frame_p99_ns": 20000,
+            "live_bytes": 22440,
+            "pixels": 2206526575
+          }
+        ]
+      },
+      {
+        "metrics": {
+          "allocations": 0,
+          "count": 512,
+          "frame_median_ns": 20000.0,
+          "frame_p99_ns": 32500.0,
+          "live_bytes": 52008,
+          "pixels": 1312125412
+        },
+        "runs": [
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 20000,
+            "frame_p99_ns": 35000,
+            "live_bytes": 52008,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 20000,
+            "frame_p99_ns": 35000,
+            "live_bytes": 52008,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 20000,
+            "frame_p99_ns": 30000,
+            "live_bytes": 52008,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 20000,
+            "frame_p99_ns": 35000,
+            "live_bytes": 52008,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 20000,
+            "frame_p99_ns": 30000,
+            "live_bytes": 52008,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 20000,
+            "frame_p99_ns": 35000,
+            "live_bytes": 52008,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 20000,
+            "frame_p99_ns": 30000,
+            "live_bytes": 52008,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 20000,
+            "frame_p99_ns": 30000,
+            "live_bytes": 52008,
+            "pixels": 1312125412
+          }
+        ]
+      },
+      {
+        "metrics": {
+          "allocations": 0,
+          "count": 2048,
+          "frame_median_ns": 80000.0,
+          "frame_p99_ns": 95000.0,
+          "live_bytes": 170280,
+          "pixels": 1865411644
+        },
+        "runs": [
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 80000,
+            "frame_p99_ns": 95000,
+            "live_bytes": 170280,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 80000,
+            "frame_p99_ns": 90000,
+            "live_bytes": 170280,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 80000,
+            "frame_p99_ns": 90000,
+            "live_bytes": 170280,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 85000,
+            "frame_p99_ns": 120000,
+            "live_bytes": 170280,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 85000,
+            "frame_p99_ns": 95000,
+            "live_bytes": 170280,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 80000,
+            "frame_p99_ns": 90000,
+            "live_bytes": 170280,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 80000,
+            "frame_p99_ns": 100000,
+            "live_bytes": 170280,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 80000,
+            "frame_p99_ns": 95000,
+            "live_bytes": 170280,
+            "pixels": 1865411644
+          }
+        ]
+      },
+      {
+        "metrics": {
+          "allocations": 0,
+          "count": 8192,
+          "frame_median_ns": 327500.0,
+          "frame_p99_ns": 422500.0,
+          "live_bytes": 643368,
+          "pixels": 1318409826
+        },
+        "runs": [
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 335000,
+            "frame_p99_ns": 545000,
+            "live_bytes": 643368,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 330000,
+            "frame_p99_ns": 595000,
+            "live_bytes": 643368,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 325000,
+            "frame_p99_ns": 480000,
+            "live_bytes": 643368,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 335000,
+            "frame_p99_ns": 370000,
+            "live_bytes": 643368,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 315000,
+            "frame_p99_ns": 355000,
+            "live_bytes": 643368,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 335000,
+            "frame_p99_ns": 465000,
+            "live_bytes": 643368,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 325000,
+            "frame_p99_ns": 370000,
+            "live_bytes": 643368,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 320000,
+            "frame_p99_ns": 380000,
+            "live_bytes": 643368,
+            "pixels": 1318409826
+          }
+        ]
+      }
+    ]
+  },
+  "ios_sim": {
+    "highest_passing": 8192,
+    "levels": [
+      {
+        "metrics": {
+          "allocations": 0,
+          "count": 128,
+          "frame_median_ns": 5250.0,
+          "frame_p99_ns": 8708.0,
+          "live_bytes": 28072,
+          "pixels": 2206526575
+        },
+        "runs": [
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 5167,
+            "frame_p99_ns": 10458,
+            "live_bytes": 28072,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 5208,
+            "frame_p99_ns": 6417,
+            "live_bytes": 28072,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 5208,
+            "frame_p99_ns": 5375,
+            "live_bytes": 28072,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 5292,
+            "frame_p99_ns": 11375,
+            "live_bytes": 28072,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 5292,
+            "frame_p99_ns": 6750,
+            "live_bytes": 28072,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 5292,
+            "frame_p99_ns": 12041,
+            "live_bytes": 28072,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 5292,
+            "frame_p99_ns": 6958,
+            "live_bytes": 28072,
+            "pixels": 2206526575
+          },
+          {
+            "allocations": 0,
+            "count": 128,
+            "frame_median_ns": 5167,
+            "frame_p99_ns": 10625,
+            "live_bytes": 28072,
+            "pixels": 2206526575
+          }
+        ]
+      },
+      {
+        "metrics": {
+          "allocations": 0,
+          "count": 512,
+          "frame_median_ns": 17771.0,
+          "frame_p99_ns": 23229.5,
+          "live_bytes": 74536,
+          "pixels": 1312125412
+        },
+        "runs": [
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 17541,
+            "frame_p99_ns": 26000,
+            "live_bytes": 74536,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 17459,
+            "frame_p99_ns": 17875,
+            "live_bytes": 74536,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 17875,
+            "frame_p99_ns": 21000,
+            "live_bytes": 74536,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 18000,
+            "frame_p99_ns": 24125,
+            "live_bytes": 74536,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 18125,
+            "frame_p99_ns": 22542,
+            "live_bytes": 74536,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 17458,
+            "frame_p99_ns": 23917,
+            "live_bytes": 74536,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 17667,
+            "frame_p99_ns": 20750,
+            "live_bytes": 74536,
+            "pixels": 1312125412
+          },
+          {
+            "allocations": 0,
+            "count": 512,
+            "frame_median_ns": 18125,
+            "frame_p99_ns": 24208,
+            "live_bytes": 74536,
+            "pixels": 1312125412
+          }
+        ]
+      },
+      {
+        "metrics": {
+          "allocations": 0,
+          "count": 2048,
+          "frame_median_ns": 69375.0,
+          "frame_p99_ns": 82521.0,
+          "live_bytes": 260392,
+          "pixels": 1865411644
+        },
+        "runs": [
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 68750,
+            "frame_p99_ns": 83333,
+            "live_bytes": 260392,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 67916,
+            "frame_p99_ns": 75083,
+            "live_bytes": 260392,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 68125,
+            "frame_p99_ns": 79375,
+            "live_bytes": 260392,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 70250,
+            "frame_p99_ns": 81709,
+            "live_bytes": 260392,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 70958,
+            "frame_p99_ns": 78958,
+            "live_bytes": 260392,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 74417,
+            "frame_p99_ns": 88750,
+            "live_bytes": 260392,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 70000,
+            "frame_p99_ns": 87667,
+            "live_bytes": 260392,
+            "pixels": 1865411644
+          },
+          {
+            "allocations": 0,
+            "count": 2048,
+            "frame_median_ns": 68208,
+            "frame_p99_ns": 85125,
+            "live_bytes": 260392,
+            "pixels": 1865411644
+          }
+        ]
+      },
+      {
+        "metrics": {
+          "allocations": 0,
+          "count": 8192,
+          "frame_median_ns": 273583.0,
+          "frame_p99_ns": 316583.0,
+          "live_bytes": 1003816,
+          "pixels": 1318409826
+        },
+        "runs": [
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 276291,
+            "frame_p99_ns": 308250,
+            "live_bytes": 1003816,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 264625,
+            "frame_p99_ns": 284042,
+            "live_bytes": 1003816,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 269625,
+            "frame_p99_ns": 509542,
+            "live_bytes": 1003816,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 272750,
+            "frame_p99_ns": 311958,
+            "live_bytes": 1003816,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 265125,
+            "frame_p99_ns": 336375,
+            "live_bytes": 1003816,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 280292,
+            "frame_p99_ns": 319583,
+            "live_bytes": 1003816,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 276208,
+            "frame_p99_ns": 313583,
+            "live_bytes": 1003816,
+            "pixels": 1318409826
+          },
+          {
+            "allocations": 0,
+            "count": 8192,
+            "frame_median_ns": 274416,
+            "frame_p99_ns": 338875,
+            "live_bytes": 1003816,
+            "pixels": 1318409826
+          }
+        ]
+      }
+    ]
+  },
+  "ceilings": {
+    "frame_p99_ns": 16666666,
+    "live_bytes": 2097152,
+    "allocations": 0
+  }
+}
