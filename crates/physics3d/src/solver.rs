@@ -154,11 +154,21 @@ impl FixedPhysics3d {
             }
             for &cid in &b.colliders {
                 if let Some(c) = self.colliders.get_mut(&cid) {
-                    let pos = origin
-                        .delta_to(b.pose.position)
-                        .add_sat(b.pose.rotation.rotate(c.def.local_pos));
-                    let bounds =
-                        shape_bounds(&c.def.shape, pos, b.pose.rotation.mul(c.def.local_rot));
+                    let center = origin.delta_to(b.pose.position);
+                    // With both rotations exactly identity the local offset
+                    // needs no rotation and the composed rotation is exact.
+                    let bounds = if b.pose.rotation == QuatFx::IDENTITY
+                        && c.def.local_rot == QuatFx::IDENTITY
+                    {
+                        shape_bounds(
+                            &c.def.shape,
+                            center.add_sat(c.def.local_pos),
+                            QuatFx::IDENTITY,
+                        )
+                    } else {
+                        let pos = center.add_sat(b.pose.rotation.rotate(c.def.local_pos));
+                        shape_bounds(&c.def.shape, pos, b.pose.rotation.mul(c.def.local_rot))
+                    };
                     if bounds != c.world_aabb {
                         self.query_index.clear();
                         c.world_aabb = bounds;
