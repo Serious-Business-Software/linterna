@@ -766,6 +766,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_snes"
+version = "0.21.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "devtools",
+ "serde_json",
+ "snes",
+ "wasmparser 0.228.0",
+ "wat",
+]
+
+[[package]]
 name = "build_web"
 version = "0.21.0"
 dependencies = [
@@ -3943,6 +3956,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "snes"
+version = "0.21.0"
+dependencies = [
+ "fixed",
+ "game",
+ "png",
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "social"
 version = "0.21.0"
 dependencies = [
@@ -3967,6 +3991,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "star_knight"
+version = "0.21.0"
+dependencies = [
+ "anyhow",
+ "linterna",
+ "png",
+ "schemars",
+ "serde",
+ "snes",
 ]
 
 [[package]]
@@ -5376,6 +5412,7 @@ dependencies = [
  "build_apple",
  "build_linux",
  "build_playdate",
+ "build_snes",
  "build_web",
  "build_windows",
  "builders",

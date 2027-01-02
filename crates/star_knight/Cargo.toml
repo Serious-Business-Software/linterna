@@ -1,0 +1,34 @@
+[package]
+name = "star_knight"
+description = "Star Knight: a 256x224 deterministic Super NES arcade starfighter game running without the standard library."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "star_knight"
+
+[package.metadata.linterna]
+snes_title = "STAR KNIGHT"
+snes_region = "ntsc"
+ios_build = 1
+android_version_code = 1
+
+[lints]
+workspace = true
+
+[features]
+default = ["desktop"]
+# Desktop window host; disabled when building a `#![no_std]` `.sfc` cartridge.
+desktop = ["std", "dep:anyhow", "dep:linterna"]
+std = ["snes/std", "serde/std", "schemars/std"]
+
+[dependencies]
+snes = { path = "../snes", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+schemars = { version = "1", default-features = false, features = ["derive"] }
+anyhow = { version = "1", optional = true }
+linterna = { path = "../linterna", default-features = false, features = ["audio", "window"], optional = true }
+
+[dev-dependencies]
+png = "0.17"

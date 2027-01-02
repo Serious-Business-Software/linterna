@@ -22,6 +22,10 @@ pub mod buttons {
     pub const RUN: u16 = 16;
     pub const INTERACT: u16 = 32;
     pub const SLEEP: u16 = 64;
+    /// Left shoulder bumper (`L` on Super NES / 16-bit controllers and modern gamepads).
+    pub const SHOULDER_L: u16 = 1 << 7;
+    /// Right shoulder bumper (`R` on Super NES / 16-bit controllers and modern gamepads).
+    pub const SHOULDER_R: u16 = 1 << 8;
     /// Set on player one for the last tick before the app goes to the background (F-154). Recorded like any
     /// button, so replays see it on the same tick.
     pub const BACKGROUNDED: u16 = 1 << 14;

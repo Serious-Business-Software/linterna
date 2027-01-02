@@ -31,7 +31,7 @@ fn axis(negative: Vec<DigitalSource>, positive: Vec<DigitalSource>, stick: AxisS
     }
 }
 
-const BUTTONS: [(&str, LegacyAction); 7] = [
+const BUTTONS: [(&str, LegacyAction); 9] = [
     ("action", LegacyAction::Action),
     ("start", LegacyAction::Start),
     ("back", LegacyAction::Back),
@@ -39,6 +39,8 @@ const BUTTONS: [(&str, LegacyAction); 7] = [
     ("run", LegacyAction::Run),
     ("interact", LegacyAction::Interact),
     ("sleep", LegacyAction::Sleep),
+    ("shoulder_l", LegacyAction::ShoulderL),
+    ("shoulder_r", LegacyAction::ShoulderR),
 ];
 
 /// Build the desktop manifest from one legacy full map. Omitted actions stay unbound and the
