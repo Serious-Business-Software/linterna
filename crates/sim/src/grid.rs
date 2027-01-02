@@ -129,16 +129,20 @@ impl CountingGrid {
         if !par {
             // A single writer can scatter directly into cells. Slot order
             // breaks ties and dead slots follow the live prefix in ID order.
-            // Record occupied 64-cell blocks so sparse worlds can skip
-            // whole runs of empty cells in the serial prefix sum.
+            // A bit per 64 cells keeps the occupancy scan compact even
+            // for sparse arenas. Reuse the parallel offsets buffer.
+            const BLOCK: usize = 64;
+            const BITS: usize = u32::BITS as usize;
             grid.cell_start.fill(0);
             grid.cell_end.fill(0);
-            self.offsets.resize(grid.cell_end.len().div_ceil(64), 0);
+            self.offsets
+                .resize(grid.cell_end.len().div_ceil(BLOCK * BITS), 0);
             self.offsets.fill(0);
             for (i, cell) in self.cells.iter_mut().enumerate() {
                 *cell = if h.alive(i) {
                     let c = cell_of(&w.params, h.pos(i));
-                    self.offsets[c as usize / 64] = 1;
+                    let block = c as usize / BLOCK;
+                    self.offsets[block / BITS] |= 1 << (block % BITS);
                     grid.cell_end[c as usize] += 1;
                     c
                 } else {
@@ -146,20 +150,21 @@ impl CountingGrid {
                 };
             }
             let mut live = 0;
-            for ((starts, ends), &occupied) in grid
-                .cell_start
-                .chunks_mut(64)
-                .zip(grid.cell_end.chunks_mut(64))
-                .zip(&self.offsets)
-            {
-                if occupied == 0 {
-                    continue;
-                }
-                for (start, end) in starts.iter_mut().zip(ends) {
-                    let count = *end;
-                    *start = if count == 0 { 0 } else { live };
-                    *end = *start;
-                    live += count;
+            for (word, &mask) in self.offsets.iter().enumerate() {
+                let mut occupied = mask;
+                while occupied != 0 {
+                    // Consume low bits first to preserve ascending cell order.
+                    let first = (word * BITS + occupied.trailing_zeros() as usize) * BLOCK;
+                    occupied &= occupied - 1;
+                    let last = (first + BLOCK).min(grid.cell_end.len());
+                    let starts = &mut grid.cell_start[first..last];
+                    let ends = &mut grid.cell_end[first..last];
+                    for (start, end) in starts.iter_mut().zip(ends) {
+                        let count = *end;
+                        *start = if count == 0 { 0 } else { live };
+                        *end = *start;
+                        live += count;
+                    }
                 }
             }
             self.positions.resize(live as usize, WorldPos::default());
