@@ -4,6 +4,7 @@
 pub mod ea;
 mod ops_arith;
 mod ops_move;
+mod ops_mul_div;
 
 /// Status Register flags (Motorola M68000PM/AD Sec. 1.2).
 pub const SR_CARRY: u16 = 0x0001;
@@ -291,16 +292,25 @@ impl Cpu {
         };
         let res = match opcode >> 12 {
             0 if matches!((opcode >> 8) & 0xF, 0x4 | 0x6) => self.exec_addi_subi(bus, opcode),
+            0 if ((opcode >> 8) & 0xF) == 0xC => self.exec_cmpi(bus, opcode),
             1..=3 => self.exec_move(bus, opcode),
             4 if (opcode & 0x01C0) == 0x01C0 => self.exec_lea(bus, opcode),
             4 if (opcode & 0xFFC0) == 0x4840 => self.exec_swap_or_pea(bus, opcode),
+            4 if (opcode & 0xFFB8) == 0x4880
+                || ((opcode & 0xFB00) == 0x4000 && (opcode & 0x00C0) != 0x00C0) =>
+            {
+                self.exec_neg_or_ext(bus, opcode)
+            }
             4 if (opcode & 0xFB80) == 0x4880 && ((opcode >> 3) & 7) >= 2 => {
                 self.exec_movem(bus, opcode)
             }
             4 if opcode == 0x4E71 => Ok(Some(4)),
             5 if (opcode & 0x00C0) != 0x00C0 => self.exec_addq_subq(bus, opcode),
             7 => Ok(self.exec_moveq(opcode)),
+            8 if (opcode & 0x00C0) == 0x00C0 => self.exec_mul_div(bus, opcode, op_pc, true),
             9 => self.exec_add_sub(bus, opcode, true),
+            0xB => self.exec_cmp(bus, opcode),
+            0xC if (opcode & 0x00C0) == 0x00C0 => self.exec_mul_div(bus, opcode, op_pc, false),
             0xC if matches!(opcode & 0x01F8, 0x0140 | 0x0148 | 0x0188) => Ok(self.exec_exg(opcode)),
             0xD => self.exec_add_sub(bus, opcode, false),
             _ => Ok(None),
