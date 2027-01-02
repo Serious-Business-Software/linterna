@@ -5,7 +5,7 @@
 //! advance after each instruction, so an access can be judged up to 20 cycles early. Not emulated: the timer, sprite fetch timing
 //! within a line, the bus being busy during OAM DMA, Game Boy Color mode, and sound beyond which channels started.
 
-use crate::header::verify_header;
+use crate::header::{RAM_BANK_BYTES, ram_bytes, verify_header};
 use anyhow::{Result, bail, ensure};
 use gameboy::apu::{ApuState, TRIGGER_NOISE, TRIGGER_PULSE1, TRIGGER_PULSE2, TRIGGER_WAVE};
 use gameboy::keys;
@@ -78,6 +78,12 @@ impl GameboyEmulator {
     pub fn from_rom(rom: Vec<u8>) -> Result<GameboyEmulator> {
         verify_header(&rom)?;
         let rom_banks = rom.len() / 0x4000;
+        let sram_bytes = ram_bytes(rom[0x0149]);
+        ensure!(
+            sram_bytes > 0,
+            "the header declares no cartridge RAM (code 0x{:02X})",
+            rom[0x0149]
+        );
         let mut io = [0u8; 0x80];
         io[0x00] = 0xCF; // JOYP
         io[0x40] = 0x91; // LCDC post-boot
@@ -89,7 +95,7 @@ impl GameboyEmulator {
             rom,
             rom_banks,
             vram: [0u8; 0x2000],
-            sram: vec![0u8; 64 * 0x2000], // 512 KiB MBC5 SRAM (64 x 8 KiB banks)
+            sram: vec![0u8; sram_bytes],
             wram: [0u8; 0x2000],
             oam: [0u8; 0xA0],
             io,
@@ -138,11 +144,17 @@ impl GameboyEmulator {
     }
 
     pub fn read_sram(&self, bank: usize, offset: usize) -> u8 {
-        self.sram[(bank & 0x3F) * 0x2000 + (offset & 0x1FFF)]
+        self.sram[bank * RAM_BANK_BYTES + (offset & 0x1FFF)]
     }
 
-    pub fn sram_slice(&self, start: usize, len: usize) -> &[u8] {
-        &self.sram[start..start + len]
+    /// All the RAM that the cartridge's header declares.
+    pub fn sram(&self) -> &[u8] {
+        &self.sram
+    }
+
+    /// Where `addr` in `0xA000..0xC000` is in the RAM. A bank that the cartridge does not have is one that it has.
+    fn sram_index(&self, addr: u16) -> usize {
+        (self.mbc_ram_bank * RAM_BANK_BYTES + usize::from(addr - 0xA000)) % self.sram.len()
     }
 
     pub fn vram_byte(&self, offset: usize) -> u8 {
@@ -341,7 +353,7 @@ impl GameboyEmulator {
             0x8000..=0x9FFF => self.vram[usize::from(addr - 0x8000)],
             0xA000..=0xBFFF => {
                 if self.mbc_ram_enabled {
-                    self.sram[self.mbc_ram_bank * 0x2000 + usize::from(addr - 0xA000)]
+                    self.sram[self.sram_index(addr)]
                 } else {
                     0xFF
                 }
@@ -370,7 +382,7 @@ impl GameboyEmulator {
                 self.mbc_rom_bank = (self.mbc_rom_bank & 0x0FF) | (usize::from(val & 1) << 8);
             }
             0x4000..=0x5FFF => {
-                self.mbc_ram_bank = usize::from(val & 0x3F);
+                self.mbc_ram_bank = usize::from(val & 0x0F);
             }
             0x6000..=0x7FFF => {}
             0x8000..=0x9FFF => {
@@ -383,7 +395,8 @@ impl GameboyEmulator {
             }
             0xA000..=0xBFFF => {
                 if self.mbc_ram_enabled {
-                    self.sram[self.mbc_ram_bank * 0x2000 + usize::from(addr - 0xA000)] = val;
+                    let index = self.sram_index(addr);
+                    self.sram[index] = val;
                 }
             }
             0xC000..=0xDFFF => {

@@ -28,6 +28,7 @@ pub fn emit_frame_and_vm_ops(
     lbl_unwind_1: Label,
     lbl_rst_vm_op: Label,
     lbl_rst_mem_op: Label,
+    max_pages: u8,
 ) {
     // -------------------------------------------------------------------------
     // Frame Prologue / Epilogue / Unwind
@@ -597,7 +598,7 @@ pub fn emit_frame_and_vm_ops(
     a.ld_a_mem16(WRAM_MEM_PAGES);
     a.jp_label(lbl_push_bool_a);
 
-    // 3: MemoryGrow (up to 2 pages = 128 KiB)
+    // 3: MemoryGrow
     a.bind(op_labels[VmOp::MemoryGrow as usize]);
     a.call_label(core.pop_hr_b);
     a.ldh_a_imm8(HR_B + 1);
@@ -613,7 +614,8 @@ pub fn emit_frame_and_vm_ops(
     a.ld_r_r(Reg8::C, Reg8::A); // C = old pages
     a.ldh_a_imm8(HR_B);
     a.add_a_r(Reg8::C);
-    a.cp_a_imm8(9); // must be < 9 (<= 8 pages = 512 KiB)
+    a.jr_cc(Cond::C, grow_fail);
+    a.cp_a_imm8(max_pages + 1);
     a.jr_cc(Cond::NC, grow_fail);
     a.ld_mem16_a(WRAM_MEM_PAGES);
     a.ld_r_r(Reg8::A, Reg8::C);

@@ -31,7 +31,7 @@ pub const HR_TMP1: u8 = 0xC5;
 // Internal WRAM (`0xC000..0xDFFF`) layout
 pub const WRAM_OAM_SHADOW: u16 = 0xC000; // 160 bytes (`0xC000..0xC09F`)
 pub const WRAM_TEST_RESULT: u16 = 0xC0A0; // 8 bytes (`0xC0A0..0xC0A7`)
-pub const WRAM_MEM_PAGES: u16 = 0xC0A8; // u8 current Wasm 64 KiB page count (max 2 = 128 KiB)
+pub const WRAM_MEM_PAGES: u16 = 0xC0A8; // u8 current Wasm 64 KiB page count
 pub const WRAM_ABI_PTR: u16 = 0xC0AC; // u32 linear memory pointer returned by `gb_step`
 pub const WRAM_GLOBALS_BASE: u16 = 0xC0C0; // 64 x 8-byte Wasm globals (`0xC0C0..0xC2BF`)
 pub const WRAM_VALUE_STACK_BASE: u16 = 0xC2C0; // Operand stack (`0xC2C0..0xC7FF`)
@@ -193,6 +193,8 @@ pub enum BootMode {
 /// Initial values for Wasm globals (`(global_index, initial_u64)`).
 pub struct RuntimeInit<'a> {
     pub initial_pages: u8,
+    /// What memory may grow to, in pages of 64 KiB.
+    pub max_pages: u8,
     pub globals: &'a [(u16, u64)],
     pub mode: BootMode,
 }
@@ -327,13 +329,13 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     a.ldh_imm8_a(HR_TILES_GEN);
     a.ldh_imm8_a(HR_BG_GEN);
 
-    // Store initial linear memory page count (up to 8 pages = 512 KiB)
-    a.ld_a_imm8(init.initial_pages.clamp(1, 8));
+    // Store initial linear memory page count
+    a.ld_a_imm8(init.initial_pages);
     a.ld_mem16_a(WRAM_MEM_PAGES);
 
-    // Clear all active Wasm linear memory pages in MBC5 SRAM (`initial_pages * 8` 8-KiB banks)
-    // so `.bss` and shadow stack always start zeroed even on battery-backed real hardware!
-    let sram_banks_to_clear = init.initial_pages.clamp(1, 8) * 8;
+    // Clear every page that the game has or may grow into: WebAssembly memory starts as zeros, and the battery has
+    // kept what was there.
+    let sram_banks_to_clear = init.max_pages * 8;
     a.ld_r_imm8(Reg8::D, 0);
     let clr_sram_bank = a.label();
     a.bind(clr_sram_bank);
@@ -1167,6 +1169,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
         lbl_unwind_1,
         lbl_rst_vm_op,
         lbl_rst_mem_op,
+        init.max_pages,
     );
 
     // Record exact Bank-0 symbol addresses before assembling

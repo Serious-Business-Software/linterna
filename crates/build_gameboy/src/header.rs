@@ -13,6 +13,21 @@ pub const NINTENDO_LOGO: [u8; 48] = [
 pub const CART_TYPE_MBC5_RAM_BATTERY: u8 = 0x1B;
 /// External RAM size code `0x04`: 128 KiB (`16 x 8 KiB` switchable banks).
 pub const RAM_SIZE_128KB: u8 = 0x04;
+/// One switchable bank of external RAM, as it shows at `0xA000..0xC000`.
+pub const RAM_BANK_BYTES: usize = 8 * 1024;
+/// The external RAM of every exported cartridge, which is the most that MBC5 has.
+pub const RAM_BYTES: usize = ram_bytes(RAM_SIZE_128KB);
+
+/// The external RAM that a header's size code (`0x0149`) stands for, 0 for an unknown one.
+pub const fn ram_bytes(size_code: u8) -> usize {
+    match size_code {
+        0x02 => RAM_BANK_BYTES,
+        0x03 => 4 * RAM_BANK_BYTES,
+        0x04 => 16 * RAM_BANK_BYTES,
+        0x05 => 8 * RAM_BANK_BYTES,
+        _ => 0,
+    }
+}
 
 /// Game Boy Color compatibility byte at `0x0143`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -21143,3 +21143,15 @@ First failing test: `crates/build_gameboy/tests/cartridge_memory.rs` (`a_game_th
 Results: 4,248 bytes of data, and the sample starts with 1 page of memory (64 KiB), not 6.
 
 Gate flags: none.
+
+### [GB-step-3] A cartridge has 128 KiB of memory, everywhere
+
+Mode: DIRECT
+
+Plan: the header declared 128 KiB, the builder took games with up to 512 KiB, and the emulator had 512 KiB, so it never showed that the upper banks of a real cartridge are the lower ones again. Now one constant says what a cartridge has. The builder refuses a game that starts with more and says how much it needs. `memory.grow` stops there or at the module's own limit, also when the count overflows a byte. The emulator has the RAM that the header declares. Pages that a game grows into are cleared at the start too, because the battery keeps what was there.
+
+First failing test: `crates/build_gameboy/tests/cartridge_ram.rs`. It does not compile on the parent, which cannot show all of the RAM. Without that line, a game with 192 KiB was built, and growing by 1 from 2 pages gave 3.
+
+Results: the 3 new tests pass. The sample has 128 KiB: a page for its stack and data, and one for what it allocates.
+
+Gate flags: none.

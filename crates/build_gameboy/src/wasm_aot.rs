@@ -1,6 +1,6 @@
 //! WebAssembly-to-Sharp-SM83 native Ahead-Of-Time compiler and MBC5 `.gb` cartridge linker.
 
-use crate::header::{CgbMode, HeaderSpec, stamp_cartridge_header};
+use crate::header::{CgbMode, HeaderSpec, RAM_BYTES, stamp_cartridge_header};
 use crate::sm83_asm::{Reg16, Sm83Asm};
 use crate::sm83_runtime::{
     BANK1_DATA_DIR_ADDR, BANK1_FUNC_DIR_ADDR, BANK1_TABLE_DIR_ADDR, Bank0Symbols, BootMode, MemOp,
@@ -12,6 +12,10 @@ use wasmparser::{
     BlockType, CompositeInnerType, ConstExpr, DataKind, ElementItems, ElementKind, ExternalKind,
     FunctionBody, Operator, Parser, Payload, ValType,
 };
+
+const PAGE_BYTES: usize = 64 * 1024;
+/// The most memory a game can have, in WebAssembly pages.
+const MAX_PAGES: u8 = (RAM_BYTES / PAGE_BYTES) as u8;
 
 #[derive(Clone, Copy, Debug)]
 struct FuncSig {
@@ -30,6 +34,7 @@ struct ParsedModule<'a> {
     func_types: Vec<u32>,
     table: Vec<u16>,
     initial_pages: u8,
+    max_pages: u8,
     globals: Vec<(u16, u64)>,
     exports: BTreeMap<String, u16>,
     start_fn: Option<u16>,
@@ -238,6 +243,7 @@ fn parse_wasm(wasm: &[u8]) -> Result<ParsedModule<'_>> {
     let mut func_types = Vec::new();
     let mut table = Vec::new();
     let mut initial_pages = 1u8;
+    let mut max_pages = MAX_PAGES;
     let mut globals = Vec::new();
     let mut exports = BTreeMap::new();
     let mut start_fn = None;
@@ -298,12 +304,16 @@ fn parse_wasm(wasm: &[u8]) -> Result<ParsedModule<'_>> {
                 for mem in reader {
                     let mem = mem?;
                     ensure!(
-                        mem.initial <= 8,
-                        "Wasm module requests {} initial 64 KiB pages ({} KiB), exceeding 512 KiB MBC5 SRAM",
-                        mem.initial,
-                        mem.initial * 64
+                        mem.initial <= u64::from(MAX_PAGES),
+                        "the game needs {} KiB of memory for its data and stack, and a Game Boy cartridge has {} KiB",
+                        mem.initial * 64,
+                        RAM_BYTES / 1024
                     );
                     initial_pages = (mem.initial as u8).max(1);
+                    max_pages = mem
+                        .maximum
+                        .map_or(MAX_PAGES, |most| most.min(u64::from(MAX_PAGES)) as u8);
+                    max_pages = max_pages.max(initial_pages);
                 }
             }
             Payload::GlobalSection(reader) => {
@@ -364,8 +374,9 @@ fn parse_wasm(wasm: &[u8]) -> Result<ParsedModule<'_>> {
                     if let DataKind::Active { offset_expr, .. } = seg.kind {
                         let offset = eval_const_expr(&offset_expr, &globals)? as u32;
                         ensure!(
-                            u64::from(offset) + (seg.data.len() as u64) <= 524_288,
-                            "Wasm data segment at {offset} ({} bytes) exceeds 512 KiB MBC5 SRAM",
+                            offset as usize + seg.data.len()
+                                <= usize::from(initial_pages) * PAGE_BYTES,
+                            "Wasm data segment at {offset} ({} bytes) is outside the game's memory",
                             seg.data.len()
                         );
                         if !seg.data.is_empty() {
@@ -406,6 +417,7 @@ fn parse_wasm(wasm: &[u8]) -> Result<ParsedModule<'_>> {
         func_types,
         table,
         initial_pages,
+        max_pages,
         globals,
         exports,
         start_fn,
@@ -445,6 +457,7 @@ fn link_cartridge(
 ) -> Result<(Vec<u8>, Bank0Symbols)> {
     let init = RuntimeInit {
         initial_pages: module.initial_pages,
+        max_pages: module.max_pages,
         globals: &module.globals,
         mode,
     };
