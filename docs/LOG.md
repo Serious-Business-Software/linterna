@@ -21430,3 +21430,17 @@ First failing test: none (an example only).
 Results: it packs both.
 
 Gate flags: `--no-test-reason "example only"`.
+
+### [DC-step-2] A stadium with 22 dense characters
+
+Mode: DIRECT
+
+Plan: the example draws two teams of eleven that run in a stadium, in three views, and says what a pack takes on the graphics card. Nothing in the engine changes.
+
+Hypothesis: none (a measurement).
+
+First failing test: none (an example only).
+
+Results: it writes the six pictures.
+
+Gate flags: `--no-test-reason "example only"`.
