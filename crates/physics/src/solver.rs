@@ -471,23 +471,21 @@ impl FixedWorld {
         moving: &BTreeSet<BodyId>,
     ) -> Result<Vec<BodyId>, PhysicsError> {
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
-        let advancing: Vec<BodyId> = self
+        // Snapshot intended translations before clamping changes velocities.
+        // BTreeMap traversal already gives the sorted order needed by CCD.
+        let deltas: Vec<_> = self
             .bodies
             .iter()
-            .filter(|(id, body)| {
-                !body.sleeping
-                    && matches!(
-                        self.topology.body(**id).map(|def| def.kind),
-                        Some(BodyKind::Dynamic { .. })
-                    )
+            .filter_map(|(&id, body)| {
+                if body.sleeping {
+                    return None;
+                }
+                let BodyKind::Dynamic { ccd, .. } = self.topology.body(id)?.kind else {
+                    return None;
+                };
+                Some((id, body.velocity.linear.scale(dt), ccd))
             })
-            .map(|(&id, _)| id)
             .collect();
-        let mut deltas = BTreeMap::new();
-        for &id in &advancing {
-            let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
-            deltas.insert(id, body.velocity.linear.scale(dt));
-        }
         let disabled = self.disabled_contact_pairs();
         let mut clamped = BTreeSet::new();
         let mut ccd_bodies = 0;
@@ -497,16 +495,9 @@ impl FixedWorld {
             matches!(def.shape, ColliderShape::TileMap { .. })
                 && !matches!(def.kind, ColliderKind::Sensor)
         });
-        for &id in &advancing {
-            let (pose, velocity, ccd) = {
-                let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
-                let ccd = matches!(
-                    self.topology.body(id).map(|def| def.kind),
-                    Some(BodyKind::Dynamic { ccd: true, .. })
-                );
-                (body.pose, body.velocity, ccd)
-            };
-            let mut delta = deltas[&id];
+        for &(id, mut delta, ccd) in &deltas {
+            let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+            let (pose, velocity) = (body.pose, body.velocity);
             let mut walls = Vec::new();
             let mut rotation = next_rotation(pose.rotation, velocity.angular, self.config.tick_hz);
             // From revision 2 a CCD body that neither moves nor turns spends no budget, and a moving
@@ -585,7 +576,7 @@ impl FixedWorld {
         &self,
         id: BodyId,
         delta: Vec2Fx,
-        deltas: &BTreeMap<BodyId, Vec2Fx>,
+        deltas: &[(BodyId, Vec2Fx, bool)],
         disabled: &BTreeSet<(BodyId, BodyId)>,
     ) -> Result<(Vec2Fx, Vec<(Vec2Fx, Fx)>), PhysicsError> {
         let mut delta = delta;
@@ -621,7 +612,7 @@ impl FixedWorld {
         &self,
         id: BodyId,
         delta: Vec2Fx,
-        deltas: &BTreeMap<BodyId, Vec2Fx>,
+        deltas: &[(BodyId, Vec2Fx, bool)],
         disabled: &BTreeSet<(BodyId, BodyId)>,
     ) -> Result<Option<(Fx, Vec2Fx, Fx, Vec2Fx)>, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
@@ -664,7 +655,9 @@ impl FixedWorld {
                     continue;
                 };
                 let target_position = relative_vec(&self.config, target.pose.position)?;
-                let target_delta = deltas.get(&target_def.body).copied().unwrap_or_default();
+                let target_delta = deltas
+                    .binary_search_by_key(&target_def.body, |entry| entry.0)
+                    .map_or(Vec2Fx::ZERO, |index| deltas[index].1);
                 let relative_delta = delta.sub(target_delta);
                 // Only a closing surface hit counts; edges and chains are thin solids whose
                 // segments are cast in ascending index, so the lower segment wins a tie.
