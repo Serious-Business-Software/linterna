@@ -21131,3 +21131,17 @@ First failing test: `crates/build_snes/tests/emulator_timing.rs`, which does not
 Results: the 7 new tests pass, and the rest of the crate. The sample still passes because nothing limits its time yet.
 
 Gate flags: `--allow-protected-edits crates/build_snes/tests/aot_and_emulator.rs`, new in this pull request (the sound chip now needs a moment to play a command).
+
+### [SNES-2] A tick without the hash of the state
+
+Mode: DIRECT
+
+Plan: `Session::advance` runs a tick like `step` and leaves out the hash, which costs a 3.58 MHz console more than the tick. Inputs that `clamped` would not change skip that and the check of UI actions. A recorded session still hashes each tick.
+
+Hypothesis: most of the time of a tick on the cartridge goes into the hash and into copies of `Inputs`, so leaving both out makes a tick several times faster there.
+
+First failing test: `crates/game/tests/session_advance.rs`, which does not compile on the parent, where `Session::advance` is missing.
+
+Results: the 2 new tests pass, and the 771 others of `game`.
+
+Gate flags: `--allow-protected-edits crates/game/tests/suite/main.rs`.

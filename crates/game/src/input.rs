@@ -261,6 +261,18 @@ impl Inputs {
         }
     }
 
+    /// Whether these are what a tick gets as they are: [`Inputs::clamped`] changes nothing, and there is no UI action
+    /// to check.
+    pub(crate) fn is_settled(&self) -> bool {
+        let axes = self.players.iter().flat_map(|p| p.axis);
+        self.mouse.is_none()
+            && self.ui.is_none()
+            && self.net.is_none()
+            && self.crank.is_none()
+            && self.aim.iter().all(Option::is_none)
+            && axes.into_iter().all(|a| (-1..=1).contains(&a))
+    }
+
     /// The same inputs with every player's axes clamped to `-1..=1`, any mouse position rebased, and any online
     /// `net` canonicalized (presence masked to four slots, `ui_player` zeroed when out of range or when `ui` is
     /// `None`, and each pointer rebased). `ui` is left alone; `Session::step` checks it against the tree.
