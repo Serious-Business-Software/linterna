@@ -24,6 +24,10 @@ impl WorldPos {
         let mut out = self;
         for i in 0..2 {
             let raw = self.local[i].0;
+            // Most positions are where they belong, and a small CPU is slow to shift.
+            if raw & !CHUNK_MASK == 0 {
+                continue;
+            }
             out.chunk[i] = ops::add(self.chunk[i], ops::shr(raw, CHUNK_SHIFT));
             out.local[i] = Fx(raw & CHUNK_MASK);
         }

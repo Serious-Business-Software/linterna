@@ -21325,3 +21325,15 @@ First failing test: `crates/game/tests/session_advance.rs`, which does not compi
 Results: both new tests pass. They compare `advance` with `step` over 200 ticks with odd inputs, and with a recorded session.
 
 Gate flags: none.
+
+### [SNES-2] A position that needs no rebase costs nothing
+
+Mode: DIRECT
+
+Plan: `WorldPos::rebase` skips an axis that is inside its chunk already. Each position that a game makes rebases both axes with two 32-bit shifts, which a small CPU does a bit at a time, and nearly none needs it.
+
+First failing test: none (a change of speed only). The new test pins the results at the edges of a chunk and of the number range.
+
+Results: the new test passes with and without the change, so results stay the same.
+
+Gate flags: `--refactor "a position inside its chunk skips the shifts; the new test pins the results at every edge"`.
