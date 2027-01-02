@@ -36,3 +36,17 @@ Record device, OS, thermal conditions and energy per frame alongside metrics
 when instruments are available. No universal energy limit is assumed.
 Missing targets fail the corresponding gate. Emulator data cannot substitute
 for device evidence.
+
+## Moving draw capacity
+
+    sh scale.sh
+    python3 scale.py --sim "$UDID" > scale.json
+
+Build separately from the Drop Line artifact. At each level, move 4 by 4
+black rectangles on a 400 by 240 display, rebuild the draw list and render
+it for 20 warmup and 120 timed frames. Verify a rolling checksum of every
+frame across all runs and both targets. The steady state budget permits no
+allocations, 2 MiB of retained scene and renderer storage and 16.67 ms p99.
+Require all levels through 2,048 to pass. Report the highest contiguous
+passing level, capped at 8,192. This measures simple moving draws, excluding
+physics, gameplay, display presentation and physical device overhead.

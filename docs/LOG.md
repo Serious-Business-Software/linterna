@@ -21502,3 +21502,19 @@ ios_sim allocated_bytes 1301120 1301120 0.0
 ios_sim sampled_live_max_bytes 135495 135495 0.0
 android executable_bytes 1413160 1413488 0.02
 ios executable_bytes 1358224 1358224 0.0
+
+### PERF · Target draw capacity
+
+Plan: sweep 128 to 8192 moving objects in the same renderer and verify pictures and steady allocation counts.
+
+Add a separate scaling build so the Drop Line size budget remains comparable. Sweep 128 to 8192 moving draws at 400 by 240 with 8 process runs, checksum every picture, and enforce contiguous capacity through 2048. All levels passed in Chrome and the iOS simulator with zero post-warmup allocations. Four Python tests and strict Clippy passed.
+web 8192
+128 10000.0 20000.0 23464 0 0
+512 20000.0 30000.0 56104 0 0
+2048 80000.0 92500.0 186664 0 0
+8192 315000.0 347500.0 708904 0 0
+ios_sim 8192
+128 5333.5 6354.0 29096 0 0
+512 17896.0 22063.0 78632 0 0
+2048 69979.0 83312.5 276776 0 0
+8192 277125.0 308583.5 1069352 0 0

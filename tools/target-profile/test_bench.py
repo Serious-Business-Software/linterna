@@ -22,3 +22,14 @@ class Gate(unittest.TestCase):
         runs[1]["pixels"] = 2
         with self.assertRaises(ValueError):
             bench.summarize(runs)
+
+
+class Scaling(unittest.TestCase):
+    def test_capacity_stops_at_first_miss(self):
+        from scale import LEVELS, ladder
+        rows = [dict(count=n, frame_p99_ns=10, live_bytes=100, allocations=0) for n in LEVELS]
+        self.assertEqual(ladder([rows])["highest_passing"], 8192)
+        rows[2]["allocations"] = 1
+        self.assertEqual(ladder([rows])["highest_passing"], 512)
+        with self.assertRaises(ValueError):
+            ladder([rows[1:]])
