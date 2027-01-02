@@ -1,7 +1,8 @@
 //! Four ray wheels on one dynamic chassis. Local forward is -Z.
 //! All forces are per unit chassis mass, with equal static weight shares.
+use crate::Pose3;
 use crate::{Body3dId, CollisionFilter, Physics3dBackend, Velocity3};
-use fixed::{Fx, Vec3Fx};
+use fixed::{Angle, Fx, QuatFx, Vec3Fx};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Vehicle3d {
@@ -15,6 +16,11 @@ pub struct Vehicle3d {
     pub damping: Fx,
     /// Inertia divided by mass in square metres.
     pub inertia: Fx,
+    /// Peak tyre force divided by normal force.
+    pub grip: Fx,
+    /// Full throttle acceleration in metres per second squared.
+    pub engine: Fx,
+    pub braking: Fx,
     /// Must select road surfaces and exclude the chassis.
     pub road: CollisionFilter,
 }
@@ -29,6 +35,9 @@ impl Default for Vehicle3d {
             spring: Fx::from_int(100),
             damping: Fx::from_int(18),
             inertia: Fx::ratio(3, 2),
+            grip: Fx::ratio(11, 10),
+            engine: Fx::from_int(8),
+            braking: Fx::from_int(12),
             road: CollisionFilter {
                 layers: u32::MAX,
                 mask: 1,
@@ -57,6 +66,27 @@ fn bounded(v: Vec3Fx, max: Fx) -> Vec3Fx {
 impl Vehicle3d {
     /// Apply suspension only before the world step. Returns None for a missing body.
     pub fn suspend(&self, w: &mut impl Physics3dBackend, id: Body3dId) -> Option<[Wheel3d; 4]> {
+        self.update(w, id, None, Driver3d::default())
+    }
+
+    /// Apply suspension and tyre impulses once before stepping the world.
+    pub fn drive(
+        &self,
+        w: &mut impl Physics3dBackend,
+        id: Body3dId,
+        state: &mut Vehicle3dState,
+        input: Driver3d,
+    ) -> Option<[Wheel3d; 4]> {
+        self.update(w, id, Some(state), input)
+    }
+
+    fn update(
+        &self,
+        w: &mut impl Physics3dBackend,
+        id: Body3dId,
+        mut state: Option<&mut Vehicle3dState>,
+        input: Driver3d,
+    ) -> Option<[Wheel3d; 4]> {
         let body = w.body_state(id)?;
         let pose = body.pose;
         let up = pose.rotation.rotate(Vec3Fx::Y);
@@ -70,7 +100,8 @@ impl Vehicle3d {
         velocity.angular = bounded(velocity.angular, Fx::from_int(8));
         let mut delta = Velocity3::default();
         let reach = self.travel.add_sat(self.radius);
-        let wheels = self.mounts.map(|mount| {
+        let wheels = std::array::from_fn(|i| {
+            let mount = self.mounts[i];
             let arm = pose.rotation.rotate(mount);
             let mut wheel = Wheel3d {
                 extension: self.travel,
@@ -100,7 +131,32 @@ impl Vehicle3d {
                 extension,
                 load,
             };
-            let push = hit.normal.scale_sat(load);
+            let mut push = hit.normal.scale_sat(load);
+            if let Some(s) = state.as_mut() {
+                let heading = pose
+                    .rotation
+                    .mul(steering(i, input.steer))
+                    .rotate(Vec3Fx::NEG_Z);
+                let right = heading.cross(hit.normal).normalize_or_zero();
+                let forward = hit.normal.cross(right);
+                let along = point_speed.dot(forward);
+                let across = point_speed.dot(right);
+                let locked = input.handbrake && i >= 2;
+                push = push.add_sat(self.traction(
+                    input,
+                    dt,
+                    locked,
+                    wheel,
+                    [(forward, along), (right, across)],
+                ));
+                if !locked {
+                    let radians = along
+                        .mul_sat(dt)
+                        .div_sat(self.radius.max(Fx::ratio(1, 100)));
+                    let bits = (i64::from(radians.raw()) * 683_565_275) >> 16;
+                    s.spin[i] = s.spin[i].wrapping_sub(bits as u32);
+                }
+            }
             delta.linear = delta.linear.add_sat(push);
             delta.angular = delta.angular.add_sat(arm.cross(push));
             wheel
@@ -120,5 +176,102 @@ impl Vehicle3d {
             velocity.angular = Vec3Fx::ZERO;
         }
         w.set_body_velocity(id, velocity).then_some(wheels)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Driver3d {
+    /// Signed, negative for reverse.
+    pub throttle: Fx,
+    /// Signed, positive to turn right.
+    pub steer: Fx,
+    /// Zero to one, takes priority over throttle.
+    pub brake: Fx,
+    pub handbrake: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Vehicle3dState {
+    /// Rolling angles in wrapping binary turns.
+    pub spin: [u32; 4],
+}
+impl Vehicle3dState {
+    pub fn hash_into(&self, h: &mut game::StateHasher) {
+        for angle in self.spin {
+            h.write_u32(angle);
+        }
+    }
+}
+
+fn steering(i: usize, steer: Fx) -> QuatFx {
+    if i >= 2 {
+        return QuatFx::IDENTITY;
+    }
+    let bits = (-i64::from(steer.clamp(-Fx::ONE, Fx::ONE).raw())
+        * i64::from(Angle::from_degrees(30).bits()))
+        >> 16;
+    QuatFx::from_axis_angle(Vec3Fx::Y, Angle::from_bits(bits as u32))
+}
+
+impl Vehicle3d {
+    fn traction(
+        &self,
+        input: Driver3d,
+        dt: Fx,
+        locked: bool,
+        wheel: Wheel3d,
+        [(forward, along), (right, across)]: [(Vec3Fx, Fx); 2],
+    ) -> Vec3Fx {
+        let brake = input.brake.clamp(Fx::ZERO, Fx::ONE);
+        let limit = self.braking.max(Fx::ZERO).mul_sat(brake).mul_sat(dt);
+        let drive = if locked {
+            -along
+        } else if brake > Fx::ZERO {
+            (-along).clamp(-limit, limit)
+        } else {
+            self.engine
+                .mul_sat(input.throttle.clamp(-Fx::ONE, Fx::ONE))
+                .mul_sat(dt)
+        };
+        // A locked rear tyre loses directional control, but still drags.
+        let lateral = if locked {
+            (-across).mul_sat(Fx::ratio(1, 8))
+        } else {
+            -across
+        };
+        let demand = forward
+            .scale_sat(drive)
+            .add_sat(right.scale_sat(lateral))
+            .scale_sat(Fx::ratio(1, 4));
+        let cap = wheel
+            .load
+            .mul_sat(self.grip.clamp(Fx::ZERO, Fx::from_int(4)));
+        bounded(demand, cap)
+    }
+
+    /// Sample at the current chassis pose, including after integration. Axles run along X.
+    pub fn wheel_poses(
+        &self,
+        w: &impl Physics3dBackend,
+        id: Body3dId,
+        state: &Vehicle3dState,
+        steer: Fx,
+    ) -> Option<[Pose3; 4]> {
+        let pose = w.body_state(id)?.pose;
+        let down = pose.rotation.rotate(-Vec3Fx::Y);
+        Some(std::array::from_fn(|i| {
+            let origin = pose.position.offset(pose.rotation.rotate(self.mounts[i]));
+            let extension = w
+                .raycast(origin, down, self.travel.add_sat(self.radius), self.road)
+                .filter(|hit| hit.body != id && hit.normal.dot(-down) >= Fx::ratio(1, 2))
+                .map_or(self.travel, |hit| {
+                    (hit.distance - self.radius).max(Fx::ZERO)
+                });
+            let roll = QuatFx::from_axis_angle(Vec3Fx::X, Angle::from_bits(state.spin[i]));
+            Pose3 {
+                position: origin.offset(down.scale_sat(extension)).rebase(),
+                rotation: pose.rotation.mul(steering(i, steer)).mul(roll),
+            }
+        }))
     }
 }

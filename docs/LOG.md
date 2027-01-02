@@ -22127,3 +22127,9 @@ Gate flags: none.
 Plan. Add four filtered rays and damped spring support to a dynamic chassis through Physics3dBackend. Limit speed and bottoming impulses. Run vehicle_suspension::fall_settles_without_creep first.
 
 Parent E0433 for Vehicle3d. The new fall and rest test passes with suspension.
+
+## VEH-step-2 | Drive and draw
+
+Plan. Add steering, engine, service brake, rear handbrake, a shared friction circle and saved wheel spin. Run vehicle_drive::controls_and_slip first and compare replay and save continuations.
+
+Parent E0422 for Driver3d. Both driving tests pass. Clippy passed with warnings denied after clarifying the shift precedence.
