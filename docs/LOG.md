@@ -21634,3 +21634,15 @@ First failing test: `crates/sega8_hw/tests/z80_control_and_cb.rs`, which fails t
 Results: 2 new tests in `z80_control_and_cb.rs` (exact 143 T-state DJNZ/CALL/RET/CB loop and IM 1/NMI/RST/BIT checks) and all 4 previous tests pass; `fmt` and `clippy -D warnings` are clean.
 
 Gate flags: none.
+
+### [GAMEGEAR-s1-4] Implement Z80A ED block transfer, I/O, NEG, and 16-bit ADC/SBC opcodes
+
+Mode: DIRECT
+
+Plan: add `ED`-prefixed Z80A instructions (`LDI`/`LDIR`/`LDD`/`LDDR`, `CPI`/`CPIR`/`CPD`/`CPDR`, `INI`/`INIR`/`IND`/`INDR`, `OUTI`/`OTIR`/`OUTD`/`OTDR`, `IN r,(C)`, `OUT (C),r`, `ADC`/`SBC HL, dd`, `LD (nn), dd`, `LD dd, (nn)`, `NEG`, `RETI`/`RETN`, `IM 0/1/2`, `LD I/R, A`, `LD A, I/R`, `RRD`/`RLD`) with exact T-states in `crates/sega8_hw/src/z80/ed.rs`.
+
+First failing test: `crates/sega8_hw/tests/z80_ed_ops.rs`, which asserts `LDIR`, `OTIR`, `SBC HL, DE`, and `NEG` results and T-states on the parent where `0xED` is unimplemented.
+
+Results: 2 new tests in `z80_ed_ops.rs` (`LDIR`, `OTIR` exact 79 T-states for 4 bytes, `SBC HL, DE`, `NEG`, `LD (nn), dd`/`LD dd, (nn)`) and all 6 previous tests pass; `fmt` and `clippy -D warnings` are clean.
+
+Gate flags: none.
