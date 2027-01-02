@@ -1021,8 +1021,21 @@ fn compile_function(
                 }
             }
             Operator::I64Const { value } => {
-                height += 1;
-                emit_push_bytes(code, &(value as u64).to_le_bytes())?;
+                let shift = match ops.peek() {
+                    Some(Operator::I64Shl) => Some(syms.shl64),
+                    Some(Operator::I64ShrU) => Some(syms.shr_u64),
+                    Some(Operator::I64ShrS) => Some(syms.shr_s64),
+                    _ => None,
+                };
+                if let Some(routine) = shift {
+                    ops.next();
+                    code.ensure_room(5)?;
+                    code.push_bytes(&[0x06, value as u8 & 63]); // LD B, bits
+                    emit_call(code, routine)?;
+                } else {
+                    height += 1;
+                    emit_push_bytes(code, &(value as u64).to_le_bytes())?;
+                }
             }
 
             // Memory Loads (pop 1, push 1 -> height unchanged)

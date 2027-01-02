@@ -21311,3 +21311,15 @@ First failing test: none, as nothing was wrong. The tests of pictures, pixels an
 Results: 2.0 million cycles a game frame instead of 2.4 million, and a start of 3.5 s instead of 17 s.
 
 Gate flags: `--no-test-reason "speed only; ppu_and_apu.rs pins the picture"`.
+
+### [GB-step-17] Fast 64 bit shifts, and a limit on the sample's time
+
+Mode: DIRECT
+
+Plan: a 64 bit shift went one bit at a time through 8 bytes, and compiled code shifts by 32 to pack two numbers into one. It now moves 4 bytes, then single bytes, then bits, in place on the stack. A constant shift does not go through the stack. `tests/sample_speed.rs` builds Pocket Coin and fails when it gets slower than it is now.
+
+First failing test: `sample_speed.rs`; on the parent the sample took more than the 1,900,000 cycles for a game frame.
+
+Results: 1.76 million cycles a game frame, which is 25 LCD frames, or 2.4 game frames a second. It was 29.7 million at the review. The sample starts in 3.4 s, and took 255 s. This is not the 60 frames a second that the documentation promised. About 5,000 operations of the stack machine are left in a game frame, at 200 to 400 cycles each, and a frame at full speed has 70,224 cycles. That takes a translator that keeps values in registers and fixed addresses in place of a stack in memory, and a picture that is made from what changed. Neither is part of this step.
+
+Gate flags: none.

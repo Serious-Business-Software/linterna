@@ -30,6 +30,10 @@ pub struct StackLabels {
     pub shl32: Label,
     pub shr_u32: Label,
     pub shr_s32: Label,
+    /// The same for the top `i64`, by 0 to 63 bits.
+    pub shl64: Label,
+    pub shr_u64: Label,
+    pub shr_s64: Label,
 }
 
 impl StackLabels {
@@ -50,6 +54,9 @@ impl StackLabels {
             shl32: a.label(),
             shr_u32: a.label(),
             shr_s32: a.label(),
+            shl64: a.label(),
+            shr_u64: a.label(),
+            shr_s64: a.label(),
         }
     }
 }
@@ -236,6 +243,7 @@ pub fn emit_stack_ops(a: &mut Sm83Asm, labels: &StackLabels, ops: &[Label]) {
 
     emit_comparisons(a, ops);
     emit_shifts(a, labels, ops);
+    emit_wide_shifts(a, labels, ops);
 
     for (op, signed) in [(VmOp::I64ExtendI32S, true), (VmOp::I64ExtendI32U, false)] {
         a.bind(ops[op as usize]);
@@ -433,6 +441,117 @@ fn emit_shifts(a: &mut Sm83Asm, labels: &StackLabels, ops: &[Label]) {
             }
             a.ld_ind_hl_r(byte);
         }
+        a.ret();
+    }
+}
+
+/// An `i64` moves by 4 bytes, by single bytes and by single bits in its slot. Code often packs two `i32` into one.
+fn emit_wide_shifts(a: &mut Sm83Asm, labels: &StackLabels, ops: &[Label]) {
+    for (by_b, op, left, signed) in [
+        (labels.shl64, VmOp::I64Shl, true, false),
+        (labels.shr_u64, VmOp::I64ShrU, false, false),
+        (labels.shr_s64, VmOp::I64ShrS, false, true),
+    ] {
+        let shift = a.label();
+        a.bind(ops[op as usize]);
+        emit_top_two(a);
+        emit_set_wsp(a, Reg8::H, Reg8::L);
+        a.ld_r_ind_hl(Reg8::A);
+        a.and_a_imm8(63);
+        a.ld_r_r(Reg8::B, Reg8::A);
+        a.ld_r_r(Reg8::H, Reg8::D);
+        a.ld_r_r(Reg8::L, Reg8::E);
+        a.jp_label(shift);
+        a.bind(by_b);
+        emit_top(a);
+        a.bind(shift);
+        if !left {
+            // Starts at the high byte, and every step goes down from there.
+            a.ld_r_r(Reg8::A, Reg8::L);
+            a.add_a_imm8(7);
+            a.ld_r_r(Reg8::L, Reg8::A);
+        }
+        // What comes in at the end: zeros or the sign.
+        a.ld_r_imm8(Reg8::C, 0);
+        if signed {
+            a.ld_r_ind_hl(Reg8::A);
+            a.rlca();
+            a.sbc_a_r(Reg8::A);
+            a.ld_r_r(Reg8::C, Reg8::A);
+        }
+        for step in [4u8, 1] {
+            let again = a.label();
+            let next = a.label();
+            a.bind(again);
+            a.ld_r_r(Reg8::A, Reg8::B);
+            a.sub_a_imm8(step * 8);
+            a.jr_cc(Cond::C, next);
+            a.ld_r_r(Reg8::B, Reg8::A);
+            a.push(StackReg16::HL);
+            // `DE` is the end that the bytes move to, and `HL` is `step` bytes behind it.
+            a.ld_r_r(Reg8::D, Reg8::H);
+            a.ld_r_r(Reg8::A, Reg8::L);
+            if left {
+                a.add_a_imm8(7);
+                a.ld_r_r(Reg8::E, Reg8::A);
+                a.sub_a_imm8(step);
+            } else {
+                a.sub_a_imm8(7);
+                a.ld_r_r(Reg8::E, Reg8::A);
+                a.add_a_imm8(step);
+            }
+            a.ld_r_r(Reg8::L, Reg8::A);
+            let walk = |a: &mut Sm83Asm| {
+                if left {
+                    a.dec_r(Reg8::E);
+                } else {
+                    a.inc_r(Reg8::E);
+                }
+            };
+            for _ in step..8 {
+                if left {
+                    a.ld_a_hld();
+                } else {
+                    a.ld_a_hli();
+                }
+                a.ld_ind_de_a();
+                walk(a);
+            }
+            a.ld_r_r(Reg8::A, Reg8::C);
+            for _ in 0..step {
+                a.ld_ind_de_a();
+                walk(a);
+            }
+            a.pop(StackReg16::HL);
+            if step == 1 {
+                a.jr(again);
+            }
+            a.bind(next);
+        }
+
+        let bit = a.label();
+        a.ld_r_r(Reg8::A, Reg8::B);
+        a.or_a_r(Reg8::A);
+        a.ret_cc(Cond::Z);
+        a.ld_r_r(Reg8::C, Reg8::L);
+        a.bind(bit);
+        a.ld_r_r(Reg8::L, Reg8::C);
+        match (left, signed) {
+            (true, _) => a.sla_ind_hl(),
+            (false, true) => a.sra_ind_hl(),
+            (false, false) => a.srl_ind_hl(),
+        }
+        for _ in 1..8 {
+            if left {
+                a.inc_r(Reg8::L);
+                a.rl_ind_hl();
+            } else {
+                a.dec_r(Reg8::L);
+                a.rr_ind_hl();
+            }
+        }
+        a.dec_r(Reg8::B);
+        a.jr_cc(Cond::NZ, bit);
         a.ret();
     }
 }

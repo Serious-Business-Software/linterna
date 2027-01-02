@@ -285,3 +285,18 @@ fn offsets_reach_the_second_page() {
         (i32.load offset=0x11FF8 (i32.const 6)) (i32.load (i32.const 0x12000))))))"#;
     same("offsets", wat);
 }
+
+#[test]
+fn a_constant_on_the_right() {
+    for value in VALUES {
+        for op in ["add", "sub", "and", "or", "xor", "shl", "shr_s", "shr_u"] {
+            let i32_op = format!("i32.{op} (local.get $x) (i32.const {})", value as u32);
+            same(
+                &i32_op,
+                &over_pairs(&format!("(i64.extend_i32_u ({i32_op}))")),
+            );
+            let i64_op = format!("i64.{op} (local.get $a) (i64.const {value})");
+            same(&i64_op, &over_pairs(&format!("({i64_op})")));
+        }
+    }
+}

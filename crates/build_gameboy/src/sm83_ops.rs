@@ -216,78 +216,6 @@ pub fn emit_frame_and_vm_ops(
     a.jr_cc(Cond::NZ, inc_lp);
     a.ret();
 
-    // `shl64_c`: shifts `HR_A` left by `C` bits
-    let lbl_shl64_c = a.label();
-    a.bind(lbl_shl64_c);
-    let shl_outer = a.label();
-    let shl_done = a.label();
-    a.bind(shl_outer);
-    a.ld_r_r(Reg8::A, Reg8::C);
-    a.or_a_r(Reg8::A);
-    a.jr_cc(Cond::Z, shl_done);
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_A));
-    a.sla_ind_hl();
-    a.inc_rr(Reg16::HL);
-    a.ld_r_imm8(Reg8::B, 7);
-    let shl_in = a.label();
-    a.bind(shl_in);
-    a.rl_ind_hl();
-    a.inc_rr(Reg16::HL);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, shl_in);
-    a.dec_r(Reg8::C);
-    a.jr(shl_outer);
-    a.bind(shl_done);
-    a.ret();
-
-    // `shr_u64_c`: logical right shift `HR_A` by `C` bits
-    let lbl_shr_u64_c = a.label();
-    a.bind(lbl_shr_u64_c);
-    let shru_outer = a.label();
-    let shru_done = a.label();
-    a.bind(shru_outer);
-    a.ld_r_r(Reg8::A, Reg8::C);
-    a.or_a_r(Reg8::A);
-    a.jr_cc(Cond::Z, shru_done);
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_A + 7));
-    a.srl_ind_hl();
-    a.dec_rr(Reg16::HL);
-    a.ld_r_imm8(Reg8::B, 7);
-    let shru_in = a.label();
-    a.bind(shru_in);
-    a.rr_ind_hl();
-    a.dec_rr(Reg16::HL);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, shru_in);
-    a.dec_r(Reg8::C);
-    a.jr(shru_outer);
-    a.bind(shru_done);
-    a.ret();
-
-    // `shr_s64_c`: arithmetic right shift `HR_A` by `C` bits
-    let lbl_shr_s64_c = a.label();
-    a.bind(lbl_shr_s64_c);
-    let shrs_outer = a.label();
-    let shrs_done = a.label();
-    a.bind(shrs_outer);
-    a.ld_r_r(Reg8::A, Reg8::C);
-    a.or_a_r(Reg8::A);
-    a.jr_cc(Cond::Z, shrs_done);
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_A + 7));
-    a.sra_ind_hl();
-    a.dec_rr(Reg16::HL);
-    a.ld_r_imm8(Reg8::B, 7);
-    let shrs_in = a.label();
-    a.bind(shrs_in);
-    a.rr_ind_hl();
-    a.dec_rr(Reg16::HL);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, shrs_in);
-    a.dec_r(Reg8::C);
-    a.jr(shrs_outer);
-    a.bind(shrs_done);
-    a.ret();
-
     let lbl_mul32 = a.label();
     let lbl_mul64 = a.label();
     emit_mul32(a, lbl_mul32);
@@ -605,31 +533,6 @@ pub fn emit_frame_and_vm_ops(
             a.jp_label(core.push_hr_a_u32);
         }
     }
-
-    // Shifts
-    a.bind(op_labels[VmOp::I64Shl as usize]);
-    a.call_label(core.pop_ba);
-    a.ldh_a_imm8(HR_B);
-    a.and_a_imm8(63);
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.call_label(lbl_shl64_c);
-    a.jp_label(core.push_hr_a);
-
-    a.bind(op_labels[VmOp::I64ShrU as usize]);
-    a.call_label(core.pop_ba);
-    a.ldh_a_imm8(HR_B);
-    a.and_a_imm8(63);
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.call_label(lbl_shr_u64_c);
-    a.jp_label(core.push_hr_a);
-
-    a.bind(op_labels[VmOp::I64ShrS as usize]);
-    a.call_label(core.pop_ba);
-    a.ldh_a_imm8(HR_B);
-    a.and_a_imm8(63);
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.call_label(lbl_shr_s64_c);
-    a.jp_label(core.push_hr_a);
 
     // Rotations (`i32` & `i64` rotl / rotr)
     for (op, bytes, mask, left) in [

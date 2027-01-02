@@ -181,6 +181,9 @@ pub struct Bank0Symbols {
     pub shl32: u16,
     pub shr_u32: u16,
     pub shr_s32: u16,
+    pub shl64: u16,
+    pub shr_u64: u16,
+    pub shr_s64: u16,
     /// The routine of each [`MemOp`], with the offset in `BC`.
     pub mem_ops: [u16; MEM_OP_COUNT],
     /// The routine of each [`VmOp`].
@@ -973,6 +976,9 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
         shl32: sym_addr(&a, stack.shl32),
         shr_u32: sym_addr(&a, stack.shr_u32),
         shr_s32: sym_addr(&a, stack.shr_s32),
+        shl64: sym_addr(&a, stack.shl64),
+        shr_u64: sym_addr(&a, stack.shr_u64),
+        shr_s64: sym_addr(&a, stack.shr_s64),
         mem_ops: std::array::from_fn(|op| sym_addr(&a, mem_labels[op])),
         ops: std::array::from_fn(|op| sym_addr(&a, op_labels[op])),
         done_pc: sym_addr(&a, lbl_done),
