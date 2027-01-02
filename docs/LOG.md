@@ -21433,3 +21433,9 @@ Four AST checks matched seven sites on the old solver, eight on the current tree
 Elapsed ms 451.2990415 445.671167 -1.2470388772141794
 Peak RSS MiB 113.265625 115.9375 2.358946061525735
 Tool KiB 4043.46875 4043.953125 0.011979194843525498
+
+### PERF · Constrained target budgets
+
+Plan: compare Drop Line on Playdate builds, WebAssembly and mobile, distinguish device evidence from simulator runs, enforce size and memory limits.
+
+Measure Drop Line in Chrome and the iOS 18.5 simulator with checksums over 1260 frames. Record ARM64 mobile build sizes, compressed web size, allocator pressure and the 4600-frame Playdate emulator replay. Baseline passed the build and emulator gate. The separate hardware gate correctly rejects missing device evidence. Physical performance, Android runtime and energy remain unmeasured. Three gate tests and Clippy passed.
