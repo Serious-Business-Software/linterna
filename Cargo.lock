@@ -756,6 +756,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_nes"
+version = "0.22.0"
+
+[[package]]
 name = "build_playdate"
 version = "0.22.0"
 dependencies = [

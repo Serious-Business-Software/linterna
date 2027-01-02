@@ -21857,3 +21857,15 @@ Results: the new test and the other tests of `geom` and `physics` pass. The new 
 The code is that of pull request 157, with the test outside the source.
 
 Gate flags: `--refactor "upright boxes find the same contact with less work; the new test compares it with results recorded before"`.
+
+### [NES-s1-1] Create build_nes crate with 2A03 CPU state, Bus trait, and dirty-memory RAM init
+
+Mode: DIRECT
+
+Plan: create `crates/build_nes` (`#![forbid(unsafe_code)]`) with the Ricoh 2A03 CPU register/flag state, `Bus` trait, `FlatBus` with `DirtyPattern` (`AllFf`, `All55`, `Seeded(u64)`) power-on RAM initialization, cycle counter, and `Cpu::reset` reading `$FFFC/$FFFD`.
+
+First failing test: `crates/build_nes/tests/dirty_memory.rs`, which fails to compile before `build_nes::emu` exists.
+
+Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and the 2 tests in `crates/build_nes/tests/dirty_memory.rs` pass (verifying `AllFf`, `All55`, and deterministic `Seeded` power-on RAM patterns and 7-cycle RESET vector load + 2-cycle `NOP`).
+
+Gate flags: --allow-new-member build_nes.
