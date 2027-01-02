@@ -1,7 +1,9 @@
 # Solver comparison
 
 The turn_ccd case rotates 32 dynamic CCD boxes at one turn per second in a
-world without static targets. Compare its final snapshot hash on each platform.
+world without static targets. The turn_wall case adds a separate static box
+to exercise rotation checks with a valid target. Compare each final snapshot
+hash on the same platform.
 Other cases include 128 stationary CCD bodies and 512 moving boxes without
 CCD. These workloads use a zero impulse on body 1 to exercise
 the command path and bypass cached flight. Drifters allow sleep, so they use

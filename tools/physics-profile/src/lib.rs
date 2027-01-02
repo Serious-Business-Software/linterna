@@ -55,13 +55,14 @@ fn fixture(count: usize, ccd: bool) -> Vec<PhysicsCommand> {
     }
     batch
 }
-fn sample(
-    count: usize,
-    ccd: bool,
-    moving: bool,
-    varied: bool,
-    rotating: bool,
-) -> serde_json::Value {
+enum Motion {
+    Idle,
+    Convoy,
+    Mixed,
+    Turn,
+    TurnWithWall,
+}
+fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
     let factory = FixedFactory::default();
     let config = PhysicsConfig {
         gravity: Vec2Fx::ZERO,
@@ -69,17 +70,21 @@ fn sample(
     };
     let mut world = factory.create(factory.id(), &config).unwrap();
     let mut batch = fixture(count, ccd);
-    if rotating {
+    if matches!(motion, Motion::Turn | Motion::TurnWithWall) {
         for command in &mut batch {
-            if let PhysicsCommand::InsertBody(_, body) = command {
-                body.velocity.angular = Fx::ONE;
+            if let PhysicsCommand::InsertBody(id, body) = command {
+                if matches!(motion, Motion::TurnWithWall) && id.0 == count as u64 {
+                    body.kind = BodyKind::Static;
+                } else {
+                    body.velocity.angular = Fx::ONE;
+                }
             }
         }
     }
-    if moving {
+    if matches!(motion, Motion::Convoy | Motion::Mixed) {
         for command in &mut batch {
             if let PhysicsCommand::InsertBody(id, body) = command {
-                body.velocity.linear.x = if varied && id.0 % 2 == 0 {
+                body.velocity.linear.x = if matches!(motion, Motion::Mixed) && id.0 % 2 == 0 {
                     Fx::ratio(7, 8)
                 } else {
                     Fx::ONE
@@ -125,5 +130,14 @@ fn sample(
 pub fn measure() -> String {
     let [gravity, fall] = first::first(false);
     let [rotation, spin] = first::first(true);
-    serde_json::json!({"turn_ccd":sample(32,true,false,false,true),"convoy":sample(64,true,true,false,false),"mixed":sample(64,true,true,true,false),"idle_ccd":sample(128,true,false,false,false),"gravity":gravity,"fall":fall,"rotation":rotation,"spin":spin,"drift":sample(512,false,false,false,false)}).to_string()
+    serde_json::json!({
+        "turn_wall": sample(33, true, Motion::TurnWithWall),
+        "turn_ccd": sample(32, true, Motion::Turn),
+        "convoy": sample(64, true, Motion::Convoy),
+        "mixed": sample(64, true, Motion::Mixed),
+        "idle_ccd": sample(128, true, Motion::Idle),
+        "gravity": gravity, "fall": fall, "rotation": rotation, "spin": spin,
+        "drift": sample(512, false, Motion::Idle)
+    })
+    .to_string()
 }
