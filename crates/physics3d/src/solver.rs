@@ -37,6 +37,9 @@ impl FixedPhysics3d {
     ) -> Vec<Physics3dEvent> {
         let dt = Fx::ONE.div_sat(Fx::from_int(self.cfg.tick_hz.max(1) as i32));
         let damp = Fx::ratio(255, 256);
+        // No constraint, joint or swept collision can consume inertia or
+        // change another body's velocity. Integrate while each body is hot.
+        let free = pairs.is_empty() && self.joints.is_empty() && !self.has_awake_ccd();
         let mut props: BTreeMap<Body3dId, BodyProps> = BTreeMap::new();
         for (&id, b) in &mut self.bodies {
             b.prev_pose = b.pose;
@@ -44,13 +47,25 @@ impl FixedPhysics3d {
                 BodyKind3d::Dynamic { mass, .. } if mass > Fx::ZERO => Fx::ONE.div_sat(mass),
                 _ => Fx::ZERO,
             };
-            let inv_i = body_inv_inertia(b, &self.colliders, inv_m);
-            props.insert(id, BodyProps { inv_m, inv_i });
+            if !free {
+                let inv_i = body_inv_inertia(b, &self.colliders, inv_m);
+                props.insert(id, BodyProps { inv_m, inv_i });
+            }
             if inv_m > Fx::ZERO && !b.sleeping {
                 let lin = b.velocity.linear.add_sat(self.cfg.gravity.scale_sat(dt));
                 b.velocity.linear = lin.scale_sat(damp);
                 b.velocity.angular = b.velocity.angular.scale_sat(damp);
+                if free {
+                    advance_body(b, dt);
+                }
             }
+        }
+        if free {
+            // Retire previous contacts exactly as an empty narrow phase does.
+            self.manifolds.clear();
+            self.more_sets.clear();
+            self.refresh_aabbs();
+            return Vec::new();
         }
         let manifolds = self.manifolds_for_pairs(pairs);
         let mut rows = build_rows(self, &manifolds, &props, dt);
@@ -126,18 +141,7 @@ impl FixedPhysics3d {
     pub(crate) fn advance_awake(&mut self, props: &BTreeMap<Body3dId, BodyProps>, dt: Fx) {
         for (&id, b) in &mut self.bodies {
             if props[&id].inv_m > Fx::ZERO && !b.sleeping {
-                let dp = b.velocity.linear.scale_sat(dt);
-                b.pose.position = b.pose.position.offset(dp).rebase();
-                let w_len = b.velocity.angular.length();
-                if w_len > Fx::ratio(1, 2000) {
-                    let bits =
-                        ((i128::from(w_len.mul_sat(dt).0) * 683_565_275) >> 16) as i64 as u32;
-                    let dq = QuatFx::from_axis_angle(
-                        b.velocity.angular.normalize_or_zero(),
-                        Angle(bits),
-                    );
-                    b.pose.rotation = dq.mul(b.pose.rotation);
-                }
+                advance_body(b, dt);
             }
         }
     }
@@ -162,6 +166,17 @@ impl FixedPhysics3d {
                 }
             }
         }
+    }
+}
+
+fn advance_body(b: &mut BodyRecord, dt: Fx) {
+    let dp = b.velocity.linear.scale_sat(dt);
+    b.pose.position = b.pose.position.offset(dp).rebase();
+    let w_len = b.velocity.angular.length();
+    if w_len > Fx::ratio(1, 2000) {
+        let bits = ((i128::from(w_len.mul_sat(dt).0) * 683_565_275) >> 16) as i64 as u32;
+        let dq = QuatFx::from_axis_angle(b.velocity.angular.normalize_or_zero(), Angle(bits));
+        b.pose.rotation = dq.mul(b.pose.rotation);
     }
 }
 
