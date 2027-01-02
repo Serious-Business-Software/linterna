@@ -21301,3 +21301,14 @@ First failing test: none (a refactor). `crates/world/tests/decor_one_cell_at_a_t
 Results: the new test and all 323 tests of `world` with all features pass. The new test fails when an empty pass makes a layer, when a layer gets another seed, and when the writes of one pass are kept for the next. The original measurement, on the machine it was made on, was 9.3 to 13.8% less time to decorate a room. It was not measured again here.
 
 Gate flags: `--refactor "a decoration pass finds its layer once; the new test compares it with a painter who looks for it at every cell"`.
+### [NES-s0-1] Write the NES / Family Computer port contract and speed estimate
+
+Mode: DIRECT
+
+Plan: write the Stage 0 port contract for NES / Family Computer (Famicom) (`docs/superpowers/specs/2027-01-01-nes-port-contract.md`) with sourced NTSC Ricoh 2A03/2C02/MMC3 limits, 2-player controller bindings, a compiled Wasm speed estimate from a throwaway `pocket_coin`-scale Linterna `Game` spike, shared-code plan, and Stage 1a/1b step breakdown.
+
+First failing test: none (documents only).
+
+Results: throwaway spike compiled three `pocket_coin`-scale variants against `fixed` and `game` (`--no-default-features --target wasm32-unknown-unknown`) and measured 120 frames via `wasm-encoder` basic-block instrumentation and eager-compiled `wasmi` fuel under an audited NMOS 6502 cost model (fixed-ROM A/X/Y `JSR` helpers for bounds-checked memory 94/98 cyc, quarter-square `i64.mul` 990 cyc, and both ZP-colored 48 cyc and conservative-spilling 160 cyc calls). Zero-alloc `NesGame` + direct host calls (`nes_step_direct`: 541 static ops, 68 B data, 0 heap alloc proven via trapping allocator, 298.5 avg / 645 max dynamic raw ops, 483.1 avg / 753 max fuel) totals 15,461 to 16,528 cycles avg (26.0% to 27.7% of 30.05 fps 59,561-cycle budget) and 28,844 to 31,532 cycles max (48.4% to 52.9% of budget; 47.1% to 51.6% peak headroom). `game::Game::tick` with a 512 B bump arena (`nes_step_game_direct`) leaves only 4.0% to 11.1% peak headroom (52,950 to 57,206 max cycles), and `DrawList` + `alloc` (`nes_step_drawlist`, 282,096 B data, 77,570 to 80,597 cycles avg) fails both 7 KiB PRG-RAM and 30.05 fps. `port_check.py check nes --stage 0` passes.
+
+Gate flags: --no-test-reason "docs only".
