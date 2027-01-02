@@ -21938,3 +21938,37 @@ macOS bytes 879,168 879,168 +0.0%
 Web gzip bytes 254,697 254,716 +0.0%
 iOS arm64 bytes 855,232 855,232 +0.0%
 Android arm64 bytes 899,688 899,864 +0.0%
+
+### PERF · Contiguous motion snapshot
+
+Replace duplicate per-step ID and translation tables with one ordered vector. Preserve original target deltas for moving CCD and validate replay parity.
+
+Reuse body order to avoid a second lookup table. The 512-box workload saves 84 allocation calls per step and 7.7–13.9% median step time. Moving-box simulator p99 rose 1.5%. All 276 physics tests, Clippy and matched checksums passed.
+Stationary CCD · macOS median µs 46.08 40.69 -11.7%
+Stationary CCD · macOS p99 µs 151.71 138.79 -8.5%
+Stationary CCD · macOS allocations calls 64,400 62,300 -3.3%
+Stationary CCD · macOS requested bytes 11,387,700 11,160,500 -2.0%
+Stationary CCD · Chrome median µs 47.50 45.00 -5.3%
+Stationary CCD · Chrome p99 µs 65.00 55.00 -15.4%
+Stationary CCD · Chrome allocations calls 64,400 62,300 -3.3%
+Stationary CCD · Chrome requested bytes 10,108,500 9,912,500 -1.9%
+Stationary CCD · iOS simulator median µs 46.75 42.94 -8.2%
+Stationary CCD · iOS simulator p99 µs 185.79 79.67 -57.1%
+Stationary CCD · iOS simulator allocations calls 64,400 62,300 -3.3%
+Stationary CCD · iOS simulator requested bytes 11,387,700 11,160,500 -2.0%
+Moving boxes · macOS median µs 207.23 180.96 -12.7%
+Moving boxes · macOS p99 µs 559.42 280.94 -49.8%
+Moving boxes · macOS allocations calls 255,800 247,400 -3.3%
+Moving boxes · macOS requested bytes 45,460,500 44,561,300 -2.0%
+Moving boxes · Chrome median µs 227.50 210.00 -7.7%
+Moving boxes · Chrome p99 µs 240.00 222.50 -7.3%
+Moving boxes · Chrome allocations calls 255,800 247,400 -3.3%
+Moving boxes · Chrome requested bytes 40,372,500 39,593,300 -1.9%
+Moving boxes · iOS simulator median µs 220.44 189.90 -13.9%
+Moving boxes · iOS simulator p99 µs 514.38 522.12 +1.5%
+Moving boxes · iOS simulator allocations calls 255,800 247,400 -3.3%
+Moving boxes · iOS simulator requested bytes 45,460,500 44,561,300 -2.0%
+macOS bytes 879,168 879,152 -0.0%
+Web gzip bytes 254,716 253,722 -0.4%
+iOS arm64 bytes 855,232 855,224 -0.0%
+Android arm64 bytes 899,864 896,896 -0.3%
