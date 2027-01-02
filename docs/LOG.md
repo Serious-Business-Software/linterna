@@ -22191,3 +22191,17 @@ First failing test: `crates/skel3d/tests/anim_graph_data.rs` (`anim_graph_plain_
 Results: `anim_graph_data` (2 tests) passes; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
 
 Gate flags: none.
+
+### [BLD-step-6] Add animation graph runtime with phase-synced crossfades and root motion
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/graph_run.rs` with `AnimController3d::start` and `AnimGraphState3d` (`step`, `evaluate`, `state`, `ticks_in_state`, `history`, `hash_into`), backed by `ai::MachineState`. Transitions inherit normalized cycle phase when `sync_phase` is set, crossfade both evaluated poses and extracted root motion over `mix_ticks`, strip root motion from the root bone when configured, and compose with `AnimState3d::apply_onto` for bone-masked and additive layers.
+
+Hypothesis: stepping an `AnimGraph3d` through idle, 1D walk/run blend, phase-synced 2D strafe blend, and a one-shot trigger jump returning via `ClipFinished` records all 4 transitions in `ai::MachineState::history`, emits forward and strafe root motion while stripping pelvis displacement, composes with an additive bone-masked layer, and round-trips through serde and `StateHasher`.
+
+First failing test: `crates/skel3d/tests/anim_graph.rs` (`anim_graph_runtime_transitions_crossfades_root_motion_and_layers`). On the parent it does not compile (`E0432`, `E0599`) because `AnimGraphState3d` and `AnimController3d::start` do not exist.
+
+Results: `anim_graph` (1 test) and all `skel3d` integration tests pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.

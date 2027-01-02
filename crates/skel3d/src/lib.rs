@@ -11,6 +11,7 @@ mod cloth_ties;
 pub mod collide;
 pub mod data;
 pub mod graph;
+mod graph_run;
 pub mod ik;
 mod ik_within;
 pub mod instance;
@@ -36,6 +37,7 @@ pub use graph::{
     AnimCondition3d, AnimController3d, AnimGraph3d, AnimNodeId, AnimParams3d, AnimSource3d,
     AnimStateDef3d, AnimStepEvent, AnimTransition3d, Param3dId, Trigger3dId,
 };
+pub use graph_run::AnimGraphState3d;
 pub use ik::{LookAtIk3d, TwoBoneIk3d};
 pub use instance::{Skeleton3d, select_top_8_morphs};
 pub use limits::{JointLimit3d, JointLimits3d};

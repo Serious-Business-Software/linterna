@@ -238,7 +238,7 @@ fn marker_times(clip: &ClipData3d, markers: &[Event3dId]) -> Option<Vec<u64>> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fire_events(
+pub(crate) fn fire_events(
     clip: &ClipData3d,
     id: Clip3dId,
     track: u8,
