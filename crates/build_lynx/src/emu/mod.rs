@@ -2,4 +2,5 @@
 
 pub mod cpu;
 mod cpu_alu;
+mod cpu_flow;
 pub mod memory;

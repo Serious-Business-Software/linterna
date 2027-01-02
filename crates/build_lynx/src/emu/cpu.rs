@@ -190,9 +190,16 @@ impl Cpu {
 
     pub fn step(&mut self, bus: &mut impl Bus) -> u64 {
         let start = self.cycles;
-        let op = self.fetch(bus);
-        if !self.exec_load_store_stack(bus, op) {
-            self.exec_alu(bus, op);
+        if self.nmi_pending {
+            self.nmi_pending = false;
+            self.service_interrupt(bus, 0xFFFA, false);
+        } else if self.irq_pending && !self.flag(FLAG_I) {
+            self.service_interrupt(bus, 0xFFFE, false);
+        } else {
+            let op = self.fetch(bus);
+            if !self.exec_load_store_stack(bus, op) && !self.exec_alu(bus, op) {
+                self.exec_flow_or_nop(bus, op);
+            }
         }
         self.cycles - start
     }

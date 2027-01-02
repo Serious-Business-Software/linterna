@@ -21753,3 +21753,15 @@ First failing test: `crates/build_lynx/tests/cpu_alu_cmos.rs`, which fails on th
 Results: 2 new tests in `cpu_alu_cmos.rs` pass (6 total in `build_lynx`), covering binary overflow, CMOS BCD `ADC`/`SBC` extra cycles, `INA`/`DEA`, `BIT #imm` flag preservation, `TSB`/`TRB`, and shifts; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-4] GTE/CMD 65SC02 flow, traps, NOPs, and reference vectors
+
+Mode: DIRECT
+
+Plan: implement `emu::cpu_flow` for branches (`BPL`..`BEQ`, CMOS `BRA`), `JMP abs`/`JMP (abs)` (CMOS page-boundary fix)/`JMP (abs,X)`, `JSR`/`RTS`/`RTI`, `BRK`/IRQ/NMI vector service (clearing `D` on CMOS 65SC02), and GTE/CMD 65SC02 undefined-opcode NOP timings (treating WDC/Rockwell `RMB`/`SMB`/`BBR`/`BBS`/`WAI`/`STP` as 1-byte 1-cycle NOPs), verified by published 65SC02 reference and trap-vector tests.
+
+First failing test: `crates/build_lynx/tests/cpu_reference.rs`, which fails on the parent because flow, trap-vector, and NOP instructions are not yet implemented.
+
+Results: 3 new tests in `cpu_reference.rs` pass (9 total in `build_lynx`), verifying CMOS `JMP (abs)` page-boundary fix, `JMP (abs,X)`, `BRA` page-crossing timing, `JSR`/`RTS`, Bruce Clark 65C02 BCD edge cases, WDC/Rockwell-only opcodes as GTE NOPs, and `BRK`/`NMI` vector traps; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
