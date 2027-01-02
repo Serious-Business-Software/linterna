@@ -1,5 +1,5 @@
 use crate::bvh::TriMesh3;
-use crate::gjk::{cross, dot, norm_q30, raw, shrink, sub, vec3_q30, xdir};
+use crate::gjk::{cross, dot, norm_q30, raw, shrink, sub, vec3_q30};
 use crate::gjk_epa::contact_convex3;
 use crate::shapes::Convex3;
 use crate::tri::closest_on_triangle;
@@ -8,11 +8,51 @@ use fixed::{Affine3, Fx, QuatFx, Vec3Fx};
 
 pub const CAST3_STEP_BUDGET: u32 = 32;
 
+const SUB_BITS: u32 = 6;
+const LAMBDA_BITS: u32 = 16 + SUB_BITS;
+const LAMBDA_ONE: i128 = 1i128 << LAMBDA_BITS;
+const VV_HIT: i128 = 64i128 << (SUB_BITS * 2);
+const VV_END: i128 = 256i128 << (SUB_BITS * 2);
+const VV_STALL: i128 = 4_096i128 << (SUB_BITS * 2);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CastHit3 {
     pub fraction: Fx,
     pub point: Vec3Fx,
     pub normal: Vec3Fx,
+}
+
+#[derive(Clone, Copy)]
+struct Simplex {
+    pts: [([i128; 3], Vec3Fx); 4],
+    len: usize,
+}
+
+impl Simplex {
+    fn contains(&self, p: [i128; 3]) -> bool {
+        self.pts[..self.len].iter().any(|&(sp, _)| sp == p)
+    }
+
+    fn push(&mut self, item: ([i128; 3], Vec3Fx)) {
+        if self.len == 4 {
+            self.remove(0);
+        }
+        self.pts[self.len] = item;
+        self.len += 1;
+    }
+
+    fn remove(&mut self, mut i: usize) {
+        while i + 1 < self.len {
+            self.pts[i] = self.pts[i + 1];
+            i += 1;
+        }
+        self.len -= 1;
+    }
+
+    fn keep_one(&mut self, idx: usize) {
+        self.pts[0] = self.pts[idx];
+        self.len = 1;
+    }
 }
 
 fn common_shift(vs: &[[i128; 3]], bits: u32) -> u32 {
@@ -28,32 +68,60 @@ fn common_shift(vs: &[[i128; 3]], bits: u32) -> u32 {
     }
 }
 
-fn simplex_closest(s: &mut Vec<([i128; 3], Vec3Fx)>, x: [i128; 3]) -> [i128; 3] {
-    if s.len() == 1 {
-        return s[0].0;
+fn best_sub_simplex(s: &mut Simplex, x: [i128; 3], drops: &[usize]) -> ([i128; 3], [i128; 3]) {
+    let mut best_d2 = i128::MAX;
+    let mut best = None;
+    for &drop_i in drops {
+        let mut sub_s = *s;
+        sub_s.remove(drop_i);
+        let (q, dir) = simplex_closest(&mut sub_s, x);
+        let dx = shrink(sub(x, q));
+        let d2 = dot(dx, dx);
+        if best.is_none() || d2 < best_d2 {
+            best_d2 = d2;
+            best = Some((sub_s, q, dir));
+        }
     }
-    if s.len() == 2 {
-        let (a, b) = (s[1].0, s[0].0);
-        let (ab_raw, ax_raw) = (sub(b, a), sub(x, a));
-        let sh = common_shift(&[ab_raw, ax_raw], 30);
-        let (ab, ax) = (ab_raw.map(|v| v >> sh), ax_raw.map(|v| v >> sh));
+    if let Some((sub_s, q, dir)) = best {
+        *s = sub_s;
+        (q, dir)
+    } else {
+        (x, [0; 3])
+    }
+}
+
+/// Closest point on `s` to `x`, with an unrounded outward normal from the kept feature toward `x`.
+fn simplex_closest(s: &mut Simplex, x: [i128; 3]) -> ([i128; 3], [i128; 3]) {
+    if s.len == 1 {
+        let a = s.pts[0].0;
+        return (a, sub(x, a));
+    }
+    if s.len == 2 {
+        let (a, b) = (s.pts[1].0, s.pts[0].0);
+        let (ab, ax) = (sub(b, a), sub(x, a));
         let dd = dot(ab, ab);
-        let t = if dd > 0 { dot(ax, ab).clamp(0, dd) } else { 0 };
-        if t == 0 {
+        let t = dot(ax, ab);
+        if dd <= 0 || t <= 0 {
             s.remove(0);
-            return a;
+            return (a, ax);
         }
-        if t == dd {
+        if t >= dd {
             s.remove(1);
-            return b;
+            return (b, sub(x, b));
         }
-        return [0, 1, 2].map(|i| a[i] + ab_raw[i] * t / dd);
+        let q = [0, 1, 2].map(|i| a[i] + ab[i] * t / dd);
+        let c = cross(ax, ab);
+        return if c == [0; 3] {
+            (x, [0; 3])
+        } else {
+            (q, cross(ab, shrink(c)))
+        };
     }
-    if s.len() == 3 {
-        let (a, b, c) = (s[2].0, s[1].0, s[0].0);
+    if s.len == 3 {
+        let (a, b, c) = (s.pts[2].0, s.pts[1].0, s.pts[0].0);
         let (ab_raw, ac_raw) = (sub(b, a), sub(c, a));
         let (ap_raw, bp_raw, cp_raw) = (sub(x, a), sub(x, b), sub(x, c));
-        let sh = common_shift(&[ab_raw, ac_raw, ap_raw, bp_raw, cp_raw], 22);
+        let sh = common_shift(&[ab_raw, ac_raw, ap_raw, bp_raw, cp_raw], 28);
         let (ab, ac) = (ab_raw.map(|v| v >> sh), ac_raw.map(|v| v >> sh));
         let (ap, bp, cp) = (
             ap_raw.map(|v| v >> sh),
@@ -62,79 +130,75 @@ fn simplex_closest(s: &mut Vec<([i128; 3], Vec3Fx)>, x: [i128; 3]) -> [i128; 3] 
         );
         let (d1, d2) = (dot(ab, ap), dot(ac, ap));
         if d1 <= 0 && d2 <= 0 {
-            s.drain(0..2);
-            return a;
+            s.keep_one(2);
+            return (a, ap_raw);
         }
         let (d3, d4) = (dot(ab, bp), dot(ac, bp));
         if d3 >= 0 && d4 <= d3 {
-            s.remove(2);
-            s.remove(0);
-            return b;
+            s.keep_one(1);
+            return (b, bp_raw);
         }
         let vc = d1 * d4 - d3 * d2;
+        // Beside a very wide shape two shifted corners can be equal; the two-point branch resolves the edge in full coordinates without dividing by zero.
         if vc <= 0 && d1 >= 0 && d3 <= 0 {
-            s.remove(0);
-            return [0, 1, 2].map(|i| a[i] + ab_raw[i] * d1 / (d1 - d3));
+            s.remove(usize::from(d1 == d3));
+            return simplex_closest(s, x);
         }
         let (d5, d6) = (dot(ab, cp), dot(ac, cp));
         if d6 >= 0 && d5 <= d6 {
-            s.drain(1..3);
-            return c;
+            s.keep_one(0);
+            return (c, cp_raw);
         }
         let vb = d5 * d2 - d1 * d6;
         if vb <= 0 && d2 >= 0 && d6 <= 0 {
-            s.remove(1);
-            return [0, 1, 2].map(|i| a[i] + ac_raw[i] * d2 / (d2 - d6));
+            s.remove(usize::from(d2 != d6));
+            return simplex_closest(s, x);
         }
         let va = d3 * d6 - d5 * d4;
         if va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0 {
-            s.remove(2);
-            let w = d4 - d3;
-            let bc_raw = sub(c, b);
-            return [0, 1, 2].map(|i| b[i] + bc_raw[i] * w / (w + d5 - d6));
+            s.remove(if (d4 - d3) + d5 - d6 == 0 { 0 } else { 2 });
+            return simplex_closest(s, x);
         }
+        let n = cross(ab_raw, ac_raw);
         let den = va + vb + vc;
-        return [0, 1, 2].map(|i| a[i] + (ab_raw[i] * vb + ac_raw[i] * vc) / den);
+        let w_sh = common_shift(&[[vb, vc, den]], 83);
+        let (vbs, vcs, dens) = (vb >> w_sh, vc >> w_sh, den >> w_sh);
+        if n == [0; 3] || dens <= 0 {
+            return best_sub_simplex(s, x, &[0, 1, 2]);
+        }
+        let q = [0, 1, 2].map(|i| a[i] + (ab_raw[i] * vbs + ac_raw[i] * vcs) / dens);
+        let side = dot(n, ap_raw);
+        let dir = match side.cmp(&0) {
+            core::cmp::Ordering::Greater => n,
+            core::cmp::Ordering::Less => n.map(|v| -v),
+            core::cmp::Ordering::Equal => [0; 3],
+        };
+        return (q, dir);
     }
-    let (a, b, c, d) = (s[3].0, s[2].0, s[1].0, s[0].0);
-    let sh = common_shift(&[sub(b, a), sub(c, a), sub(d, a), sub(x, a), sub(x, b)], 30);
-    let shv = |v: [i128; 3]| v.map(|c| c >> sh);
-    let (ab, ac, ad) = (shv(sub(b, a)), shv(sub(c, a)), shv(sub(d, a)));
+    let (a, b, c, d) = (s.pts[3].0, s.pts[2].0, s.pts[1].0, s.pts[0].0);
+    let (ab, ac, ad) = (sub(b, a), sub(c, a), sub(d, a));
     let vol = dot(cross(ab, ac), ad);
     let out = |e1: [i128; 3], e2: [i128; 3], opp: [i128; 3]| {
         let n = cross(e1, e2);
         if dot(n, opp) > 0 { n.map(|v| -v) } else { n }
     };
     let faces = [
-        (0, shv(sub(x, a)), out(ab, ac, ad)),
-        (2, shv(sub(x, a)), out(ac, ad, ab)),
-        (1, shv(sub(x, a)), out(ad, ab, ac)),
-        (
-            3,
-            shv(sub(x, b)),
-            out(shv(sub(c, b)), shv(sub(d, b)), shv(sub(a, b))),
-        ),
+        (0, sub(x, a), out(ab, ac, ad)),
+        (2, sub(x, a), out(ac, ad, ab)),
+        (1, sub(x, a), out(ad, ab, ac)),
+        (3, sub(x, b), out(sub(c, b), sub(d, b), sub(a, b))),
     ];
-    let mut best_d2 = i128::MAX;
-    let mut best = None;
+    let (mut drops, mut count) = ([0usize; 4], 0);
     for (drop_i, x_orig, nrm) in faces {
         if vol == 0 || dot(nrm, x_orig) > 0 {
-            let mut sub_s = s.clone();
-            sub_s.remove(drop_i);
-            let q = simplex_closest(&mut sub_s, x);
-            let dx = shrink(sub(x, q));
-            let d2 = dot(dx, dx);
-            if best.is_none() || d2 < best_d2 {
-                best_d2 = d2;
-                best = Some((sub_s, q));
-            }
+            drops[count] = drop_i;
+            count += 1;
         }
     }
-    if let Some((sub_s, q)) = best {
-        *s = sub_s;
-        return q;
+    if count > 0 {
+        return best_sub_simplex(s, x, &drops[..count]);
     }
-    x
+    (x, [0; 3])
 }
 
 pub fn cast_convex3(
@@ -146,6 +210,11 @@ pub fn cast_convex3(
     target_pos: Vec3Fx,
     target_rot: QuatFx,
 ) -> Option<CastHit3> {
+    if matches!(moving, Convex3::Hull { points } if points.is_empty())
+        || matches!(target, Convex3::Hull { points } if points.is_empty())
+    {
+        return None;
+    }
     if let Some(c) = contact_convex3(moving, start_pos, rot, target, target_pos, target_rot) {
         return Some(CastHit3 {
             fraction: Fx::ZERO,
@@ -166,24 +235,33 @@ pub fn cast_convex3(
     }
     let sup_cso = |dir: [i128; 3]| -> ([i128; 3], Vec3Fx) {
         let wq = norm_q30(dir).unwrap_or([0, QuatFx::ONE_Q30, 0]);
-        let lq = |q: QuatFx, w: [i32; 3]| {
-            q.conjugate()
-                .rotate(vec3_q30(w))
-                .normalize_q30()
-                .unwrap_or(w)
+        let world_pt = |shape: &Convex3, pos: Vec3Fx, q: QuatFx, w: [i32; 3]| {
+            if q == QuatFx::IDENTITY {
+                pos.add_sat(shape.support_point(w))
+            } else {
+                let lv = q
+                    .conjugate()
+                    .rotate(Vec3Fx::new(Fx(w[0]), Fx(w[1]), Fx(w[2])));
+                pos.add_sat(q.rotate(shape.support_point([lv.x.0, lv.y.0, lv.z.0])))
+            }
         };
-        let pb = target_pos.add_sat(target_rot.rotate(target.support_point(lq(target_rot, wq))));
-        let pa = start_pos.add_sat(rot.rotate(moving.support_point(lq(rot, wq.map(|c| -c)))));
-        (sub(raw(pb), raw(pa)), pb)
+        let pb = world_pt(target, target_pos, target_rot, wq);
+        let pa = world_pt(moving, start_pos, rot, wq.map(|c| -c));
+        (sub(raw(pb), raw(pa)).map(|c| c << SUB_BITS), pb)
     };
     let r = raw(delta);
+    let r_sub = r.map(|c| c << SUB_BITS);
     let mut lambda = 0i128;
     let mut x = [0i128; 3];
     let mut v = sub(raw(start_pos), raw(target_pos));
-    if dot(shrink(v), shrink(v)) == 0 {
+    if v == [0; 3] {
         v = r.map(|c| -c);
     }
-    let mut simplex: Vec<([i128; 3], Vec3Fx)> = Vec::with_capacity(4);
+    let mut err = v.map(|c| c << SUB_BITS);
+    let mut simplex = Simplex {
+        pts: [([0; 3], Vec3Fx::ZERO); 4],
+        len: 0,
+    };
     let mut normal = Vec3Fx::ZERO;
     let mut hit_pt = target_pos;
     let finish = |lambda: i128, normal: Vec3Fx, hit_pt: Vec3Fx| {
@@ -195,7 +273,7 @@ pub fn cast_convex3(
             }
         }
         CastHit3 {
-            fraction: Fx(lambda as i32),
+            fraction: Fx((lambda >> SUB_BITS) as i32),
             point: hit_pt,
             normal: n,
         }
@@ -205,19 +283,17 @@ pub fn cast_convex3(
         s == vec && dot(s, s) <= lim
     };
     let mut advances = 0u32;
-    let mut face_retry = false;
     for _ in 0..(CAST3_STEP_BUDGET * 4) {
         let (p, pb) = sup_cso(v);
-        let vw = dot(shrink(v), shrink(sub(x, p)));
-        let prev_vv = if simplex.is_empty() || face_retry {
+        let vw = dot(v, sub(x, p));
+        let prev_vv = if simplex.len == 0 {
             i128::MAX
         } else {
-            let sv = shrink(v);
-            if sv == v { dot(sv, sv) } else { i128::MAX }
+            let sv = shrink(err);
+            if sv == err { dot(sv, sv) } else { i128::MAX }
         };
         if vw > 0 {
-            face_retry = false;
-            let vr = dot(shrink(v), shrink(r));
+            let vr = dot(v, r_sub);
             if vr >= 0 {
                 return None;
             }
@@ -225,8 +301,13 @@ pub fn cast_convex3(
             if advances > CAST3_STEP_BUDGET {
                 return None;
             }
-            let step = ((dot(v, sub(x, p)) << 16) / (-dot(v, r))).max(1);
-            if lambda + step > 65_536 {
+            let sh = common_shift(&[[vw, 0, 0]], 125 - LAMBDA_BITS);
+            let den = (-vr) >> sh;
+            if den <= 0 {
+                return None;
+            }
+            let step = (((vw >> sh) << LAMBDA_BITS) / den).max(1);
+            if lambda + step > LAMBDA_ONE {
                 return None;
             }
             lambda += step;
@@ -234,40 +315,27 @@ pub fn cast_convex3(
             normal = norm_q30(v).map_or(Vec3Fx::Y, vec3_q30);
             hit_pt = pb;
         }
-        if simplex.iter().all(|&(sp, _)| sp != p) {
-            if simplex.len() == 4 {
-                simplex.remove(0);
-            }
+        if !simplex.contains(p) {
             simplex.push((p, pb));
         } else if vw <= 0 {
             return Some(finish(lambda, normal, hit_pt));
         }
-        v = sub(x, simplex_closest(&mut simplex, x));
-        let vv = if shrink(v) == v { dot(v, v) } else { i128::MAX };
-        if vv <= 64 {
+        let (q, next_dir) = simplex_closest(&mut simplex, x);
+        err = sub(x, q);
+        v = next_dir;
+        let vv = if shrink(err) == err {
+            dot(err, err)
+        } else {
+            i128::MAX
+        };
+        if v == [0; 3] || (advances > 0 && vv <= VV_HIT) {
             return Some(finish(lambda, normal, hit_pt));
         }
-        if vw <= 0 && vv >= prev_vv {
-            if !face_retry && simplex.len() == 3 {
-                let mut fnrm = xdir(
-                    sub(simplex[1].0, simplex[0].0),
-                    sub(simplex[2].0, simplex[0].0),
-                );
-                if dot(fnrm, shrink(sub(x, simplex[0].0))) < 0 {
-                    fnrm = fnrm.map(|c| -c);
-                }
-                if fnrm != [0; 3] {
-                    v = fnrm;
-                    face_retry = true;
-                    continue;
-                }
-            }
-            if advances > 0 && vv <= 4_096 {
-                return Some(finish(lambda, normal, hit_pt));
-            }
+        if vw <= 0 && vv >= prev_vv && advances > 0 && vv <= VV_STALL {
+            return Some(finish(lambda, normal, hit_pt));
         }
     }
-    (vv_ok(v, 256) && normal != Vec3Fx::ZERO).then(|| finish(lambda, normal, hit_pt))
+    (vv_ok(err, VV_END) && normal != Vec3Fx::ZERO).then(|| finish(lambda, normal, hit_pt))
 }
 
 pub fn cast_against_trimesh3(
