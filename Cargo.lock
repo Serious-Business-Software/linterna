@@ -745,6 +745,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_gameboy"
+version = "0.21.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "devtools",
+ "gameboy",
+ "serde_json",
+ "wasmi",
+ "wasmparser 0.228.0",
+ "wat",
+]
+
+[[package]]
 name = "build_linux"
 version = "0.21.0"
 dependencies = [
@@ -1593,6 +1607,16 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "gameboy"
+version = "0.21.0"
+dependencies = [
+ "fixed",
+ "game",
+ "schemars",
+ "serde",
 ]
 
 [[package]]
@@ -3088,6 +3112,17 @@ dependencies = [
  "fdeflate",
  "flate2",
  "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "pocket_coin"
+version = "0.21.0"
+dependencies = [
+ "anyhow",
+ "gameboy",
+ "linterna",
+ "schemars",
+ "serde",
 ]
 
 [[package]]
@@ -5374,6 +5409,7 @@ dependencies = [
  "anyhow",
  "build_android",
  "build_apple",
+ "build_gameboy",
  "build_linux",
  "build_playdate",
  "build_web",

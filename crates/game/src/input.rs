@@ -22,6 +22,12 @@ pub mod buttons {
     pub const RUN: u16 = 16;
     pub const INTERACT: u16 = 32;
     pub const SLEEP: u16 = 64;
+    /// Alias for [`BACK`] on controllers with a `Select` system button (Game Boy, Super NES).
+    pub const SELECT: u16 = BACK;
+    /// Third face button on four-face controllers (such as `X`/`Y` on Super NES).
+    pub const X: u16 = RUN;
+    /// Fourth face button on four-face controllers (such as `Y`/`X` on Super NES).
+    pub const Y: u16 = INTERACT;
     /// Set on player one for the last tick before the app goes to the background (F-154). Recorded like any
     /// button, so replays see it on the same tick.
     pub const BACKGROUNDED: u16 = 1 << 14;
