@@ -21810,3 +21810,15 @@ First failing test: `crates/sega8_hw/tests/sms_reset_and_pause.rs`, which fails 
 Results: 2 new tests in `crates/sega8_hw/tests/sms_reset_and_pause.rs` (port `0xDD` bit 4 active-low Reset combined with P2 bits 0..3 and SMS `Machine` `IN A, (0xDD)` + Pause NMI `0x0066`) and all 21 existing `sega8_hw` tests pass (23 total); `cargo fmt --all --check` and `cargo clippy -p sega8_hw --all-targets -- -D warnings` are clean.
 
 Gate flags: none.
+
+### [SMS-s1-2] Add Master System Stage 1 evidence tests
+
+Mode: DIRECT
+
+Plan: add `crates/sega8_hw/tests/sms_stage1_evidence.rs` covering `SystemKind::MasterSystem` timing, 256x192 + 6-bit CRAM active-display VRAM write rejection, dirty-memory power-on (`FF`/`55`/seeded), and `RST 0x30` (`0x0030`) trap handling coexisting with `IM 1` VBlank IRQ (`0x0038`) and Pause NMI (`0x0066`).
+
+First failing test: none (tests pass on existing `sega8_hw` hardware code).
+
+Results: 4 new Stage 1 evidence tests in `crates/sega8_hw/tests/sms_stage1_evidence.rs` and all 23 existing `sega8_hw` tests pass (27 total); `fmt` and `clippy -D warnings` are clean.
+
+Gate flags: --coverage-only "evidence for hardware code that is already there"
