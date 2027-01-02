@@ -193,6 +193,8 @@ pub struct FixedWorld {
     queries: QueryBounds,
     /// For how many ticks without commands nothing can meet. Scratch: never hashed or checkpointed.
     flight: u32,
+    // Scratch proof. Never serialized, never inherited by a staged step.
+    equilibrium: bool,
     /// The last solve's normal (from the lower collider ID's body toward the other) and first
     /// point per touching pair, for contact begin events. Scratch: never hashed or checkpointed.
     touched: BTreeMap<(ColliderId, ColliderId), (Vec2Fx, Vec2Fx)>,
@@ -210,6 +212,7 @@ impl FixedWorld {
             stats: SolverStats::default(),
             queries: QueryBounds::default(),
             flight: 0,
+            equilibrium: false,
             touched: BTreeMap::new(),
         }
     }
@@ -1684,6 +1687,7 @@ impl FixedWorld {
         }
 
         let velocity_iterations = self.config.solver.iterations.max(1);
+        let mut converged = vec![false; islands.len()];
         for pass in 0..velocity_iterations {
             for step in 0..islands.len() {
                 let island = if pass % 2 == 1 {
@@ -1691,12 +1695,14 @@ impl FixedWorld {
                 } else {
                     step
                 };
-                if !awake[island] {
+                if !awake[island] || converged[island] {
                     continue;
                 }
+                let start = self.stats.solved_rows;
+                let mut changed = false;
                 if pass % 2 == 1 {
                     for &index in contacts[island].iter().rev() {
-                        self.solve_manifold(&mut manifolds, index)?;
+                        changed |= self.solve_manifold(&mut manifolds, index)?;
                     }
                     for &index in joint_rows[island].iter().rev() {
                         let (id, joint) = &joints[index];
@@ -1704,12 +1710,24 @@ impl FixedWorld {
                     }
                 } else {
                     for &index in &contacts[island] {
-                        self.solve_manifold(&mut manifolds, index)?;
+                        changed |= self.solve_manifold(&mut manifolds, index)?;
                     }
                     for &index in &joint_rows[island] {
                         let (id, joint) = &joints[index];
                         self.solve_joint(*id, joint, &mut warm)?;
                     }
+                }
+                // No row applied a delta. With no joint rows or dynamic
+                // links to another island, reversing row order is also a
+                // fixed point. Preserve the public logical solve count.
+                if !changed && joint_rows[island].is_empty() {
+                    converged[island] = true;
+                    let rows = self.stats.solved_rows - start;
+                    let remaining = velocity_iterations - pass - 1;
+                    self.stats.solved_rows = self
+                        .stats
+                        .solved_rows
+                        .saturating_add(rows.saturating_mul(remaining));
                 }
             }
         }
@@ -1823,20 +1841,23 @@ impl FixedWorld {
         &mut self,
         manifolds: &mut [Manifold],
         index: usize,
-    ) -> Result<(), PhysicsError> {
+    ) -> Result<bool, PhysicsError> {
         let manifold = &mut manifolds[index];
         if !self.active(manifold) {
-            return Ok(());
+            return Ok(false);
         }
         self.stats.solved_rows = self
             .stats
             .solved_rows
             .saturating_add(manifold.points.len() as u32 * 2);
-        self.solve_normal(manifold)?;
+        let mut changed = false;
         for point in 0..manifold.points.len() {
-            self.solve_tangent(manifold, point)?;
+            changed |= self.solve_normal_scalar(manifold, point)?;
         }
-        Ok(())
+        for point in 0..manifold.points.len() {
+            changed |= self.solve_tangent(manifold, point)?;
+        }
+        Ok(changed)
     }
 
     fn joint_list(&self) -> Vec<(JointId, JointDef)> {
@@ -2491,23 +2512,27 @@ impl FixedWorld {
         }
     }
 
-    fn solve_normal(&mut self, manifold: &mut Manifold) -> Result<(), PhysicsError> {
-        for index in 0..manifold.points.len() {
-            self.solve_normal_scalar(manifold, index)?;
-        }
-        Ok(())
-    }
-
     fn solve_normal_scalar(
         &mut self,
         manifold: &mut Manifold,
         index: usize,
-    ) -> Result<(), PhysicsError> {
+    ) -> Result<bool, PhysicsError> {
         let point = &mut manifold.points[index];
         let velocity =
             self.relative_velocity(manifold.a, manifold.b, point.point, manifold.normal)?;
-        let mass = self.effective_mass(manifold.a, manifold.b, point.point, manifold.normal)?;
-        let lambda = point.bias.sub(velocity).mul(mass);
+        // relative_velocity already validated both centers. A zero residual
+        // cannot contribute, but the accumulated impulse still needs clamping.
+        let residual = point.bias.sub(velocity);
+        let lambda = if residual == Fx::ZERO {
+            Fx::ZERO
+        } else {
+            residual.mul(self.effective_mass(
+                manifold.a,
+                manifold.b,
+                point.point,
+                manifold.normal,
+            )?)
+        };
         let previous = point.normal_impulse;
         point.normal_impulse = previous.add(lambda).max(Fx::ZERO);
         let change = point.normal_impulse.sub(previous);
@@ -2520,16 +2545,27 @@ impl FixedWorld {
                 Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
             )?;
         }
-        Ok(())
+        Ok(change != Fx::ZERO)
     }
 
-    fn solve_tangent(&mut self, manifold: &mut Manifold, index: usize) -> Result<(), PhysicsError> {
+    fn solve_tangent(
+        &mut self,
+        manifold: &mut Manifold,
+        index: usize,
+    ) -> Result<bool, PhysicsError> {
         let point = &mut manifold.points[index];
         let tangent = Vec2Fx::new(manifold.normal.y.neg(), manifold.normal.x);
         let velocity = self.relative_velocity(manifold.a, manifold.b, point.point, tangent)?;
-        let mass = self.effective_mass(manifold.a, manifold.b, point.point, tangent)?;
-        let lambda = velocity.neg().mul(mass);
         let limit = manifold.friction.mul(point.normal_impulse);
+        // A collapsed friction interval forces zero even with slip. Keep the
+        // clamp and delta below to undo any previous nonzero warm impulse.
+        let lambda = if limit == Fx::ZERO || velocity == Fx::ZERO {
+            Fx::ZERO
+        } else {
+            velocity
+                .neg()
+                .mul(self.effective_mass(manifold.a, manifold.b, point.point, tangent)?)
+        };
         let previous = point.tangent_impulse;
         point.tangent_impulse = previous.add(lambda).max(limit.neg()).min(limit);
         let change = point.tangent_impulse.sub(previous);
@@ -2542,7 +2578,7 @@ impl FixedWorld {
                 Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
             )?;
         }
-        Ok(())
+        Ok(change != Fx::ZERO)
     }
 
     fn shock(&mut self, manifolds: &[Manifold], indices: &[usize]) -> Result<(), PhysicsError> {
@@ -3080,6 +3116,21 @@ impl PhysicsBackend for FixedWorld {
     }
 
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
+        if commands.is_empty() && self.equilibrium {
+            // The solver is autonomous. All input rows are unchanged and
+            // there can be no begin/end edges or clamps on this next tick.
+            let tick = self
+                .topology
+                .tick
+                .checked_add(1)
+                .ok_or(PhysicsError::LimitExceeded("tick"))?;
+            self.topology.tick = tick;
+            return Ok(TickResult {
+                tick,
+                solver: self.stats,
+                ..TickResult::default()
+            });
+        }
         if commands.is_empty() && self.flight > 0 {
             return self.fly();
         }
@@ -3132,6 +3183,14 @@ impl PhysicsBackend for FixedWorld {
             }
         }
         next.check_checkpoint_budget()?;
+        // Empty batches change topology only by incrementing the tick. Include
+        // warm starts and sleep counters in the comparison, not just poses.
+        next.equilibrium = commands.is_empty()
+            && !next.contact_warm.is_empty()
+            && ccd_clamped.is_empty()
+            && self.bodies == next.bodies
+            && self.contact_warm == next.contact_warm
+            && self.joint_warm == next.joint_warm;
         *self = next;
         let contacts = self.contact_events(&before);
         Ok(TickResult {
@@ -3236,6 +3295,7 @@ impl PhysicsBackend for FixedWorld {
             stats: SolverStats::default(),
             queries: QueryBounds::default(),
             flight: 0,
+            equilibrium: false,
             touched: BTreeMap::new(),
         };
         Ok(())

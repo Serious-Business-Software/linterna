@@ -21787,3 +21787,17 @@ Original gate before rebasing on REL-22 (75ef4b01cca3)
 
 GATE: PASS (step tier)
 ```
+
+### [PF-step-19] Contacts at rest are not solved again
+
+Mode: DIRECT
+
+Plan: three cases in which the solver would repeat the same numbers. When a tick without commands leaves every body, impulse and sleep counter as it was, the next ticks without commands only count up, until a command or a restore. When a whole pass over an island without joints changes no impulse, its other passes are left out; the public row count still counts them. A contact row that is already satisfied, or that has no friction to give, does not work out its effective mass. Hypothesis: the same bodies, events, row counts and snapshots in every tick, and less time for contacts that rest or slide evenly.
+
+First failing test: none (a refactor). `crates/physics/tests/fixed_contact_results.rs` passes on the parent and on the candidate. Its two hashes, one for each solver revision, were recorded on the parent from 24 piles of 240 ticks, and every tick is also compared with a copy that was restored first.
+
+Results: the new test and the other tests of `physics` pass. From the pull requests (release build, one Mac, eight runs, 1,024 boxes): boxes that slide on platforms took 7.46 ms a tick before and 4.44 after the second change, and 3.95 before and 3.56 after the third. Boxes at rest take almost no time.
+
+What does not gain: one moving body anywhere in the world ends the first case for all of it. An island with a joint always runs all its passes. The code is that of pull requests 148, 149 and 159, with the tests outside the source.
+
+Gate flags: `--refactor "contacts that would repeat the same numbers are not solved again; the new test compares them with results recorded before"`.

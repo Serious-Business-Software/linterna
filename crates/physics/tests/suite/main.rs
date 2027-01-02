@@ -64,6 +64,8 @@ mod fixed_ccd_motion;
 mod fixed_checkpoint;
 #[path = "../fixed_contact_events.rs"]
 mod fixed_contact_events;
+#[path = "../fixed_contact_results.rs"]
+mod fixed_contact_results;
 #[path = "../fixed_contacts.rs"]
 mod fixed_contacts;
 #[path = "../fixed_free_flight.rs"]
