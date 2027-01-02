@@ -1,4 +1,5 @@
 extends Node
+var varied := false
 var dim: int
 var count: int
 var bodies: Array[RID] = []
@@ -8,6 +9,7 @@ var last := 0
 var times: Array[int] = []
 func _ready():
  var args := OS.get_cmdline_user_args()
+ varied = args.has("varied")
  dim = int(args[0])
  count = int(args[1])
  if dim == 2:
@@ -24,7 +26,7 @@ func _ready():
    PhysicsServer2D.body_set_param(b,PhysicsServer2D.BODY_PARAM_LINEAR_DAMP,0.0)
    PhysicsServer2D.body_set_state(b,PhysicsServer2D.BODY_STATE_CAN_SLEEP,false)
    PhysicsServer2D.body_set_state(b,PhysicsServer2D.BODY_STATE_TRANSFORM,Transform2D(0,Vector2(i%64*3,i/64*3+5)))
-   PhysicsServer2D.body_set_state(b,PhysicsServer2D.BODY_STATE_LINEAR_VELOCITY,Vector2.RIGHT)
+   PhysicsServer2D.body_set_state(b,PhysicsServer2D.BODY_STATE_LINEAR_VELOCITY,Vector2.RIGHT * (0.875 if varied and i%2 else 1.0))
  else:
   shape = PhysicsServer3D.box_shape_create()
   PhysicsServer3D.shape_set_data(shape,Vector3.ONE)
@@ -56,6 +58,7 @@ func _physics_process(_delta):
     x = PhysicsServer2D.body_get_state(bodies[i],PhysicsServer2D.BODY_STATE_TRANSFORM).origin.x - (i%64)*3
    else:
     x = PhysicsServer3D.body_get_state(bodies[i],PhysicsServer3D.BODY_STATE_TRANSFORM).origin.x - (i%64)*8
+   if dim == 2 and varied and i%2: x /= 0.875
    if abs(x - (2.5 if dim == 2 else 1.886)) > 0.005:
     print("ERROR motion ",i," ",x)
   for b in bodies:

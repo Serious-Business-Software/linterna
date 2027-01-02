@@ -1,6 +1,7 @@
 import subprocess, statistics, os, csv, tempfile, sys, itertools
 from pathlib import Path
 
+mode = sys.argv[2:]
 outdir = Path(sys.argv[1])
 with open(outdir / "runs.csv", "w") as out:
     w = csv.writer(out, lineterminator="\n")
@@ -15,6 +16,10 @@ with open(outdir / "runs.csv", "w") as out:
             "max_rss_bytes",
             "distance",
             "executable_bytes",
+            "mean_us",
+            "p99_us",
+            "max_us",
+            "motion",
         ]
     )
     for i in range(8):
@@ -38,7 +43,7 @@ with open(outdir / "runs.csv", "w") as out:
                     else ["./parent" if e == "Before" else "./candidate"]
                 )
                 with tempfile.TemporaryFile() as f:
-                    p = subprocess.Popen(cmd + ["2", str(n)], stdout=f, stderr=f)
+                    p = subprocess.Popen(cmd + ["2", str(n)] + mode, stdout=f, stderr=f)
                     _, s, r = os.wait4(p.pid, 0)
                     p.returncode = os.waitstatus_to_exitcode(s)
                     f.seek(0)
@@ -66,6 +71,10 @@ with open(outdir / "runs.csv", "w") as out:
                             r.ru_maxrss,
                             dist,
                             os.stat(cmd[0]).st_size,
+                            round(statistics.mean(ts), 4),
+                            ts[118],
+                            ts[-1],
+                            "varied" if mode else "uniform",
                         ]
                     )
                     out.flush()

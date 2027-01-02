@@ -1,0 +1,227 @@
+//! Reuse a separation proof for unforced, nonrotating bodies. Scratch only.
+//! A command, restore or ordinary solver pass always discards the proof.
+use super::*;
+
+// Only a prediction horizon. Reducing it cannot change the simulation.
+const HORIZON: i64 = 64;
+
+impl FixedWorld {
+    pub(super) fn flight_window(&self) -> Option<u32> {
+        if self.config.gravity != Vec2Fx::ZERO
+            || self.stats.pairs_tested != 0
+            || !self.topology.joints.is_empty()
+            || !self.topology.parked.is_empty()
+            // Keep rotated offsets and shape vertices well within Q16.16
+            // throughout the validated scene (at most 16384 units).
+            || self.config.limits.max_shape_extent > Fx::from_int(1024)
+            || self.config.origin.chunk.iter().any(|c| c.unsigned_abs() > (i32::MAX as u32 - 32))
+        {
+            return None;
+        }
+        let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
+        let drift = self.bodies.values().next()?.velocity.linear.scale(dt);
+        let mut uniform = true;
+        let edge = i64::from(self.config.limits.scene_extent.raw());
+        let mut available = i64::from(u32::MAX);
+        for (id, b) in &self.bodies {
+            let BodyKind::Dynamic {
+                ccd: false,
+                can_sleep,
+                ..
+            } = self.topology.body(*id)?.kind
+            else {
+                return None;
+            };
+            if b.sleeping
+                || b.velocity.angular != Fx::ZERO
+                || (can_sleep && b.below_sleep_thresholds(&self.config.sleep))
+            {
+                return None;
+            }
+            // Linear motion stays inside the scene iff both endpoints do.
+            let [x, y] = self.config.relative_raw(b.pose.position).ok()?;
+            let v = b.velocity.linear.scale(dt);
+            for (position, speed) in [(x, v.x), (y, v.y)] {
+                let step = i64::from(speed.raw());
+                if step != 0 {
+                    let room = edge - position * step.signum();
+                    available = available.min(room / step.abs());
+                }
+            }
+            uniform &= v == drift;
+        }
+
+        // The just-completed broad phase found no candidate pairs. Equal
+        // translations preserve every relative bound, including this tick's
+        // position advance. No new sweep is necessary in that case.
+        if available == 0 {
+            return None;
+        }
+        let horizon = available.min(HORIZON);
+        let mut swept = Vec::new();
+        for def in self.topology.colliders.values() {
+            let ColliderShape::Convex(shape) = &def.shape else {
+                return None;
+            };
+            if uniform {
+                continue;
+            }
+            let b = self.bodies.get(&def.body)?;
+            let pos = relative_vec(&self.config, b.pose.position).ok()?;
+            let (lo, hi) = place_shape(shape, pos, b.pose.rotation, def.local_pose).bounds();
+            let v = b.velocity.linear.scale(dt);
+            // Subtract a common translation to keep the swept boxes tight.
+            let axis = |lo: Fx, hi: Fx, speed: Fx, frame: Fx| {
+                let span = horizon * (i64::from(speed.raw()) - i64::from(frame.raw()));
+                (
+                    i64::from(lo.raw()) + span.min(0),
+                    i64::from(hi.raw()) + span.max(0),
+                )
+            };
+            swept.push((
+                axis(lo.x, hi.x, v.x, drift.x),
+                axis(lo.y, hi.y, v.y, drift.y),
+            ));
+        }
+        if uniform {
+            return Some(available as u32);
+        }
+        // Long vertical columns could otherwise make the speculative sweep
+        // quadratic. Give up and use the ordinary broad phase instead.
+        let mut budget = swept.len().saturating_mul(16);
+        swept.sort_unstable_by_key(|((left, _), _)| *left);
+        for (i, &((_, right), (bottom, top))) in swept.iter().enumerate() {
+            for &((left, _), (low, high)) in &swept[i + 1..] {
+                if left > right {
+                    break;
+                }
+                budget = budget.checked_sub(1)?;
+                if low <= top && bottom <= high {
+                    return None;
+                }
+            }
+        }
+        Some(horizon as u32)
+    }
+
+    pub(super) fn fly(&mut self) -> Result<TickResult, PhysicsError> {
+        // Positions, constant velocities and unchanged checkpoint size were
+        // validated before caching. Tick overflow is the only remaining error.
+        let tick = self
+            .topology
+            .tick
+            .checked_add(1)
+            .ok_or(PhysicsError::LimitExceeded("tick"))?;
+        let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
+        for b in self.bodies.values_mut() {
+            b.pose.position = b.pose.position.offset(b.velocity.linear.scale(dt));
+        }
+        self.queries = QueryBounds::default();
+        self.topology.tick = tick;
+        self.flight -= 1;
+        Ok(TickResult {
+            tick,
+            ..TickResult::default()
+        })
+    }
+}
+
+#[test]
+fn free_motion_matches_full_steps() {
+    fn velocity(x: i32) -> Velocity {
+        Velocity {
+            linear: Vec2Fx::new(Fx::from_int(x), Fx::ZERO),
+            angular: Fx::ZERO,
+        }
+    }
+    for (x, speed) in [(1023, 2), (1023, 1), (1023, -2), (16367, 2)] {
+        let mut w = FixedWorld::new(
+            FixedFactory::default().id().clone(),
+            PhysicsConfig {
+                gravity: Vec2Fx::ZERO,
+                ..Default::default()
+            },
+        );
+        let mut cmds = Vec::new();
+        for (id, dx, v) in [(1, 0, 2), (2, 10, speed)] {
+            let body = BodyId(id);
+            cmds.push(PhysicsCommand::InsertBody(
+                body,
+                BodyDef {
+                    kind: BodyKind::Dynamic {
+                        mass: Fx::ONE,
+                        inertia: Fx::ONE,
+                        can_sleep: false,
+                        ccd: false,
+                    },
+                    pose: Pose {
+                        position: WorldPos::from_units(Fx::from_int(x + dx), Fx::ZERO),
+                        rotation: Angle(0),
+                    },
+                    velocity: velocity(v),
+                },
+            ));
+            cmds.push(PhysicsCommand::InsertCollider(
+                ColliderId(id),
+                ColliderDef {
+                    body,
+                    local_pose: LocalPose::default(),
+                    shape: ColliderShape::Convex(ConvexShape::Box {
+                        half_extents: Vec2Fx::new(Fx::ONE, Fx::ONE),
+                    }),
+                    kind: ColliderKind::Solid,
+                    filter: CollisionFilter::ALL,
+                    material: Material::default(),
+                },
+            ));
+        }
+        w.step(&cmds).unwrap();
+        w.step(&[]).unwrap();
+        assert!(w.flight > 0);
+        let mut reference = w.clone();
+        let mut failed = false;
+        let mut contact = false;
+        for i in 0..260 {
+            let command = [PhysicsCommand::SetVelocity(BodyId(2), velocity(-2))];
+            let changes: &[_] = if i == 85 && speed == 2 && x == 1023 {
+                &command
+            } else {
+                &[]
+            };
+            reference.flight = 0;
+            let before = w.snapshot();
+            let result = w.step(changes);
+            assert_eq!(result, reference.step(changes));
+            assert_eq!(w.snapshot(), reference.snapshot());
+            if let Ok(events) = result {
+                contact |= events.solver.pairs_tested > 0;
+            } else {
+                failed = true;
+                assert_eq!(w.snapshot(), before);
+                break;
+            }
+            if i == 30 {
+                w.restore(&w.snapshot()).unwrap();
+                assert_eq!(w.flight, 0);
+            }
+            let filter = QueryFilter {
+                collision: CollisionFilter::ALL,
+                exclude_body: None,
+                include_sensors: false,
+                include_one_way: false,
+            };
+            let ray = |world: &FixedWorld| {
+                world.raycast(
+                    WorldPos::from_units(Fx::from_int(x - 3), Fx::ZERO),
+                    Vec2Fx::new(Fx::from_int(20), Fx::ZERO),
+                    filter,
+                )
+            };
+            assert_eq!(ray(&w), ray(&reference));
+        }
+        assert_eq!(failed, x == 16367);
+        if speed == -2 || (x == 1023 && speed == 2) {
+            assert!(contact);
+        }
+    }
+}
