@@ -21301,3 +21301,15 @@ First failing test: none (a refactor). `crates/world/tests/decor_one_cell_at_a_t
 Results: the new test and all 323 tests of `world` with all features pass. The new test fails when an empty pass makes a layer, when a layer gets another seed, and when the writes of one pass are kept for the next. The original measurement, on the machine it was made on, was 9.3 to 13.8% less time to decorate a room. It was not measured again here.
 
 Gate flags: `--refactor "a decoration pass finds its layer once; the new test compares it with a painter who looks for it at every cell"`.
+
+### [PF-step-13] Edited chunks change where they are
+
+Mode: DIRECT
+
+Plan: for each tile, `TileMap::set` took the whole chunk out of the map of edits, compared all its tiles with the chunk beneath and put it back. Change the tile in the stored chunk instead. A stored chunk always differs from the one beneath, also after a load, so it can become equal only when the new tile is the one beneath, and only then are the chunks compared. A chunk that is not stored yet equals the one beneath, so it is stored exactly when the tile changes. The chunk beneath is asked for less often, so a map may generate fewer chunks again, which nothing but speed shows. Hypothesis: the same chunks are stored, and edits get much cheaper.
+
+First failing test: none (a refactor). `crates/world/tests/chunk_edits_match_loose_tiles.rs` passes on the parent and on the candidate. It edits 40 maps 400 times each beside loose tiles, half of the maps on a base, at the zero point and at both ends of the map, with caches of one to three chunks. Half of the edits bring back the tile beneath, and some tiles differ in one flag alone. After every edit it compares the returned tile, the count of edits, the saved chunks and the hash, and maps are saved and loaded on the way. The author's test, `tile_edit_cache.rs`, counts how often chunks are generated. It fails on the parent by design, so it cannot be part of a refactor and is left out.
+
+Results: the new test and all 324 tests of `world` with all features pass. The new test fails when a chunk that became equal stays stored, when a chunk goes as soon as one tile is back, when only empty tiles can end an edit, when a change of a flag alone is not stored, and when an edit that changes nothing is stored. The original measurement, on the machine it was made on, was 67.5% less time to decorate a room with blob tiles and 74.8 to 75.6% less with edge tiles. It was not measured again here.
+
+Gate flags: `--refactor "edited chunks change in place; the new test compares saves and hashes with loose tiles after every edit"`.

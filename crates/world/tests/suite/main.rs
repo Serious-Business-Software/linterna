@@ -8,6 +8,8 @@ mod autotile_masks_basic;
 mod blob_index_by_hand;
 #[path = "../chunk_cache.rs"]
 mod chunk_cache;
+#[path = "../chunk_edits_match_loose_tiles.rs"]
+mod chunk_edits_match_loose_tiles;
 #[path = "../chunk_vault.rs"]
 mod chunk_vault;
 #[path = "../compact_chunks.rs"]
