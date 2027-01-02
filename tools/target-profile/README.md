@@ -69,3 +69,8 @@ interval on every line. Take the median of per-run microjoules per frame.
 Choose a ceiling from a matched device baseline, keeping display brightness,
 refresh rate and power mode constant. The gate fails on missing meter inputs
 when --max-uj is specified. Importing measurements does not measure a battery.
+
+The default Drop Line input never presses A, exercising the animated title.
+After 60 frames the Chrome and simulator budgets require zero allocation
+requests, zero reallocations and zero requested bytes over 1,200 frames.
+This ceiling does not cover startup, device logging or arbitrary games.

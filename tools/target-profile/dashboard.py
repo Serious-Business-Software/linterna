@@ -16,7 +16,7 @@ def panel(data, limits):
         for metric, cap in limits[name].items():
             value = data[name]["metrics"][metric]
             label = metric.replace("_", " ")
-            ratio = value / cap
+            ratio = value / cap if cap else 0
             rows.append(f'<tr><td>{title}</td><td>{label}</td><td>{value:,.0f}</td>'
                         f'<td>{cap:,}</td><td><meter value="{ratio}" max="1"></meter> {ratio:.1%}</td></tr>')
     return '''<section class="panel full" id="platforms"><div class="eyebrow">Drop Line · constrained targets</div>
