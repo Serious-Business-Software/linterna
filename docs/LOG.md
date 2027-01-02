@@ -22151,3 +22151,9 @@ Parent failed with E0599. The new audio test passed after implementation.
 First failing test in `score_events.rs`.
 
 Parent failed with E0432. The new audio test passed after implementation.
+
+## MUS-step-6 Render game and replay events through a device-free backend and demonstrate an original generated score.
+
+First failing test in `score_render.rs`.
+
+Parent failed with E0432. The new audio test passed after implementation.

@@ -32,8 +32,8 @@ pub mod stream;
 pub mod web;
 
 pub use backend::{
-    AudioBackend, AudioCommand, DirectedCmd, NullBackend, PlayedCommand, web_allows_one_shot,
-    web_migration_frame,
+    AudioBackend, AudioCommand, DirectedCmd, NullBackend, PlayedCommand, RenderBackend,
+    web_allows_one_shot, web_migration_frame,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::DesktopBackend;

@@ -70,6 +70,8 @@ mod score_data;
 mod score_events;
 #[path = "../score_layers.rs"]
 mod score_layers;
+#[path = "../score_render.rs"]
+mod score_render;
 #[path = "../sound_captions.rs"]
 mod sound_captions;
 #[path = "../sound_reload_keeps_the_last_good.rs"]
