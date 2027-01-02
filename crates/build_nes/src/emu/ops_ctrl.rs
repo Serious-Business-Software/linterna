@@ -53,12 +53,13 @@ pub fn exec(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) -> Option<u8> {
             cpu.pc = lo | (hi << 8);
             5
         }
-        // JSR / RTS
+        // JSR / RTS (real 6502 fetches target lo, pushes return PC pointing at hi, then fetches hi)
         0x20 => {
-            let target = cpu.fetch16(bus);
-            let ret = cpu.pc.wrapping_sub(1);
+            let lo = u16::from(cpu.fetch(bus));
+            let ret = cpu.pc;
             cpu.push16(bus, ret);
-            cpu.pc = target;
+            let hi = u16::from(cpu.fetch(bus));
+            cpu.pc = lo | (hi << 8);
             6
         }
         0x60 => {

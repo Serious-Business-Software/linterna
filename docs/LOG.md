@@ -21384,3 +21384,15 @@ First failing test: `crates/build_nes/tests/cpu_reference.rs`, which fails to co
 Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 11 tests in `build_nes` pass (185 per-instruction vectors covering all 151 official Ricoh 2A03 opcodes with exact post-state, memory, and cycle counts from the MOS Technology MCS6500 Programming Manual 1976 worked examples and NESdev Wiki 2A03 Instruction Reference, plus the 1,276-cycle delay loop). `cpu-reference` marked `pass` in the port contract and verified by `port_check.py check nes --stage 0 --base feat/nes-s0`.
 
 Gate flags: none.
+
+### [NES-s1-6] Model RMW dummy writes, JSR bus order, and warm RESET semantics
+
+Mode: DIRECT
+
+Plan: address the Stage 1a independent review's hardware-quirk findings: emit the real NMOS 6502 unmodified dummy write on memory RMW instructions (`ops_alu.rs`), fetch `JSR`'s low byte before pushing the return address and fetching the high byte (`ops_ctrl.rs`), have `Cpu::new()` start with `sp = 0x00` so `Cpu::reset()` decrements `sp` by 3 and preserves `C/Z/D/V/N` for both cold power-on (`0xFD`) and warm RESET (`cpu.rs`), and clarify crate docs as instruction-cycle-counted.
+
+First failing test: `crates/build_nes/tests/cpu_hardware_quirks.rs`, which observes only 1 write on `INC $20` and a clobbered `SP`/`C` on warm RESET on the parent.
+
+Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 14 tests in `build_nes` pass (confirming unmodified dummy writes on memory RMW ops, `JSR` lo-push-hi bus order, cold/warm RESET `SP -= 3` and flag preservation, plus all 185 151-opcode reference vectors).
+
+Gate flags: none.

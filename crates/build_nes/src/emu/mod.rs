@@ -1,4 +1,4 @@
-//! Cycle-accurate NTSC NES / Famicom hardware emulator.
+//! Instruction-cycle-counted NTSC NES / Famicom hardware emulator.
 
 pub mod addr;
 pub mod bus;
