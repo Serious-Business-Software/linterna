@@ -14,6 +14,8 @@ mod atlas_pages_swap_while_running;
 mod bad_material_falls_back_to_the_plain_sprite;
 #[path = "../bad_post_pass_is_the_identity.rs"]
 mod bad_post_pass_is_the_identity;
+#[path = "../benchmark_allocator.rs"]
+mod benchmark_allocator;
 #[path = "../blend_modes_draw.rs"]
 mod blend_modes_draw;
 #[path = "../builtin_bloom_matches_its_cpu_reference.rs"]
@@ -218,6 +220,8 @@ mod d3_primitives_capture;
 mod d3_qtangent_shaders;
 #[path = "../d3_rigged_mesh_diagnostic.rs"]
 mod d3_rigged_mesh_diagnostic;
+#[path = "../d3_rigged_mesh_hidden.rs"]
+mod d3_rigged_mesh_hidden;
 #[path = "../d3_rigged_meshes.rs"]
 mod d3_rigged_meshes;
 #[path = "../d3_shadow_filter.rs"]

@@ -2,9 +2,7 @@
 
 use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::Color;
-use game::d3::{
-    AlphaMode3d, Camera3d, DrawItem3d, DrawList3d, Material3d, Pose3d, Primitive3d, Projection3d,
-};
+use game::d3::{Camera3d, DrawItem3d, DrawList3d, Material3d, Pose3d, Primitive3d, Projection3d};
 use render_core::frame3d::build_frame_3d;
 
 fn box_at(pos: WorldPos3) -> DrawItem3d {

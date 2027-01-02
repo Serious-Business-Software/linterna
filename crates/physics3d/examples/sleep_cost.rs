@@ -69,15 +69,20 @@ fn main() {
             for _ in 0..61 {
                 let clock = Instant::now();
                 let events = w.step_world();
-                times.push(clock.elapsed().as_secs_f64() * 1e6);
+                times.push(clock.elapsed().as_nanos());
                 assert!(events.is_empty());
                 w.hash_world(&mut hash);
             }
-            times.sort_by(f64::total_cmp);
+            times.sort_unstable();
             let h = hash.finish();
             println!(
-                "{count},{enabled},{:x}-{:x},{:.3},{:.3}",
-                h.a, h.b, times[30], times[57]
+                "{count},{enabled},{:x}-{:x},{}.{:03},{}.{:03}",
+                h.a,
+                h.b,
+                times[30] / 1000,
+                times[30] % 1000,
+                times[57] / 1000,
+                times[57] % 1000
             );
         }
     }
