@@ -21202,3 +21202,15 @@ First failing test: none (a refactor). `crates/lantern/tests/tile_visibility.rs`
 Results: the 2 new tests and all 57 tests of `lantern` pass. They fail when a tile forgets the cell to its left, when memory beats light, and when the last column is left dark. The original measurement, on the machine it was made on, was 32.4 to 87.5% less time for a draw list. It was not measured again here.
 
 Gate flags: `--refactor "tiles of a row share the look at their cells; the new test compares them with a slow look"`.
+
+### [PF-step-6] Video captions keep their strings
+
+Mode: DIRECT
+
+Plan: hosts set the video lines again on every frame, and `Captions::set_video` copied every line, compared each with all lines before it and then threw all but three away. Keep the last three distinct lines while reading, and write them into the strings that are there. Only a cue of more than three distinct lines needs a set of the lines already told. `audio` is not part of the simulation, and nothing reads the set in its own order. Hypothesis: the same captions show, with fewer allocations.
+
+First failing test: none (a refactor). `crates/audio/tests/video_caption_storage.rs` and `crates/audio/tests/video_caption_updates.rs` pass on the parent and on the candidate. The first counts cues of up to 48 lines. The second plays 60 runs of 200 steps of sounds, video lines, passing time and clearing beside a plain model that makes every line anew, and compares texts, sides, times and which lines are video. The author's first file had one more test, that a shorter line keeps the room of a longer one. It fails on the parent by design, so it cannot be part of a refactor and is left out.
+
+Results: the 3 new tests and all 153 tests of `audio` pass. They fail when a line that still shows is told twice, when the newest sounds go instead of the oldest, and when a reused string keeps its old text. The original measurement, on the machine it was made on, was 60.5 to 77.5% less time to replace one or three lines. It was not measured again here.
+
+Gate flags: `--refactor "video captions keep their strings; the new tests compare them with a plain model"`.
