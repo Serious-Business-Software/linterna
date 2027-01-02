@@ -72,6 +72,8 @@ mod spatial_3d;
 mod stream_fades;
 #[path = "../streaming_playback.rs"]
 mod streaming_playback;
+#[path = "../video_caption_storage.rs"]
+mod video_caption_storage;
 #[path = "../video_captions.rs"]
 mod video_captions;
 #[path = "../web_audio_policy.rs"]
