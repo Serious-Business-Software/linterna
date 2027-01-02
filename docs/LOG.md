@@ -21758,3 +21758,38 @@ title ios_sim frame_p99_ns 51563.0 35437.5
 title ios_sim sampled_live_max_bytes 135219 135219
 title ios executable_bytes 1374728 1374728
 title android executable_bytes 1418992 1418736
+
+### PERF · Streaming text wrap
+
+Replace paragraph-sized width scratch with rolling prefix widths and compare greedy wrapping against an independent reference.
+
+Track prefix widths only at possible breaks. Checked 16,384 cases against an independent reference, 904 targeted tests, both budget fixtures and Clippy. Saved 256 sampled bytes on web and simulator and 264 heap bytes on Playdate. Device file shrank 613 bytes. Playdate p99 held steady. Chrome and simulator p99 rose versus the prior run and remain below the starting run.
+web allocations 0 0
+web reallocations 0 0
+web allocated_bytes 0 0
+web sampled_live_max_bytes 130519 130263
+web frame_median_ns 22500.0 25000.0
+web frame_p99_ns 35000.0 40000.0
+web gzip_bytes 536699 536372
+ios_sim allocations 0 0
+ios_sim reallocations 0 0
+ios_sim allocated_bytes 0 0
+ios_sim sampled_live_max_bytes 135395 135139
+ios_sim frame_median_ns 14583.5 15104.5
+ios_sim frame_p99_ns 24270.5 25896.0
+ios executable_bytes 1374720 1374696
+android executable_bytes 1418768 1418136
+playdate device_bytes 497221 496608
+playdate median_instructions 490000 490000
+playdate p99_instructions 1060000 1060000
+playdate heap_bytes 158959 158695
+playdate stack_bytes 16092 16036
+title web frame_median_ns 35000.0 35000.0
+title web frame_p99_ns 47500.0 50000.0
+title web gzip_bytes 536557 536220
+title web sampled_live_max_bytes 130439 130183
+title ios_sim frame_median_ns 24438.0 25438.0
+title ios_sim frame_p99_ns 35437.5 39999.5
+title ios_sim sampled_live_max_bytes 135219 134963
+title ios executable_bytes 1374728 1374712
+title android executable_bytes 1418736 1418120
