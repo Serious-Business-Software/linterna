@@ -392,10 +392,12 @@ impl FixedPhysics3d {
                 pairs.insert((a, b));
             }
         };
-        // A short sweep avoids a growable bucket per grid cell. Bound the
-        // worst case for overlapping X intervals by retaining the grid above
-        // 256 colliders. Only seek records for overlapping boxes.
-        if self.colliders.len() <= 256 {
+        // Sparse X intervals make the sorted sweep cheaper than grid
+        // construction even for large worlds. Bound speculative work when
+        // many intervals overlap. The grid can revisit an accepted pair
+        // because try_pair only inserts canonical IDs into a set.
+        'sweep: {
+            let mut budget = self.colliders.len().saturating_mul(32).max(256 * 255 / 2);
             let mut spans: Vec<_> = self
                 .colliders
                 .iter()
@@ -407,6 +409,10 @@ impl FixedPhysics3d {
                     if next.min.x > bounds.max.x {
                         break;
                     }
+                    if budget == 0 {
+                        break 'sweep;
+                    }
+                    budget -= 1;
                     if bounds.overlaps(next) {
                         try_pair(id, other);
                     }

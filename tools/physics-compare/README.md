@@ -33,3 +33,5 @@ Use `slide` for the same gravity and platforms with quarter-unit/s frictionless 
 ## Direct 3D comparison
 
 With the release pack, Godot executable and candidate in the run folder, use `python3 "$script" . 3d` there. This mode alternates two engines for eight groups at both 128 and 1,024 boxes. It uses the 3D displacement check for damped motion, with the same timing caveats as 2D. A parent executable is unnecessary.
+
+Append `shuffled` after `3d` for the same scene with permuted body placement. Both engines place body i at slot 73 × i modulo count. This visits each slot once at counts 128 and 1,024. Every final X position is checked against its slot.
