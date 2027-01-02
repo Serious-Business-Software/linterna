@@ -329,9 +329,19 @@ pub fn convert_placed(
             all.len() - set.max_splats,
             "the smallest and faintest over max_splats",
         );
-        // A stable sort, so equal ones stay in the order of the file.
-        all.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-        all.truncate(set.max_splats);
+        // File indices are unique, so selection at the cutoff and the final
+        // prefix order both match a stable descending sort, even for ties.
+        let rank = |a: &Placed, b: &Placed| b.weight.total_cmp(&a.weight).then(a.from.cmp(&b.from));
+        if all.is_sorted_by(|a, b| !a.weight.total_cmp(&b.weight).is_lt()) {
+            all.truncate(set.max_splats);
+        } else if set.max_splats <= all.len() / 2 {
+            all.select_nth_unstable_by(set.max_splats, rank);
+            all.truncate(set.max_splats);
+            all.sort_unstable_by(rank);
+        } else {
+            all.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+            all.truncate(set.max_splats);
+        }
     }
     ensure!(!all.is_empty(), "no splat of the file can be seen");
 
@@ -357,4 +367,31 @@ pub fn convert_placed(
         bounds,
         warnings,
     })
+}
+
+#[test]
+fn capped_conversion_breaks_ties_in_file_order() {
+    let input: Vec<_> = (0..128)
+        .map(|i| PlySplat {
+            pos: [0.0; 3],
+            harmonic: [0.0; 3],
+            opacity: (i % 3) as f32,
+            log_size: [-2.0; 3],
+            turn: [1.0, 0.0, 0.0, 0.0],
+        })
+        .collect();
+    for max_splats in [1, 17, 64, 65, 127] {
+        let set = SplatSettings {
+            max_splats,
+            ..Default::default()
+        };
+        let result = convert(&input, &set).unwrap();
+        let mut expected: Vec<_> = (0..input.len()).collect();
+        expected.sort_by_key(|i| std::cmp::Reverse(i % 3));
+        expected.truncate(max_splats);
+        assert_eq!(
+            result.from.into_iter().flatten().collect::<Vec<_>>(),
+            expected
+        );
+    }
 }

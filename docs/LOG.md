@@ -21295,3 +21295,9 @@ Release game tests with all features, Clippy, coverage and dashboard checks pass
 Detect adjacent full sorts followed by truncation and variable work repeated inside sort comparators. Check mismatched receivers, cached keys and inexpensive arithmetic. Compare scanner cost on identical inputs.
 
 All 29 linter tests and Clippy passed. Four sort-truncate candidates and zero comparison-work matches across 3,715 source files. Eight alternating release pairs with JSONL output redirected to null took 420.1 → 412.8 ms median, peak RSS 115.6 → 113.6 MiB. Tool size grew 1.3%. Treat small timing differences as noise. See lint-selection-runs.csv.
+
+## Partial selection for capped splat imports
+
+The sort-truncate check identified convert_placed. Test selecting the top prefix with original input indices as the final tie-break. Compare complete conversion dumps, including eight weight levels, all equal weights, high retention and uncapped controls.
+
+Release devtools tests (272), Clippy, formatting, coverage and dashboard validation passed. Run cargo run --release -p devtools --example splat_selection_cost with optional -- --dump. Complete dump SHA-256 b05636e20e6226a97b34f7ecfcd9ec5d36baceb11be3a8040279a7083727e291 matched. First attempt regressed equal weights 9.4%, reduced to 0.7% by checking sorted inputs. Over eight alternating pairs of five processes per version, median of three conversions per case, top 1,024 of 32,768 improved 35.3%, tied 10.1%. Uncapped and high retention controls changed by at most 0.2%. Benchmark RSS 18,628,608 → 18,440,192 bytes, executable +17,072 bytes. This is offline tooling. See splat-selection-runs.csv.
