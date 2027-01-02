@@ -24,7 +24,9 @@ orientation = "landscape"
 motion = "Tilt the phone to roll the ball, and shake it for sparks."
 
 [dependencies]
+assets3d = { path = "../assets3d" }
 linterna = { path = "../linterna", default-features = false, features = ["audio", "gamepad", "skel", "mods", "physics3d", "store"] }
+skel3d = { path = "../skel3d" }
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
 serde_json = "1"

@@ -20,6 +20,7 @@ pub mod skel_demo;
 pub mod skeletons;
 pub mod slime;
 pub mod sprites;
+pub mod stride;
 pub mod tactics;
 pub mod tactics_25d;
 pub mod tag;

@@ -22205,3 +22205,17 @@ First failing test: `crates/skel3d/tests/anim_graph.rs` (`anim_graph_runtime_tra
 Results: `anim_graph` (1 test) and all `skel3d` integration tests pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
 
 Gate flags: none.
+
+### [BLD-step-7] Add headless locomotion sample using hero_actor with captures and foot-slide check
+
+Mode: DIRECT
+
+Plan: add `crates/samples/src/stride.rs` implementing a headless 3D `Game` (`Stride`) using Linterna's own `HERO_ACTOR` and `BEACON_PROP` models. It drives `HERO_ACTOR` with a compiled plain-data `AnimGraph3d` connecting idle, a 1D walk-to-run blend space, and a 9-point 2D directional strafe/speed blend space with marker-synced phase, horizontal root motion, and a bone-masked upper-body salute layer on `Skeleton3d::anim`. Add `crates/samples/tests/stride.rs` registered in `crates/samples/tests/suite/main.rs`.
+
+Hypothesis: stepping `Session<Stride>` through 340 ticks transitions across idle, 1D walk/run blend, 2D diagonal strafe and back to idle, moves >4 m forward and >1 m right purely via root motion, keeps planted foot slide within 2.0 cm max and 0.6 cm mean per tick, replays identically, and produces deterministic headless 3D captures showing `HERO_ACTOR` traversing the arena.
+
+First failing test: `crates/samples/tests/stride.rs` (`stride_sample_transitions_moves_via_root_motion_and_minimizes_foot_slide`). On the parent it does not compile (`E0432`) because `samples::stride` does not exist.
+
+Results: `stride` tests pass under both default features and `--features d3` (including headless GPU captures); `cargo check -p samples --no-default-features`, `cargo clippy -p samples --features d3 --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
