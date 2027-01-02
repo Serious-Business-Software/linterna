@@ -21837,3 +21837,15 @@ First failing test: `crates/build_lynx/tests/cart_and_io.rs`, which fails to com
 Results: 2 new tests in `cart_and_io.rs` pass (21 total tests across 9 test files in `build_lynx`), verifying signed `.lnx` boot across all 3 dirty-RAM patterns, `JOYSTICK`/`SWITCHES`, Mikey audio registers, `RCART0`, and 93C46 EEPROM persistence across power cycle; `port_check.py check lynx --stage 1 --base feat/lynx-s0` passes.
 
 Gate flags: none.
+
+### [LYNX-s1-11] Stop one-shot Mikey timers after underflow until done bit is reset
+
+Mode: DIRECT
+
+Plan: stop non-reloading Mikey timers in `Timer::pulse` once `timer_done` (`ctrl_b` bit 3) is set until `ctrl_a` bit 6 resets it (matching Handy `CMikie::Update`, PR 152 fault #4).
+
+First failing test: `crates/build_lynx/tests/mikey_oneshot.rs`, which failed on the parent (`one_shot_timer_fires_once` fired 97 times instead of 1).
+
+Results: 2 new tests in `mikey_oneshot.rs` pass (25 total in `build_lynx`); `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.

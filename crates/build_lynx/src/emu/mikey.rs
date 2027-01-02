@@ -50,7 +50,7 @@ impl Timer {
 
     /// Clocks this timer by one pulse, returning `true` on borrow-out (underflow).
     fn pulse(&mut self) -> bool {
-        if !self.enabled() {
+        if !self.enabled() || (!self.reload_enabled() && (self.ctrl_b & 0x08) != 0) {
             return false;
         }
         self.ctrl_b |= 0x01; // borrow in seen
