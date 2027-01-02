@@ -1,8 +1,10 @@
 //! Deterministic 3D ragdolls linking [`skel3d`] rigs and [`crate::FixedPhysics3d`] bodies.
 
 mod propose;
+mod runtime;
 
 pub use propose::{propose_ragdoll, propose_ragdoll_with};
+pub use runtime::{RagdollBodyEntry, RagdollState};
 
 use crate::types::CollisionFilter;
 use fixed::{Angle, Fx, QuatFx, Vec3Fx};

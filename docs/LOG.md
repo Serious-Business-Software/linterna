@@ -22149,3 +22149,17 @@ First failing test: `crates/physics3d/tests/ragdoll_propose.rs` (`propose_builds
 Results: both tests in `crates/physics3d/tests/ragdoll_propose.rs` and the tests in `crates/physics3d/tests/ragdoll_def.rs` pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 200 (limit 300).
 
 Gate flags: none.
+
+### [RAG-step-3] Start ragdolls from animated pose and tick velocity
+
+Mode: DIRECT
+
+Plan: add `RagdollState` and `RagdollBodyEntry` in `crates/physics3d/src/ragdoll/runtime.rs` to spawn dynamic bodies and joints from `(prev_root, prev_pose)` and `(curr_root, curr_pose)` at the tick a ragdoll starts, deriving exact fixed-point linear and angular velocities for each body, shifting hinge limits relative to the skeleton rest pose when a limb starts bent, and removing spawned bodies and joints cleanly.
+
+Hypothesis: a started ragdoll carries forward the animation's linear and angular motion under zero gravity, falls and settles on an ordinary-sized floor without breaking joints, and keeps bent-at-spawn hinge limits anchored to rest pose.
+
+First failing test: `crates/physics3d/tests/ragdoll_start.rs` (`start_transfers_linear_and_angular_velocity_from_animation_tick`). On the parent `9489a829e` it fails to compile with `E0432` because `RagdollState` does not exist.
+
+Results: all 3 tests in `crates/physics3d/tests/ragdoll_start.rs` pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 291 (limit 300).
+
+Gate flags: none.
