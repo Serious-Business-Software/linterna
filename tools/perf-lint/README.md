@@ -98,3 +98,16 @@ Both checks are syntactic. They cannot infer collection size, prove purity or se
 | `prediction-cap` | Prediction or cache function clamps against a named horizon, TTL or interval | Compare p99 and worst ticks over multiple refreshes. Check whether a conservative crossing time could replace the cap. |
 
 These are syntax checks. They do not follow aliases or prove that a caller guard, like the no-tile check in the position pass, excludes a workload. Combine them with cross-function findings and the release fixtures under `tools/physics-compare`.
+
+### Dynamic 2D physics
+
+Look for these rules in JSONL output. They identify syntax worth profiling.
+The scanner cannot prove that a fallback runs frequently or that a compiler
+failed to hoist an expression.
+
+- `fixed-solver-passes` checks iteration ranges calling manifold or joint solvers without visible convergence handling.
+- `shape-projections` checks chained edge axes projected in a loop. Verify orientation and tied faces against general clipping.
+- `owner-retain` and `owner-filter` flag collider or joint traversals by body. Vary removal counts independently of world size.
+- `body-reconcile` finds body entry lookups during topology-wide traversal. Test replacement of an existing identifier.
+- `uniform-gravity` checks configuration gravity scaled by dt in body loops.
+- `contact-mass` identifies effective mass calculations in manifold solve routines. Check cache lifetime across pose changes and measure scratch space.

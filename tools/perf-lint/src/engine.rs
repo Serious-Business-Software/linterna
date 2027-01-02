@@ -614,6 +614,22 @@ impl<'a> Visit<'a> for Engine<'_> {
     }
     fn visit_expr_for_loop(&mut self, e: &syn::ExprForLoop) {
         let header = tokens(&e.expr);
+        if matches!(&*e.expr, Expr::Range(_)) && has(&header, &["iterations"]) {
+            let body = tokens(&e.body);
+            if (body.contains("solve_manifold (") || body.contains("solve_joint ("))
+                && !has(&body, &["changed", "converged", "break"])
+            {
+                self.report(e.for_token.span,"iterations","fixed-solver-passes",10,
+                    "Check if independent islands can skip later passes after every impulse delta is exactly zero. Preserve joint coupling and row statistics.");
+            }
+        }
+        if header.starts_with("axes (")
+            && header.contains("chain (axes (")
+            && tokens(&e.body).contains("project (")
+        {
+            self.report(e.for_token.span,"axes","shape-projections",8,
+                "Two edge sets are projected per pair. Profile canonical boxes for a signed-gap path preserving separation, face ties and clipping order.");
+        }
         if let Some(table) = collider_table(&header) {
             if self
                 .loops
@@ -714,6 +730,48 @@ impl<'a> Visit<'a> for Engine<'_> {
         }
         self.visit_expr(&e.receiver);
         let rx = tokens(&e.receiver);
+        match name.as_str() {
+            "retain" | "filter" if has(&rx, &["colliders", "joints"]) => {
+                if let Some(Expr::Closure(c)) = e.args.first() {
+                    let pred = tokens(&c.body);
+                    if name == "retain"
+                        && (pred.contains(". body !=") || pred.contains(". bodies . contains ("))
+                    {
+                        self.report(e.method.span(), &name, "owner-retain",9,
+                            "Each removal can scan all owned records. Batch by owner and recheck live IDs for replacement commands.");
+                    } else if name == "filter" && pred.contains(". body ==") {
+                        self.report(e.method.span(), &name, "owner-filter",8,
+                            "Profile this owner lookup across a command batch. Index shapes by owner or reject empty wake sets before traversal.");
+                    }
+                }
+            }
+            "entry"
+                if rx.ends_with(". bodies")
+                    && self
+                        .loops
+                        .iter()
+                        .any(|l| l.header.contains("topology . bodies")) =>
+            {
+                self.report(e.method.span(), &name, "body-reconcile",9,
+                    "Revisiting every body for sparse commands can dominate updates. Reconcile changed IDs against final membership, including reinsertion.");
+            }
+            "scale"
+                if rx.ends_with("config . gravity")
+                    && self.loops.iter().any(|l| has(&l.header, &["bodies"]))
+                    && matches!(e.args.first(), Some(Expr::Path(p)) if p.path.is_ident("dt")) =>
+            {
+                self.report(e.method.span(), &name, "uniform-gravity",6,
+                    "Check generated code for repeated gravity scaling. Share a fixed step delta only when dt and gravity stay constant.");
+            }
+            "effective_mass"
+                if has(&self.function, &["solve"])
+                    && e.args.iter().any(|a| tokens(a).contains("manifold .")) =>
+            {
+                self.report(e.method.span(), &name, "contact-mass",7,
+                    "Profile mass recomputation across velocity passes. Reuse only while poses, inertia, axes and contact points are unchanged.");
+            }
+            _ => {}
+        }
         if matches!(
             name.as_str(),
             "iter" | "iter_mut" | "into_iter" | "len" | "is_empty" | "first" | "last" | "contains"
@@ -845,6 +903,55 @@ mod tests {
         .into_iter()
         .map(|f| f.rule)
         .collect()
+    }
+    #[test]
+    fn dynamic_physics() {
+        for (rule, hit, control) in [
+            (
+                "fixed-solver-passes",
+                "for i in 0..velocity_iterations { self.solve_manifold(i); }",
+                "for i in 0..iterations { if !self.solve_manifold(i) {break;} }",
+            ),
+            (
+                "shape-projections",
+                "for a in axes(x).chain(axes(y)) { project(x,a); }",
+                "for a in axes(x).chain(axes(y)) { visit(a); }",
+            ),
+            (
+                "owner-retain",
+                "self.joints.retain(|_,d| !d.bodies.contains(id));",
+                "self.joints.retain(|k,_| !removed.contains(k));",
+            ),
+            (
+                "owner-filter",
+                "self.colliders.iter().filter(|d| d.body == id);",
+                "self.colliders.iter().filter(|d| d.enabled);",
+            ),
+            (
+                "body-reconcile",
+                "for id in topology.bodies.keys() { self.bodies.entry(id); }",
+                "for id in changed { self.bodies.entry(id); }",
+            ),
+            (
+                "uniform-gravity",
+                "for b in bodies { config.gravity.scale(dt); }",
+                "for b in bodies { config.gravity.scale(b.dt); }",
+            ),
+            (
+                "contact-mass",
+                "self.effective_mass(manifold.a, point);",
+                "self.effective_mass(joint.a, point);",
+            ),
+        ] {
+            for (code, expected) in [(hit, true), (control, false)] {
+                let source = syn::parse_file(&format!("fn solve_contacts(){{{code}}}")).unwrap();
+                assert_eq!(
+                    inspect("solver.rs", &source).iter().any(|f| f.rule == rule),
+                    expected,
+                    "{rule}: {code}"
+                );
+            }
+        }
     }
     #[test]
     fn physics_scaling() {
