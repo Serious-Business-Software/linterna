@@ -21325,3 +21325,9 @@ Two focused tests, 267 physics integration tests, Clippy and dashboard checks pa
 Flag global collider filters, nested traversals of the same collider table, broad-phase reconstruction, bulk tick state cloning and fixed prediction caps. Test indexed and cached controls and rescan the physics solver including its earlier revisions.
 
 All 30 tests and Clippy passed. The new rules flag first_tile_hit twice at 29941f288 and the old HORIZON cap at a4e52df7. Current scan of 3,718 Rust and WGSL files returned 15 new leads including a test. Eight paired scans took 670.82 → 655.20 ms median, peak RSS 115.13 → 114.84 MiB, tool +432 bytes. Treat the small elapsed change as noise. No runtime change. See lint-physics-runs.csv.
+
+## Dynamic physics comparison
+
+Add headless 2D workloads with gravity, rotating boxes, sustained contacts and body replacement. Check motion and contact activity and compare the release solver with Godot at 60 Hz before changing the solver.
+
+Eight paired macOS release runs for each case verified final poses. Sustained contact minimums were 4,096 Rust awake rows and 2,944 Godot candidate pairs. Median Linterna vs Godot µs were 6,976 vs 867 contacts, 397 vs 209 gravity, 401 vs 66 rotation and 619 vs 117 replacement. Harness Clippy passed.

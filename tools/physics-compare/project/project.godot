@@ -4,3 +4,4 @@ config/name="Physics benchmark"
 run/main_scene="res://main.tscn"
 [physics]
 common/physics_ticks_per_second=60
+2d/default_gravity=10.0

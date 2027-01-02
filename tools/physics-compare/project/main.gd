@@ -9,6 +9,10 @@ var last := 0
 var times: Array[int] = []
 func _ready():
  var args := OS.get_cmdline_user_args()
+ if args[0] == "dynamic":
+  set_physics_process(false)
+  add_child(preload("res://dynamic.gd").new())
+  return
  varied = args.has("varied")
  dim = int(args[0])
  count = int(args[1])
