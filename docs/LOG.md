@@ -21420,3 +21420,15 @@ First failing test: `crates/sega8_hw/tests/vdp_render_modes.rs`, which fails to 
 Results: 2 new tests in `vdp_render_modes.rs` (Game Gear 160x144 crop at X+48/Y+24, off-viewport sprites counting against the 8-per-scanline overflow limit, and SMS 256x192 render) and all 13 previous tests pass; `fmt` and `clippy -D warnings` are clean.
 
 Gate flags: none.
+
+### [GAMEGEAR-s1-9] Implement shared stereo SN76489 PSG and SMS/Game Gear I/O ports
+
+Mode: DIRECT
+
+Plan: add `crates/sega8_hw/src/psg.rs` (Texas Instruments SN76489 3 square-wave tone channels + 1 LFSR noise channel + Game Gear stereo register `0x06` with stereo PCM sample generation) and `crates/sega8_hw/src/io.rs` (active-low joypad ports `0xDC`/`0xDD` for Master System 2-player and Game Gear 1-player, plus Game Gear port `0x00` bit 7 Start button).
+
+First failing test: `crates/sega8_hw/tests/psg_and_io.rs`, which fails to compile before `sega8_hw::psg` and `sega8_hw::io` exist.
+
+Results: 2 new tests in `psg_and_io.rs` (SN76489 10-bit tone period, attenuation, noise LFSR, Game Gear stereo panning on port `0x06`, active-low ports `0xDC`/`0xDD` and Game Gear Start port `0x00`) and all 15 previous tests pass; `fmt` and `clippy -D warnings` are clean.
+
+Gate flags: none.
