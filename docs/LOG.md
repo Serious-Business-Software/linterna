@@ -21729,3 +21729,15 @@ First failing test: `crates/build_lynx/tests/dirty_memory.rs`, which fails to co
 Results: 2 new tests in `dirty_memory.rs` pass, `cargo fmt --all --check` and `cargo clippy -p build_lynx --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: --allow-new-member build_lynx.
+
+### [LYNX-s1-2] GTE/CMD 65SC02 CPU state, timing, and load/store/stack ops
+
+Mode: DIRECT
+
+Plan: implement `emu::cpu::Cpu` and `Bus` with reset/IRQ/NMI vector service, exact 65SC02 cycle counting, 4/5-tick Lynx page-mode DRAM master-tick accounting, addressing modes (including CMOS `(zp)`), and load/store/transfer/stack/flag instructions (`LDA`/`LDX`/`LDY`/`STA`/`STX`/`STY`/`STZ`/`PHX`/`PLX`/`PHY`/`PLY`).
+
+First failing test: `crates/build_lynx/tests/cpu_load_store.rs`, which fails to compile on the parent where `emu::cpu` does not exist.
+
+Results: 2 new tests in `cpu_load_store.rs` pass (plus 2 existing tests in `dirty_memory.rs`), verifying exact cycle counts, CMOS `STZ`/`PHX`/`PLY`/`LDA (zp)`, and 4-tick sequential vs 5-tick non-sequential DRAM timing; `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.
