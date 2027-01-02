@@ -117,6 +117,9 @@ fn main() {
         let rays = median(1500, || {
             black_box(origins.map(|o| w.raycast(o, down, car.radius + car.travel, car.road)));
         });
+        let batch = median(1500, || {
+            black_box(w.raycast_parallel(origins, down, car.radius + car.travel, car.road));
+        });
         let drive = median(1500, || {
             w.set_body_velocity(id, body.velocity);
             black_box(
@@ -167,7 +170,7 @@ fn main() {
         }
         times.sort_unstable();
         println!(
-            "{name:6} rays {rays:5} drive {drive:5} poses {draw:5} reuse {reuse:5} pairs {pairs:6} tick {:6} {:?}",
+            "{name:6} rays {rays:5} batch {batch:5} drive {drive:5} poses {draw:5} reuse {reuse:5} pairs {pairs:6} tick {:6} {:?}",
             times[4],
             hash.finish()
         );

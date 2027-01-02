@@ -105,18 +105,17 @@ impl Vehicle3d {
         velocity.angular = bounded(velocity.angular, Fx::from_int(8));
         let mut delta = Velocity3::default();
         let reach = self.travel.add_sat(self.radius);
-        let contacts = self.mounts.map(|mount| {
-            let arm = pose.rotation.rotate(mount);
-            let hit = w
-                .raycast(pose.position.offset(arm), -up, reach, self.road)
-                .filter(|h| h.body != id && h.normal.dot(up) >= Fx::ratio(1, 2));
-            (arm, hit)
-        });
+        let arms = self.mounts.map(|mount| pose.rotation.rotate(mount));
+        let origins = arms.map(|arm| pose.position.offset(arm));
+        let contacts = w
+            .raycast_parallel(origins, -up, reach, self.road)
+            .map(|hit| hit.filter(|h| h.body != id && h.normal.dot(up) >= Fx::ratio(1, 2)));
         // Match the road plane even at a join between sections. In flight
         // keep the free-fall limit so the next ray cannot skip the ground.
         let normal = contacts
             .iter()
-            .filter_map(|(_, h)| h.map(|hit| hit.normal))
+            .flatten()
+            .map(|hit| hit.normal)
             .reduce(Vec3Fx::add_sat)
             .map_or(Vec3Fx::Y, Vec3Fx::normalize_or_zero);
         let closing = -velocity.linear.dot(normal);
@@ -127,7 +126,8 @@ impl Vehicle3d {
         let quiet = Fx::ratio(1, 200);
         let mut headings = [None; 2];
         let wheels = std::array::from_fn(|i| {
-            let (arm, hit) = contacts[i];
+            let arm = arms[i];
+            let hit = contacts[i];
             let mut wheel = Wheel3d {
                 extension: self.travel,
                 ..Wheel3d::default()
@@ -320,13 +320,14 @@ impl Vehicle3d {
         let origins = self
             .mounts
             .map(|m| pose.position.offset(pose.rotation.rotate(m)));
-        let extension = origins.map(|origin| {
-            w.raycast(origin, down, self.travel.add_sat(self.radius), self.road)
-                .filter(|hit| hit.body != id && hit.normal.dot(-down) >= Fx::ratio(1, 2))
-                .map_or(self.travel, |hit| {
-                    (hit.distance - self.radius).max(Fx::ZERO)
-                })
-        });
+        let extension = w
+            .raycast_parallel(origins, down, self.travel.add_sat(self.radius), self.road)
+            .map(|hit| {
+                hit.filter(|hit| hit.body != id && hit.normal.dot(-down) >= Fx::ratio(1, 2))
+                    .map_or(self.travel, |hit| {
+                        (hit.distance - self.radius).max(Fx::ZERO)
+                    })
+            });
         let rotations = wheel_rotations(pose.rotation, state, steer);
         Some(std::array::from_fn(|i| Pose3 {
             position: origins[i].offset(down.scale_sat(extension[i])).rebase(),

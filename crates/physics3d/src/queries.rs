@@ -100,32 +100,7 @@ impl Physics3dBackend for FixedPhysics3d {
             let Some(lr) = Ray3::new(lo, ld, max_dist) else {
                 continue;
             };
-            let hit = match &c.def.shape {
-                ColliderShape3d::Convex(Convex3::Box3 { half_extents }) => {
-                    lr.intersect_aabb(Aabb3::from_center_half_extents(Vec3Fx::ZERO, *half_extents))
-                }
-                ColliderShape3d::Convex(cv) => {
-                    let d = ld.scale_sat(max_dist);
-                    let pt_c = Convex3::Sphere { radius: Fx::ZERO };
-                    cast_convex3(
-                        &pt_c,
-                        lo,
-                        QuatFx::IDENTITY,
-                        d,
-                        cv,
-                        Vec3Fx::ZERO,
-                        QuatFx::IDENTITY,
-                    )
-                    .map(|h| RayHit3 {
-                        toi: h.fraction.mul_sat(max_dist),
-                        point: lo.add_sat(d.scale_sat(h.fraction)),
-                        normal: h.normal,
-                    })
-                }
-                ColliderShape3d::TriMesh(m) => m.raycast(lr).map(|(_, h)| h),
-                ColliderShape3d::HeightField(hf) => hf.raycast(lr),
-                ColliderShape3d::Field(f) => f.raycast(lr),
-            };
+            let hit = local_hit(&c.def.shape, lr, ld);
             if let Some(h) = hit
                 && best.is_none_or(|b| h.toi < b.distance)
             {
@@ -136,6 +111,65 @@ impl Physics3dBackend for FixedPhysics3d {
                     point: self.cfg.origin.offset(pos.add_sat(rot.rotate(h.point))),
                     normal: rot.rotate(h.normal),
                 });
+            }
+        }
+        best
+    }
+
+    /// Cast a small bundle of parallel rays in origin order. Equivalent to
+    /// individual raycasts, including nearest-hit tie breaking.
+    fn raycast_parallel<const N: usize>(
+        &self,
+        origins: [WorldPos3; N],
+        dir: Vec3Fx,
+        max_dist: Fx,
+        filter: CollisionFilter,
+    ) -> [Option<WorldRayHit3>; N] {
+        let mut best: [Option<WorldRayHit3>; N] = [None; N];
+        let Some(template) = Ray3::new(Vec3Fx::ZERO, dir, max_dist) else {
+            return best;
+        };
+        let rays = origins.map(|origin| Ray3 {
+            origin: self.cfg.origin.delta_to(origin),
+            ..template
+        });
+        let mut direction = None;
+        for (&cid, c) in
+            self.candidates(|bounds| rays.iter().any(|r| r.aabb_entry(bounds).is_some()))
+        {
+            if c.def.is_sensor || !filter.allows(c.def.filter) {
+                continue;
+            }
+            let mut local = None;
+            for (ray, nearest) in rays.iter().zip(&mut best) {
+                if ray
+                    .aabb_entry(c.world_aabb)
+                    .is_none_or(|d| nearest.is_some_and(|b| d > b.distance))
+                {
+                    continue;
+                }
+                // Preserve the scalar path's two distinct normalizations.
+                let (pos, rot, ld, Some(mut lr)) = *local.get_or_insert_with(|| {
+                    let (pos, rot) = self.collider_pose(&self.bodies[&c.def.body].pose, &c.def);
+                    let ld = rot
+                        .conjugate()
+                        .rotate(*direction.get_or_insert_with(|| dir.normalize_or_zero()));
+                    (pos, rot, ld, Ray3::new(Vec3Fx::ZERO, ld, max_dist))
+                }) else {
+                    break;
+                };
+                lr.origin = rot.conjugate().rotate(ray.origin.sub_sat(pos));
+                if let Some(h) = local_hit(&c.def.shape, lr, ld)
+                    && nearest.is_none_or(|b| h.toi < b.distance)
+                {
+                    *nearest = Some(WorldRayHit3 {
+                        collider: cid,
+                        body: c.def.body,
+                        distance: h.toi,
+                        point: self.cfg.origin.offset(pos.add_sat(rot.rotate(h.point))),
+                        normal: rot.rotate(h.normal),
+                    });
+                }
             }
         }
         best
@@ -300,4 +334,34 @@ fn tri_normal(pts: [Vec3Fx; 3], wide: bool) -> Vec3Fx {
         Fx((cr[2] >> k) as i32),
     )
     .normalize_or_zero()
+}
+fn local_hit(shape: &ColliderShape3d, lr: Ray3, ld: Vec3Fx) -> Option<RayHit3> {
+    let lo = lr.origin;
+    let max_dist = lr.max_dist;
+    match shape {
+        ColliderShape3d::Convex(Convex3::Box3 { half_extents }) => {
+            lr.intersect_aabb(Aabb3::from_center_half_extents(Vec3Fx::ZERO, *half_extents))
+        }
+        ColliderShape3d::Convex(cv) => {
+            let d = ld.scale_sat(max_dist);
+            let pt_c = Convex3::Sphere { radius: Fx::ZERO };
+            cast_convex3(
+                &pt_c,
+                lo,
+                QuatFx::IDENTITY,
+                d,
+                cv,
+                Vec3Fx::ZERO,
+                QuatFx::IDENTITY,
+            )
+            .map(|h| RayHit3 {
+                toi: h.fraction.mul_sat(max_dist),
+                point: lo.add_sat(d.scale_sat(h.fraction)),
+                normal: h.normal,
+            })
+        }
+        ColliderShape3d::TriMesh(m) => m.raycast(lr).map(|(_, h)| h),
+        ColliderShape3d::HeightField(hf) => hf.raycast(lr),
+        ColliderShape3d::Field(f) => f.raycast(lr),
+    }
 }

@@ -22259,3 +22259,31 @@ tiles  rays  2155 drive  2768 poses  2896 reuse  1084 pairs   2569 tick  43248 S
 Limits: above the small fixed selection buffer the existing grid or exhaustive CCD walk handles the scene. Benchmark times depend on load.
 
 Gate flags: none.
+
+### [VEH-step-9] Cast parallel wheel rays together
+
+Mode: DIRECT
+
+Plan: add a default backend operation for parallel rays and share direction and collider transforms in FixedPhysics3d. Exercise mixed hits, filters, ties, height fields, misses and both query index paths against separate raycasts.
+
+Hypothesis: repeating the world traversal, collider transform and direction normalization for each wheel accounts for about half the box query cost. Sharing them should cut box drive and fresh pose time by at least a fifth.
+
+First failing test: `crates/physics3d/tests/vehicle_rays.rs` (`batch_matches_single_casts`).
+
+Results: parent E0599 for raycast_parallel. All returned hit fields match the independent single queries. The release measurements below compare the PR before this scan (e5365703e) with all three optimizations. Each line reports the median of five runs alternating binary order on an Apple M4 Pro with rustc 1.95.0. Each run itself takes the median of nine samples. All world and wheel hashes after the measured sequences matched across binaries in every run.
+
+Run `CARGO_INCREMENTAL=0 cargo run --release -p physics3d --example vehicle_cost`. To repeat the original workload on e5365703e use the same example without the new batch and reuse columns and calls. Drive resets the input velocity before each call. Poses and reuse draw one fixed chassis pose. The full tick starts with a fresh clone per sample and measures driving, stepping and fresh wheel poses for a sequence of 48 ticks. The fleet uses eight cars. Tiles uses one moving chassis among 256 static road boxes. The last two timing columns compare four individual rays to one bundle on the final build. All times are ns per car.
+
+```text
+scene  drive0 drive1 poses0 poses1 reuse tick0 tick1 scalar bundle final state
+flat 2294 1411 2198 1484 890 7190 3386 1089 549 { a: 3882737443, b: 1123557166 }
+ramp 2351 1370 2239 1437 861 9074 4211 1153 592 { a: 1180010480, b: 1667775367 }
+field 2951 2097 2949 2150 888 7826 5054 1742 1265 { a: 4235121579, b: 406907869 }
+air 373 244 1349 676 574 3774 1226 211 106 { a: 3755500883, b: 2364750850 }
+fleet 2443 1576 2491 1673 896 8209 4049 1315 748 { a: 3034689327, b: 1673182426 }
+tiles 3039 1800 3025 1899 897 1083504 36864 1867 956 { a: 1782139627, b: 591746928 }
+```
+
+Limits: this is a local CPU measurement with warm queries for the individual operations. The large tiled gain depends on sparse collision pairs. Results exclude rendering, and other backends inherit a scalar fallback.
+
+Gate flags: none.
