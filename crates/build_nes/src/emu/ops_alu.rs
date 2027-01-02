@@ -186,41 +186,53 @@ pub fn exec(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) -> Option<u8> {
             cpu.a = ror_val(cpu, cpu.a);
             2
         }
-        // Memory RMW shifts/rotates & INC/DEC
+        // Memory RMW shifts/rotates & INC/DEC (NMOS 6502 writes unmodified value before result)
         0x06 | 0x16 | 0x0E | 0x1E => {
             let (a, c) = rmw_addr(cpu, bus, op);
-            let r = asl_val(cpu, bus.read(a));
+            let old = bus.read(a);
+            bus.write(a, old);
+            let r = asl_val(cpu, old);
             bus.write(a, r);
             c
         }
         0x46 | 0x56 | 0x4E | 0x5E => {
             let (a, c) = rmw_addr(cpu, bus, op);
-            let r = lsr_val(cpu, bus.read(a));
+            let old = bus.read(a);
+            bus.write(a, old);
+            let r = lsr_val(cpu, old);
             bus.write(a, r);
             c
         }
         0x26 | 0x36 | 0x2E | 0x3E => {
             let (a, c) = rmw_addr(cpu, bus, op);
-            let r = rol_val(cpu, bus.read(a));
+            let old = bus.read(a);
+            bus.write(a, old);
+            let r = rol_val(cpu, old);
             bus.write(a, r);
             c
         }
         0x66 | 0x76 | 0x6E | 0x7E => {
             let (a, c) = rmw_addr(cpu, bus, op);
-            let r = ror_val(cpu, bus.read(a));
+            let old = bus.read(a);
+            bus.write(a, old);
+            let r = ror_val(cpu, old);
             bus.write(a, r);
             c
         }
         0xC6 | 0xD6 | 0xCE | 0xDE => {
             let (a, c) = rmw_addr(cpu, bus, op);
-            let r = bus.read(a).wrapping_sub(1);
+            let old = bus.read(a);
+            bus.write(a, old);
+            let r = old.wrapping_sub(1);
             bus.write(a, r);
             cpu.set_zn(r);
             c
         }
         0xE6 | 0xF6 | 0xEE | 0xFE => {
             let (a, c) = rmw_addr(cpu, bus, op);
-            let r = bus.read(a).wrapping_add(1);
+            let old = bus.read(a);
+            bus.write(a, old);
+            let r = old.wrapping_add(1);
             bus.write(a, r);
             cpu.set_zn(r);
             c

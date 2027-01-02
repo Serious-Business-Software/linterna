@@ -50,7 +50,7 @@ impl Cpu {
             a: 0,
             x: 0,
             y: 0,
-            sp: 0xFD,
+            sp: 0x00,
             pc: 0,
             p: flags::UNUSED | flags::INTERRUPT,
             cycles: 0,
@@ -81,10 +81,11 @@ impl Cpu {
         self.jammed = false;
     }
 
-    /// Executes the hardware RESET sequence, loading `PC` from `$FFFC/$FFFD` (7 cycles).
+    /// Executes the hardware RESET sequence: decrements `SP` by 3 (`0x00 -> 0xFD` on power-on),
+    /// sets `I` and `U` while preserving other status flags, and loads `PC` from `$FFFC/$FFFD` (7 cycles).
     pub fn reset(&mut self, bus: &mut impl Bus) {
-        self.sp = 0xFD;
-        self.p = flags::UNUSED | flags::INTERRUPT;
+        self.sp = self.sp.wrapping_sub(3);
+        self.p |= flags::UNUSED | flags::INTERRUPT;
         self.pc = self.read16(bus, 0xFFFC);
         self.cycles = self.cycles.wrapping_add(7);
         self.jammed = false;
