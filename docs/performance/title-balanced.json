@@ -1,0 +1,1628 @@
+{
+  "before_reuse": [
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 250000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 50000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 51667,
+        "frame_median_ns": 24708,
+        "frame_p99_ns": 32750,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 195000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 58250,
+        "frame_median_ns": 25125,
+        "frame_p99_ns": 31584,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 220000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 50000,
+        "frame_median_ns": 25709,
+        "frame_p99_ns": 31209,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 200000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 55125,
+        "frame_median_ns": 24959,
+        "frame_p99_ns": 36125,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 215000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 59958,
+        "frame_median_ns": 25458,
+        "frame_p99_ns": 30500,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 180000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 61959,
+        "frame_median_ns": 25084,
+        "frame_p99_ns": 31750,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 210000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 97292,
+        "frame_median_ns": 27125,
+        "frame_p99_ns": 35625,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 210000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 56041,
+        "frame_median_ns": 25542,
+        "frame_p99_ns": 34041,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 190000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 64541,
+        "frame_median_ns": 25583,
+        "frame_p99_ns": 34167,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 200000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 56417,
+        "frame_median_ns": 26750,
+        "frame_p99_ns": 37791,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 210000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 50000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 149583,
+        "frame_median_ns": 25500,
+        "frame_p99_ns": 97083,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 1224000,
+        "allocations": 16800,
+        "frame_max_ns": 190000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 1224000,
+        "live_end_bytes": 130243,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130243,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 1300800,
+        "allocations": 16800,
+        "frame_max_ns": 91958,
+        "frame_median_ns": 26708,
+        "frame_p99_ns": 72792,
+        "frames": 1200,
+        "freed_bytes": 1300800,
+        "live_end_bytes": 134855,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134855,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    }
+  ],
+  "before_fixes": [
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 195000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 50000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 58333,
+        "frame_median_ns": 26000,
+        "frame_p99_ns": 35250,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 205000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 153958,
+        "frame_median_ns": 25042,
+        "frame_p99_ns": 72250,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 210000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 44625,
+        "frame_median_ns": 25459,
+        "frame_p99_ns": 31792,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 180000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 45584,
+        "frame_median_ns": 24708,
+        "frame_p99_ns": 30042,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 215000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 53208,
+        "frame_median_ns": 25708,
+        "frame_p99_ns": 31000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 195000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 72208,
+        "frame_median_ns": 24833,
+        "frame_p99_ns": 35084,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 205000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 51375,
+        "frame_median_ns": 25834,
+        "frame_p99_ns": 34500,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 195000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 104292,
+        "frame_median_ns": 24792,
+        "frame_p99_ns": 30042,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 205000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 62000,
+        "frame_median_ns": 25167,
+        "frame_p99_ns": 31541,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 195000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 48833,
+        "frame_median_ns": 24875,
+        "frame_p99_ns": 33000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 210000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 50792,
+        "frame_median_ns": 27584,
+        "frame_p99_ns": 33500,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 205000,
+        "frame_median_ns": 35000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 130439,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 130439,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1769472,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 46000,
+        "frame_median_ns": 25375,
+        "frame_p99_ns": 30792,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 135219,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 135219,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    }
+  ],
+  "after_fixes": [
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 200000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 46625,
+        "frame_median_ns": 23041,
+        "frame_p99_ns": 34042,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 205000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 40000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 74458,
+        "frame_median_ns": 22708,
+        "frame_p99_ns": 36084,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 230000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 50000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 45833,
+        "frame_median_ns": 23083,
+        "frame_p99_ns": 30125,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 190000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 40000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 48958,
+        "frame_median_ns": 23375,
+        "frame_p99_ns": 33875,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 200000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 40000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 98416,
+        "frame_median_ns": 22917,
+        "frame_p99_ns": 32625,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 225000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 40000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 206541,
+        "frame_median_ns": 23500,
+        "frame_p99_ns": 66833,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 200000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 40000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 39750,
+        "frame_median_ns": 23500,
+        "frame_p99_ns": 30625,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 205000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 40000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 370167,
+        "frame_median_ns": 22917,
+        "frame_p99_ns": 76459,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 3,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 215000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 40000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 138167,
+        "frame_median_ns": 23208,
+        "frame_p99_ns": 34833,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 2,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 200000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 40000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 44541,
+        "frame_median_ns": 23417,
+        "frame_p99_ns": 31333,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 200000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 77750,
+        "frame_median_ns": 23334,
+        "frame_p99_ns": 34167,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    },
+    {
+      "position": 1,
+      "web": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 185000,
+        "frame_median_ns": 30000,
+        "frame_p99_ns": 45000,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 129927,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 129927,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60,
+        "linear_bytes": 1703936,
+        "growth_bytes": 196608
+      },
+      "ios_sim": {
+        "allocated_bytes": 0,
+        "allocations": 0,
+        "frame_max_ns": 42667,
+        "frame_median_ns": 24750,
+        "frame_p99_ns": 35458,
+        "frames": 1200,
+        "freed_bytes": 0,
+        "live_end_bytes": 134707,
+        "pixels": 27800542,
+        "reallocations": 0,
+        "sampled_live_max_bytes": 134707,
+        "shows": 1260,
+        "state": [
+          3878720925,
+          3767875801
+        ],
+        "ticks": 1260,
+        "warmup": 60
+      }
+    }
+  ]
+}
