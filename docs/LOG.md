@@ -21622,3 +21622,15 @@ First failing test: `crates/sega8_hw/tests/z80_alu_and_stack.rs`, which asserts 
 Results: 2 new tests in `z80_alu_and_stack.rs` and 2 existing tests pass (exact flags for ADD/SUB/DAA/ADD HL, PUSH/POP/EX (SP),HL, and exact T-states); `fmt` and `clippy -D warnings` are clean.
 
 Gate flags: none.
+
+### [GAMEGEAR-s1-3] Implement Z80A control flow, interrupts, and CB bit/shift opcodes
+
+Mode: DIRECT
+
+Plan: add Z80A jumps, calls, returns, `RST`, `DJNZ`, `HALT`, direct `IN A,(n)`/`OUT (n),A`, hardware `irq()` (`IM 1` vector `0x0038`) and `nmi()` (`0x0066`), and all `CB`-prefixed rotate/shift/BIT/RES/SET opcodes with exact T-states.
+
+First failing test: `crates/sega8_hw/tests/z80_control_and_cb.rs`, which fails to compile on the parent where `Z80::irq` and `Z80::nmi` do not exist.
+
+Results: 2 new tests in `z80_control_and_cb.rs` (exact 143 T-state DJNZ/CALL/RET/CB loop and IM 1/NMI/RST/BIT checks) and all 4 previous tests pass; `fmt` and `clippy -D warnings` are clean.
+
+Gate flags: none.
