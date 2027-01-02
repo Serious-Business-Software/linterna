@@ -289,7 +289,15 @@ impl PosedBounds {
             .iter()
             .map(|(j, b)| b.grown(morph).posed(&bone(*j)));
         // A posed vertex is the sum of its bones' places for it, each times its weight: a point among them, times the sum.
-        let hull = boxes.reduce(Box3::with).map(|b| {
+        // Merge the endpoints in one pass. Reconstructing a center and
+        // half-extents after every joint adds rounding and a dependency chain.
+        let ends = boxes.flat_map(|b| {
+            [
+                [0, 1, 2].map(|i| b.middle[i] - b.half[i]),
+                [0, 1, 2].map(|i| b.middle[i] + b.half[i]),
+            ]
+        });
+        let hull = Box3::around(ends).map(|b| {
             let by = |s: f32| Box3 {
                 middle: b.middle.map(|v| v * s),
                 half: b.half.map(|v| v * s),

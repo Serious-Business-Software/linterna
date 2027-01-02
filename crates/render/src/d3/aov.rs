@@ -34,6 +34,7 @@ struct VsOut {
     @location(0) world_pos: vec3<f32>,
     @location(1) world_n: vec3<f32>,
     @location(2) edge: f32,
+    @location(3) @interpolate(flat) id: vec4<f32>,
 }
 fn decode_qtangent_n(q: vec4<f32>) -> vec3<f32> {
     let qn = normalize(q);
@@ -49,7 +50,7 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>) -> VsOut
     let n = draw.normal_cols[0].xyz * normal.x
         + draw.normal_cols[1].xyz * normal.y
         + draw.normal_cols[2].xyz * normal.z;
-    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0);
+    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0, draw.emissive);
 }
 @vertex
 fn vs_model_main(@location(0) pos: vec3<f32>, @location(1) qtangent: vec4<f32>) -> VsOut {
@@ -58,13 +59,31 @@ fn vs_model_main(@location(0) pos: vec3<f32>, @location(1) qtangent: vec4<f32>) 
     let n = draw.normal_cols[0].xyz * normal.x
         + draw.normal_cols[1].xyz * normal.y
         + draw.normal_cols[2].xyz * normal.z;
-    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0);
+    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0, draw.emissive);
 }
 @vertex
 fn vs_wire(@location(0) pos: vec3<f32>) -> VsOut {
     let wp = draw.model * vec4<f32>(pos, 1.0);
     let nudged = wp.xyz + cam.cam_rot[2].xyz * min(0.002 * max(length(wp.xyz), 1.0), 0.02);
-    return VsOut(cam.view_proj * vec4<f32>(nudged, 1.0), wp.xyz, vec3<f32>(0.0, 0.0, 1.0), 1.0);
+    return VsOut(cam.view_proj * vec4<f32>(nudged, 1.0), wp.xyz, vec3<f32>(0.0, 0.0, 1.0), 1.0, draw.emissive);
+}
+struct Actor {
+    @location(4) x: vec4<f32>, @location(5) y: vec4<f32>,
+    @location(6) z: vec4<f32>, @location(7) origin: vec4<f32>,
+    @location(8) nx: vec4<f32>, @location(9) ny: vec4<f32>,
+    @location(10) nz: vec4<f32>, @location(11) id: vec4<f32>,
+}
+@vertex
+fn vs_instances(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, a: Actor) -> VsOut {
+    let wp = mat4x4<f32>(a.x,a.y,a.z,a.origin) * vec4<f32>(pos, 1.0);
+    let n = a.nx.xyz * normal.x + a.ny.xyz * normal.y + a.nz.xyz * normal.z;
+    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0, a.id);
+}
+@vertex
+fn vs_edges(@location(0) pos: vec3<f32>, a: Actor) -> VsOut {
+    let wp = mat4x4<f32>(a.x,a.y,a.z,a.origin) * vec4<f32>(pos, 1.0);
+    let nudged = wp.xyz + cam.cam_rot[2].xyz * min(0.002 * max(length(wp.xyz), 1.0), 0.02);
+    return VsOut(cam.view_proj * vec4<f32>(nudged, 1.0), wp.xyz, vec3<f32>(0.0, 0.0, 1.0), 1.0, a.id);
 }
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
@@ -81,7 +100,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         );
     }
     if (mode < 1.5) { return vec4<f32>(normalize(in.world_n) * 0.5 + 0.5, 1.0); }
-    if (mode < 2.5) { return draw.emissive; }
+    if (mode < 2.5) { return in.id; }
     return select(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(1.0), in.edge > 0.5);
 }
 "#;
@@ -182,7 +201,15 @@ pub fn decode_ids(mut image: RgbaImage, list: &DrawList3d) -> IdReadback {
     IdReadback { image, ids }
 }
 
+// Reuse the draw upload as an instance stream. Skip base_color before emissive.
+const fn actor_attributes() -> [wgpu::VertexAttribute; 8] {
+    let mut a = wgpu::vertex_attr_array![4=>Float32x4,5=>Float32x4,6=>Float32x4,7=>Float32x4,8=>Float32x4,9=>Float32x4,10=>Float32x4,11=>Float32x4];
+    a[7].offset = std::mem::offset_of!(DrawUniform3d, emissive) as u64;
+    a
+}
+const ACTOR_ATTRIBUTES: [wgpu::VertexAttribute; 8] = actor_attributes();
 pub struct AovPipelines {
+    instances: Option<[wgpu::RenderPipeline; 3]>,
     pub solid_cull: wgpu::RenderPipeline,
     pub solid_nocull: wgpu::RenderPipeline,
     pub wire: wgpu::RenderPipeline,
@@ -205,7 +232,16 @@ impl AovPipelines {
                 stencil: Default::default(),
                 bias: Default::default(),
             };
-            let (bufs, tgts) = ([Some(vb)], [Some(TextureFormat::Rgba8Unorm.into())]);
+            let batch = matches!(vs, "vs_instances" | "vs_edges");
+            let actor = wgpu::VertexBufferLayout {
+                array_stride: DRAW_STRIDE,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &ACTOR_ATTRIBUTES,
+            };
+            let (bufs, tgts) = (
+                [Some(vb), Some(actor)],
+                [Some(TextureFormat::Rgba8Unorm.into())],
+            );
             dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("d3_aov_pipe"),
                 layout: Some(layout),
@@ -213,7 +249,7 @@ impl AovPipelines {
                     module: &sh,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
-                    buffers: &bufs,
+                    buffers: &bufs[..if batch { 2 } else { 1 }],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &sh,
@@ -237,7 +273,39 @@ impl AovPipelines {
         let vl = vertex_layout_3d();
         let mvls =
             super::models::ALL_VERTEX_FORMATS.map(super::models::compact_model_vertex_layout);
+        let limits = dev.limits();
+        let supported = limits.max_vertex_attributes >= 12
+            && limits.max_vertex_buffers >= 2
+            && u64::from(limits.max_vertex_buffer_array_stride) >= DRAW_STRIDE;
         Self {
+            instances: supported.then(|| {
+                [
+                    mk(
+                        "vs_instances",
+                        Pt::TriangleList,
+                        Some(Face::Back),
+                        Cf::Less,
+                        true,
+                        vl.clone(),
+                    ),
+                    mk(
+                        "vs_instances",
+                        Pt::TriangleList,
+                        None,
+                        Cf::Less,
+                        true,
+                        vl.clone(),
+                    ),
+                    mk(
+                        "vs_edges",
+                        Pt::LineList,
+                        None,
+                        Cf::LessEqual,
+                        false,
+                        vl.clone(),
+                    ),
+                ]
+            }),
             solid_cull: mk(
                 "vs_main",
                 Pt::TriangleList,
@@ -274,7 +342,41 @@ impl AovPipelines {
     }
 }
 
+type ShapeJob = (u32, game::d3::Primitive3d, bool);
+
+fn adjacent(a: &ShapeJob, b: &ShapeJob) -> bool {
+    a.0 + 1 == b.0 && a.1 == b.1 && a.2 == b.2
+}
+
 impl Renderer3d {
+    fn diagnostic_runs(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        jobs: &[ShapeJob],
+        pipes: &[wgpu::RenderPipeline; 3],
+        edges: bool,
+    ) {
+        pass.set_vertex_buffer(1, self.draw_buf.slice(..));
+        pass.set_bind_group(1, &self.draw_group, &[0]);
+        for run in jobs.chunk_by(adjacent) {
+            let (first, shape, dbl) = run[0];
+            let mesh = &self.primitives[&shape];
+            let (index, count) = if edges {
+                (&mesh.edge_buffer, mesh.edge_count)
+            } else {
+                (&mesh.index_buffer, mesh.index_count)
+            };
+            pass.set_pipeline(&pipes[if edges { 2 } else { usize::from(dbl) }]);
+            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+            pass.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw_indexed(0..count, 0, first..first + run.len() as u32);
+            #[cfg(feature = "crowd-profile")]
+            if run.len() > 1 {
+                crate::crowd_profile::record(|c| c.diagnostic_instances += run.len());
+            }
+        }
+    }
+
     pub fn ensure_aov(&mut self, gpu: &Gpu) -> &AovPipelines {
         self.aov
             .get_or_insert_with(|| AovPipelines::new(&gpu.device, &self.pipeline_layout))
@@ -323,6 +425,7 @@ impl Renderer3d {
             let mut sight = self.sight_of_diagnostic(&f3d, pass_kind == P::Wireframe);
             let lod_view = LodView::new(&f3d, false);
             let force_lod0 = pass_kind == P::Wireframe;
+            let mut batch = super::skin::SkinBatch::default();
             let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs, mut skins) = (
                 Vec::new(),
                 Vec::new(),
@@ -407,19 +510,29 @@ impl Renderer3d {
                         }
                     }
                     DrawKind3d::RiggedMesh(_) => {
-                        let Some(posed) = self.ensure_posed(gpu, list_3d, &f3d, inst) else {
+                        let Some(posed) = self.ensure_posed(
+                            gpu,
+                            list_3d,
+                            &f3d,
+                            inst,
+                            &mut batch,
+                            (!force_lod0).then_some((&lod_view, &model)),
+                        ) else {
                             continue;
                         };
-                        if !sight.shows(&posed.around.placed(&model), false).seen {
+                        if !sight.shows(&posed.skin.around.placed(&model), false).seen {
                             continue;
                         }
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =
                             (model, normal_cols, [r, g, b, 1.0]);
-                        let at = (draws.len() as u32, skins.len() as u32);
-                        s_jobs.push(posed.job(at, None, inst.material.double_sided));
+                        s_jobs.push(posed.job(
+                            draws.len() as u32,
+                            &mut skins,
+                            None,
+                            inst.material.double_sided,
+                        ));
                         draws.push(du);
-                        skins.push(posed.skin);
                     }
                     DrawKind3d::SkinnedMesh { .. } => {
                         let mut du = DrawUniform3d::zeroed();
@@ -557,13 +670,14 @@ impl Renderer3d {
                 });
                 set_vp(&mut p, f3d.viewport_px);
                 p.set_bind_group(0, &self.frame_group, &[]);
-                for &(di, shape, dbl) in &jobs {
-                    let mesh = &self.primitives[&shape];
-                    p.set_pipeline([&ap.solid_cull, &ap.solid_nocull][usize::from(dbl)]);
-                    p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                    p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                    p.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                    p.draw_indexed(0..mesh.index_count, 0, 0..1);
+                let batch = ap
+                    .instances
+                    .as_ref()
+                    .filter(|_| jobs.windows(2).any(|j| adjacent(&j[0], &j[1])));
+                if let Some(pipes) = batch {
+                    self.diagnostic_runs(&mut p, &jobs, pipes, false);
+                } else {
+                    self.draw_primitives(&mut p, &jobs, [&ap.solid_cull, &ap.solid_nocull]);
                 }
                 self.draw_ter(&mut p, &t_jobs, [&ap.solid_cull, &ap.solid_nocull]);
                 for &(di, key, si, dbl, detail) in &m_jobs {
@@ -589,21 +703,38 @@ impl Renderer3d {
                 }
                 self.draw_splats_diagnostic(&mut p, &splats);
                 if pass_kind == P::Wireframe {
-                    p.set_pipeline(&ap.wire);
-                    for &(di, shape, _) in &jobs {
-                        let mesh = &self.primitives[&shape];
-                        p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                        p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                        p.set_index_buffer(mesh.edge_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                        p.draw_indexed(0..mesh.edge_count, 0, 0..1);
+                    if let Some(pipes) = batch {
+                        self.diagnostic_runs(&mut p, &jobs, pipes, true);
+                    } else {
+                        p.set_pipeline(&ap.wire);
+                        let mut last_shape = None;
+                        let mut edge_count = 0;
+                        for &(di, shape, _) in &jobs {
+                            if last_shape != Some(shape) {
+                                let mesh = &self.primitives[&shape];
+                                p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                                p.set_index_buffer(
+                                    mesh.edge_buffer.slice(..),
+                                    wgpu::IndexFormat::Uint16,
+                                );
+                                edge_count = mesh.edge_count;
+                                last_shape = Some(shape);
+                            }
+                            p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
+                            p.draw_indexed(0..edge_count, 0, 0..1);
+                        }
                     }
+                    let mut wire_format = None;
                     for &(di, key, si, _, _) in &m_jobs {
                         if let Some(cm) = self.uploaded(key) {
                             let sm = &cm.submeshes[si];
                             if let Some(eb) = sm.edge_buffer.as_ref()
                                 && sm.edge_count > 0
                             {
-                                p.set_pipeline(&ap.model_wire[sm.vertex_format as usize]);
+                                if wire_format != Some(sm.vertex_format as usize) {
+                                    p.set_pipeline(&ap.model_wire[sm.vertex_format as usize]);
+                                    wire_format = Some(sm.vertex_format as usize);
+                                }
                                 p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
                                 p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
                                 p.set_index_buffer(eb.slice(..), wgpu::IndexFormat::Uint32);

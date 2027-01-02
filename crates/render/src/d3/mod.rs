@@ -2,6 +2,7 @@
 
 pub mod aov;
 pub mod blobs;
+mod crowd;
 mod cuts;
 pub mod detail;
 pub mod fields;
@@ -228,6 +229,34 @@ impl Renderer3d {
         }
     }
 
+    /// Preserve order and dynamic uniforms, binding shared state once per run.
+    /// Every invocation starts with unknown state, including after a pass switch.
+    pub(super) fn draw_primitives(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        jobs: &[(u32, game::d3::Primitive3d, bool)],
+        pipes: [&wgpu::RenderPipeline; 2],
+    ) {
+        let mut previous = None;
+        let mut bound = None;
+        let mut count = 0;
+        for &(i, shape, dbl) in jobs {
+            if previous != Some(dbl) {
+                pass.set_pipeline(pipes[usize::from(dbl)]);
+                previous = Some(dbl);
+            }
+            if bound != Some(shape) {
+                let mesh = &self.primitives[&shape];
+                pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                bound = Some(shape);
+                count = mesh.index_count;
+            }
+            pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+            pass.draw_indexed(0..count, 0, 0..1);
+        }
+    }
+
     pub(super) fn draw_ter(
         &self,
         p: &mut wgpu::RenderPass<'_>,
@@ -263,11 +292,11 @@ impl Renderer3d {
         self.begin_subsurface();
         self.views.stats = ViewStats3d::default();
         self.lamp_shadows = LampShadowStats3d::default();
-        if frames.is_empty() {
+        let Some((last, earlier)) = frames.split_last() else {
             self.finish_generated_frame();
             self.release_lighting();
             return;
-        }
+        };
         match lamps::lighting_of(frame.curr_3d) {
             Some(setting) => {
                 let atlas = self.lamp_atlas(gpu, frame.curr_3d, reduced);
@@ -278,19 +307,22 @@ impl Renderer3d {
         self.begin_splat_frame();
         self.begin_blob_frame(frame.curr_3d, &frames);
         self.stream(gpu, frame.curr_3d, &frames, reduced);
-        for (i, f3d) in frames.iter().enumerate() {
-            let quality = (s_res, reduced);
-            let lists = [frame.prev_3d, frame.curr_3d];
-            self.render_one(gpu, small, lists, (f3d, i), quality);
+        let quality = (s_res, reduced);
+        let lists = [frame.prev_3d, frame.curr_3d];
+        // Submit before the next camera overwrites shared uniforms. Tone mapping
+        // uses separate buffers, so it can share the last camera's encoder.
+        for (i, f3d) in earlier.iter().enumerate() {
+            let enc = self.render_one(gpu, small, lists, (f3d, i), quality);
+            gpu.queue.submit([enc.finish()]);
         }
+        let mut enc = self.render_one(gpu, small, lists, (last, earlier.len()), quality);
         self.ensure_tonemap_views(gpu, &frames, frame.curr_3d.effects());
         if small != size {
             self.ensure_small(gpu, small);
         }
-        let enlarge = self.enlarge.as_ref().filter(|_| small != size);
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let enlarge = self.enlarge.as_mut().filter(|_| small != size);
         {
-            let to = enlarge.map_or(target, |e| &e.small.view);
+            let to = enlarge.as_ref().map_or(target, |e| &e.small.view);
             let mut pass = crate::light::begin(&mut enc, to, LoadOp::Load, "d3_tonemap");
             pass.set_pipeline(&self.tonemap_pipe);
             for (f3d, (_, group)) in frames.iter().zip(&self.tonemap_views) {
@@ -319,7 +351,7 @@ impl Renderer3d {
         lists: [&DrawList3d; 2],
         (f3d, camera): (&Frame3d, usize),
         (s_res, reduced_quality): (u32, bool),
-    ) {
+    ) -> wgpu::CommandEncoder {
         let curr_3d = lists[1];
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
         self.cuts.clear();
@@ -574,11 +606,16 @@ impl Renderer3d {
             params: [inv[0], inv[1], vp[2] as f32, vp[3] as f32],
         };
         self.ensure_draw_capacity(gpu, draws.len().max(1));
+        #[cfg(feature = "crowd-profile")]
+        crate::crowd_profile::record(|c| {
+            c.upload_bytes += std::mem::size_of_val(&skins[..]) + std::mem::size_of_val(&draws[..]);
+        });
         self.sync_skin_buffers(gpu, &skins);
         self.upload_lines(gpu, f3d);
         self.upload_lamps(gpu, &lamps);
         self.prepare_lighting(gpu, f3d, curr_3d, lamps.cells.take());
         self.prepare_subsurface(gpu, &mut draws, &solids, reduced_quality);
+        self.prepare_crowd(gpu, solids.skins, &mut draws);
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));
@@ -674,7 +711,7 @@ impl Renderer3d {
             }
             self.draw_lines(&mut pass, f3d);
         }
-        gpu.queue.submit([enc.finish()]);
+        enc
     }
 }
 

@@ -223,7 +223,7 @@ impl Default for LampShadows3d {
         Self::new(8)
     }
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct DrawSlice3d {
     pub offset: u32,
     pub len: u16,
@@ -534,6 +534,20 @@ impl DrawList3d {
     pub fn field_previews(&self) -> &[(FieldPreview3, Color)] {
         &self.field_previews
     }
+    /// Reserves a pose directly in this list. Its matrices start at identity.
+    pub fn reserve_skin_pose(&mut self, len: u16) -> (DrawSlice3d, &mut [Affine3]) {
+        let start = self.skin_matrices.len();
+        self.skin_matrices
+            .resize(start + usize::from(len), Affine3::IDENTITY);
+        (
+            DrawSlice3d {
+                offset: start as u32,
+                len,
+            },
+            &mut self.skin_matrices[start..],
+        )
+    }
+
     pub fn alloc_skin_pose(&mut self, mats: &[Affine3]) -> DrawSlice3d {
         let offset = self.skin_matrices.len() as u32;
         let len = mats.len().min(usize::from(u16::MAX)) as u16;

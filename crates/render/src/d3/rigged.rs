@@ -3,16 +3,15 @@
 
 use super::generated::{ball_around, part_of};
 use super::generated_corners::corners;
-use super::models::{CachedModel3d, ModelKey, mesh_uniform};
+use super::models::{CachedModel3d, LodView, ModelKey, mesh_uniform};
 use super::pipelines::{DrawUniform3d, Renderer3d};
 use super::sight::{Jobs, Sight};
-use super::skin::{PartMoves, SkinUniform3d, SkinnedJob, build_skin_uniform};
+use super::skin::{PartMoves, PreparedSkin, SkinBatch, SkinUniform3d, SkinnedJob};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_types::{L3dSkinnedVertex, VertexFormatId};
 use game::d3::{DrawItem3d, DrawList3d, Mesh3dId, PackedTextures3d, RiggedMesh3d, SkinWeights3d};
 use render_core::frame3d::{DrawKind3d, Frame3d, Instance3d};
-use render_core::view3d::Box3;
 
 /// The weights as parts of 65,535, which they add up to: the shader does not divide by their sum.
 fn shares(skin: &SkinWeights3d) -> [u16; 4] {
@@ -52,10 +51,30 @@ pub fn skinned_corners(mesh: &RiggedMesh3d) -> Vec<L3dSkinnedVertex> {
 }
 
 /// The mesh as a model with one part and no material, and how many bytes it takes.
-pub(super) fn upload_rigged(gpu: &Gpu, mesh: &RiggedMesh3d) -> (CachedModel3d, u64) {
+pub(super) fn upload_rigged(
+    gpu: &Gpu,
+    mesh: &RiggedMesh3d,
+    levels: &[(fixed::Fx, Vec<u32>)],
+) -> (CachedModel3d, u64) {
     let vertices = skinned_corners(mesh);
     let (bytes, format) = (bytemuck::cast_slice(&vertices), VertexFormatId::Skinned44);
-    let mut part = part_of(gpu, mesh.mesh().data(), bytes, format);
+    let data = mesh.mesh().data();
+    let mut indices = std::borrow::Cow::Borrowed(&data.indices);
+    for (_, level) in levels {
+        indices.to_mut().extend_from_slice(level);
+    }
+    let mut part = part_of(gpu, data, &indices, bytes, format);
+    part.center = part.around.middle;
+    let mut start = part.index_count;
+    for (distance, level) in levels {
+        part.lods.push(assets3d::l3d2_meta::LodRange3d {
+            index_offset: start,
+            index_count: level.len() as u32,
+            min_distance_fx: *distance,
+            max_screen_error_px: 0,
+        });
+        start += level.len() as u32;
+    }
     part.bone_palette = mesh.joints().collect();
     part.moves = PartMoves::new(bytes, format, &[]);
     CachedModel3d::of_part(part)
@@ -69,44 +88,71 @@ type Lists<'a> = (
 );
 
 /// A rigged mesh that is on the graphics card, in its pose.
-pub(super) struct Posed {
+pub(super) struct Posed<'a> {
     pub key: ModelKey,
-    pub skin: SkinUniform3d,
-    /// In the space of the mesh.
-    pub around: Box3,
+    part: &'a super::models::CachedSubmesh3d,
+    lod_idx: usize,
+    pub skin: PreparedSkin<'a>,
     textures: Option<PackedTextures3d>,
 }
 
-impl Posed {
+impl Posed<'_> {
     /// Its draw, with the uniform and the bones at these places.
     pub fn job(
-        &self,
-        (draw_idx, skin_idx): (u32, u32),
+        self,
+        draw_idx: u32,
+        skins: &mut Vec<SkinUniform3d>,
         mat: Option<(Mesh3dId, usize)>,
         dbl: bool,
     ) -> SkinnedJob {
         SkinnedJob {
             draw_idx,
-            skin_idx,
+            skin_idx: self.skin.submit(skins),
             morph_key: None,
             mesh: self.key,
             submesh: 0,
-            lod_idx: 0,
+            lod_idx: self.lod_idx,
             mat,
             dbl,
         }
     }
 }
 
+/// A generated rig has nonnegative, normalized skin weights and no morphs.
+/// If every matrix coefficient is at most two in magnitude, each transformed
+/// coordinate is at most 2 * (|x| + |y| + |z| + 1). A convex blend obeys
+/// the same bound. Leave extra room for quantization and GPU rounding.
+/// Missing bones use identity. Larger or invalid matrices take the exact path.
+fn clearly_hidden(
+    sight: &Sight,
+    model: &[[f32; 4]; 4],
+    mesh: &RiggedMesh3d,
+    bones: &[render_core::frame3d::BoneMat3x4],
+) -> bool {
+    let Some([low, high]) = mesh.mesh().bounds() else {
+        return false;
+    };
+    let largest = |a: fixed::Fx, b: fixed::Fx| (a.0 as f32).abs().max((b.0 as f32).abs()) / 65536.;
+    let radius =
+        2.01 * (1. + largest(low.x, high.x) + largest(low.y, high.y) + largest(low.z, high.z));
+    let envelope = render_core::view3d::Box3 {
+        middle: [0.; 3],
+        half: [radius; 3],
+    };
+    !sight.sees(&envelope.placed(model)) && bones.iter().flatten().flatten().all(|x| x.abs() <= 2.)
+}
+
 impl Renderer3d {
     /// Uploads the mesh of an item unless it is there, or gives `None` when it is another kind or has no triangles.
-    pub(super) fn ensure_posed(
-        &mut self,
+    pub(super) fn ensure_posed<'a>(
+        &'a mut self,
         gpu: &Gpu,
         list: &DrawList3d,
-        f3d: &Frame3d,
+        f3d: &'a Frame3d,
         inst: &Instance3d,
-    ) -> Option<Posed> {
+        batch: &'a mut SkinBatch,
+        detail: Option<(&LodView, &[[f32; 4]; 4])>,
+    ) -> Option<Posed<'a>> {
         let DrawKind3d::RiggedMesh(palette) = inst.kind else {
             return None;
         };
@@ -118,14 +164,25 @@ impl Renderer3d {
         if mesh.mesh().data().indices.is_empty() {
             return None;
         }
-        self.ensure_skin_pipelines(gpu);
-        let key = ModelKey::Generated(self.generated.ensure(gpu, mesh.clone().into()));
+        let key = if let Some((previous, key)) = &batch.last_rig
+            && previous == mesh
+        {
+            *key
+        } else {
+            self.ensure_skin_pipelines(gpu);
+            let key = ModelKey::Generated(self.generated.ensure(gpu, mesh.clone().into()));
+            batch.last_rig = Some((mesh.clone(), key));
+            key
+        };
         let part = &self.uploaded(key)?.submeshes[0];
-        let bones = f3d.skin_palettes.get(palette as usize)?;
-        let skin = build_skin_uniform(bones, &part.bone_palette);
+        let skin = batch.prepare(f3d, (key, 0, palette), part, &[]);
+        let lod_idx = detail.map_or(0, |(view, model)| {
+            view.pick(part, model, &f3d.skin_palettes[palette as usize])
+        });
         Some(Posed {
+            part,
             key,
-            around: part.moves.posed(&skin, &[]),
+            lod_idx,
             skin,
             textures: *textures,
         })
@@ -141,34 +198,77 @@ impl Renderer3d {
         (draws, blend_draws, (jobs, skins)): Lists<'_>,
         bounds: &mut Vec<([f32; 3], f32)>,
     ) {
+        #[cfg(feature = "crowd-profile")]
+        let started = std::time::Instant::now();
+        let mut batch = SkinBatch::default();
+        let view = LodView::new(f3d, false);
+        let mut stretches = super::skin::PoseCache::default();
+        let share_stretch = f3d.shared_skin_palettes && view.orthographic();
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
-            let Some(posed) = self.ensure_posed(gpu, list, f3d, inst) else {
+            let DrawKind3d::RiggedMesh(palette) = inst.kind else {
                 continue;
             };
-            let mat = posed.textures.and_then(|t| self.packed_textures(gpu, t));
             let (model, normal) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
-            let cached = mat.and_then(|(id, i)| self.model_cache.get(id)?.materials.get(i));
-            let (uniform, dbl, blend) =
-                mesh_uniform(model, normal, cached, Some(inst.material), false);
-            if inst.cast_shadows {
-                bounds.push(ball_around(posed.around, &model, inst.scale));
+            // Shared palettes already amortize the exact bounds. Avoid
+            // scanning those bones again, and never discard a shadow caster.
+            if !f3d.shared_skin_palettes
+                && !inst.cast_shadows
+                && inst.material.alpha_mode != game::d3::AlphaMode3d::Blend
+                && let DrawItem3d::RiggedMesh { mesh, .. } =
+                    &list.items()[inst.item_index as usize].2
+                && !mesh.mesh().data().indices.is_empty()
+                && clearly_hidden(sight, &model, mesh, &f3d.skin_palettes[palette as usize])
+            {
+                sight.stats.parts += 1;
+                sight.stats.hidden += 1;
+                continue;
             }
-            let place = posed.around.placed(&model);
+            let Some(mut posed) = self.ensure_posed(gpu, list, f3d, inst, &mut batch, None) else {
+                continue;
+            };
+            let blend = inst.material.alpha_mode == game::d3::AlphaMode3d::Blend;
+            if inst.cast_shadows {
+                bounds.push(ball_around(posed.skin.around, &model, inst.scale));
+            }
+            let place = posed.skin.around.placed(&model);
             let shown = sight.shows(&place, inst.cast_shadows && !blend);
             if blend && !shown.seen {
                 sight.hidden.push(inst.cam_space_z);
             }
             if shown.nowhere() {
+                #[cfg(feature = "crowd-profile")]
+                crate::crowd_profile::record(|c| {
+                    c.prepared_hidden += 1;
+                });
+
+                posed.skin.hidden();
                 continue;
             }
-            let job = posed.job((draws.len() as u32, skins.len() as u32), mat, dbl);
+            if posed.part.lods.len() > 1 {
+                let bones = &f3d.skin_palettes[palette as usize];
+                posed.lod_idx = if share_stretch {
+                    let cached = stretches.slot((posed.key, 0, palette));
+                    view.pick_with_stretch(posed.part, &model, bones, cached)
+                } else {
+                    view.pick(posed.part, &model, bones)
+                };
+            }
+            let textures = posed.textures;
+            let mut job = posed.job(draws.len() as u32, skins, None, inst.material.double_sided);
+            let mat = textures.and_then(|t| self.packed_textures(gpu, t));
+            let cached = mat.and_then(|(id, i)| self.model_cache.get(id)?.materials.get(i));
+            let (uniform, _, _) = mesh_uniform(model, normal, cached, Some(inst.material), false);
+            job.mat = mat;
             draws.push(uniform);
-            skins.push(posed.skin);
             if blend {
                 blend_draws.push((inst.cam_space_z, BlendDraw::Skinned(job)));
             } else {
                 jobs.add(job, shown);
             }
         }
+        #[cfg(feature = "crowd-profile")]
+        crate::crowd_profile::record(|c| {
+            c.pack_us += started.elapsed().as_secs_f64() * 1e6;
+        });
     }
 }

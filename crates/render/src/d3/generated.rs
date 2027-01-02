@@ -27,10 +27,18 @@ pub(super) type GeneratedKey = ([u32; 2], u32);
 const KEPT_FRAMES: u8 = 2;
 
 /// What an uploaded mesh was made from.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Made {
     Plain(GeneratedMesh3d),
     Rigged(RiggedMesh3d),
+}
+
+impl std::hash::Hash for Made {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let StateHash { a, b } = self.id();
+        state.write_u32(a);
+        state.write_u32(b);
+    }
 }
 
 impl From<RiggedMesh3d> for Made {
@@ -76,6 +84,7 @@ pub struct GeneratedStats3d {
 #[derive(Default)]
 pub(super) struct GeneratedCache3d {
     entries: HashMap<GeneratedKey, Entry>,
+    levels: HashMap<Made, Vec<(Fx, Vec<u32>)>>,
     uploads: u64,
     /// Textures that a mesh asked for and no pack has, each named once.
     missing: HashSet<(usize, u16, u16)>,
@@ -102,7 +111,9 @@ impl GeneratedCache3d {
         }
         let (model, bytes) = match &made {
             Made::Plain(mesh) => upload(gpu, mesh.data()),
-            Made::Rigged(mesh) => upload_rigged(gpu, mesh),
+            Made::Rigged(mesh) => {
+                upload_rigged(gpu, mesh, self.levels.get(&made).map_or(&[], Vec::as_slice))
+            }
         };
         self.uploads += 1;
         let entry = Entry {
@@ -128,6 +139,10 @@ impl GeneratedCache3d {
     pub fn finish_frame(&mut self) {
         self.entries.retain(|_, e| {
             e.unused += 1;
+            #[cfg(feature = "crowd-profile")]
+            if e.unused > KEPT_FRAMES {
+                crate::crowd_profile::record(|c| c.evictions += 1);
+            }
             e.unused <= KEPT_FRAMES
         });
     }
@@ -137,24 +152,25 @@ impl GeneratedCache3d {
 pub(super) fn upload(gpu: &Gpu, data: &MeshData3d) -> (CachedModel3d, u64) {
     let vertices = corners(data);
     let (bytes, format) = (bytemuck::cast_slice(&vertices), VertexFormatId::Static32);
-    CachedModel3d::of_part(part_of(gpu, data, bytes, format))
+    CachedModel3d::of_part(part_of(gpu, data, &data.indices, bytes, format))
 }
 
 /// The only part of a mesh with these vertices.
 pub(super) fn part_of(
     gpu: &Gpu,
     data: &MeshData3d,
+    indices: &[u32],
     vertices: &[u8],
     vertex_format: VertexFormatId,
 ) -> CachedSubmesh3d {
     let buffer = |bytes: &[u8], usage| gpu_buf(&gpu.device, bytes, usage);
     // The number 65,535 as a 16-bit index starts a new strip in WebGL2, which cannot be turned off there.
     let (index_buffer, index_format) = if data.positions.len() <= usize::from(u16::MAX) {
-        let short: Vec<u16> = data.indices.iter().map(|&i| i as u16).collect();
+        let short: Vec<u16> = indices.iter().map(|&i| i as u16).collect();
         let bytes = bytemuck::cast_slice(&short);
         (buffer(bytes, BufferUsages::INDEX), IndexFormat::Uint16)
     } else {
-        let bytes = bytemuck::cast_slice(&data.indices);
+        let bytes = bytemuck::cast_slice(indices);
         (buffer(bytes, BufferUsages::INDEX), IndexFormat::Uint32)
     };
     let index_count = data.indices.len() as u32;
@@ -219,6 +235,47 @@ fn ball(mesh: &GeneratedMesh3d, model: &[[f32; 4]; 4], scale: [f32; 3]) -> Optio
 }
 
 impl Renderer3d {
+    /// Install precomputed alternate triangle lists referencing the original vertices.
+    /// Thresholds are increasing 720-line reference distances, as for packed models.
+    /// Call at load time. Registrations retain the mesh until replaced or cleared
+    /// with an empty list. An invalid replacement leaves the active levels intact.
+    pub fn set_rigged_lods(
+        &mut self,
+        mesh: &RiggedMesh3d,
+        levels: Vec<(Fx, Vec<u32>)>,
+    ) -> anyhow::Result<()> {
+        let data = mesh.mesh().data();
+        let mut total = data.indices.len();
+        let mut previous = (Fx::ZERO, total);
+        for (distance, indices) in &levels {
+            anyhow::ensure!(
+                *distance > previous.0 && indices.len() < previous.1,
+                "expected increasing distances and decreasing index counts"
+            );
+            anyhow::ensure!(
+                !indices.is_empty()
+                    && indices.len().is_multiple_of(3)
+                    && indices.iter().all(|&i| (i as usize) < data.positions.len()),
+                "invalid rigged triangle list"
+            );
+            previous = (*distance, indices.len());
+            total = total.saturating_add(indices.len());
+            anyhow::ensure!(
+                total <= GeneratedMesh3d::MAX_INDICES,
+                "combined index lists exceed the generated mesh limit"
+            );
+        }
+        let made = Made::Rigged(mesh.clone());
+        let cache = &mut self.generated;
+        cache.entries.retain(|_, entry| entry.made != made);
+        if levels.is_empty() {
+            cache.levels.remove(&made);
+        } else {
+            cache.levels.insert(made, levels);
+        }
+        Ok(())
+    }
+
     pub fn generated_stats(&self) -> GeneratedStats3d {
         GeneratedStats3d {
             meshes: self.generated.entries.len(),

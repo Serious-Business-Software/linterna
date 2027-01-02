@@ -289,7 +289,8 @@ pub fn upload_l3d2_model(
     }
     let tex_for = |idx: Option<u32>| idx.and_then(|i| tex_views.get(i as usize).cloned());
     // A damaged list leaves the materials as they are without one.
-    let inside = view.subsurface().unwrap_or_default();
+    // The decoder enforces strictly increasing material IDs. Merge in one pass.
+    let mut inside = view.subsurface().unwrap_or_default().into_iter().peekable();
     let materials = meta
         .materials
         .iter()
@@ -314,10 +315,7 @@ pub fn upload_l3d2_model(
                 bind_group,
                 two_ch_normal: mm.normal_is_rg,
                 two_ch_mr: mm.mr_is_rg,
-                inside: inside
-                    .iter()
-                    .find(|s| usize::from(s.material) == i)
-                    .copied(),
+                inside: inside.next_if(|s| usize::from(s.material) == i),
             }
         })
         .collect();
