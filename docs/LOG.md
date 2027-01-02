@@ -21325,3 +21325,14 @@ First failing test: `crates/game/tests/session_advance.rs`, which does not compi
 Results: both new tests pass. They compare `advance` with `step` over 200 ticks with odd inputs, and with a recorded session.
 
 Gate flags: none.
+### [INTELLIVISION-s0-1] Write the Mattel Intellivision port contract
+
+Mode: DIRECT
+
+Plan: restart the Mattel Intellivision port at stage 0 on a fresh branch from `origin/develop` after PR 103's review, documenting real Intellivision and JLP cartridge hardware limits, Hand Controller mappings, and a CP1610 speed estimate measured from a compiled `#![no_std]` `pocket_coin`-scale game across three architectures, stating plainly that an unchanged Linterna `Game` does not fit at 29.96 fps and listing the options including stopping the port.
+
+First failing test: none (documents only).
+
+Results: wrote `docs/superpowers/specs/2027-01-02-intellivision-port-contract.md` with sourced CP1610/STIC/JLP hardware limits, 2P Hand Controller mappings (including `ActionManifest` keypad and `ShiftLeft` constraints), and 120-frame compiled Wasm opcode measurements of a minimal 3-entity coin collector (Option C `DrawList`: 92,446 avg / 120,560 peak pure CP1610 cycles, 6.66 vsync fps peak; Option B `game::Game::tick` direct: 23,777 avg / 59,964 peak pure CP1610 cycles, 11.98 vsync fps peak; Option A zero-alloc `IntellivisionGame` + `Fx`: 16,920 avg / 29,258 peak pure CP1610 cycles, 19.97 vsync fps peak, or 14,520 avg / 25,783 peak with JLP `$9F80` multiply, 95.3% of the 27,068 usable cycle budget). No port code written.
+
+Gate flags: --no-test-reason "docs only".
