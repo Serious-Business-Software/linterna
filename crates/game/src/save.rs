@@ -243,6 +243,8 @@ impl SaveFile {
                 supported: SAVE_CONTENT_FORMAT_VERSION,
             });
         }
+        // The document is read once more below, and a console has no room for it twice.
+        drop(value);
         let Some((body, sum)) = split_sealed(text) else {
             return Err(SaveError::Corrupt("the checksum is missing".into()));
         };

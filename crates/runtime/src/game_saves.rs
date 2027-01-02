@@ -54,7 +54,7 @@ impl QuickKey {
 /// binds F5 or F8 itself keeps them.
 pub fn quick_keys_free(map: &crate::bindings::ActionMap) -> bool {
     use crate::bindings::{Action, InputSource};
-    const ACTIONS: [Action; 11] = [
+    const ACTIONS: [Action; 13] = [
         Action::MoveLeft,
         Action::MoveRight,
         Action::MoveDown,
@@ -66,6 +66,8 @@ pub fn quick_keys_free(map: &crate::bindings::ActionMap) -> bool {
         Action::Run,
         Action::Interact,
         Action::Sleep,
+        Action::ShoulderL,
+        Action::ShoulderR,
     ];
     let binds = |key: KeyCode| {
         (0..4).any(|p| {

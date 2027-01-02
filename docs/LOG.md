@@ -21337,3 +21337,19 @@ First failing test: none (a change of speed only). The new test pins the results
 Results: the new test passes with and without the change, so results stay the same.
 
 Gate flags: `--refactor "a position inside its chunk skips the shifts; the new test pins the results at every edge"`.
+
+### [SNES-3] A game on a Super NES
+
+Mode: DIRECT
+
+Plan: `cargo xtask release --platform snes` translates a `no_std` game from WebAssembly to 65C816 code and makes a cartridge. `snes` holds the runtime, `build_snes` the translator, the kernel and the emulator that the tests use, and `star_knight` is the example. This is pull request 102 in one step, with the size exception that the owner gave on 2027-01-01: the translator, the kernel and the projector only work together. The branch `feat/snes-export` keeps the 33 steps with their own notes.
+
+Hypothesis: fixed places for variables, numbers as narrow as they can be and keeping what does not change on the screen give a picture every 2 refreshes.
+
+First failing test: `crates/build_snes/tests/cartridge_numbers.rs` and the other new tests, whose crates are not on the parent.
+
+Results, for Star Knight in the emulator of the tests, switched on with 0x55 in all memory: 1.36 s to the first picture, a picture every 2 refreshes (30 a second) while it flies, and 2.17 refreshes on average with fire held all the time. The simulation keeps its 60 ticks. A test compares every picture of the cartridge with the same game on a computer. Saving stops the game for about 48 refreshes, and loading for about 52. 12,000 random programs gave the same in the cartridge and in `wasmi`. The cartridge also plays in SuperZSNES 0.400, with sound, saving and loading. Its pictures a second were not measured there, and no console has run it.
+
+The first gate run (g-3153) failed in two tests that wanted packages the server does not have. The builder read the packages of every platform without leave to download them, and now reads only those for WebAssembly. The test of a plain game made a new lock file, which cannot take a version that was withdrawn, and now keeps the versions of this repository.
+
+Gate flags: `--allow-large-step "pull request 102 in one step, allowed by the owner"`, `--allow-new-member` for `snes`, `build_snes` and `star_knight`, and `--allow-protected-edits` for `Cargo.toml` (the lint knows the new `cfg`) and for the `extern crate alloc` lines in `crates/snes/src/lib.rs`, `crates/star_knight/src/lib.rs` and `crates/build_snes/src/stage.rs`.
