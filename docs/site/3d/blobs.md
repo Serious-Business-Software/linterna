@@ -50,6 +50,33 @@ The `slime` sample hops, splits where you shoot it, and melts together again. It
 cargo run -p samples --features d3 --bin slime
 ```
 
+## Place a blob in a level
+
+Use a `Blob` payload in a [scene file](scenes.md), then call `scene.draw(out)`. Each part has a local `from` and positive `radius`, in world units before scaling. Add `to` for a capsule. This example gives one ball and one capsule a shared material.
+
+```json
+{
+  "nodes": {
+    "pool": {
+      "pos": ["2", "0", "0"],
+      "material": { "base_color": [40, 150, 100, 255] },
+      "payload": {
+        "kind": "Blob",
+        "blend": "0.25",
+        "parts": [
+          { "from": ["0", "0", "0"], "radius": "0.5" },
+          { "from": ["0", "0", "0"], "to": ["1", "0", "0"], "radius": "0.25" }
+        ]
+      }
+    }
+  }
+}
+```
+
+A node takes 1 to 32 parts. `blend` defaults to zero and can be any nonnegative distance. `cells` defaults to 32 and accepts 4 through 48. `cast_shadows` defaults to `true`. The node and its parents need positive uniform scales so the parts stay round. The combined scale, scaled endpoints, capsule spans, radii, blend and the expanded bounds before and after rotation must fit in fixed point. A radius must still be positive after scaling. Invalid geometry fails to load. If a later transform makes the geometry invalid, drawing skips the blob until the geometry is valid again.
+
+Each part uses the node's material. An optional scene collider describes a separate box to the checking tools. For moving parts or several colours, build the blob in code as above.
+
 ## Shoot at it
 
 The blob answers in fixed point, the same on every device, so ask it in `tick`:

@@ -88,6 +88,24 @@ pub enum LightKindDoc {
     },
 }
 
+/// A local-space ball, or a capsule when a second endpoint is supplied.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BlobPartDoc {
+    pub from: [DecimalFx; 3],
+    #[serde(default)]
+    pub to: Option<[DecimalFx; 3]>,
+    pub radius: DecimalFx,
+}
+
+fn default_blob_cells() -> u8 {
+    32
+}
+
+fn default_blob_shadows() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", deny_unknown_fields)]
 pub enum NodePayload {
@@ -109,6 +127,18 @@ pub enum NodePayload {
         #[serde(default)]
         tint: Option<[u8; 4]>,
         #[serde(default)]
+        cast_shadows: bool,
+    },
+    /// A blob with one material and up to 32 local-space balls and capsules.
+    Blob {
+        #[serde(default)]
+        blend: DecimalFx,
+        #[schemars(length(min = 1, max = 32))]
+        parts: Vec<BlobPartDoc>,
+        #[serde(default = "default_blob_cells")]
+        #[schemars(range(min = 4, max = 48))]
+        cells: u8,
+        #[serde(default = "default_blob_shadows")]
         cast_shadows: bool,
     },
     Light {

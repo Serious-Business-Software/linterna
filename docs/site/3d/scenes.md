@@ -75,6 +75,7 @@ Numbers are whole numbers or text, such as `"0.75"`, never JSON decimals: text i
 | `CameraBookmark` | A named camera. `scene.camera_bookmarks()` returns them all |
 | `Landmark` | A named place, for spawn points, goals and agents |
 | `Billboard` | A sprite by atlas name, with an optional `size` |
+| `Blob` | A [blob made of balls and capsules](blobs.md#place-a-blob-in-a-level) |
 | `PrefabRef` | Another scene file at `path`, with `overrides` that change single values by JSON pointer |
 
 A node with no payload is a plain group for others to hang from. `collider` is `Static`, `Dynamic`, `Trigger` or `None`. It describes the node to the checking tools; physics bodies are yours to make (see below).
@@ -83,7 +84,7 @@ Put a `Scene3dDoc` in your `Config` and the level is in the game's JSON config, 
 
 ## Draw it
 
-`scene.draw(out)` pushes shapes, lights and resolved billboards, using the node's number as the draw id. Your own ids must stay clear of them: count from 10000, for example. `scene.draw_models(out, lookup)` does the same and the models too, where `lookup` turns a model's `id` into its constant from `models.rs`.
+`scene.draw(out)` pushes shapes, lights, resolved billboards and blobs, using the node's number as the draw id. Your own ids must stay clear of them: count from 10000, for example. `scene.draw_models(out, lookup)` does the same and the models too, where `lookup` turns a model's `id` into its constant from `models.rs`.
 
 To add packed splat clouds, call `scene.draw_splats(out, lookup)` after `draw` or `draw_models`. It appends the resolved clouds with the same node IDs and world transforms used by other draw methods.
 

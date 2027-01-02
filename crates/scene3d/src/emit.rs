@@ -1,5 +1,6 @@
 //! Emits `DrawList3d` visuals and `SpatialWorld3d` colliders/landmarks from a [`Scene3d`].
 
+use crate::blob::scaled_blob;
 use crate::format::{
     ColliderKindDoc, LightKindDoc, MaterialDoc, NodeMeta, NodePayload, PrimitiveKind,
 };
@@ -277,7 +278,7 @@ impl Scene3d {
         }
     }
 
-    /// Appends primitive, light and billboard nodes using `Node3dId.0` as draw IDs.
+    /// Appends primitive, light, billboard and blob nodes using `Node3dId.0` as draw IDs.
     /// A billboard draws if its sprite resolves in the atlas set by [Self::set_billboard_atlas].
     pub fn draw(&self, out: &mut DrawList3d) {
         for id in self.ids() {
@@ -290,6 +291,7 @@ impl Scene3d {
                     NodePayload::Primitive { .. }
                         | NodePayload::Light { .. }
                         | NodePayload::Billboard { .. }
+                        | NodePayload::Blob { .. }
                 )
             ) {
                 continue;
@@ -331,6 +333,30 @@ impl Scene3d {
                             tint,
                             alpha_mode: AlphaMode3d::Mask { cutoff: 128 },
                             cast_shadows: true,
+                        },
+                    );
+                }
+                Some(NodePayload::Blob {
+                    blend,
+                    parts,
+                    cells,
+                    cast_shadows,
+                }) => {
+                    let Some(scale) = self.blob_scale(id) else {
+                        continue;
+                    };
+                    let Ok(blob) = scaled_blob(*blend, parts, scale, rot) else {
+                        continue;
+                    };
+                    out.push(
+                        id.0,
+                        DrawItem3d::Blob {
+                            pose: Pose3d { pos, rot },
+                            blob,
+                            colors: Vec::new(),
+                            material: mat,
+                            cells: *cells,
+                            cast_shadows: *cast_shadows,
                         },
                     );
                 }

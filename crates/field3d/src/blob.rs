@@ -4,7 +4,7 @@ use crate::raw;
 use crate::shape::Shape3;
 use alloc::vec::Vec;
 use core::fmt;
-use fixed::{Aabb3, Fx, Ray3, RayHit3, Vec3Fx};
+use fixed::{Aabb3, Fx, Ray3, RayHit3, Sat, Vec3Fx};
 use serde::{Deserialize, Serialize};
 
 /// A ball or a capsule of a [`Blob3`]. A ball is a capsule whose ends are in one place.
@@ -123,14 +123,35 @@ impl Blob3 {
 
     /// A box that holds all of it, or `None` without parts.
     pub fn bounds(&self) -> Option<Aabb3> {
+        self.bounds_with(&mut Sat::default())
+    }
+
+    /// Gives the bounds when the blob has parts and the expanded box fits in fixed point.
+    pub fn checked_bounds(&self) -> Option<Aabb3> {
+        let mut sat = Sat::default();
+        let bounds = self.bounds_with(&mut sat)?;
+        (sat.0 == 0).then_some(bounds)
+    }
+
+    fn bounds_with(&self, sat: &mut Sat) -> Option<Aabb3> {
         // Two parts melt outward by at most a quarter of the blend, and any number of them by less than all of it.
         let (others, blend) = (self.parts.len().saturating_sub(1), self.blend.0);
         let out = Fx(blend.min((blend / 4 + 1).saturating_mul(others as i32)));
         let around = |p: &BlobPart3| {
             let ends = Aabb3::from_points(&[p.from, p.to])?;
-            let reach = Vec3Fx::splat(p.radius.add_sat(out));
-            let (min, max) = (ends.min.sub_sat(reach), ends.max.add_sat(reach));
-            Some(Aabb3 { min, max })
+            let reach = p.radius.add_sat_c(out, sat);
+            Some(Aabb3 {
+                min: Vec3Fx::new(
+                    ends.min.x.sub_sat_c(reach, sat),
+                    ends.min.y.sub_sat_c(reach, sat),
+                    ends.min.z.sub_sat_c(reach, sat),
+                ),
+                max: Vec3Fx::new(
+                    ends.max.x.add_sat_c(reach, sat),
+                    ends.max.y.add_sat_c(reach, sat),
+                    ends.max.z.add_sat_c(reach, sat),
+                ),
+            })
         };
         self.parts.iter().filter_map(around).reduce(Aabb3::union)
     }

@@ -21127,3 +21127,17 @@ First failing test. None, documentation and version only.
 Results. The docs page and the known gaps match the code. The changelog lacked the new public fields of two types, which are added. `cargo xtask docs check` and the docs tests of `xtask` pass.
 
 Gate flags. `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+### [PR] Add blob nodes to 3D level files
+
+Plan. Let a scene file place a blob made from balls and capsules. Emit the existing blob draw item with the node's pose, uniform scale and material.
+
+First failing test. `a_blob_node_emits_its_parented_balls_and_capsules` loads a blob payload and checks the resulting draw item.
+
+Results. All five new tests failed on the parent because the scene parser rejected the Blob payload. The scene suite passes with all features, including blob drawing, hashing, and validation of shape settings and scale.
+
+Adversarial review. Three added tests reproduced overflowing geometry and missing schema limits. Scaling now checks fixed-point values and capsule spans during load and draw. The world-transform cache also records whether the scale can be used for a blob, and the generated schema advertises the part count and cell limits. The scene suite passes.
+
+Follow-up review. The new regressions caught bounds that overflow after radius and blend expansion, and an omitted endpoint that hashed the same as an explicit capsule endpoint. Blob validation uses the same checked bounds as the field shape, and the scene hash includes endpoint presence.
+
+Third review. The load and draw regressions reproduced overflow from rotation even with valid local bounds. Both paths now check the rotated box with the same fixed-point transform used by scene bounds. The draw test verifies the custom cell count.

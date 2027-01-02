@@ -1,6 +1,6 @@
 //! Hierarchical fixed-point 3D scene graph with cycle-safe reparenting and canonical hashing.
 
-use fixed::{Affine3, QuatFx, Vec3Fx, WorldPos3};
+use fixed::{Affine3, Fx, QuatFx, Sat, Vec3Fx, WorldPos3};
 use game::{Atlas, SpriteId, StateHasher, serde_quat, serde_vec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -92,7 +92,13 @@ impl PartialEq for BillboardAtlas {
 
 impl Eq for BillboardAtlas {}
 
-type WorldTrs = (Affine3, QuatFx, Vec3Fx);
+#[derive(Clone, Copy, Debug)]
+struct WorldTrs {
+    affine: Affine3,
+    rotation: QuatFx,
+    scale: Vec3Fx,
+    blob_scale_valid: bool,
+}
 
 #[derive(Clone, Debug)]
 struct NodeRecord {
@@ -222,8 +228,31 @@ impl Scene3d {
         id: Node3dId,
         meta: crate::format::NodeMeta,
     ) -> Result<(), Scene3dError> {
-        if !self.nodes.contains_key(&id) {
-            return Err(Scene3dError::UnknownNode(id));
+        let node = self.node(id).ok_or(Scene3dError::UnknownNode(id))?;
+        if let Some(crate::NodePayload::Blob {
+            blend,
+            parts,
+            cells,
+            ..
+        }) = &meta.payload
+        {
+            let invalid = if parts.is_empty() || parts.len() > game::d3::Blob3::MOST_PARTS {
+                Some("parts must contain 1 to 32 entries")
+            } else if parts.iter().any(|part| part.radius.0 <= Fx::ZERO) {
+                Some("parts must have positive radii")
+            } else if blend.0 < Fx::ZERO {
+                Some("blend must be nonnegative")
+            } else if !(4..=48).contains(cells) {
+                Some("cells must be between 4 and 48")
+            } else {
+                None
+            };
+            if let Some(message) = invalid {
+                return Err(Scene3dError::Format(format!(
+                    "blob node {:?}: {message}",
+                    node.name
+                )));
+            }
         }
         self.meta.insert(id, meta);
         Ok(())
@@ -366,7 +395,12 @@ impl Scene3d {
     fn world_trs(&self, id: Node3dId) -> Option<WorldTrs> {
         let mut pending = Vec::new();
         let mut current = Some(id);
-        let mut acc = (Affine3::IDENTITY, QuatFx::IDENTITY, Vec3Fx::ONE);
+        let mut acc = WorldTrs {
+            affine: Affine3::IDENTITY,
+            rotation: QuatFx::IDENTITY,
+            scale: Vec3Fx::ONE,
+            blob_scale_valid: true,
+        };
         while let Some(cur) = current {
             let record = self.nodes.get(&cur)?;
             if let Some(&cached) = record.world.get() {
@@ -378,12 +412,16 @@ impl Scene3d {
         }
         for record in pending.into_iter().rev() {
             let n = &record.node;
-            acc.0 = acc.0.then(n.transform.to_affine());
-            acc.1 *= n.transform.rot;
-            acc.2 = Vec3Fx::new(
-                acc.2.x.mul_sat(n.transform.scale.x),
-                acc.2.y.mul_sat(n.transform.scale.y),
-                acc.2.z.mul_sat(n.transform.scale.z),
+            acc.affine = acc.affine.then(n.transform.to_affine());
+            acc.rotation *= n.transform.rot;
+            let mut sat = Sat::default();
+            let local = n.transform.scale;
+            let x = acc.scale.x.mul_sat_c(local.x, &mut sat);
+            acc.blob_scale_valid &= x > Fx::ZERO && sat.0 == 0 && local == Vec3Fx::splat(local.x);
+            acc.scale = Vec3Fx::new(
+                x,
+                acc.scale.y.mul_sat(local.y),
+                acc.scale.z.mul_sat(local.z),
             );
             record.world.get_or_init(|| acc);
         }
@@ -392,13 +430,24 @@ impl Scene3d {
 
     /// World-space affine transform relative to `self.origin`.
     pub fn world_affine(&self, id: Node3dId) -> Option<Affine3> {
-        self.world_trs(id).map(|(a, _, _)| a)
+        self.world_trs(id).map(|world| world.affine)
     }
 
     /// World-space chunked position, orientation, and scale for node `id`.
     pub fn world_pose(&self, id: Node3dId) -> Option<(WorldPos3, QuatFx, Vec3Fx)> {
-        self.world_trs(id)
-            .map(|(a, r, s)| (self.origin.offset(a.translation), r, s))
+        self.world_trs(id).map(|world| {
+            (
+                self.origin.offset(world.affine.translation),
+                world.rotation,
+                world.scale,
+            )
+        })
+    }
+
+    /// A blob's spherical parts can only follow representable uniform positive scales.
+    pub(crate) fn blob_scale(&self, id: Node3dId) -> Option<Fx> {
+        let world = self.world_trs(id)?;
+        world.blob_scale_valid.then_some(world.scale.x)
     }
 
     #[cfg(feature = "skel3d")]
@@ -583,6 +632,30 @@ fn hash_meta(
                 tint.iter()
                     .for_each(|&channel| h.write_u32(u32::from(channel)));
             }
+            h.write_u32(u32::from(*cast_shadows));
+        }
+        Some(P::Blob {
+            blend,
+            parts,
+            cells,
+            cast_shadows,
+        }) => {
+            h.write_u32(9);
+            h.write_fx(blend.0);
+            h.write_u32(parts.len() as u32);
+            for part in parts {
+                for coordinate in part.from {
+                    h.write_fx(coordinate.0);
+                }
+                h.write_u32(u32::from(part.to.is_some()));
+                if let Some(to) = part.to {
+                    for coordinate in to {
+                        h.write_fx(coordinate.0);
+                    }
+                }
+                h.write_fx(part.radius.0);
+            }
+            h.write_u32(u32::from(*cells));
             h.write_u32(u32::from(*cast_shadows));
         }
     }

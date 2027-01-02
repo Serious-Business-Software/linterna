@@ -4,7 +4,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
-Nothing yet.
+- Added: A 3D level file can place a soft body using a `Blob` node. An exhaustive Rust match on `NodePayload` needs an arm for `Blob`.
 
 ## 0.22.0 (preview)
 
