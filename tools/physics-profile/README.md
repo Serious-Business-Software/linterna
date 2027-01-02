@@ -2,7 +2,9 @@
 
 The wall_convoy case moves 64 CCD boxes at the same velocity with a static
 box outside their paths. The wall_mixed case alternates speeds of 1 and 7/8
-unit per second with the same obstacle. The platform case holds the 64 boxes
+unit per second with the same obstacle. The offset case moves the obstacle
+collider one unit off its body center to exercise the full cast path.
+The platform case holds the 64 boxes
 stationary and moves a kinematic box by 1/16 unit on alternating ticks.
 Both isolate collider searches without impacts. The platform uses a
 kinematic target command every tick instead of the zero impulse.
