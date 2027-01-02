@@ -106,9 +106,20 @@ impl FixedWorld {
     // Any unresolved case goes through the ordinary casts.
     pub(super) fn clear_translations(&self, deltas: &[(BodyId, Vec2Fx, bool)]) -> Option<()> {
         if deltas.len() < 8
-            || deltas.len() != self.bodies.len()
             || !deltas.iter().take(8).all(|d| d.2)
             || self.bodies.len() != self.topology.colliders.len()
+        {
+            return None;
+        }
+        // Static and sleeping bodies need no motion allowance beyond
+        // the common margin. Still include their shapes in the sweep.
+        // A kinematic shove could move an earlier body farther than M.
+        if deltas.len() != self.bodies.len()
+            && self
+                .topology
+                .bodies
+                .values()
+                .any(|b| matches!(b.kind, BodyKind::Kinematic))
         {
             return None;
         }
@@ -811,4 +822,66 @@ fn rotating_ccd_requires_strict_separation_from_static_boxes() {
         .offset
         .x = Fx::ONE;
     assert!(world.clear_rotations().is_none());
+}
+
+#[test]
+fn translation_clearance_includes_the_stationary_obstacle() {
+    let mut w = FixedWorld::new(
+        FixedFactory::default().id().clone(),
+        PhysicsConfig {
+            gravity: Vec2Fx::ZERO,
+            ..Default::default()
+        },
+    );
+    let mut commands = Vec::new();
+    for i in 1..=9 {
+        let id = BodyId(i);
+        let kind = if i == 9 {
+            BodyKind::Static
+        } else {
+            BodyKind::Dynamic {
+                mass: Fx::ONE,
+                inertia: Fx::ONE,
+                ccd: true,
+                can_sleep: false,
+            }
+        };
+        commands.push(PhysicsCommand::InsertBody(
+            id,
+            BodyDef {
+                kind,
+                pose: Pose {
+                    position: WorldPos::from_units(Fx::from_int(i as i32 * 4), Fx::ZERO),
+                    rotation: Angle(0),
+                },
+                velocity: Velocity::default(),
+            },
+        ));
+        commands.push(PhysicsCommand::InsertCollider(
+            ColliderId(i),
+            ColliderDef {
+                body: id,
+                shape: ColliderShape::Convex(ConvexShape::Box {
+                    half_extents: Vec2Fx::new(Fx::ONE, Fx::ONE),
+                }),
+                local_pose: LocalPose::default(),
+                filter: CollisionFilter::ALL,
+                kind: ColliderKind::Solid,
+                material: Material::default(),
+            },
+        ));
+    }
+    w.step(&commands).unwrap();
+    let deltas: Vec<_> = (1..=8)
+        .map(|i| (BodyId(i), Vec2Fx::new(Fx::ratio(1, 8), Fx::ZERO), true))
+        .collect();
+    assert!(w.clear_translations(&deltas).is_some());
+    let obstacle = BodyId(9);
+    w.topology.bodies.get_mut(&obstacle).unwrap().kind = BodyKind::Kinematic;
+    assert!(w.clear_translations(&deltas).is_none());
+    w.topology.bodies.get_mut(&obstacle).unwrap().kind = BodyKind::Static;
+    // Touching expanded bounds must fall back to ordinary casts.
+    w.bodies.get_mut(&obstacle).unwrap().pose.position =
+        WorldPos::from_units(Fx::from_int(35), Fx::ZERO);
+    assert!(w.clear_translations(&deltas).is_none());
 }

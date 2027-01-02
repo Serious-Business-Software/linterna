@@ -63,6 +63,7 @@ enum Motion {
     TurnWithWall,
     TileMap,
     ConvoyWithWall,
+    MixedWithWall,
     Platform,
 }
 fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
@@ -125,7 +126,7 @@ fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
         }
     }
     let platform = matches!(motion, Motion::Platform);
-    if platform || matches!(motion, Motion::ConvoyWithWall) {
+    if platform || matches!(motion, Motion::ConvoyWithWall | Motion::MixedWithWall) {
         for command in &mut batch {
             if let PhysicsCommand::InsertBody(id, body) = command {
                 if id.0 == count as u64 {
@@ -136,7 +137,12 @@ fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
                     };
                     body.pose.position = WorldPos::from_units(Fx::ZERO, Fx::from_int(12));
                 } else if !platform {
-                    body.velocity.linear.x = Fx::ONE;
+                    body.velocity.linear.x =
+                        if matches!(motion, Motion::MixedWithWall) && id.0 % 2 == 0 {
+                            Fx::ratio(7, 8)
+                        } else {
+                            Fx::ONE
+                        };
                 }
             }
         }
@@ -196,6 +202,7 @@ pub fn measure() -> String {
     let [gravity, fall] = first::first(false);
     let [rotation, spin] = first::first(true);
     serde_json::json!({
+        "wall_mixed": sample(65, true, Motion::MixedWithWall),
         "wall_convoy": sample(65, true, Motion::ConvoyWithWall),
         "platform": sample(65, true, Motion::Platform),
         "tile": sample(64, false, Motion::TileMap),
