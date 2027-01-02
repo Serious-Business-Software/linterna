@@ -108,6 +108,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "geom"
+version = "0.21.0"
+dependencies = [
+ "fixed",
+]
+
+[[package]]
 name = "geom3d"
 version = "0.21.0"
 dependencies = [
@@ -133,6 +140,7 @@ dependencies = [
  "handheld",
  "serde_json",
  "stats_alloc",
+ "world",
 ]
 
 [[package]]
@@ -363,6 +371,16 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "world"
+version = "0.1.0"
+dependencies = [
+ "fixed",
+ "game",
+ "geom",
+ "serde",
+]
 
 [[package]]
 name = "zmij"

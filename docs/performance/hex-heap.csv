@@ -1,0 +1,11 @@
+version,radius,blocked,cells,allocated_bytes,retained_bytes,allocations_including_realloc
+base,8,false,217,24384,6448,40
+base,32,false,3169,331528,83976,317
+base,64,false,12481,1300112,327576,1179
+base,128,false,49537,5154936,1298248,4609
+base,64,true,1,296,280,2
+new,8,false,217,20338,6448,40
+new,32,false,3169,272378,83976,317
+new,64,false,12481,1067138,327576,1179
+new,128,false,49537,4230250,1298248,4609
+new,64,true,1,296,280,2
