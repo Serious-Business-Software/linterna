@@ -173,10 +173,20 @@ fn place(sizes: &mut [PackedSize]) -> Result<u32> {
 
 /// The atlas as an 8-bit grayscale PNG (coverage only; the renderer expands it to premultiplied white RGBA).
 pub fn atlas_png(font: &PackedFont) -> Result<Vec<u8>> {
+    // Grayscale glyphs have long runs of zeroes and repeated shapes.
+    // Delta filtering can make these less compressible. Compare with
+    // the previous Sub encoding so other fonts cannot grow.
+    let sub = encode_atlas(font, png::FilterType::Sub)?;
+    let raw = encode_atlas(font, png::FilterType::NoFilter)?;
+    Ok(if raw.len() < sub.len() { raw } else { sub })
+}
+
+fn encode_atlas(font: &PackedFont, filter: png::FilterType) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut enc = png::Encoder::new(&mut out, font.width, font.height);
     enc.set_color(png::ColorType::Grayscale);
     enc.set_depth(png::BitDepth::Eight);
+    enc.set_filter(filter);
     enc.set_compression(png::Compression::Best);
     let mut writer = enc.write_header()?;
     writer.write_image_data(&font.coverage)?;

@@ -21793,3 +21793,38 @@ title ios_sim frame_p99_ns 35437.5 39999.5
 title ios_sim sampled_live_max_bytes 135219 134963
 title ios executable_bytes 1374728 1374712
 title android executable_bytes 1418736 1418120
+
+### PERF · Lossless atlas packing
+
+Address large-embed by comparing PNG filters offline. Verify coverage bytes, package sizes and replay checksums.
+
+The large-embed finding led to comparing PNG Sub with unfiltered rows. Saved 33,863 atlas bytes without changing a decoded pixel. Repacked and verified the font with an isolated build of the packer module and four manifest tests. Both fixtures, 904 targeted Rust tests and library Clippy passed. Tradeoff is a second offline encode. Runtime decoding stays unchanged.
+web allocations 0 0
+web reallocations 0 0
+web allocated_bytes 0 0
+web sampled_live_max_bytes 130263 130263
+web frame_median_ns 25000.0 25000.0
+web frame_p99_ns 40000.0 45000.0
+web gzip_bytes 536372 502496
+ios_sim allocations 0 0
+ios_sim reallocations 0 0
+ios_sim allocated_bytes 0 0
+ios_sim sampled_live_max_bytes 135139 135139
+ios_sim frame_median_ns 15104.5 18271.0
+ios_sim frame_p99_ns 25896.0 42312.5
+ios executable_bytes 1374696 1341928
+android executable_bytes 1418136 1384216
+playdate device_bytes 496608 462959
+playdate median_instructions 490000 490000
+playdate p99_instructions 1060000 1060000
+playdate heap_bytes 158695 158695
+playdate stack_bytes 16036 16036
+title web frame_median_ns 35000.0 35000.0
+title web frame_p99_ns 50000.0 50000.0
+title web gzip_bytes 536220 502336
+title web sampled_live_max_bytes 130183 130183
+title ios_sim frame_median_ns 25438.0 26083.5
+title ios_sim frame_p99_ns 39999.5 36604.5
+title ios_sim sampled_live_max_bytes 134963 134963
+title ios executable_bytes 1374712 1341944
+title android executable_bytes 1418120 1384200
