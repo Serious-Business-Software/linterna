@@ -21150,3 +21150,15 @@ First failing test: none (documents only).
 Results: `port_check.py check palmos --stage 0` passes with 2 commits on `feat/palmos-s0`. Updated estimates: `palm_coin` (30 Hz) 52.5 fps; 60 Hz `pocket_coin` (2 ticks + 1 draw per 30 fps frame) ~34.9 fps at `opt-level = "s"` (~56 fps at `opt-level = "3"`).
 
 Gate flags: --no-test-reason "docs only".
+
+### [PALMOS-s1a-1] Add build_palmos crate skeleton and builder conformance
+
+Mode: DIRECT
+
+Plan: create `crates/build_palmos` with `#![forbid(unsafe_code)]` and a `PalmOs` implementation of `builders::Builder` that passes `builders::conformance::check`.
+
+First failing test: `crates/build_palmos/tests/conformance.rs`, which does not compile on the parent because `build_palmos` does not exist yet.
+
+Results: 3 new tests in `crates/build_palmos/tests/conformance.rs` pass; `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: --allow-new-member build_palmos.
