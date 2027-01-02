@@ -111,7 +111,18 @@ fn finish_motion(w: &World, (me, mut v): Motion, push: Vec2Fx) -> Motion {
     if v.length_sq_raw() >= first_clamped.saturating_mul(first_clamped) {
         v = v.normalize_or_zero().scale(e.max_speed);
     }
-    (w.params.clamp_to_arena(me.offset(v)), v)
+    // offset rebases both local coordinates into the valid range. Only
+    // agents crossing the arena's chunk boundary need endpoint clamping.
+    let p = me.offset(v);
+    let arena = &w.params.arena;
+    let inside = |axis: usize| {
+        (p.chunk[axis].wrapping_sub(arena.origin_chunk[axis]) as u32) < arena.size_chunks[axis]
+    };
+    if inside(0) && inside(1) {
+        (p, v)
+    } else {
+        (w.params.clamp_to_arena(p), v)
+    }
 }
 
 fn step_slot(w: &World, grid: &Grid, i: usize) -> Motion {

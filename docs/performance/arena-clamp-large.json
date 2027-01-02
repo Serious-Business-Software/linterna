@@ -1,0 +1,274 @@
+[
+  {
+    "before": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 15167500,
+        "p99_ns": 16062291,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 69590583,
+        "p99_ns": 71405000,
+        "state": "705563502929692039"
+      }
+    },
+    "after": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 14949958,
+        "p99_ns": 15638958,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 68386833,
+        "p99_ns": 69459500,
+        "state": "705563502929692039"
+      }
+    }
+  },
+  {
+    "after": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 14419292,
+        "p99_ns": 14900333,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 67687208,
+        "p99_ns": 70861459,
+        "state": "705563502929692039"
+      }
+    },
+    "before": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 15169250,
+        "p99_ns": 15624792,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 69683750,
+        "p99_ns": 72365459,
+        "state": "705563502929692039"
+      }
+    }
+  },
+  {
+    "before": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 15702750,
+        "p99_ns": 17917250,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 70532875,
+        "p99_ns": 72235333,
+        "state": "705563502929692039"
+      }
+    },
+    "after": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 14485333,
+        "p99_ns": 15649667,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 69055792,
+        "p99_ns": 70633375,
+        "state": "705563502929692039"
+      }
+    }
+  },
+  {
+    "after": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 16414667,
+        "p99_ns": 22731583,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 67882875,
+        "p99_ns": 70800542,
+        "state": "705563502929692039"
+      }
+    },
+    "before": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 18216417,
+        "p99_ns": 20939041,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 75996125,
+        "p99_ns": 84963708,
+        "state": "705563502929692039"
+      }
+    }
+  },
+  {
+    "before": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 17469333,
+        "p99_ns": 19729292,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 72646584,
+        "p99_ns": 75428458,
+        "state": "705563502929692039"
+      }
+    },
+    "after": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 15713459,
+        "p99_ns": 18756709,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 69540000,
+        "p99_ns": 77342083,
+        "state": "705563502929692039"
+      }
+    }
+  },
+  {
+    "after": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 14675583,
+        "p99_ns": 16997792,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 69812958,
+        "p99_ns": 74133083,
+        "state": "705563502929692039"
+      }
+    },
+    "before": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 16175041,
+        "p99_ns": 18353625,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 69667542,
+        "p99_ns": 73032792,
+        "state": "705563502929692039"
+      }
+    }
+  },
+  {
+    "before": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 15225125,
+        "p99_ns": 16604084,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 70599125,
+        "p99_ns": 73448334,
+        "state": "705563502929692039"
+      }
+    },
+    "after": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 14964916,
+        "p99_ns": 16686625,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 69924291,
+        "p99_ns": 70994125,
+        "state": "705563502929692039"
+      }
+    }
+  },
+  {
+    "after": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 15626375,
+        "p99_ns": 17176791,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 69247625,
+        "p99_ns": 71822666,
+        "state": "705563502929692039"
+      }
+    },
+    "before": {
+      "multi": {
+        "allocations": 13,
+        "bytes": 1672688,
+        "median_ns": 15018958,
+        "p99_ns": 16012541,
+        "state": "705563502929692039"
+      },
+      "single": {
+        "allocations": 0,
+        "bytes": 0,
+        "median_ns": 69336125,
+        "p99_ns": 72651791,
+        "state": "705563502929692039"
+      }
+    }
+  }
+]
