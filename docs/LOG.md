@@ -21444,3 +21444,17 @@ First failing test: none (an example only).
 Results: it writes the six pictures.
 
 Gate flags: `--no-test-reason "example only"`.
+
+### [DC-step-3] Measure the 22 dense characters
+
+Mode: DIRECT
+
+Plan: the example reports the time of both processors, draws and triangles for each view, and takes any `.glb` or packed `.l3d` in place of its bodies. Nothing in the engine changes.
+
+Hypothesis: none (a measurement).
+
+First failing test: none (an example only).
+
+Results: the numbers are in `docs/dense-crowd.md`, which comes with step 6.
+
+Gate flags: `--no-test-reason "example only"`.
