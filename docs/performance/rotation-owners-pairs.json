@@ -1,0 +1,6210 @@
+[
+  {
+    "before": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 15000,
+          "p99_ns": 20000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 160000,
+          "p99_ns": 225000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2500,
+          "p99_ns": 10000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 307500,
+          "p99_ns": 440000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 40000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 150000,
+          "p99_ns": 160000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 115000,
+          "p99_ns": 125000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 325000,
+          "p99_ns": 375000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 145000,
+          "p99_ns": 160000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1415000,
+          "p99_ns": 1750000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263159,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 12708,
+          "p99_ns": 15750,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 128875,
+          "p99_ns": 133334,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1791,
+          "p99_ns": 2208,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 227291,
+          "p99_ns": 336417,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 28333,
+          "p99_ns": 28959,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 13250,
+          "p99_ns": 13541,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 40875,
+          "p99_ns": 46208,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 33875,
+          "p99_ns": 49209,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 266667,
+          "p99_ns": 389958,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1979,
+          "p99_ns": 11083,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 40583,
+          "p99_ns": 43417,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6417,
+          "p99_ns": 8125,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 332250,
+          "p99_ns": 382834,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 7125,
+          "p99_ns": 7542,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 13833,
+          "p99_ns": 19125,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 13792,
+          "p99_ns": 22875,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 13000,
+          "p99_ns": 13167,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 135792,
+          "p99_ns": 279792,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1562,
+          "p99_ns": 3667,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 282895,
+          "p99_ns": 408167,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 28291,
+          "p99_ns": 60500,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 13625,
+          "p99_ns": 13792,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 40417,
+          "p99_ns": 43375,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 33917,
+          "p99_ns": 36750,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 274187,
+          "p99_ns": 496583,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1709,
+          "p99_ns": 2334,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 41167,
+          "p99_ns": 63750,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6333,
+          "p99_ns": 6625,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 334292,
+          "p99_ns": 392709,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 7500,
+          "p99_ns": 9375,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 13958,
+          "p99_ns": 14084,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14125,
+          "p99_ns": 19083,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 925968,
+      "aarch64-apple-ios_bytes": 872088
+    },
+    "after": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 15000,
+          "p99_ns": 20000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 155000,
+          "p99_ns": 195000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 5000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 302500,
+          "p99_ns": 380000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 40000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 15000,
+          "p99_ns": 20000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 145000,
+          "p99_ns": 170000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 105000,
+          "p99_ns": 120000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 335000,
+          "p99_ns": 465000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 140000,
+          "p99_ns": 160000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1310000,
+          "p99_ns": 1690000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 25000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263445,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 13250,
+          "p99_ns": 29625,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 137208,
+          "p99_ns": 249083,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1791,
+          "p99_ns": 2000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 242771,
+          "p99_ns": 357750,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 28584,
+          "p99_ns": 33625,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 14000,
+          "p99_ns": 23750,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 43584,
+          "p99_ns": 50791,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 35667,
+          "p99_ns": 56958,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 299729,
+          "p99_ns": 436166,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1833,
+          "p99_ns": 4750,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 41875,
+          "p99_ns": 48667,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6500,
+          "p99_ns": 11209,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 277542,
+          "p99_ns": 311125,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 7500,
+          "p99_ns": 12208,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14792,
+          "p99_ns": 15042,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14875,
+          "p99_ns": 15250,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 12583,
+          "p99_ns": 19542,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 139042,
+          "p99_ns": 297250,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1541,
+          "p99_ns": 2500,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 259729,
+          "p99_ns": 453000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 32583,
+          "p99_ns": 62291,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 13291,
+          "p99_ns": 17791,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 42083,
+          "p99_ns": 68916,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 33458,
+          "p99_ns": 49042,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 279166,
+          "p99_ns": 463500,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1625,
+          "p99_ns": 4125,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 44000,
+          "p99_ns": 73750,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6250,
+          "p99_ns": 12000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 274041,
+          "p99_ns": 329584,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 7709,
+          "p99_ns": 24125,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14208,
+          "p99_ns": 29250,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14625,
+          "p99_ns": 26667,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 927328,
+      "aarch64-apple-ios_bytes": 872088
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 15000,
+          "p99_ns": 20000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 155000,
+          "p99_ns": 215000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 5000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 300000,
+          "p99_ns": 430000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 40000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 140000,
+          "p99_ns": 165000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 105000,
+          "p99_ns": 150000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 330000,
+          "p99_ns": 465000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2500,
+          "p99_ns": 5000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 135000,
+          "p99_ns": 150000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1270000,
+          "p99_ns": 1420000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263445,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 13292,
+          "p99_ns": 13666,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 132292,
+          "p99_ns": 248166,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1708,
+          "p99_ns": 2166,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 238124,
+          "p99_ns": 360458,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 28750,
+          "p99_ns": 29792,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 14041,
+          "p99_ns": 14292,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 42250,
+          "p99_ns": 43375,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 35250,
+          "p99_ns": 55500,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 266812,
+          "p99_ns": 410584,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1791,
+          "p99_ns": 4208,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 42125,
+          "p99_ns": 44417,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6542,
+          "p99_ns": 6875,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 267875,
+          "p99_ns": 293541,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 7542,
+          "p99_ns": 7792,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15000,
+          "p99_ns": 25292,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14375,
+          "p99_ns": 17000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 13000,
+          "p99_ns": 13375,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 141667,
+          "p99_ns": 274667,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1520,
+          "p99_ns": 1917,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 244104,
+          "p99_ns": 318958,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 28916,
+          "p99_ns": 29250,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 13917,
+          "p99_ns": 14292,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 42292,
+          "p99_ns": 42750,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 35042,
+          "p99_ns": 57125,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 330083,
+          "p99_ns": 488750,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1770,
+          "p99_ns": 4292,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 42125,
+          "p99_ns": 42542,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6458,
+          "p99_ns": 6916,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 279708,
+          "p99_ns": 389083,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 7583,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14417,
+          "p99_ns": 29084,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14375,
+          "p99_ns": 14583,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 927328,
+      "aarch64-apple-ios_bytes": 872088
+    },
+    "before": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 15000,
+          "p99_ns": 40000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 160000,
+          "p99_ns": 250000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 5000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 342500,
+          "p99_ns": 440000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 65000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 15000,
+          "p99_ns": 20000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 165000,
+          "p99_ns": 265000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 115000,
+          "p99_ns": 150000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 350000,
+          "p99_ns": 535000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 155000,
+          "p99_ns": 230000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1520000,
+          "p99_ns": 1665000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 20000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 30000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263159,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 15834,
+          "p99_ns": 16125,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 149084,
+          "p99_ns": 157292,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2084,
+          "p99_ns": 3166,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 254104,
+          "p99_ns": 367542,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 32666,
+          "p99_ns": 33167,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 16750,
+          "p99_ns": 17166,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 50875,
+          "p99_ns": 54750,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 43875,
+          "p99_ns": 44250,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 278062,
+          "p99_ns": 282292,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2208,
+          "p99_ns": 2458,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 50209,
+          "p99_ns": 54291,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7667,
+          "p99_ns": 8041,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 385958,
+          "p99_ns": 738584,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8916,
+          "p99_ns": 9250,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16917,
+          "p99_ns": 17459,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 17000,
+          "p99_ns": 17417,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14083,
+          "p99_ns": 14542,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 145959,
+          "p99_ns": 153666,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1896,
+          "p99_ns": 7416,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 420270,
+          "p99_ns": 1103916,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 30834,
+          "p99_ns": 31417,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 15000,
+          "p99_ns": 15416,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 47041,
+          "p99_ns": 48417,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 38416,
+          "p99_ns": 39291,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 336249,
+          "p99_ns": 1861375,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1750,
+          "p99_ns": 38875,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 44875,
+          "p99_ns": 47625,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6875,
+          "p99_ns": 7250,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 368417,
+          "p99_ns": 649209,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8083,
+          "p99_ns": 8792,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15084,
+          "p99_ns": 16167,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15750,
+          "p99_ns": 15959,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 925968,
+      "aarch64-apple-ios_bytes": 872088
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 15000,
+          "p99_ns": 20000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 165000,
+          "p99_ns": 270000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 10000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 310000,
+          "p99_ns": 405000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 40000,
+          "p99_ns": 45000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 155000,
+          "p99_ns": 195000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 115000,
+          "p99_ns": 125000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 347500,
+          "p99_ns": 365000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 155000,
+          "p99_ns": 160000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1560000,
+          "p99_ns": 1685000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 30000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263159,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14833,
+          "p99_ns": 127917,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 144666,
+          "p99_ns": 250375,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2167,
+          "p99_ns": 5250,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 254875,
+          "p99_ns": 461041,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 31666,
+          "p99_ns": 96583,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 35167,
+          "p99_ns": 105417,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 42875,
+          "p99_ns": 44166,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 104250,
+          "p99_ns": 259917,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 286021,
+          "p99_ns": 433250,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2437,
+          "p99_ns": 2834,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 47458,
+          "p99_ns": 219459,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6958,
+          "p99_ns": 7417,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 362542,
+          "p99_ns": 632041,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8084,
+          "p99_ns": 8625,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14625,
+          "p99_ns": 14875,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14666,
+          "p99_ns": 14959,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14625,
+          "p99_ns": 14792,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 143875,
+          "p99_ns": 152666,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1583,
+          "p99_ns": 4792,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 258499,
+          "p99_ns": 888708,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 29458,
+          "p99_ns": 32417,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 15458,
+          "p99_ns": 15625,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 46042,
+          "p99_ns": 124084,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 38292,
+          "p99_ns": 58958,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 341250,
+          "p99_ns": 689417,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1792,
+          "p99_ns": 2500,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 43458,
+          "p99_ns": 49416,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7708,
+          "p99_ns": 20375,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 378792,
+          "p99_ns": 1165625,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 9000,
+          "p99_ns": 9708,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15750,
+          "p99_ns": 15959,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15750,
+          "p99_ns": 16000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 925968,
+      "aarch64-apple-ios_bytes": 872088
+    },
+    "after": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 20000,
+          "p99_ns": 40000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 180000,
+          "p99_ns": 270000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 10000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 317500,
+          "p99_ns": 390000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 40000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 15000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 155000,
+          "p99_ns": 160000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 115000,
+          "p99_ns": 125000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 350000,
+          "p99_ns": 405000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 155000,
+          "p99_ns": 170000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1440000,
+          "p99_ns": 1550000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263445,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14625,
+          "p99_ns": 33541,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 142250,
+          "p99_ns": 589708,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1916,
+          "p99_ns": 10791,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 278979,
+          "p99_ns": 852083,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 32084,
+          "p99_ns": 167375,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 15292,
+          "p99_ns": 51292,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 46583,
+          "p99_ns": 48084,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 39375,
+          "p99_ns": 40083,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 278333,
+          "p99_ns": 308000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1979,
+          "p99_ns": 2125,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 45417,
+          "p99_ns": 47792,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7125,
+          "p99_ns": 7459,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 296334,
+          "p99_ns": 326750,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8167,
+          "p99_ns": 8542,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14792,
+          "p99_ns": 15083,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14833,
+          "p99_ns": 15167,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14041,
+          "p99_ns": 14250,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 150833,
+          "p99_ns": 525958,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1667,
+          "p99_ns": 3500,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 301708,
+          "p99_ns": 891000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 30750,
+          "p99_ns": 31625,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 14875,
+          "p99_ns": 15083,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 44834,
+          "p99_ns": 69458,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 37000,
+          "p99_ns": 37375,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 309854,
+          "p99_ns": 445208,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1937,
+          "p99_ns": 2417,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 44250,
+          "p99_ns": 47042,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6834,
+          "p99_ns": 7167,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 333458,
+          "p99_ns": 741791,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8084,
+          "p99_ns": 8625,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14708,
+          "p99_ns": 15000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14666,
+          "p99_ns": 17042,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 927328,
+      "aarch64-apple-ios_bytes": 872088
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 15000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 170000,
+          "p99_ns": 185000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 5000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 365000,
+          "p99_ns": 485000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 45000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 155000,
+          "p99_ns": 165000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 120000,
+          "p99_ns": 125000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 377500,
+          "p99_ns": 425000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 160000,
+          "p99_ns": 170000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1445000,
+          "p99_ns": 1755000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263445,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14292,
+          "p99_ns": 40417,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 148500,
+          "p99_ns": 167458,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1979,
+          "p99_ns": 2500,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 244625,
+          "p99_ns": 425458,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 32958,
+          "p99_ns": 33542,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 16291,
+          "p99_ns": 16500,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 48125,
+          "p99_ns": 162208,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 38708,
+          "p99_ns": 147417,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 280937,
+          "p99_ns": 329083,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1937,
+          "p99_ns": 2084,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 43583,
+          "p99_ns": 47708,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6917,
+          "p99_ns": 10375,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 334083,
+          "p99_ns": 407083,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8000,
+          "p99_ns": 8334,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16209,
+          "p99_ns": 55292,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15334,
+          "p99_ns": 128000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14667,
+          "p99_ns": 14917,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 149792,
+          "p99_ns": 503667,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1583,
+          "p99_ns": 4292,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 288000,
+          "p99_ns": 747250,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 32000,
+          "p99_ns": 32292,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 14875,
+          "p99_ns": 15458,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 43209,
+          "p99_ns": 172458,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 36333,
+          "p99_ns": 183917,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 365062,
+          "p99_ns": 1070125,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1875,
+          "p99_ns": 15042,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 44583,
+          "p99_ns": 171084,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7333,
+          "p99_ns": 7792,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 314334,
+          "p99_ns": 1062584,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 19875,
+          "p99_ns": 115500,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14333,
+          "p99_ns": 80917,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14459,
+          "p99_ns": 67208,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 927328,
+      "aarch64-apple-ios_bytes": 872088
+    },
+    "before": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 15000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 170000,
+          "p99_ns": 180000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 10000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 347500,
+          "p99_ns": 465000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 40000,
+          "p99_ns": 45000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 165000,
+          "p99_ns": 170000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 120000,
+          "p99_ns": 130000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 340000,
+          "p99_ns": 490000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 5000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 160000,
+          "p99_ns": 165000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1510000,
+          "p99_ns": 2170000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 30000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263159,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 16084,
+          "p99_ns": 16542,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 156792,
+          "p99_ns": 167750,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2208,
+          "p99_ns": 11209,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 353250,
+          "p99_ns": 1098916,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 34167,
+          "p99_ns": 36708,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 17125,
+          "p99_ns": 41541,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 52417,
+          "p99_ns": 53625,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 43083,
+          "p99_ns": 43833,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 281499,
+          "p99_ns": 499291,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2291,
+          "p99_ns": 13541,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 49000,
+          "p99_ns": 52875,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7792,
+          "p99_ns": 8291,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 391375,
+          "p99_ns": 1224375,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8500,
+          "p99_ns": 8958,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16334,
+          "p99_ns": 17333,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16417,
+          "p99_ns": 16750,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 13542,
+          "p99_ns": 50000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 163084,
+          "p99_ns": 514709,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1792,
+          "p99_ns": 80833,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 383750,
+          "p99_ns": 1097667,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 31542,
+          "p99_ns": 120166,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 13917,
+          "p99_ns": 66666,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 43292,
+          "p99_ns": 189542,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 37417,
+          "p99_ns": 83917,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 484667,
+          "p99_ns": 1024792,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1917,
+          "p99_ns": 38708,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 45084,
+          "p99_ns": 176584,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 6750,
+          "p99_ns": 13208,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 414625,
+          "p99_ns": 1195166,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8042,
+          "p99_ns": 30625,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14833,
+          "p99_ns": 70167,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14750,
+          "p99_ns": 33166,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 925968,
+      "aarch64-apple-ios_bytes": 872088
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 170000,
+          "p99_ns": 180000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2500,
+          "p99_ns": 5000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 310000,
+          "p99_ns": 360000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 40000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 160000,
+          "p99_ns": 175000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 125000,
+          "p99_ns": 135000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 342500,
+          "p99_ns": 350000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 165000,
+          "p99_ns": 195000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1605000,
+          "p99_ns": 1790000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 30000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263159,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14250,
+          "p99_ns": 14500,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 148416,
+          "p99_ns": 2448542,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2250,
+          "p99_ns": 2750,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 375812,
+          "p99_ns": 1586292,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 32125,
+          "p99_ns": 32500,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 15167,
+          "p99_ns": 15417,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 46875,
+          "p99_ns": 48458,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 38667,
+          "p99_ns": 40792,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 416666,
+          "p99_ns": 947250,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2375,
+          "p99_ns": 6792,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 46375,
+          "p99_ns": 48042,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7166,
+          "p99_ns": 7542,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 377625,
+          "p99_ns": 532125,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8167,
+          "p99_ns": 8542,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15541,
+          "p99_ns": 15792,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15583,
+          "p99_ns": 15917,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 16333,
+          "p99_ns": 17833,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 159250,
+          "p99_ns": 169917,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4125,
+          "p99_ns": 13084,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 767395,
+          "p99_ns": 1571250,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 33833,
+          "p99_ns": 37334,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 17333,
+          "p99_ns": 17500,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 52125,
+          "p99_ns": 52708,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 40417,
+          "p99_ns": 40750,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 336041,
+          "p99_ns": 1029333,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1979,
+          "p99_ns": 7000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 61417,
+          "p99_ns": 62084,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7291,
+          "p99_ns": 8292,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 408583,
+          "p99_ns": 556541,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8417,
+          "p99_ns": 11125,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 17833,
+          "p99_ns": 18125,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 17834,
+          "p99_ns": 18125,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 925968,
+      "aarch64-apple-ios_bytes": 872088
+    },
+    "after": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 185000,
+          "p99_ns": 190000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 10000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 327500,
+          "p99_ns": 490000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 40000,
+          "p99_ns": 45000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 175000,
+          "p99_ns": 180000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 130000,
+          "p99_ns": 135000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 325000,
+          "p99_ns": 365000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 5000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 170000,
+          "p99_ns": 180000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1415000,
+          "p99_ns": 1680000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 25000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 25000,
+          "p99_ns": 35000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263445,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 33750,
+          "p99_ns": 112792,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 176708,
+          "p99_ns": 876875,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1916,
+          "p99_ns": 9542,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 357562,
+          "p99_ns": 3104500,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 29500,
+          "p99_ns": 325792,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 35208,
+          "p99_ns": 241334,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 48958,
+          "p99_ns": 51875,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 106292,
+          "p99_ns": 846209,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 293541,
+          "p99_ns": 1686833,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1958,
+          "p99_ns": 6500,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 47833,
+          "p99_ns": 416625,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7375,
+          "p99_ns": 55584,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 317750,
+          "p99_ns": 1768416,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8291,
+          "p99_ns": 114250,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16667,
+          "p99_ns": 93458,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16625,
+          "p99_ns": 16917,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14125,
+          "p99_ns": 14500,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 135542,
+          "p99_ns": 264292,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1666,
+          "p99_ns": 2792,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 272770,
+          "p99_ns": 516583,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 31000,
+          "p99_ns": 33958,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 15000,
+          "p99_ns": 45750,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 43375,
+          "p99_ns": 74958,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 38709,
+          "p99_ns": 40083,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 310375,
+          "p99_ns": 561708,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1875,
+          "p99_ns": 4583,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 44750,
+          "p99_ns": 47000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7000,
+          "p99_ns": 7417,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 315083,
+          "p99_ns": 367375,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8208,
+          "p99_ns": 8791,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 13958,
+          "p99_ns": 15209,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14167,
+          "p99_ns": 14375,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 927328,
+      "aarch64-apple-ios_bytes": 872088
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 165000,
+          "p99_ns": 180000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 10000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 365000,
+          "p99_ns": 460000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 45000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 160000,
+          "p99_ns": 170000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 120000,
+          "p99_ns": 130000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 380000,
+          "p99_ns": 420000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 5000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 155000,
+          "p99_ns": 160000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1430000,
+          "p99_ns": 1940000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 30000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263445,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 13709,
+          "p99_ns": 14333,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 142542,
+          "p99_ns": 150792,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1791,
+          "p99_ns": 4834,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 335937,
+          "p99_ns": 385375,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 31167,
+          "p99_ns": 31667,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 14958,
+          "p99_ns": 15292,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 46667,
+          "p99_ns": 65000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 41458,
+          "p99_ns": 64833,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 284291,
+          "p99_ns": 673000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1813,
+          "p99_ns": 5458,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 48875,
+          "p99_ns": 52667,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 16333,
+          "p99_ns": 62625,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 310583,
+          "p99_ns": 571750,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8291,
+          "p99_ns": 8750,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16375,
+          "p99_ns": 17375,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15667,
+          "p99_ns": 16042,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 16458,
+          "p99_ns": 16625,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 157875,
+          "p99_ns": 168042,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1708,
+          "p99_ns": 13750,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 337104,
+          "p99_ns": 671000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 33750,
+          "p99_ns": 34041,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 15708,
+          "p99_ns": 17792,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 56250,
+          "p99_ns": 56667,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 40625,
+          "p99_ns": 46750,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 351750,
+          "p99_ns": 883625,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1854,
+          "p99_ns": 6042,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 61625,
+          "p99_ns": 62916,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 8125,
+          "p99_ns": 8583,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 318333,
+          "p99_ns": 624833,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 9500,
+          "p99_ns": 10208,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16708,
+          "p99_ns": 16916,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16000,
+          "p99_ns": 19459,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 927328,
+      "aarch64-apple-ios_bytes": 872088
+    },
+    "before": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 15000,
+          "p99_ns": 20000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 170000,
+          "p99_ns": 255000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 10000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 342500,
+          "p99_ns": 465000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 65000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 30000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 160000,
+          "p99_ns": 175000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 110000,
+          "p99_ns": 140000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 352500,
+          "p99_ns": 530000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 5000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 150000,
+          "p99_ns": 255000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1510000,
+          "p99_ns": 1780000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 25000,
+          "p99_ns": 30000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 25000,
+          "p99_ns": 35000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263159,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 15083,
+          "p99_ns": 15417,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 148334,
+          "p99_ns": 153625,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2000,
+          "p99_ns": 12709,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 241542,
+          "p99_ns": 642542,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 31917,
+          "p99_ns": 32375,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 15459,
+          "p99_ns": 16250,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 47667,
+          "p99_ns": 49084,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 39375,
+          "p99_ns": 40125,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 272729,
+          "p99_ns": 698041,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2209,
+          "p99_ns": 13334,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 47291,
+          "p99_ns": 51667,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7333,
+          "p99_ns": 7708,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 372042,
+          "p99_ns": 397333,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8459,
+          "p99_ns": 8834,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16334,
+          "p99_ns": 16834,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16458,
+          "p99_ns": 16792,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 15167,
+          "p99_ns": 15334,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 165250,
+          "p99_ns": 168625,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1833,
+          "p99_ns": 9500,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 354021,
+          "p99_ns": 753541,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 35583,
+          "p99_ns": 36500,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 16083,
+          "p99_ns": 16375,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 42208,
+          "p99_ns": 45167,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 37250,
+          "p99_ns": 74041,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 359583,
+          "p99_ns": 1767959,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1833,
+          "p99_ns": 5292,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 52125,
+          "p99_ns": 53792,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7834,
+          "p99_ns": 8375,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 395416,
+          "p99_ns": 542125,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 9292,
+          "p99_ns": 10125,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14375,
+          "p99_ns": 33333,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 14250,
+          "p99_ns": 26875,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 925968,
+      "aarch64-apple-ios_bytes": 872088
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 20000,
+          "p99_ns": 20000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 170000,
+          "p99_ns": 255000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 10000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 320000,
+          "p99_ns": 400000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 40000,
+          "p99_ns": 45000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 170000,
+          "p99_ns": 180000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 130000,
+          "p99_ns": 145000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 355000,
+          "p99_ns": 385000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 170000,
+          "p99_ns": 180000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1580000,
+          "p99_ns": 1785000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 20000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 30000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263159,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 15250,
+          "p99_ns": 16167,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 147000,
+          "p99_ns": 154625,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2042,
+          "p99_ns": 4875,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 267667,
+          "p99_ns": 638334,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 32958,
+          "p99_ns": 33500,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 16042,
+          "p99_ns": 16416,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 50042,
+          "p99_ns": 50417,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 41250,
+          "p99_ns": 43542,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 296541,
+          "p99_ns": 346250,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2208,
+          "p99_ns": 2375,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 50084,
+          "p99_ns": 53625,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7792,
+          "p99_ns": 8167,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 394708,
+          "p99_ns": 422708,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8917,
+          "p99_ns": 9209,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 17209,
+          "p99_ns": 17625,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 17333,
+          "p99_ns": 18042,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14667,
+          "p99_ns": 15791,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 155917,
+          "p99_ns": 334292,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1750,
+          "p99_ns": 4125,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 298312,
+          "p99_ns": 720625,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 32125,
+          "p99_ns": 32667,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 15541,
+          "p99_ns": 15750,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 49583,
+          "p99_ns": 50416,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 40291,
+          "p99_ns": 43084,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 330312,
+          "p99_ns": 637417,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1875,
+          "p99_ns": 13208,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 46875,
+          "p99_ns": 52709,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7167,
+          "p99_ns": 7584,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 386791,
+          "p99_ns": 864500,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8417,
+          "p99_ns": 9125,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16625,
+          "p99_ns": 16834,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16625,
+          "p99_ns": 16958,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 925968,
+      "aarch64-apple-ios_bytes": 872088
+    },
+    "after": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 165000,
+          "p99_ns": 170000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2500,
+          "p99_ns": 5000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 310000,
+          "p99_ns": 390000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 40000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 150000,
+          "p99_ns": 180000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 115000,
+          "p99_ns": 120000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 340000,
+          "p99_ns": 365000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 155000,
+          "p99_ns": 165000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1525000,
+          "p99_ns": 1670000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263445,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 15333,
+          "p99_ns": 15667,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 157417,
+          "p99_ns": 406125,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1916,
+          "p99_ns": 2208,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 273521,
+          "p99_ns": 410958,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 31708,
+          "p99_ns": 32167,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 16000,
+          "p99_ns": 17125,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 50875,
+          "p99_ns": 60875,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 39541,
+          "p99_ns": 42250,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 287853,
+          "p99_ns": 332375,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1979,
+          "p99_ns": 2250,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 47167,
+          "p99_ns": 49458,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7500,
+          "p99_ns": 7875,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 323000,
+          "p99_ns": 390958,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8625,
+          "p99_ns": 8958,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16541,
+          "p99_ns": 17125,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16500,
+          "p99_ns": 17458,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 15833,
+          "p99_ns": 16041,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 166709,
+          "p99_ns": 176125,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1645,
+          "p99_ns": 17834,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 346916,
+          "p99_ns": 466666,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 36292,
+          "p99_ns": 37083,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 16625,
+          "p99_ns": 16917,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 48708,
+          "p99_ns": 49000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 39416,
+          "p99_ns": 83084,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 307312,
+          "p99_ns": 433875,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2000,
+          "p99_ns": 2125,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 52333,
+          "p99_ns": 55625,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7667,
+          "p99_ns": 7958,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 341417,
+          "p99_ns": 359625,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 9625,
+          "p99_ns": 10208,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15333,
+          "p99_ns": 44083,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15500,
+          "p99_ns": 16542,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 927328,
+      "aarch64-apple-ios_bytes": 872088
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 15000,
+          "p99_ns": 20000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 175000,
+          "p99_ns": 190000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2500,
+          "p99_ns": 10000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 322500,
+          "p99_ns": 410000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 45000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 150000,
+          "p99_ns": 155000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 115000,
+          "p99_ns": 125000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 355000,
+          "p99_ns": 375000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 10000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 150000,
+          "p99_ns": 160000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1480000,
+          "p99_ns": 1785000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 35000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263445,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 13833,
+          "p99_ns": 39458,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 148167,
+          "p99_ns": 437000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1833,
+          "p99_ns": 4500,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 292312,
+          "p99_ns": 588459,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 31459,
+          "p99_ns": 75083,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 14666,
+          "p99_ns": 14959,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 50875,
+          "p99_ns": 52083,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 41750,
+          "p99_ns": 42500,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 343563,
+          "p99_ns": 912959,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2084,
+          "p99_ns": 10083,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 49417,
+          "p99_ns": 72584,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7000,
+          "p99_ns": 7333,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 327417,
+          "p99_ns": 361833,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8167,
+          "p99_ns": 22792,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 17250,
+          "p99_ns": 22708,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 17375,
+          "p99_ns": 17750,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 16667,
+          "p99_ns": 16958,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 155458,
+          "p99_ns": 286166,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1709,
+          "p99_ns": 4000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 267333,
+          "p99_ns": 747334,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 33875,
+          "p99_ns": 36500,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 17709,
+          "p99_ns": 17959,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 47167,
+          "p99_ns": 49625,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 38916,
+          "p99_ns": 40125,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 324833,
+          "p99_ns": 501584,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1854,
+          "p99_ns": 2875,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 49292,
+          "p99_ns": 52750,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7709,
+          "p99_ns": 8250,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 316333,
+          "p99_ns": 440541,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 9541,
+          "p99_ns": 10292,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15291,
+          "p99_ns": 16125,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 15958,
+          "p99_ns": 16167,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 927328,
+      "aarch64-apple-ios_bytes": 872088
+    },
+    "before": {
+      "web": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 4769300,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 39593300,
+          "median_ns": 175000,
+          "p99_ns": 255000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 0,
+          "p99_ns": 5000,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20543136,
+          "median_ns": 327500,
+          "p99_ns": 485000,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 9912500,
+          "median_ns": 35000,
+          "p99_ns": 45000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 4871700,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 5710900,
+          "median_ns": 155000,
+          "p99_ns": 200000,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5027700,
+          "median_ns": 115000,
+          "p99_ns": 145000,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21067424,
+          "median_ns": 337500,
+          "p99_ns": 370000,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 5000,
+          "p99_ns": 5000,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 5809300,
+          "median_ns": 160000,
+          "p99_ns": 170000,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2402100,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8181300,
+          "median_ns": 1515000,
+          "p99_ns": 1890000,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 2843700,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 25000,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 4888500,
+          "median_ns": 20000,
+          "p99_ns": 30000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        },
+        "linear_bytes": 2162688,
+        "growth_bytes": 0
+      },
+      "gzip": 263159,
+      "mac_bytes": 896176,
+      "mac": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 15917,
+          "p99_ns": 16375,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 155042,
+          "p99_ns": 157750,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2104,
+          "p99_ns": 2500,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 273167,
+          "p99_ns": 378708,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 34625,
+          "p99_ns": 35209,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 16917,
+          "p99_ns": 17208,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 49833,
+          "p99_ns": 50375,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 41500,
+          "p99_ns": 42959,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 293500,
+          "p99_ns": 746125,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2187,
+          "p99_ns": 14375,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 49833,
+          "p99_ns": 51084,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7750,
+          "p99_ns": 8084,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 396458,
+          "p99_ns": 432667,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8917,
+          "p99_ns": 9458,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 17375,
+          "p99_ns": 17708,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 17250,
+          "p99_ns": 17625,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 878976,
+      "sim": {
+        "convoy": {
+          "allocations": 31200,
+          "bytes": 5353300,
+          "median_ns": 14542,
+          "p99_ns": 14708,
+          "reallocations": 400,
+          "state": "12789179731340119022"
+        },
+        "drift": {
+          "allocations": 247400,
+          "bytes": 44561300,
+          "median_ns": 148958,
+          "p99_ns": 158000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "fall": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1708,
+          "p99_ns": 4458,
+          "state": "13597383431702184777"
+        },
+        "gravity": {
+          "allocations": 16544,
+          "bytes": 20745888,
+          "median_ns": 362271,
+          "p99_ns": 905667,
+          "state": "13597383431702184777"
+        },
+        "idle_ccd": {
+          "allocations": 62300,
+          "bytes": 11160500,
+          "median_ns": 31791,
+          "p99_ns": 33750,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "mixed": {
+          "allocations": 31300,
+          "bytes": 5455700,
+          "median_ns": 15625,
+          "p99_ns": 16459,
+          "reallocations": 400,
+          "state": "8882154315914850158"
+        },
+        "offset": {
+          "allocations": 57400,
+          "bytes": 6298100,
+          "median_ns": 49417,
+          "p99_ns": 49792,
+          "reallocations": 400,
+          "state": "4165361253453345276"
+        },
+        "platform": {
+          "allocations": 38400,
+          "bytes": 5619700,
+          "median_ns": 38458,
+          "p99_ns": 39291,
+          "reallocations": 400,
+          "state": "13607846198392789453"
+        },
+        "rotation": {
+          "allocations": 16576,
+          "bytes": 21270176,
+          "median_ns": 316354,
+          "p99_ns": 388708,
+          "state": "13325105093577566527"
+        },
+        "spin": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2083,
+          "p99_ns": 2250,
+          "state": "13325105093577566527"
+        },
+        "tile": {
+          "allocations": 63700,
+          "bytes": 6393300,
+          "median_ns": 49166,
+          "p99_ns": 49958,
+          "reallocations": 400,
+          "state": "12522525421506176281"
+        },
+        "turn_ccd": {
+          "allocations": 15900,
+          "bytes": 2706100,
+          "median_ns": 7500,
+          "p99_ns": 8041,
+          "reallocations": 300,
+          "state": "5047084593214131598"
+        },
+        "turn_offset": {
+          "allocations": 134300,
+          "bytes": 8771700,
+          "median_ns": 392709,
+          "p99_ns": 455333,
+          "reallocations": 400,
+          "state": "659988267107926580"
+        },
+        "turn_wall": {
+          "allocations": 17000,
+          "bytes": 3210100,
+          "median_ns": 8875,
+          "p99_ns": 9667,
+          "reallocations": 300,
+          "state": "17413536477686517770"
+        },
+        "wall_convoy": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16583,
+          "p99_ns": 16875,
+          "reallocations": 400,
+          "state": "2190154595867661563"
+        },
+        "wall_mixed": {
+          "allocations": 31700,
+          "bytes": 5472500,
+          "median_ns": 16666,
+          "p99_ns": 17000,
+          "reallocations": 400,
+          "state": "2595136873843816571"
+        }
+      },
+      "aarch64-linux-android_bytes": 925968,
+      "aarch64-apple-ios_bytes": 872088
+    }
+  }
+]

@@ -61,6 +61,7 @@ enum Motion {
     Mixed,
     Turn,
     TurnWithWall,
+    TurnOffset,
     TileMap,
     ConvoyWithWall,
     OffsetWall,
@@ -104,10 +105,15 @@ fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
             },
         ));
     }
-    if matches!(motion, Motion::Turn | Motion::TurnWithWall) {
+    if matches!(
+        motion,
+        Motion::Turn | Motion::TurnWithWall | Motion::TurnOffset
+    ) {
         for command in &mut batch {
             if let PhysicsCommand::InsertBody(id, body) = command {
-                if matches!(motion, Motion::TurnWithWall) && id.0 == count as u64 {
+                if matches!(motion, Motion::TurnWithWall | Motion::TurnOffset)
+                    && id.0 == count as u64
+                {
                     body.kind = BodyKind::Static;
                 } else {
                     body.velocity.angular = Fx::ONE;
@@ -126,7 +132,7 @@ fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
             }
         }
     }
-    if matches!(motion, Motion::OffsetWall) {
+    if matches!(motion, Motion::OffsetWall | Motion::TurnOffset) {
         for command in &mut batch {
             if let PhysicsCommand::InsertCollider(id, def) = command
                 && id.0 == count as u64
@@ -217,6 +223,7 @@ pub fn measure() -> String {
     let [gravity, fall] = first::first(false);
     let [rotation, spin] = first::first(true);
     serde_json::json!({
+        "turn_offset": sample(65, true, Motion::TurnOffset),
         "offset": sample(65, true, Motion::OffsetWall),
         "wall_mixed": sample(65, true, Motion::MixedWithWall),
         "wall_convoy": sample(65, true, Motion::ConvoyWithWall),

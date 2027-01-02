@@ -649,8 +649,14 @@ impl FixedWorld {
                         targets
                     });
                     if !targets.is_empty()
-                        && let Some(limited) =
-                            self.clamp_rotation(id, pose, rotation, &disabled, targets)?
+                        && let Some(limited) = self.clamp_rotation(
+                            id,
+                            pose,
+                            rotation,
+                            &disabled,
+                            targets,
+                            owner_shapes(),
+                        )?
                     {
                         if limited != rotation {
                             clamped.insert(id);
@@ -1087,13 +1093,14 @@ impl FixedWorld {
     }
 
     /// Limits a CCD body's rotation before its swept shape overlaps a static tile map or convex target.
-    fn clamp_rotation(
+    fn clamp_rotation<'a>(
         &self,
         id: BodyId,
         pose: Pose,
         desired: Angle,
         disabled: &BTreeSet<(BodyId, BodyId)>,
         targets: &mut [RotationTarget<'_>],
+        candidates: impl Iterator<Item = (&'a ColliderId, &'a ColliderDef)> + Clone,
     ) -> Result<Option<Angle>, PhysicsError> {
         let turn = desired.0.wrapping_sub(pose.rotation.0);
         if turn == 0 {
@@ -1104,7 +1111,14 @@ impl FixedWorld {
         for step in 1..=STEPS {
             let offset = ((u64::from(turn) * u64::from(step)) / u64::from(STEPS)) as u32;
             let angle = Angle(pose.rotation.0.wrapping_add(offset));
-            if self.rotation_overlaps(id, pose.position, angle, disabled, targets)? {
+            if self.rotation_overlaps(
+                id,
+                pose.position,
+                angle,
+                disabled,
+                targets,
+                candidates.clone(),
+            )? {
                 let mut low = last;
                 let mut high = angle;
                 for _ in 0..6 {
@@ -1112,7 +1126,14 @@ impl FixedWorld {
                     if mid == low || mid == high {
                         break;
                     }
-                    if self.rotation_overlaps(id, pose.position, mid, disabled, targets)? {
+                    if self.rotation_overlaps(
+                        id,
+                        pose.position,
+                        mid,
+                        disabled,
+                        targets,
+                        candidates.clone(),
+                    )? {
                         high = mid;
                     } else {
                         low = mid;
@@ -1125,17 +1146,18 @@ impl FixedWorld {
         Ok(None)
     }
 
-    fn rotation_overlaps(
+    fn rotation_overlaps<'a>(
         &self,
         id: BodyId,
         position: WorldPos,
         rotation: Angle,
         disabled: &BTreeSet<(BodyId, BodyId)>,
         targets: &mut [RotationTarget<'_>],
+        candidates: impl Iterator<Item = (&'a ColliderId, &'a ColliderDef)>,
     ) -> Result<bool, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
         let center = relative_vec(&self.config, position)?;
-        for (&collider, def) in &self.topology.colliders {
+        for (&collider, def) in candidates {
             if def.body != id {
                 continue;
             }
