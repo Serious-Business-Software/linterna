@@ -21335,3 +21335,15 @@ First failing test: `crates/build_gameboy/tests/color_flag.rs`; on the parent th
 Results: the new test passes. Color itself is not supported and the page says so.
 
 Gate flags: none.
+
+### [GB-step-19] A cartridge does not say where it was built
+
+Mode: DIRECT
+
+Plan: panic messages name source files, so a cartridge held the full path of the project and of the builder's home folder. The builder now has the compiler replace those folders.
+
+First failing test: `crates/build_gameboy/tests/builder_paths.rs`; on the parent the sample held the path of the project.
+
+Results: the new test passes. Only the folders of the project, home, rustup and cargo are replaced.
+
+Gate flags: none.

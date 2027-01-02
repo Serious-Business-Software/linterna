@@ -141,11 +141,10 @@ pub extern "C" fn gb_step(buttons: u32) -> u32 {{
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut cmd = Command::new(cargo);
     cmd.current_dir(&stage_dir)
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env_remove("RUSTFLAGS")
         .env(
-            "RUSTFLAGS",
-            "-C target-cpu=mvp -C target-feature=+bulk-memory -C link-arg=-zstack-size=8192 \
-             -C link-arg=--export=__heap_base --cfg linterna_no_default_font",
+            "CARGO_ENCODED_RUSTFLAGS",
+            rust_flags(&game.root).join("\x1f"),
         )
         .args(["build", "--release", "--offline", "--target", WASM_TARGET]);
     let output = cmd
@@ -164,6 +163,28 @@ pub extern "C" fn gb_step(buttons: u32) -> u32 {{
         .join("release")
         .join(format!("{shim_name}.wasm"));
     fs::read(&wasm_file).with_context(|| format!("reading {}", wasm_file.display()))
+}
+
+/// The compiler flags of a cartridge. Panic messages name source files, so the folders of the person who builds are
+/// replaced. The last match counts, so the project's folder comes after the home folder that may hold it.
+fn rust_flags(root: &Path) -> Vec<String> {
+    let mut flags: Vec<String> = [
+        "-Ctarget-cpu=mvp",
+        "-Ctarget-feature=+bulk-memory",
+        "-Clink-arg=-zstack-size=8192",
+        "-Clink-arg=--export=__heap_base",
+        "--cfg=linterna_no_default_font",
+    ]
+    .map(String::from)
+    .to_vec();
+    let folders = ["HOME", "USERPROFILE", "RUSTUP_HOME", "CARGO_HOME"]
+        .into_iter()
+        .filter_map(|name| Some((std::env::var(name).ok()?, "/builder")))
+        .chain([(root.display().to_string(), "/game")]);
+    for (folder, name) in folders.filter(|(folder, _)| folder.len() > 1) {
+        flags.push(format!("--remap-path-prefix={folder}={name}"));
+    }
+    flags
 }
 
 fn resolve_gameboy_dep(game: &GameInfo) -> Result<String> {
