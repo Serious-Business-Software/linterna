@@ -1,6 +1,7 @@
 //! The fixed-point rigid-body solver. Fallible batches are staged on a clone.
 //! Proven collision-free ticks check overflow before committing positions.
 mod flight;
+mod support;
 
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1179,6 +1180,35 @@ impl FixedWorld {
         Ok(true)
     }
 
+    fn reduce_face(
+        &self,
+        a: BodyId,
+        b: BodyId,
+        normal: Vec2Fx,
+        mut contact_points: Vec<crate::collide::ContactPoint>,
+    ) -> Result<Vec<crate::collide::ContactPoint>, PhysicsError> {
+        if self.centered_contact(a, b, normal, &contact_points)? {
+            let midpoint = Vec2Fx::new(
+                contact_points[0]
+                    .point
+                    .x
+                    .add(contact_points[1].point.x)
+                    .div(Fx::from_int(2)),
+                contact_points[0]
+                    .point
+                    .y
+                    .add(contact_points[1].point.y)
+                    .div(Fx::from_int(2)),
+            );
+            let depth = contact_points[0].depth.max(contact_points[1].depth);
+            contact_points = vec![crate::collide::ContactPoint {
+                point: midpoint,
+                depth,
+            }];
+        }
+        Ok(contact_points)
+    }
+
     fn disabled_contact_pairs(&self) -> BTreeSet<(BodyId, BodyId)> {
         let mut pairs = BTreeSet::new();
         for joint in self.topology.joints.values() {
@@ -1262,26 +1292,8 @@ impl FixedWorld {
                 continue;
             };
             let material = material_a.mix(*material_b);
-            let mut contact_points = contact.points;
-            if self.centered_contact(*body_a, *body_b, contact.normal, &contact_points)? {
-                let midpoint = Vec2Fx::new(
-                    contact_points[0]
-                        .point
-                        .x
-                        .add(contact_points[1].point.x)
-                        .div(Fx::from_int(2)),
-                    contact_points[0]
-                        .point
-                        .y
-                        .add(contact_points[1].point.y)
-                        .div(Fx::from_int(2)),
-                );
-                let depth = contact_points[0].depth.max(contact_points[1].depth);
-                contact_points = vec![crate::collide::ContactPoint {
-                    point: midpoint,
-                    depth,
-                }];
-            }
+            let contact_points =
+                self.reduce_face(*body_a, *body_b, contact.normal, contact.points)?;
             let points = contact_points
                 .into_iter()
                 .enumerate()
@@ -3122,33 +3134,8 @@ impl FixedWorld {
     }
 }
 
-impl PhysicsBackend for FixedWorld {
-    fn id(&self) -> &BackendId {
-        &self.id
-    }
-
-    fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
-        if commands.is_empty() && self.equilibrium {
-            // The solver is autonomous. All input rows are unchanged and
-            // there can be no begin/end edges or clamps on this next tick.
-            let tick = self
-                .topology
-                .tick
-                .checked_add(1)
-                .ok_or(PhysicsError::LimitExceeded("tick"))?;
-            self.topology.tick = tick;
-            return Ok(TickResult {
-                tick,
-                solver: self.stats,
-                ..TickResult::default()
-            });
-        }
-        if commands.is_empty()
-            && self.flight > 0
-            && let Some(result) = self.fly()
-        {
-            return Ok(result);
-        }
+impl FixedWorld {
+    fn step_general(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
         let staged = self.topology.stage(&self.config, commands)?;
         let before = touching_pairs(&self.contact_warm);
         // Stage only mutable solver rows. Keep the committed world intact until
@@ -3227,6 +3214,43 @@ impl PhysicsBackend for FixedWorld {
             solver: self.stats,
             ..TickResult::default()
         })
+    }
+}
+
+impl PhysicsBackend for FixedWorld {
+    fn id(&self) -> &BackendId {
+        &self.id
+    }
+
+    fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
+        if commands.is_empty() && self.equilibrium {
+            // The solver is autonomous. All input rows are unchanged and
+            // there can be no begin/end edges or clamps on this next tick.
+            let tick = self
+                .topology
+                .tick
+                .checked_add(1)
+                .ok_or(PhysicsError::LimitExceeded("tick"))?;
+            self.topology.tick = tick;
+            return Ok(TickResult {
+                tick,
+                solver: self.stats,
+                ..TickResult::default()
+            });
+        }
+        if commands.is_empty()
+            && self.flight > 0
+            && let Some(result) = self.fly()
+        {
+            return Ok(result);
+        }
+        if commands.is_empty()
+            && !self.contact_warm.is_empty()
+            && let Some(result) = self.support_step()
+        {
+            return Ok(result);
+        }
+        self.step_general(commands)
     }
 
     fn body(&self, id: BodyId) -> Option<BodyState> {
