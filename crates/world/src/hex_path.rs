@@ -109,6 +109,38 @@ impl HexRange {
     }
 }
 
+/// A visited cell of a search with a budget of at most 128, in two bytes. It keeps the offset to the
+/// predecessor, each part from -1 to 1, and not a direction, which at the edge of the map can lead
+/// to another cell.
+#[derive(Clone, Copy)]
+struct DenseVisit {
+    cost: u8,
+    delta: u8,
+}
+
+impl DenseVisit {
+    const UNSEEN: Self = Self {
+        cost: u8::MAX,
+        delta: 0,
+    };
+
+    fn new(at: Hex, cost: u64, parent: Hex) -> Self {
+        debug_assert!(cost <= 128);
+        let dq = (parent.q - at.q + 1) as u8;
+        let dr = (parent.r - at.r + 1) as u8;
+        Self {
+            cost: cost as u8,
+            delta: dq << 2 | dr,
+        }
+    }
+
+    fn entry(self, at: Hex) -> (u64, Hex) {
+        let dq = i32::from(self.delta >> 2) - 1;
+        let dr = i32::from(self.delta & 3) - 1;
+        (u64::from(self.cost), Hex::new(at.q + dq, at.r + dr))
+    }
+}
+
 /// Every cell a unit at `from` can reach spending at most `budget`, with `step_cost` as in
 /// [`find_hex_path`]. The start is always in range at cost 0, even on a blocked cell. Cells are
 /// settled cheapest first, then by lower `q` and `r`, and keep their first cheapest
@@ -139,15 +171,15 @@ pub fn hex_move_range(
     let mut dense = Vec::new();
     while let Some(Reverse((cost, at))) = frontier.pop() {
         if width > 0 && dense.is_empty() && cells.len() >= (width * width / 128).max(16) {
-            dense.resize(width * width, (u64::MAX, from));
+            dense.resize(width * width, DenseVisit::UNSEEN);
             for (point, entry) in std::mem::take(&mut cells) {
-                dense[index(point)] = entry;
+                dense[index(point)] = DenseVisit::new(point, entry.0, entry.1);
             }
         }
         let known = if dense.is_empty() {
             cells[&at].0
         } else {
-            dense[index(at)].0
+            u64::from(dense[index(at)].cost)
         };
         if known != cost || cost == budget {
             continue;
@@ -167,10 +199,10 @@ pub fn hex_move_range(
                 cells.insert(next, (cost, at));
             } else {
                 let entry = &mut dense[index(next)];
-                if entry.0 <= cost {
+                if u64::from(entry.cost) <= cost {
                     continue;
                 }
-                *entry = (cost, at);
+                *entry = DenseVisit::new(next, cost, at);
             }
             frontier.push(Reverse((cost, next)));
         }
@@ -180,11 +212,12 @@ pub fn hex_move_range(
         cells = dense
             .into_iter()
             .enumerate()
-            .filter(|(_, entry)| entry.0 != u64::MAX)
+            .filter(|(_, entry)| entry.cost != u8::MAX)
             .map(|(i, entry)| {
                 let q = i64::from(from.q) + (i / width) as i64 - radius;
                 let r = i64::from(from.r) + (i % width) as i64 - radius;
-                (Hex::new(q as i32, r as i32), entry)
+                let at = Hex::new(q as i32, r as i32);
+                (at, entry.entry(at))
             })
             .collect();
     }

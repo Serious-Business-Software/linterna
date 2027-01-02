@@ -21365,3 +21365,15 @@ First failing test: `crates/app/tests/online_audio.rs`, which does not compile o
 Results: both tests pass. Nobody has listened to a match on two machines.
 
 Gate flags: none.
+
+### [PF-step-14] Hex ranges take two bytes for a cell
+
+Mode: DIRECT
+
+Plan: `hex_move_range` with a budget of up to 128 kept 16 bytes for each cell of a square, its cost and its predecessor. The cost fits in one byte, as 255 is free for a cell that was not seen, and the predecessor is never more than one away on each axis, so its offset fits in another. The result is built from them at the end. Hypothesis: the same ranges, with an eighth of that memory.
+
+First failing test: none (a refactor). `crates/world/tests/hex_range_matches_a_plain_search.rs` passes on the parent and on the candidate. It compares costs and ways with a search that keeps whole records, for nine starts at the middle, the edges and the corners of the map, both orientations and budgets on both sides of 128. The author's test of the two bytes themselves is left out, as it can only live beside the private type.
+
+Results: the new test and the other hex tests of `world` pass. The new test fails when the offset points the other way, when its two parts overlap, and when a later way of the same cost replaces the first. The original measurement, on the machine it was made on, was 924,686 bytes less for a radius of 128, and times from 2.7% less to 0.8% more. It was not measured again here. This is pull request 134.
+
+Gate flags: `--refactor "bounded hex searches keep two bytes for a cell; the new test compares them with a plain search, also at the corners of the map"`.

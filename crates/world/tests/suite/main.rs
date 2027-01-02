@@ -76,6 +76,8 @@ mod hex_coords;
 mod hex_path;
 #[path = "../hex_projection.rs"]
 mod hex_projection;
+#[path = "../hex_range_matches_a_plain_search.rs"]
+mod hex_range_matches_a_plain_search;
 #[path = "../hex_sight.rs"]
 mod hex_sight;
 #[path = "../import_error.rs"]
