@@ -26,8 +26,9 @@ pub(crate) fn run_at(points: &[Point], y: i32) -> [i32; 2] {
         // The same edge from either side gives the same pixels.
         let [top, bottom] = if a[1] <= b[1] { [a, b] } else { [b, a] };
         if top[1] <= middle && middle < bottom[1] {
-            let [run, rise] = [0, 1].map(|k| i64::from(bottom[k] - top[k]));
-            let x = top[0] + (run * i64::from(middle - top[1])).div_euclid(rise) as i32;
+            let run = bottom[0] - top[0];
+            let rise = bottom[1] - top[1];
+            let x = top[0] + edge_offset(run, middle - top[1], rise);
             (left, right) = (left.min(x), right.max(x));
         }
     }
@@ -35,6 +36,17 @@ pub(crate) fn run_at(points: &[Point], y: i32) -> [i32; 2] {
         return [0, 0];
     }
     [first_pixel(left), first_pixel(right)]
+}
+
+// rise is positive and 0 <= dy < rise. Most screen-space products
+// fit in one word. Avoid software 64-bit division on a microcontroller,
+// retaining the full product for large off-screen endpoints.
+fn edge_offset(run: i32, dy: i32, rise: i32) -> i32 {
+    if let Some(product) = run.checked_mul(dy) {
+        product.div_euclid(rise)
+    } else {
+        (i64::from(run) * i64::from(dy)).div_euclid(i64::from(rise)) as i32
+    }
 }
 
 /// The rows a shape reaches: from the first up to just past the last.
@@ -165,3 +177,15 @@ const DIGITS: [[u8; 5]; 10] = [
     [7, 5, 7, 5, 7],
     [7, 5, 7, 1, 7],
 ];
+
+#[test]
+fn edge_offsets_keep_floor_rounding_on_both_paths() {
+    for run in [i32::MIN, -500_000, -15, -1, 0, 1, 15, 500_000, i32::MAX] {
+        for rise in [1, 3, 65536, i32::MAX] {
+            for dy in [0, rise / 2, rise - 1] {
+                let expected = (i64::from(run) * i64::from(dy)).div_euclid(i64::from(rise));
+                assert_eq!(i64::from(edge_offset(run, dy, rise)), expected);
+            }
+        }
+    }
+}

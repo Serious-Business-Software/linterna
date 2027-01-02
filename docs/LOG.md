@@ -21475,3 +21475,30 @@ ios_sim allocated_bytes 1301120 1301120 0.0
 ios_sim sampled_live_max_bytes 135495 135495 0.0
 android executable_bytes 1414000 1413160 -0.06
 ios executable_bytes 1358224 1358224 0.0
+
+### PERF · Narrow edge interpolation
+
+Plan: use hardware-width division when the product fits and retain Euclidean floor rounding in the wide fallback. Rebuild every probe and run the replay.
+
+Follow wide-math in the scanline kernel. Use checked multiplication before signed Euclidean division. The 4600-frame replay fell from 560k to 510k median instructions, p99 from 1.22M to 1.10M. PDX grew 934 bytes. Web median unchanged and gzip grew 118 bytes. iOS simulator median 29.58 to 27.90 µs. All target ceilings, 119 release tests, library Clippy and formatting passed.
+playdate median_instructions 560000 510000 -8.93
+playdate p99_instructions 1220000 1100000 -9.84
+playdate max_instructions 4850000 4750000 -2.06
+playdate device_bytes 494976 495910 0.19
+playdate program_bytes 701756 703404 0.23
+playdate stack_bytes 16076 16076 0.0
+playdate heap_bytes 159083 159083 0.0
+web frame_median_ns 35000.0 35000.0 0.0
+web frame_p99_ns 52500.0 47500.0 -9.52
+web bundle_bytes 1172418 1172596 0.02
+web gzip_bytes 535356 535474 0.02
+web linear_bytes 1769472 1769472 0.0
+web allocations 16800 16800 0.0
+web allocated_bytes 1224320 1224320 0.0
+ios_sim frame_median_ns 29583.0 27896.0 -5.7
+ios_sim frame_p99_ns 97458.5 76749.5 -21.25
+ios_sim allocations 16800 16800 0.0
+ios_sim allocated_bytes 1301120 1301120 0.0
+ios_sim sampled_live_max_bytes 135495 135495 0.0
+android executable_bytes 1413160 1413488 0.02
+ios executable_bytes 1358224 1358224 0.0
