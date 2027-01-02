@@ -1,0 +1,11 @@
+[package]
+name = "sega8_hw"
+description = "Shared Sega 8-bit hardware emulator (Zilog Z80A, Mode 4 VDP, SN76489 PSG, Sega Mapper) for Game Gear and Master System."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

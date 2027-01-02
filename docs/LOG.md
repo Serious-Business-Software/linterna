@@ -21324,3 +21324,15 @@ First failing test: none (documents only).
 Results: unchanged `Game::draw` + `LeanRunner` + narrow-width SSA Z80 estimates ~86,860 T-states steady (27.3% headroom vs 119,472 T) and ~102,080 T-states worst event frame (14.6% headroom), meeting 29.96 fps in ~80 to 95 KiB of Z80 code (6 Slot-1 banks). Updated `i32.mul` (750 T quarter-square / 1,100 T shift-add), `i32.div` (3,200 T), and `i64.div` (12,500 T), with constant folding to shifts. `port_check.py check gamegear --stage 0` passes after rebasing onto `origin/develop`.
 
 Gate flags: --no-test-reason "docs only".
+
+### [GAMEGEAR-s1-1] Create crates/sega8_hw with Z80A state, bus trait, and 8-bit load/exchange opcodes
+
+Mode: DIRECT
+
+Plan: create the shared `crates/sega8_hw` crate with Z80A registers, flags, `Bus` trait, T-state counter, and 8-bit load, exchange (`EX AF, AF'`, `EXX`, `EX DE, HL`), and misc (`NOP`, `SCF`, `CCF`, `CPL`, `DI`, `EI`) opcodes.
+
+First failing test: `crates/sega8_hw/tests/z80_bus_and_ld8.rs`, which fails to compile before `sega8_hw::z80` exists.
+
+Results: 2 new tests in `z80_bus_and_ld8.rs` pass (exact T-states 4/7/10/13, shadow register exchanges, indirect loads, and flag ops); `cargo fmt --all --check` and `cargo clippy -p sega8_hw --all-targets -- -D warnings` are clean.
+
+Gate flags: --allow-new-member sega8_hw.
