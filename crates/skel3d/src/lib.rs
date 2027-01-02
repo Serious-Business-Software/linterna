@@ -2,6 +2,7 @@
 
 pub mod anim;
 pub mod blend;
+pub mod blend2d;
 pub mod cloth;
 mod cloth_contacts;
 mod cloth_net;
@@ -23,6 +24,7 @@ pub mod wind;
 
 pub use anim::{AnimState3d, FiredEvent3d, LayerBlend3d, Pose3dEval};
 pub use blend::{BlendPoint1d, BlendSample3d, BlendSpace1d};
+pub use blend2d::{BlendPoint2d, BlendSpace2d};
 pub use cloth::{ClothFeel3d, ClothRig3d, ClothRow3d, ClothSheet3d};
 pub use cloth_state::{ClothCollider3d, ClothState3d, ClothWorld3d};
 pub use collide::{SpringCollider3d, SpringFeel3d, WorldCollider3d};

@@ -22135,3 +22135,17 @@ First failing test: `crates/skel3d/tests/blend_space_1d.rs` (`blend_1d_computes_
 Results: `blend_space_1d` (3 tests), `anim_mix` (1 test) and `track_bones` (4 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
 
 Gate flags: none.
+
+### [BLD-step-2] Add 2D blend spaces with integer Delaunay barycentric weights
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/blend2d.rs` with `BlendPoint2d` and `BlendSpace2d` using exact `i128` incremental convex-hull triangulation and Lawson Delaunay edge flips, exact barycentric coordinates summing to `Fx::ONE`, closest-edge boundary projection outside the hull, 1D collinear and single-point fallbacks, polar `(Angle, Fx)` lookup and validating serde round-trip.
+
+Hypothesis: a 9-point locomotion space (idle plus four-direction walk and run) recovers every authored vertex with weight `Fx::ONE`, reproduces linear poses across the entire interior within 1/256 unit without activating opposite-direction clips, and clamps cleanly outside the hull.
+
+First failing test: `crates/skel3d/tests/blend_space_2d.rs` (`blend_2d_triangulates_and_interpolates_direction_and_speed_accurately`). On the parent it does not compile (`E0432`) because `BlendPoint2d` and `BlendSpace2d` do not exist.
+
+Results: `blend_space_2d` (2 tests) and `blend_space_1d` (3 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
