@@ -21777,3 +21777,15 @@ First failing test: `crates/build_lynx/tests/mikey_timing.rs`, which fails to co
 Results: 2 new tests in `mikey_timing.rs` pass (11 total in `build_lynx`), verifying linked Timer 0/2 VBlank IRQ at exactly 267,120 master ticks (59.90 Hz), DRAM refresh counting, and a 16-iteration `DEX`/`BNE` loop taking exactly 81 CPU cycles; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-6] Mikey LCD Display DMA, RGB444 palette, and video-timing checks
+
+Mode: DIRECT
+
+Plan: implement `emu::display::Display` for 160x102 4bpp Display DMA (reading physical DRAM directly under `MAPCTL`, charging 34,680 ticks/frame), 12-bit RGB444 palette (`$FDA0-$FDBF`), VBlank-end `DISPADR` (`$FD94-$FD95`) latching, hardware tearing fault detection on active-display front-buffer writes, and separate VBlank discipline counters.
+
+First failing test: `crates/build_lynx/tests/video_timing.rs`, which fails to compile on the parent where `emu::display` does not exist.
+
+Results: 2 new tests in `video_timing.rs` pass (13 total in `build_lynx`), verifying active-display front-buffer tear detection, safe back-buffer writes, VBlank-end `DISPADR` latching, 34,680-tick Display DMA across 102 lines including under `$FC00-$FDFF`, and RGB444 palette expansion; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
