@@ -9,6 +9,7 @@ use syn::{
 };
 mod engine;
 mod graph;
+mod inventory;
 mod profile;
 mod shader;
 #[cfg(test)]
@@ -491,15 +492,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut telemetry = None;
     let mut baseline = None;
     let mut only = false;
+    let mut inventory_path = None;
     for arg in env::args().skip(1) {
         match arg.as_str() {
+            _ if arg.starts_with("--inventory=") => inventory_path = Some(arg[12..].to_owned()),
             "--profile-only" => only = true,
             _ if arg.starts_with("--profile=") => telemetry = Some(arg[10..].to_owned()),
             _ if arg.starts_with("--baseline=") => baseline = Some(arg[11..].to_owned()),
             "--jsonl" => jsonl = true,
             "--help" | "-h" => {
                 println!(
-                    "perf-lint [--jsonl] [--min=SCORE] [--rule=NAME] [--profile=FILE [--baseline=FILE] [--profile-only]] [Rust/WGSL files or directories, default crates and xtask]"
+                    "perf-lint [--inventory=FILE] [--jsonl] [--min=SCORE] [--rule=NAME] [--profile=FILE [--baseline=FILE] [--profile-only]] [Rust/WGSL files or directories, default crates and xtask]"
                 );
                 return Ok(());
             }
@@ -546,6 +549,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut g = graph::Graph::default();
             let mut hits = vec![];
             let mut skip = None;
+            let mut declarations = Vec::new();
             if path.ends_with(".wgsl") {
                 match shader::scan_path(path, &text) {
                     Ok(v) => hits = v,
@@ -554,25 +558,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 let ast = syn::parse_file(&text)
                     .map_err(|e| format!("{path}:{}: {e}", e.span().start().line))?;
+                if inventory_path.is_some() {
+                    declarations = inventory::items(&ast);
+                }
                 let mut file = File::default();
                 file.visit_file(&ast);
                 hits = local(path, &file);
                 hits.extend(engine::inspect(path, &ast));
                 g.add(i, &file);
             }
-            Ok((text, hits, g, skip))
+            Ok((text, hits, g, skip, declarations))
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut graph = graph::Graph::default();
     let mut results = Vec::new();
     let mut skipped = 0;
-    for (i, (src, hits, g, skip)) in scans.into_iter().enumerate() {
+    use std::io::Write;
+    let mut output = inventory_path
+        .map(fs::File::create)
+        .transpose()?
+        .map(std::io::BufWriter::new);
+    for (i, (src, hits, g, skip, declarations)) in scans.into_iter().enumerate() {
+        if let Some(out) = &mut output {
+            writeln!(
+                out,
+                "{}",
+                json!({"path":paths[i],"error":skip,"items":declarations})
+            )?;
+        }
         if let Some(reason) = skip {
             skipped += 1;
             eprintln!("unlinked WGSL {}: {reason}", paths[i]);
         }
         graph.merge(g);
         results.push((src, hits));
+    }
+    if let Some(out) = output {
+        out.into_inner()?;
     }
     for (i, f) in graph.report(&paths) {
         results[i].1.push(f);
