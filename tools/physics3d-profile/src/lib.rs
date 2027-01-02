@@ -87,5 +87,5 @@ fn sample(count: i32, shuffled: bool) -> serde_json::Value {
 }
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn measure() -> String {
-    serde_json::json!({"ordered":sample(1024,false),"scattered":sample(128,true),"small":sample(128,false)}).to_string()
+    serde_json::json!({"permuted":sample(1024,true),"ordered":sample(1024,false),"scattered":sample(128,true),"small":sample(128,false)}).to_string()
 }

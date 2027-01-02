@@ -1,5 +1,6 @@
 extends Node
 var varied := false
+var shuffled := false
 var dim: int
 var count: int
 var bodies: Array[RID] = []
@@ -14,6 +15,7 @@ func _ready():
   add_child(preload("res://dynamic.gd").new())
   return
  varied = args.has("varied")
+ shuffled = args.has("shuffled")
  dim = int(args[0])
  count = int(args[1])
  if dim == 2:
@@ -35,6 +37,7 @@ func _ready():
   shape = PhysicsServer3D.box_shape_create()
   PhysicsServer3D.shape_set_data(shape,Vector3.ONE)
   for i in count:
+   var slot: int = (73*i)%count if shuffled else i
    var b := PhysicsServer3D.body_create()
    bodies.append(b)
    PhysicsServer3D.body_set_space(b,get_viewport().world_3d.space)
@@ -44,7 +47,7 @@ func _ready():
    PhysicsServer3D.body_set_param(b,PhysicsServer3D.BODY_PARAM_LINEAR_DAMP_MODE,PhysicsServer3D.BODY_DAMP_MODE_REPLACE)
    PhysicsServer3D.body_set_param(b,PhysicsServer3D.BODY_PARAM_LINEAR_DAMP,60.0/256.0)
    PhysicsServer3D.body_set_state(b,PhysicsServer3D.BODY_STATE_CAN_SLEEP,false)
-   PhysicsServer3D.body_set_state(b,PhysicsServer3D.BODY_STATE_TRANSFORM,Transform3D(Basis.IDENTITY,Vector3(i%64*8,0,i/64*8)))
+   PhysicsServer3D.body_set_state(b,PhysicsServer3D.BODY_STATE_TRANSFORM,Transform3D(Basis.IDENTITY,Vector3(slot%64*8,0,slot/64*8)))
    PhysicsServer3D.body_set_state(b,PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY,Vector3.RIGHT)
 func _physics_process(_delta):
  var now := Time.get_ticks_usec()
@@ -61,7 +64,8 @@ func _physics_process(_delta):
    if dim == 2:
     x = PhysicsServer2D.body_get_state(bodies[i],PhysicsServer2D.BODY_STATE_TRANSFORM).origin.x - (i%64)*3
    else:
-    x = PhysicsServer3D.body_get_state(bodies[i],PhysicsServer3D.BODY_STATE_TRANSFORM).origin.x - (i%64)*8
+    var slot: int = (73*i)%count if shuffled else i
+    x = PhysicsServer3D.body_get_state(bodies[i],PhysicsServer3D.BODY_STATE_TRANSFORM).origin.x - (slot%64)*8
    if dim == 2 and varied and i%2: x /= 0.875
    if abs(x - (2.5 if dim == 2 else 1.886)) > 0.005:
     print("ERROR motion ",i," ",x)

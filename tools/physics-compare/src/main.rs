@@ -64,16 +64,17 @@ mod two {
 }
 use fixed::{Fx, QuatFx, Vec3Fx, WorldPos3};
 use physics3d::*;
-fn world(count: i32, can_sleep: bool) -> (FixedPhysics3d, Vec<Body3dId>) {
+fn world(count: i32, shuffled: bool) -> (FixedPhysics3d, Vec<Body3dId>) {
     let mut cfg = Physics3dConfig::standard(60, WorldPos3::ORIGIN);
     cfg.gravity = Vec3Fx::ZERO;
     let mut w = FixedPhysics3d::new(cfg);
     let mut last = Vec::new();
     for i in 0..count {
+        let i = if shuffled { i * 73 % count } else { i };
         let body = w.add_body(Body3dDef {
             kind: BodyKind3d::Dynamic {
                 mass: Fx::ONE,
-                can_sleep,
+                can_sleep: false,
                 ccd: false,
             },
             pose: Pose3 {
@@ -143,13 +144,15 @@ fn main() {
             );
         }
     } else {
-        let (mut w, ids) = world(n, false);
+        let shuffled = args.iter().any(|s| s == "shuffled");
+        let (mut w, ids) = world(n, shuffled);
         let id = ids[0];
         let start = w.body_state(id).unwrap().pose.position;
         measure(|| {
             std::hint::black_box(w.step_world());
         });
         for (i, id) in ids.iter().enumerate() {
+            let i = if shuffled { i * 73 % ids.len() } else { i };
             let pos = w.body_state(*id).unwrap().pose.position;
             let x = WorldPos3::ORIGIN.delta_to(pos).x.raw() as f64 / 65536.0 - (i % 64 * 8) as f64;
             assert!((x - 1.886).abs() < 0.005);

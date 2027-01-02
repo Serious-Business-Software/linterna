@@ -2,9 +2,9 @@ import subprocess, statistics, os, csv, tempfile, sys, itertools
 from pathlib import Path
 
 mode = sys.argv[2:]
-direct_3d = mode == ["3d"]
+direct_3d = mode in (["3d"], ["3d", "shuffled"])
 if direct_3d:
-    mode = []
+    mode = mode[1:]
 dimension = "3" if direct_3d else "2"
 outdir = Path(sys.argv[1])
 with open(outdir / "runs.csv", "w") as out:
@@ -80,7 +80,7 @@ with open(outdir / "runs.csv", "w") as out:
                             round(statistics.mean(ts), 4),
                             ts[118],
                             ts[-1],
-                            "varied" if mode else "uniform",
+                            mode[0] if mode else "uniform",
                         ]
                     )
                     out.flush()
