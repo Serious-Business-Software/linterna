@@ -1,8 +1,12 @@
 # Performance lint review
 
+## Shared bounds follow-up
+
+The [shared bounds comparison](summary.html#shared-bounds) reduced the fraction of hidden actors entering skin preparation from 100% to 0.08% in the 10,000-actor scene. The runtime profile still reports the first eight preparations. Static analysis sees the earlier visibility check and no longer flags this loop. The new scan returned 13,356 leads across 3,693 files with zero unlinked shaders.
+
 ## Long tail follow-up
 
-The latest scan covered 3,693 files with no unlinked shaders. It returned 13,357 leads, including 1,364 in render, render_core and skel3d source. Reproduce with `tools/perf-lint/target/release/perf-lint --profile=docs/performance/crowd-scan.jsonl --jsonl > target/perf-findings.jsonl`. The budget checker now rejects comparisons between different sample and warmup counts. Legacy rows default to 41 samples and eight warmups.
+The preceding scan covered 3,693 files with no unlinked shaders. It returned 13,357 leads, including 1,364 in render, render_core and skel3d source. Reproduce with `tools/perf-lint/target/release/perf-lint --profile=docs/performance/crowd-scan.jsonl --jsonl > target/perf-findings.jsonl`. The budget checker now rejects comparisons between different sample and warmup counts. Legacy rows default to 41 samples and eight warmups.
 
 - Late culling scored 20. Distant independent rigs now skip preparation. Shared hidden actors still perform 10,000 lookups, with eight exact pose evaluations and 9,992 hits. Median packing fell 16.3% in that [long comparison](summary.html#tail).
 - GPU readback scored 16. Combining the last camera and tone mapping removes a submission. Waiting for the requested image still takes 1.387 ms at the visible median. A separate asynchronous throughput benchmark would measure a different workload.

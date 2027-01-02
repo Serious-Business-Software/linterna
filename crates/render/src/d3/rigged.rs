@@ -203,30 +203,43 @@ impl Renderer3d {
         let mut batch = SkinBatch::default();
         let view = LodView::new(f3d, false);
         let mut stretches = super::skin::PoseCache::default();
+        let mut last_hidden = false;
         let share_stretch = f3d.shared_skin_palettes && view.orthographic();
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             let DrawKind3d::RiggedMesh(palette) = inst.kind else {
                 continue;
             };
             let (model, normal) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
-            // Shared palettes already amortize the exact bounds. Avoid
-            // scanning those bones again, and never discard a shadow caster.
-            if !f3d.shared_skin_palettes
+            // Probe the cache only in hidden runs. Visible crowds keep one
+            // lookup per actor. Always test this actor's own transform.
+            let blend = inst.material.alpha_mode == game::d3::AlphaMode3d::Blend;
+            if (last_hidden || !f3d.shared_skin_palettes)
                 && !inst.cast_shadows
-                && inst.material.alpha_mode != game::d3::AlphaMode3d::Blend
+                && !blend
                 && let DrawItem3d::RiggedMesh { mesh, .. } =
                     &list.items()[inst.item_index as usize].2
-                && !mesh.mesh().data().indices.is_empty()
-                && clearly_hidden(sight, &model, mesh, &f3d.skin_palettes[palette as usize])
             {
-                sight.stats.parts += 1;
-                sight.stats.hidden += 1;
-                continue;
+                let hidden = if f3d.shared_skin_palettes {
+                    batch
+                        .rig_bounds(mesh, palette)
+                        .is_some_and(|b| !sight.sees(&b.placed(&model)))
+                } else {
+                    !mesh.mesh().data().indices.is_empty()
+                        && clearly_hidden(sight, &model, mesh, &f3d.skin_palettes[palette as usize])
+                };
+                if hidden {
+                    #[cfg(feature = "crowd-profile")]
+                    if f3d.shared_skin_palettes {
+                        crate::crowd_profile::record(|c| c.hits += 1);
+                    }
+                    sight.stats.parts += 1;
+                    sight.stats.hidden += 1;
+                    continue;
+                }
             }
             let Some(mut posed) = self.ensure_posed(gpu, list, f3d, inst, &mut batch, None) else {
                 continue;
             };
-            let blend = inst.material.alpha_mode == game::d3::AlphaMode3d::Blend;
             if inst.cast_shadows {
                 bounds.push(ball_around(posed.skin.around, &model, inst.scale));
             }
@@ -235,7 +248,8 @@ impl Renderer3d {
             if blend && !shown.seen {
                 sight.hidden.push(inst.cam_space_z);
             }
-            if shown.nowhere() {
+            last_hidden = shown.nowhere();
+            if last_hidden {
                 #[cfg(feature = "crowd-profile")]
                 crate::crowd_profile::record(|c| {
                     c.prepared_hidden += 1;
