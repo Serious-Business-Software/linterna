@@ -322,11 +322,23 @@ impl FixedWorld {
         }
     }
 
-    fn sync_bodies(&mut self) {
-        let topology = &self.topology;
-        self.bodies.retain(|id, _| topology.bodies.contains_key(id));
-        for (&id, def) in &topology.bodies {
-            self.bodies.entry(id).or_insert_with(|| FixedBody::new(def));
+    // The staged topology is final. An ID present at both boundaries
+    // keeps its row even if a keyed body was removed and reinserted.
+    fn sync_bodies(&mut self, commands: &[PhysicsCommand]) {
+        for command in commands {
+            match command {
+                PhysicsCommand::RemoveBody(id) if !self.topology.bodies.contains_key(id) => {
+                    self.bodies.remove(id);
+                }
+                PhysicsCommand::InsertBody(id, _) => {
+                    if let Some(def) = self.topology.body(*id) {
+                        self.bodies
+                            .entry(*id)
+                            .or_insert_with(|| FixedBody::new(def));
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -3126,7 +3138,7 @@ impl PhysicsBackend for FixedWorld {
             ..Self::new(self.id.clone(), self.config.clone())
         };
         if !staged.regular.is_empty() {
-            next.sync_bodies();
+            next.sync_bodies(&staged.regular);
         }
         // Only parked worlds need a filtered solve and a full copy for commit.
         let parked = (!next.topology.parked.is_empty()).then(|| {

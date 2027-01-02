@@ -21368,3 +21368,10 @@ Each RemoveBody used retain on the entire collider map. Build a batch-local owne
 
 Build a transient sorted index when multiple bodies are removed. Check current ownership for keyed reinsertion and compare to sequential scans. Median tick 654.91 → 605.33 µs vs Godot 119.50 µs. RSS +0.09 MiB, executable +17,344 bytes. 273 tests and Clippy passed. All replacement snapshots and events matched.
 churn 8adc24cdde14407f73da60600359312533e03b88ee751c4e382ed737f02e2f1d
+
+## Incremental body synchronization
+
+Avoid reconciling two full body maps when a command list gives the exact insertions and removals. Preserve existing rows if a keyed body ID survives the batch. Verify topology and event parity during churn.
+
+Use the staged topology and commands to update membership without repeated lookups of unchanged rows. Churn 647.48 → 597.76 µs vs Godot 132.00 µs. RSS 5.19 → 5.07 MiB. Probe −1,056 bytes. All 273 tests, Clippy, formatting and motion checks passed. The 150-step snapshot and event stream matched.
+churn 8adc24cdde14407f73da60600359312533e03b88ee751c4e382ed737f02e2f1d
