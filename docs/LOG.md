@@ -21372,3 +21372,15 @@ First failing test: `crates/sega8_hw/tests/z80_ed_ops.rs`, which asserts `LDIR`,
 Results: 2 new tests in `z80_ed_ops.rs` (`LDIR`, `OTIR` exact 79 T-states for 4 bytes, `SBC HL, DE`, `NEG`, `LD (nn), dd`/`LD dd, (nn)`) and all 6 previous tests pass; `fmt` and `clippy -D warnings` are clean.
 
 Gate flags: none.
+
+### [GAMEGEAR-s1-5] Implement Z80A DD/FD indexed opcodes and Zilog manual cpu-reference vectors
+
+Mode: DIRECT
+
+Plan: add `DD`/`FD` (`IX`/`IY`) indexed loads, ALU, stack, and `DDCB`/`FDCB` indexed bit/rotate/shift opcodes in `crates/sega8_hw/src/z80/ix.rs`, and verify the CPU against worked examples from the Zilog Z80 CPU User Manual (UM008011-0816) for `cpu-reference`.
+
+First failing test: `crates/sega8_hw/tests/cpu_reference_vectors.rs`, which asserts `LD IX, nn`, `LD (IX+d), n`, `ADD A, (IX+d)`, `EX (SP), IX`, and `DDCB` `SET`/`BIT` results on the parent where `0xDD`/`0xFD` are unimplemented.
+
+Results: `cpu_reference_vectors.rs::zilog_um0080_worked_examples` passes (Zilog Z80 CPU User Manual UM008011-0816 worked examples for IX/IY loads, DDCB SET/BIT, RLD/RRD, NEG, DAA, CPIR, EX (SP), IY with exact T-states), and all 8 previous tests pass; `fmt` and `clippy -D warnings` are clean.
+
+Gate flags: none.
