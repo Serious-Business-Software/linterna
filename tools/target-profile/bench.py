@@ -20,8 +20,8 @@ from footprint import package, emulator, within
 TARGET = HERE / "target"
 
 
-def web(chrome, runs):
-    bundle = TARGET / "web"
+def web(chrome, runs, scale=False):
+    bundle = TARGET / ("scale" if scale else "web")
     js = (bundle / "target_profile.js").read_bytes()
     wasm = (bundle / "target_profile_bg.wasm").read_bytes()
     page = b'<body><script type="module">' + js + b"""
@@ -35,10 +35,14 @@ result.growth_bytes = result.linear_bytes - initial;
 document.body.textContent = JSON.stringify(result);
 </script>"""
 
+    if scale:
+        page = page.replace(b"JSON.parse(measure())", b"JSON.parse(scaling())")
+
     class Page(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path != "/":
-                self.send_error(404)
+                self.send_response(204)
+                self.end_headers()
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
@@ -63,6 +67,8 @@ document.body.textContent = JSON.stringify(result);
                 samples.append(json.loads(html.split("<body>", 1)[1].split("</body>", 1)[0]))
         finally:
             server.shutdown()
+    if scale:
+        return samples
     return summarize(samples, bundle_bytes=len(js)+len(wasm),
                      gzip_bytes=sum(len(gzip.compress(b, mtime=0)) for b in (wasm, js)))
 

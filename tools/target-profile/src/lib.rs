@@ -112,3 +112,8 @@ pub fn measure() -> String {
     })
     .to_string()
 }
+
+#[cfg(feature = "scaling")]
+mod scaling;
+#[cfg(feature = "scaling")]
+pub use scaling::scaling;
