@@ -21670,3 +21670,15 @@ First failing test: `crates/sega8_hw/tests/mapper_and_dirty_memory.rs`, which fa
 Results: 2 new tests in `mapper_and_dirty_memory.rs` (fixed `0x0000..0x03FF` vectors, 3-slot 16 KiB ROM banking, 32 KiB 2-bank SRAM, mirrored Work RAM, and `FF`/`55`/seeded dirty-memory init) and all 9 previous tests pass; `fmt` and `clippy -D warnings` are clean.
 
 Gate flags: none.
+
+### [GAMEGEAR-s1-7] Implement shared Mode 4 VDP registers, CRAM latch, and active-display VRAM timing
+
+Mode: DIRECT
+
+Plan: add `crates/sega8_hw/src/vdp/mod.rs` supporting both `SystemKind::MasterSystem` (6-bit 32-byte CRAM) and `SystemKind::GameGear` (12-bit 64-byte latched CRAM), 16 KiB VRAM, 11 VDP registers, 262-line * 228-T-state frame timing, VBlank/line IRQs, and active-display VRAM write rejection when consecutive writes are closer than 29 T-states while display is enabled.
+
+First failing test: `crates/sega8_hw/tests/vdp_timing_and_cram.rs`, which fails to compile before `sega8_hw::vdp` exists.
+
+Results: 2 new tests in `vdp_timing_and_cram.rs` (Game Gear 12-bit CRAM latch, SMS 6-bit CRAM, 262*228=59,736 T-state timing, VBlank IRQ, and active-display `< 29 T` VRAM write dropping) and all 11 previous tests pass; `fmt` and `clippy -D warnings` are clean.
+
+Gate flags: none.
