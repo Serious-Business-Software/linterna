@@ -22217,3 +22217,24 @@ Results: both tests failed on the parent. With angular feedback limited by the m
 Limits: the bound is for the angular feedback of each wheel. This is still a scalar inertia model.
 
 Gate flags: none.
+
+### [VEH-step-7] Measure vehicle cost and share wheel work
+
+Mode: DIRECT
+
+Plan: time a fixed workload in release on flat ground, ramps, height fields and in flight. Compare driving, casting, wheel poses and whole ticks. Reuse axle rotations and offer a pose path from the contacts of the same tick. Preserve the exact fixed point operations that affect the result.
+
+Hypothesis: repeated quaternion normalization and recasting for the same pose cost most of the draw preparation. Sharing work should cut same-pose drawing cost by at least a third and reduce drive cost by a tenth on boxes.
+
+First failing test: `crates/physics3d/tests/vehicle_pose_reuse.rs` (`poses_match_the_same_instant`).
+
+Results: the parent lacked poses_from_contacts (E0599). The pose test passes. The six release scenes finished with matching state hashes. A first comparison on this host follows. Times are nanoseconds per car, with the original binary first and the new binary second.
+
+```text
+flat   rays  1263 drive  2459 poses  2316 tick   7667 StateHash { a: 3882737443, b: 1123557166 }
+flat   rays  1267 drive  2509 poses  2816 reuse  1161 pairs   2277 tick   6365 StateHash { a: 3882737443, b: 1123557166 }
+```
+
+Limits: timings vary under load. The original drive and fresh pose timings overlap on some runs. Reuse applies to a single simulation instant. A full tick always samples new poses in this benchmark.
+
+Gate flags: none.

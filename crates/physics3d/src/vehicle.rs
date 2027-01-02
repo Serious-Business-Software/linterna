@@ -55,8 +55,13 @@ pub struct Wheel3d {
     pub load: Fx,
 }
 
+fn below(v: Vec3Fx, limit: Fx) -> bool {
+    v.length_sq_raw() < (limit.raw() as u128).pow(2)
+}
+
 fn bounded(v: Vec3Fx, max: Fx) -> Vec3Fx {
-    if v.length() > max {
+    // Compare against the next raw unit to preserve floor(sqrt(n)) > max.
+    if v.length_sq_raw() >= (max.raw() as u128 + 1).pow(2) {
         v.normalize_or_zero().scale_sat(max)
     } else {
         v
@@ -120,6 +125,7 @@ impl Vehicle3d {
         }
         let inertia = self.inertia.max(Fx::ratio(1, 4));
         let quiet = Fx::ratio(1, 200);
+        let mut headings = [None; 2];
         let wheels = std::array::from_fn(|i| {
             let (arm, hit) = contacts[i];
             let mut wheel = Wheel3d {
@@ -168,10 +174,11 @@ impl Vehicle3d {
             };
             let mut push = hit.normal.scale_sat(load);
             if let Some(s) = state.as_mut() {
-                let heading = pose
-                    .rotation
-                    .mul(steering(i, input.steer))
-                    .rotate(Vec3Fx::NEG_Z);
+                let heading = *headings[i / 2].get_or_insert_with(|| {
+                    pose.rotation
+                        .mul(steering(i, input.steer))
+                        .rotate(Vec3Fx::NEG_Z)
+                });
                 let right = heading.cross(hit.normal).normalize_or_zero();
                 let forward = hit.normal.cross(right);
                 let along = point_speed.dot(forward);
@@ -185,7 +192,7 @@ impl Vehicle3d {
                 let share = (-gravity.dot(hit.normal))
                     .max(Fx::ZERO)
                     .mul_sat(Fx::ratio(1, 4));
-                let tyre_load = if point_speed.length() < quiet {
+                let tyre_load = if below(point_speed, quiet) {
                     share.min(load)
                 } else {
                     load
@@ -218,9 +225,9 @@ impl Vehicle3d {
         // would hold a vehicle just beyond its friction or braking limit.
         let tangent = residual.sub_sat(normal.scale_sat(residual.dot(normal)));
         if wheels.iter().all(|s| s.load > Fx::ZERO)
-            && residual.length() < quiet
-            && tangent.length() < Fx(24)
-            && velocity.angular.length() < quiet
+            && below(residual, quiet)
+            && below(tangent, Fx(24))
+            && below(velocity.angular, quiet)
         {
             velocity.linear = -gravity;
             velocity.angular = Vec3Fx::ZERO;
@@ -254,7 +261,7 @@ impl Vehicle3dState {
 }
 
 fn steering(i: usize, steer: Fx) -> QuatFx {
-    if i >= 2 {
+    if i >= 2 || steer == Fx::ZERO {
         return QuatFx::IDENTITY;
     }
     let bits = (-i64::from(steer.clamp(-Fx::ONE, Fx::ONE).raw())
@@ -310,21 +317,59 @@ impl Vehicle3d {
     ) -> Option<[Pose3; 4]> {
         let pose = w.body_state(id)?.pose;
         let down = pose.rotation.rotate(-Vec3Fx::Y);
-        Some(std::array::from_fn(|i| {
-            let origin = pose.position.offset(pose.rotation.rotate(self.mounts[i]));
-            let extension = w
-                .raycast(origin, down, self.travel.add_sat(self.radius), self.road)
+        let origins = self
+            .mounts
+            .map(|m| pose.position.offset(pose.rotation.rotate(m)));
+        let extension = origins.map(|origin| {
+            w.raycast(origin, down, self.travel.add_sat(self.radius), self.road)
                 .filter(|hit| hit.body != id && hit.normal.dot(-down) >= Fx::ratio(1, 2))
                 .map_or(self.travel, |hit| {
                     (hit.distance - self.radius).max(Fx::ZERO)
-                });
-            let roll = QuatFx::from_axis_angle(Vec3Fx::X, Angle::from_bits(state.spin[i]));
-            Pose3 {
-                position: origin.offset(down.scale_sat(extension)).rebase(),
-                rotation: pose.rotation.mul(steering(i, steer)).mul(roll),
-            }
+                })
+        });
+        let rotations = wheel_rotations(pose.rotation, state, steer);
+        Some(std::array::from_fn(|i| Pose3 {
+            position: origins[i].offset(down.scale_sat(extension[i])).rebase(),
+            rotation: rotations[i],
         }))
     }
+
+    /// Draw the instant sampled by drive or suspend without another query.
+    /// Use the chassis pose from that call, before the world advances.
+    pub fn poses_from_contacts(
+        &self,
+        pose: Pose3,
+        contacts: &[Wheel3d; 4],
+        state: &Vehicle3dState,
+        steer: Fx,
+    ) -> [Pose3; 4] {
+        let down = pose.rotation.rotate(-Vec3Fx::Y);
+        let rotations = wheel_rotations(pose.rotation, state, steer);
+        std::array::from_fn(|i| {
+            let origin = pose.position.offset(pose.rotation.rotate(self.mounts[i]));
+            Pose3 {
+                position: origin
+                    .offset(down.scale_sat(contacts[i].extension))
+                    .rebase(),
+                rotation: rotations[i],
+            }
+        })
+    }
+}
+
+fn wheel_rotations(rotation: QuatFx, state: &Vehicle3dState, steer: Fx) -> [QuatFx; 4] {
+    let mut out = [QuatFx::IDENTITY; 4];
+    for first in [0, 2] {
+        let axle = rotation.mul(steering(first, steer));
+        let roll = |bits| axle.mul(QuatFx::from_axis_angle(Vec3Fx::X, Angle::from_bits(bits)));
+        out[first] = roll(state.spin[first]);
+        out[first + 1] = if state.spin[first] == state.spin[first + 1] {
+            out[first]
+        } else {
+            roll(state.spin[first + 1])
+        };
+    }
+    out
 }
 
 impl Vehicle3d {
