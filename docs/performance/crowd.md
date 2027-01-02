@@ -1,5 +1,11 @@
 # 3D crowd performance
 
+## Cached bounds for hidden shared poses
+
+[Dashboard](summary.html#shared-bounds) · [Runs](shared-bounds-runs.csv) · [Control](shared-bounds-base.jsonl) · [Candidate](shared-bounds-new.jsonl)
+
+Compared with 0ee06714, the 10,000-actor case with eight shared poses now enters skin preparation eight times instead of 10,000. Both versions evaluate eight poses. Median packing took 1.508 → 0.997 ms (-33.9%). Median capture took 5.255 → 4.413 ms (-16.0%). Eight alternating pairs used the same long protocol below while other builds were active. All three scenes passed the unchanged 10% regression budget. Visible p99 increased 9.6%, close to that limit.
+
 ## Long tail and diagnostic results
 
 [Dashboard](summary.html#tail) · [All 144 scene runs](tail-runs.csv) · [Diagnostic runs](diagnostic-runs.csv) · [Long control](cache-before.jsonl) · [Long candidate](cache-cached.jsonl)

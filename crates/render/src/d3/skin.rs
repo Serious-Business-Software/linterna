@@ -387,6 +387,22 @@ enum SkinSource<'a> {
 }
 
 impl SkinBatch {
+    /// Generated rigs have a single part and no morph targets. The same
+    /// palette on another mesh can have completely different bounds.
+    pub(super) fn rig_bounds(
+        &mut self,
+        mesh: &game::d3::RiggedMesh3d,
+        palette: u32,
+    ) -> Option<Box3> {
+        let (previous, key) = self.last_rig.as_ref()?;
+        if previous != mesh {
+            return None;
+        }
+        self.poses
+            .slot((*key, 0, palette))
+            .map(|(_, bounds)| bounds)
+    }
+
     pub fn prepare<'a>(
         &'a mut self,
         frame: &'a Frame3d,

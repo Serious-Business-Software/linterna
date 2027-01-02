@@ -688,3 +688,17 @@ fn diagnostic_ids_are_distinct_in_one_run() {
     assert_eq!(ids.ids[64 * 128 + 96], Some(43));
     assert_eq!(render::crowd_profile::take().diagnostic_instances, 2);
 }
+
+#[test]
+#[cfg(feature = "crowd-profile")]
+fn shared_hidden_reuses_bounds_before_preparation() {
+    let (mesh, _) = surface();
+    let list = grid(&mesh, 32, 1024, 8, 0, true);
+    let mut cap = Capturer::new().unwrap();
+    render::crowd_profile::take();
+    cap.capture_3d(&list, &DrawList::default(), SIZE).unwrap();
+    let stats = render::crowd_profile::take();
+    assert_eq!(stats.prepared_hidden, 8);
+    assert_eq!(stats.hits, 1016);
+    assert_eq!(cap.composer().d3().view_stats().hidden, 1024);
+}
