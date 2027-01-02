@@ -21341,3 +21341,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-19] The cartridge starts from any memory and stops for good
+
+Mode: DIRECT
+
+Plan: the second part of `kernel`: all memory is cleared at reset, except the saves, `BRK` ends in a screen of one colour that tells the cause, and sounds and saves go where they belong.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.

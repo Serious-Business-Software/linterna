@@ -284,3 +284,252 @@ read:
     pla
     rti
 ";
+
+/// Turns the screen to one colour, which tells why the game stopped, and stops the CPU for good.
+const STOP: &str = "
+    sei
+    rep #$30
+    lda #$0000
+    tcd
+    pea #$8080
+    plb
+    plb
+    sep #$20
+    lda #$80
+    sta $2100
+    stz $4200
+    stz $212C
+    stz $2121
+    rep #$20
+    lda $02,s       ; the address after BRK and its number
+    dec
+    sta $1F32
+    sta $10
+    lda $04,s
+    and #$00FF
+    sta $1F34
+    sta $12
+    lda [$10]
+    and #$00FF
+    sta $1F30
+    asl
+    tax
+    lda colours,x
+    sep #$20
+    sta $2122
+    xba
+    sta $2122
+    lda #$0F
+    sta $2100
+    stp
+colours:
+.byte 31,0, 31,0, 31,124, 31,2, 255,3, 0,124
+";
+
+const START_UP: &str = "
+    rep #$38
+    lda #$0000
+    tcd
+    lda #{STACK_TOP}
+    tcs
+    pea #$8080
+    plb
+    plb
+    sep #$20
+    lda #$01
+    sta $420D
+    lda #$8F
+    sta $2100
+    stz $4200
+    stz $420B
+    stz $420C
+    ldx #$0032
+registers:
+    stz $2101,x
+    stz $2101,x
+    dex
+    bpl registers
+    rep #$20
+    lda #zeros      ; all of work RAM becomes zero
+    sta $4302
+    lda #$8008
+    sta $4300
+    stz $4305
+    stz $2181
+    sep #$20
+    lda #$80
+    sta $4304
+    stz $2183
+    lda #$01
+    sta $420B
+    sta $420B
+    rep #$20
+";
+
+const SOUND_START: &str = "
+    sep #$20
+    ldy #$8000
+greeting:
+    lda #$AA
+    cmp $2140
+    bne again
+    lda #$BB
+    cmp $2141
+    beq answer
+again:
+    dey
+    bne greeting
+    jmp silent
+answer:
+    rep #$20
+    lda #{ARAM}
+    sta $2142
+    sep #$20
+    lda #$01
+    sta $2141
+    lda #$CC
+    sta $2140
+first:
+    cmp $2140
+    bne first
+    ldx #$0000
+send:
+    lda driver,x
+    sta $2141
+    txa
+    sta $2140
+taken:
+    cmp $2140
+    bne taken
+    inx
+    cpx #{LENGTH}
+    bcc send
+    rep #$20
+    lda #{ARAM}
+    sta $2142
+    sep #$20
+    stz $2141
+    lda #{KICK}
+    sta $2140
+    ldy #$8000
+runs:
+    lda $2140
+    beq ready
+    dey
+    bne runs
+ready:
+    stz $2140
+silent:
+    rep #$20
+";
+
+/// Copies the parts of the program's memory that are not zero. DMA writes them through one register.
+const SEGMENTS: &str = "
+    ldx #$0000
+segment:
+    cpx #{SEGMENTS}
+    bcs loaded
+    lda source,x
+    sta $4302
+    lda bank,x
+    sta $10
+    lda target,x
+    sta $2181
+    lda half,x
+    sta $12
+    lda length,x
+    sta $4305
+    lda #$8000
+    sta $4300
+    sep #$20
+    lda $10
+    sta $4304
+    lda $12
+    sta $2183
+    lda #$01
+    sta $420B
+    rep #$20
+    txa
+    clc
+    adc #$000A
+    tax
+    bra segment
+loaded:
+";
+
+const SCREEN: &str = "
+    sep #$20
+    lda #$02
+    sta $2101
+    lda #$09
+    sta $2105
+    lda #$30
+    sta $2107
+    lda #$38
+    sta $2109
+    stz $210B
+    lda #$02
+    sta $210C
+    lda #$80
+    sta $2115
+    lda #$15
+    sta $212C
+    rep #$20
+";
+
+/// Sends the sound commands of the block and waits for each until the sound CPU has it.
+const SOUNDS: &str = "
+    ldy #$000A
+    lda [$08],y
+    beq quiet
+    sta $22
+    ldy #$000C
+command:
+    iny
+    lda [$08],y
+    sep #$20
+    sta $2141
+    iny
+    lda [$08],y
+    sta $2142
+    iny
+    lda [$08],y
+    sta $2143
+    dey
+    dey
+    dey
+    lda [$08],y
+    sta $2140
+    ldx #$0200
+hears:
+    cmp $2140
+    beq heard
+    dex
+    bne hears
+heard:
+    rep #$20
+    iny
+    iny
+    iny
+    iny
+    dec $22
+    bne command
+quiet:
+";
+
+/// Copies the saves between the cartridge and the program's memory, whose address is at $24, 16 bits at a time.
+fn saves(from: &str, to: &str) -> String {
+    format!(
+        "
+    ldy #{:}
+copy:
+    dey
+    dey
+    lda [{from}],y
+    sta [{to}],y
+    cpy #$0000
+    bne copy
+",
+        hex(BATTERY_BYTES)
+    )
+}
