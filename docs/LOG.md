@@ -21254,3 +21254,14 @@ Follow-up review. The new regressions caught bounds that overflow after radius a
 Third review. The load and draw regressions reproduced overflow from rotation even with valid local bounds. Both paths now check the rotated box with the same fixed-point transform used by scene bounds. The draw test verifies the custom cell count.
 
 Gate flags: none.
+### [PF-step-9] A scene goes over its metadata once
+
+Mode: DIRECT
+
+Plan: to draw a scene, list its models, splats or cameras, or describe its space, `Scene3d` went over the ids of all nodes and looked up the metadata of each. The metadata is kept in a map in the order of the same ids, so go over that map, and nodes without metadata are not met at all. Metadata is set only for nodes that are in the scene and removed with them, so the map never holds a node that is gone. Hypothesis: the same items come out in the same order, for less time.
+
+First failing test: none (a refactor). `crates/scene3d/tests/nodes_come_out_in_order.rs` passes on the parent and on the candidate. It changes 30 scenes 120 times each beside a plain list of nodes: nodes come and go with all below them, get a new parent, get metadata late and out of order, and models are bound, which adds nodes for their sockets. After every change it compares all five lists with what the plain list says, item by item. The author's test inside `graph.rs`, of the order of ids alone, is covered by it and left out.
+
+Results: the new test and all 23 tests of `scene3d` with all features pass. The new test fails when the metadata is read backwards, when its first node is passed over, and when models are bound in another order. The original measurement, on the machine it was made on, was 13.0 to 23.9% less time for a draw list of 1,024 nodes, and 98.8% less when none has metadata. It was not measured again here.
+
+Gate flags: `--refactor "scenes go over their metadata in the order of the nodes; the new test compares every list with a plain one"`.

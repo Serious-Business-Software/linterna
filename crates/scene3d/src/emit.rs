@@ -91,8 +91,8 @@ fn match_sim<'a, T>(
 
 impl Scene3d {
     fn model_nodes(&self) -> Vec<(Node3dId, String, String)> {
-        self.ids()
-            .filter_map(|id| match self.meta(id)?.payload.as_ref()? {
+        self.metadata()
+            .filter_map(|(id, meta)| match meta.payload.as_ref()? {
                 NodePayload::Model { id: mid } => {
                     Some((id, self.node(id)?.name.clone(), mid.clone()))
                 }
@@ -190,10 +190,7 @@ impl Scene3d {
     /// Emits primitives, lights and billboards via [`Self::draw`] and resolves `Model` nodes into [`DrawItem3d::Mesh`] items.
     pub fn draw_models(&self, out: &mut DrawList3d, lookup: impl Fn(&str) -> Option<Mesh3dId>) {
         self.draw(out);
-        for id in self.ids() {
-            let Some(meta) = self.meta(id) else {
-                continue;
-            };
+        for (id, meta) in self.metadata() {
             let Some(NodePayload::Model { id: model_id }) = &meta.payload else {
                 continue;
             };
@@ -250,12 +247,12 @@ impl Scene3d {
         out: &mut DrawList3d,
         lookup: impl Fn(&str) -> Option<SplatCloud3dId>,
     ) {
-        for id in self.ids() {
+        for (id, meta) in self.metadata() {
             let Some(NodePayload::SplatCloud {
                 id: asset,
                 tint,
                 cast_shadows,
-            }) = self.meta(id).and_then(|meta| meta.payload.as_ref())
+            }) = meta.payload.as_ref()
             else {
                 continue;
             };
@@ -281,10 +278,7 @@ impl Scene3d {
     /// Appends primitive, light, billboard and blob nodes using `Node3dId.0` as draw IDs.
     /// A billboard draws if its sprite resolves in the atlas set by [Self::set_billboard_atlas].
     pub fn draw(&self, out: &mut DrawList3d) {
-        for id in self.ids() {
-            let Some(meta) = self.meta(id) else {
-                continue;
-            };
+        for (id, meta) in self.metadata() {
             if !matches!(
                 meta.payload,
                 Some(
@@ -401,11 +395,8 @@ impl Scene3d {
 
     /// Populates `out` with colliders (`Aabb3`) and named `Landmark3d`s for agent `spatial_check`.
     pub fn describe_spatial(&self, out: &mut SpatialWorld3d) {
-        for id in self.ids() {
+        for (id, meta) in self.metadata() {
             let Some(node) = self.node(id) else {
-                continue;
-            };
-            let Some(meta) = self.meta(id) else {
                 continue;
             };
             let Some((pos, rot, scale)) = self.world_pose(id) else {
@@ -453,9 +444,8 @@ impl Scene3d {
     /// Returns `(node_name, Camera3d)` pairs for every `CameraBookmark` node.
     pub fn camera_bookmarks(&self) -> Vec<(String, Camera3d)> {
         let mut out = Vec::new();
-        for id in self.ids() {
-            if let Some(NodePayload::CameraBookmark { fov_deg }) =
-                self.meta(id).and_then(|m| m.payload.as_ref())
+        for (id, meta) in self.metadata() {
+            if let Some(NodePayload::CameraBookmark { fov_deg }) = meta.payload.as_ref()
                 && let Some(n) = self.node(id)
                 && let Some((eye, orientation, _)) = self.world_pose(id)
             {

@@ -171,6 +171,11 @@ impl Scene3d {
     pub fn ids(&self) -> impl Iterator<Item = Node3dId> + '_ {
         self.nodes.keys().copied()
     }
+    /// The nodes with metadata, in the order of `ids`. Every one is in the scene: `set_meta` takes
+    /// no others, and `despawn_subtree` removes the metadata with the node.
+    pub(crate) fn metadata(&self) -> impl Iterator<Item = (Node3dId, &crate::format::NodeMeta)> {
+        self.meta.iter().map(|(&id, meta)| (id, meta))
+    }
     pub fn meta(&self, id: Node3dId) -> Option<&crate::format::NodeMeta> {
         self.meta.get(&id)
     }
