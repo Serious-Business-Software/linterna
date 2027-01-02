@@ -1,0 +1,54 @@
+{
+  "builder": "b389044d81caa01c3ddbfb125c4c1a7c245caeb1",
+  "emulated_cortex_m7": {
+    "c49a3b4b8": {
+      "device_bytes": 492267,
+      "executable_bytes": 492081,
+      "frames": 4600,
+      "heap_bytes": 159003,
+      "payload_bytes": 1812419,
+      "program_bytes": 699444,
+      "simulator_bytes": 1320152,
+      "stack_bytes": 15644
+    },
+    "00e58b544": {
+      "device_bytes": 494800,
+      "executable_bytes": 494614,
+      "frames": 4600,
+      "heap_bytes": 159083,
+      "payload_bytes": 1817144,
+      "program_bytes": 701484,
+      "simulator_bytes": 1322344,
+      "stack_bytes": 16076
+    }
+  },
+  "macos_arm64_release": {
+    "allocated_bytes": 1301120,
+    "allocations": 16800,
+    "frames": 1200,
+    "freed_bytes": 1300800,
+    "host_binary_bytes": 1795088,
+    "live_end_bytes": 135495,
+    "median_peak_rss_bytes": 3178496.0,
+    "peak_rss_bytes": 3178496,
+    "reallocations": 1,
+    "rss_samples_bytes": [
+      3178496,
+      3178496,
+      3178496,
+      3178496,
+      3178496,
+      3178496,
+      3178496,
+      3178496
+    ],
+    "sampled_live_max_bytes": 135495,
+    "shows": 1260,
+    "state": [
+      3878720925,
+      3767875801
+    ],
+    "ticks": 1260,
+    "warmup": 60
+  }
+}
