@@ -76,7 +76,7 @@ fn pocket_coin_compiles_to_bootable_gb_cartridge_and_plays_on_sm83_hardware_emul
 
     // Boot the generated `.gb` binary in the Sharp SM83 + DMG PPU/Joypad/APU hardware emulator!
     let mut emu = GameboyEmulator::from_rom(rom).unwrap();
-    emu.run_game_frames(1).unwrap();
+    emu.run_game_frames(1, 16_000).unwrap();
 
     let boot_ppu = emu.snapshot_ppu();
     // HUD row 0 starts at col 1 with "COIN 00"
@@ -89,7 +89,7 @@ fn pocket_coin_compiles_to_bootable_gb_cartridge_and_plays_on_sm83_hardware_emul
     // Hold RIGHT + A (dash right toward the initial coin at x = +24) across 6 game frames!
     let _ = emu.take_apu_triggers();
     emu.set_buttons(keys::RIGHT | keys::A);
-    emu.run_game_frames(6).unwrap();
+    emu.run_game_frames(6, 6 * 450).unwrap();
 
     let after_ppu = emu.snapshot_ppu();
     let after_visible: Vec<_> = after_ppu.oam.iter().filter(|s| s.is_visible()).collect();

@@ -21115,3 +21115,19 @@ First failing test: none (documents only).
 Results: `cargo xtask docs check` has no problems.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+## Game Boy export, after review (GB)
+
+The review of pull request 101 found that the exported cartridge could not be played and that the tests could not show it. These steps follow it, on top of the two commits of the pull request. Nothing here ran on a console or in an emulator other than the one in `build_gameboy`.
+
+### [GB-step-1] The test emulator knows when the screen draws
+
+Mode: DIRECT
+
+Plan: the emulator gets the modes of the PPU, in `STAT` too. It counts writes that a console would lose while a line is drawn, and writes to video memory outside VBlank. Switching the screen off outside VBlank is an error. `run_game_frames` takes a limit in pictures of the screen and returns cycles, so a cartridge can no longer be slow without a test saying so.
+
+First failing test: `crates/build_gameboy/tests/emulator_screen.rs`, which does not compile on the parent, where the counts and the limit are missing.
+
+Results: the 3 new tests pass, and the rest of the crate. The sample still passes, because nothing is lost yet, only counted. One test program of `sm83_and_header.rs` switched the screen off in the middle of a picture, which can damage a console. It now waits for VBlank.
+
+Gate flags: `--allow-protected-edits` for `crates/build_gameboy/tests/gameboy_builder.rs` and `sm83_and_header.rs`, both new in this pull request (the sample's test now says how long it may take: 16,000 pictures to start and 450 for each pass, which is what it needs today).

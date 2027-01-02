@@ -1,8 +1,12 @@
-//! Cycle-stepped Sharp SM83 CPU + MBC5 + DMG PPU + Joypad + APU hardware emulator
-//! used to boot and verify exported `.gb` cartridge binaries end-to-end.
+//! Emulates the parts of a Game Boy that an exported cartridge uses, to test one without a console: the SM83
+//! processor with its cycle counts, MBC5 banking, the timing of the screen, the joypad and the sound registers.
+//!
+//! While a line is drawn, a console loses writes to video memory and sprite memory. They are counted here. Clocks
+//! advance after each instruction, so an access can be judged up to 20 cycles early. Not emulated: the timer, sprite fetch timing
+//! within a line, the bus being busy during OAM DMA, Game Boy Color mode, and sound beyond which channels started.
 
 use crate::header::verify_header;
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use gameboy::apu::{ApuState, TRIGGER_NOISE, TRIGGER_PULSE1, TRIGGER_PULSE2, TRIGGER_WAVE};
 use gameboy::keys;
 use gameboy::ppu::{
@@ -13,6 +17,10 @@ use gameboy::ppu::{
 const T_CYCLES_PER_SCANLINE: u32 = 456;
 const TOTAL_SCANLINES: u8 = 154;
 const VBLANK_START_LINE: u8 = 144;
+/// Where the PPU starts to read video memory in each visible line.
+const DRAWING_START: u32 = 80;
+/// Where it has finished at the latest. It can take 172 to 289 cycles; code has to work with the longest.
+const DRAWING_END: u32 = DRAWING_START + 289;
 pub const T_CYCLES_PER_FRAME: u32 = T_CYCLES_PER_SCANLINE * (TOTAL_SCANLINES as u32);
 
 const FLAG_Z: u8 = 0x80;
@@ -60,6 +68,9 @@ pub struct GameboyEmulator {
     pub frames_completed: u64,
     pub game_frames_completed: u64,
     apu_triggers_since_reset: u8,
+    lost_video_writes: u64,
+    vram_writes_outside_vblank: u64,
+    lcd_stopped_while_drawing: bool,
 }
 
 impl GameboyEmulator {
@@ -107,6 +118,9 @@ impl GameboyEmulator {
             frames_completed: 0,
             game_frames_completed: 0,
             apu_triggers_since_reset: 0,
+            lost_video_writes: 0,
+            vram_writes_outside_vblank: 0,
+            lcd_stopped_while_drawing: false,
         })
     }
 
@@ -147,6 +161,32 @@ impl GameboyEmulator {
         core::mem::take(&mut self.apu_triggers_since_reset)
     }
 
+    /// Writes to video or sprite memory that a console would have lost, because the PPU was using it.
+    pub fn lost_video_writes(&self) -> u64 {
+        self.lost_video_writes
+    }
+
+    /// Writes to video memory between the first and the last visible line, lost or not.
+    pub fn vram_writes_outside_vblank(&self) -> u64 {
+        self.vram_writes_outside_vblank
+    }
+
+    /// What the PPU is doing, as the low bits of `STAT`: 0 after a line, 1 in VBlank, 2 finding the sprites of a
+    /// line, 3 drawing it.
+    fn ppu_mode(&self) -> u8 {
+        if (self.io[0x40] & 0x80) == 0 {
+            0
+        } else if self.io[0x44] >= VBLANK_START_LINE {
+            1
+        } else if self.scanline_cycles < DRAWING_START {
+            2
+        } else if self.scanline_cycles < DRAWING_END {
+            3
+        } else {
+            0
+        }
+    }
+
     /// Steps the DMG hardware across `frames` complete 70,224-T-cycle LCD frames.
     pub fn run_frames(&mut self, frames: u32) -> Result<()> {
         let target = self.frames_completed + u64::from(frames);
@@ -162,20 +202,26 @@ impl GameboyEmulator {
         Ok(())
     }
 
-    /// Steps the DMG hardware across `frames` completed VBlank-synchronized game loop iterations
-    /// (marked by the Bank-0 `LD B, B` hardware no-op right after VRAM/OAM/APU VBlank sync).
-    pub fn run_game_frames(&mut self, frames: u32) -> Result<()> {
+    /// Runs `frames` passes of the cartridge's game loop (the kernel marks each with `LD B, B`) and returns how many
+    /// cycles they took. Fails when that is longer than the screen needs for `max_lcd_frames` pictures, so a test
+    /// says how slow a game may be.
+    pub fn run_game_frames(&mut self, frames: u32, max_lcd_frames: u32) -> Result<u64> {
         let target = self.game_frames_completed + u64::from(frames);
-        let max_steps = 120_000_000 + u64::from(frames) * 20_000_000;
-        let mut steps = 0u64;
+        let start = self.total_cycles;
+        let limit = u64::from(max_lcd_frames) * u64::from(T_CYCLES_PER_FRAME);
         while self.game_frames_completed < target {
             self.step()?;
-            steps += 1;
-            if steps > max_steps {
-                self.bail_step_budget(max_steps)?;
+            if self.total_cycles - start > limit {
+                bail!(
+                    "{} of {frames} game frames took longer than {max_lcd_frames} LCD frames (PC=0x{:04X}, bank={}, LY={})",
+                    target - self.game_frames_completed,
+                    self.pc,
+                    self.mbc_rom_bank,
+                    self.io[0x44],
+                );
             }
         }
-        Ok(())
+        Ok(self.total_cycles - start)
     }
 
     fn bail_step_budget(&self, max_steps: u64) -> Result<()> {
@@ -305,6 +351,7 @@ impl GameboyEmulator {
             0xFE00..=0xFE9F => self.oam[usize::from(addr - 0xFE00)],
             0xFEA0..=0xFEFF => 0xFF,
             0xFF00 => self.read_joyp(),
+            0xFF41 => 0x80 | (self.io[0x41] & 0x7C) | self.ppu_mode(),
             0xFF01..=0xFF7F => self.io[usize::from(addr - 0xFF00)],
             0xFF80..=0xFFFE => self.hram[usize::from(addr - 0xFF80)],
             0xFFFF => self.ie,
@@ -327,6 +374,11 @@ impl GameboyEmulator {
             }
             0x6000..=0x7FFF => {}
             0x8000..=0x9FFF => {
+                let mode = self.ppu_mode();
+                if (self.io[0x40] & 0x80) != 0 && mode != 1 {
+                    self.vram_writes_outside_vblank += 1;
+                }
+                self.lost_video_writes += u64::from(mode == 3);
                 self.vram[usize::from(addr - 0x8000)] = val;
             }
             0xA000..=0xBFFF => {
@@ -341,6 +393,7 @@ impl GameboyEmulator {
                 self.wram[usize::from(addr - 0xE000)] = val;
             }
             0xFE00..=0xFE9F => {
+                self.lost_video_writes += u64::from(self.ppu_mode() >= 2);
                 self.oam[usize::from(addr - 0xFE00)] = val;
             }
             0xFEA0..=0xFEFF => {}
@@ -349,6 +402,11 @@ impl GameboyEmulator {
             }
             0xFF04 => {
                 self.io[0x04] = 0;
+            }
+            0xFF40 => {
+                let stops = (self.io[0x40] & 0x80) != 0 && (val & 0x80) == 0;
+                self.lcd_stopped_while_drawing |= stops && self.ppu_mode() != 1;
+                self.io[0x40] = val;
             }
             0xFF46 => {
                 // OAM DMA transfer: copies 160 bytes from `(val << 8)..+0xA0` into `0xFE00..0xFE9F`.
@@ -551,6 +609,11 @@ impl GameboyEmulator {
 
         let op = self.fetch8();
         let cycles = self.exec_opcode(op)?;
+        ensure!(
+            !self.lcd_stopped_while_drawing,
+            "the LCD was switched off outside VBlank near PC=0x{:04X}, which can damage a console",
+            self.pc
+        );
         self.advance_clocks(cycles);
         Ok(cycles)
     }

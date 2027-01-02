@@ -65,6 +65,13 @@ fn sm83_emulator_runs_mbc5_banking_joypad_vblank_interrupt_oam_dma_and_dmg_ppu()
     bank0.ld_mem16_a(0x2000);
     bank0.call_imm16(0x4000);
 
+    // Wait for VBlank, where a console allows the LCD to stop
+    let wait_vblank = bank0.label();
+    bank0.bind(wait_vblank);
+    bank0.ldh_a_imm8(0x44);
+    bank0.cp_a_imm8(144);
+    bank0.jr_cc(Cond::NZ, wait_vblank);
+
     // Turn LCD off briefly (`LCDC = 0`), upload solid sprite tile #4 into VRAM 0x8040 (all 0xFF/0x00 -> color idx 1)
     bank0.xor_a_r(Reg8::A);
     bank0.ldh_imm8_a(0x40);
