@@ -21561,3 +21561,30 @@ ios_sim 8192
 Plan: support explicit Android devices and metered hardware imports, reject incomplete records, and expose hardware readiness separately.
 
 Add an explicit device capture path and JSONL imports for device-specific energy budgets. Require eight observations and positive matched energy and frame counts. Display pending hardware goals separately. Seven tests pass, including simulated cleanup after a timeout. No physical devices connected, so ADB deployment and power have not been validated on hardware.
+
+### PERF · Recycle open lines
+
+Plan: reuse the outer ring and vertex vectors on the next draw, verify actual allocation counts and replay equivalence.
+
+Opt in to bounded line storage on DrawList. Reuse rings and vertices for waves and tackle. Chrome and iOS simulator title allocations fell from 14 to 6 per frame. Chrome median unchanged, simulator median 24.75 to 26.98 µs. Playdate heap +92 bytes and PDX +772. Verified the 4600-frame replay, pixel checksums, game suite with std, no-default handheld tests, Clippy and formatting.
+playdate median_instructions 510000 510000 0.0
+playdate p99_instructions 1100000 1100000 0.0
+playdate max_instructions 4740000 4740000 0.0
+playdate device_bytes 496171 496943 0.16
+playdate program_bytes 703828 705028 0.17
+playdate stack_bytes 16076 16092 0.1
+playdate heap_bytes 158763 158855 0.06
+web frame_median_ns 35000.0 35000.0 0.0
+web frame_p99_ns 47500.0 47500.0 0.0
+web bundle_bytes 1173158 1174552 0.12
+web gzip_bytes 535666 535696 0.01
+web linear_bytes 1769472 1769472 0.0
+web allocations 16800 7200 -57.14
+web allocated_bytes 1224000 129600 -89.41
+ios_sim frame_median_ns 24750.0 26979.0 9.01
+ios_sim frame_p99_ns 33312.5 41854.0 25.64
+ios_sim allocations 16800 7200 -57.14
+ios_sim allocated_bytes 1300800 129600 -90.04
+ios_sim sampled_live_max_bytes 134855 135007 0.11
+android executable_bytes 1413776 1416432 0.19
+ios executable_bytes 1358224 1358256 0.0

@@ -765,6 +765,8 @@ pub struct DrawList {
     /// The sprites that later pictures need ([`DrawList::prepare`]).
     prepared: Vec<SpriteId>,
     profiler: Option<Box<ScopeRecorderInner>>,
+    // Opt-in scratch, never part of the draw stream or its clones.
+    scratch: Option<Box<DrawScratch>>,
 }
 
 impl Clone for DrawList {
@@ -779,6 +781,7 @@ impl Clone for DrawList {
             past_frame: self.past_frame,
             prepared: self.prepared.clone(),
             profiler: None,
+            scratch: None,
         }
     }
 
@@ -793,6 +796,7 @@ impl Clone for DrawList {
         self.past_frame = from.past_frame;
         self.prepared.clone_from(&from.prepared);
         self.profiler = None;
+        self.scratch = None;
     }
 }
 
@@ -866,8 +870,43 @@ impl ClipRect {
     }
 }
 
+#[derive(Default)]
+struct DrawScratch {
+    lines: Vec<Vec<StrokeRing>>,
+}
+
 impl DrawList {
+    /// Return storage for a single open polyline. On subsequent clears the
+    /// list recovers up to 16 small strokes from the preceding frame.
+    pub fn open_line(&mut self, points: impl IntoIterator<Item = Vec2Fx>) -> Vec<StrokeRing> {
+        let scratch = self.scratch.get_or_insert_with(Default::default);
+        let mut rings = scratch.lines.pop().unwrap_or_else(|| {
+            vec![StrokeRing {
+                points: Vec::new(),
+                closed: false,
+            }]
+        });
+        rings[0].points.clear();
+        rings[0].points.extend(points);
+        rings
+    }
+
     pub fn clear(&mut self) {
+        if let Some(scratch) = &mut self.scratch {
+            scratch.lines.clear();
+            // Pop in drawing order so long strokes keep their own capacity.
+            for (_, _, item) in self.items.iter_mut().rev() {
+                if let DrawItem::Polyline { rings, .. } = item
+                    && scratch.lines.len() < 16
+                    && rings.len() == 1
+                    && rings.capacity() <= 4
+                    && !rings[0].closed
+                    && rings[0].points.capacity() <= 128
+                {
+                    scratch.lines.push(core::mem::take(rings));
+                }
+            }
+        }
         self.items.clear();
         self.spaces.clear();
         self.materials.clear();
@@ -1046,4 +1085,32 @@ impl DrawList {
     ) -> R {
         run_attached(self, |list| &mut list.profiler, recorder, f)
     }
+}
+
+#[test]
+fn open_line_reuses_storage_without_carrying_vertices() {
+    let mut list = DrawList::default();
+    let rings = list.open_line([Vec2Fx::ZERO; 51]);
+    let storage = rings[0].points.as_ptr();
+    list.push(
+        1,
+        false,
+        DrawItem::Polyline {
+            origin: WorldPos::default(),
+            rings,
+            width: Fx::ONE,
+            color: Rgba::rgb(0, 0, 0),
+            layer: 0,
+        },
+    );
+    let saved = list.clone();
+    list.clear();
+    assert_eq!(list, DrawList::default());
+    let next = list.open_line([Vec2Fx::ZERO; 2]);
+    assert_eq!(next[0].points.as_ptr(), storage);
+    assert_eq!(next[0].points.len(), 2);
+    assert!(!next[0].closed);
+    assert!(
+        matches!(&saved.items()[0].2,DrawItem::Polyline {rings,..} if rings[0].points.len()==51)
+    );
 }
