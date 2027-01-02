@@ -7,7 +7,7 @@ use super::kept_maps::{Held, wipe_pipe};
 use super::light_cells::{CellLight, FIRST_LIGHT, LightCells, cell_lights, light_cells};
 use super::lighting::Solids;
 use super::models::{MeshJob, draw_mesh_pass, model_shadow_pipes};
-use super::pipelines::{DRAW_STRIDE, LightsEnvUniform3d, depth_map, depth_pass, shape_shadow_pipe};
+use super::pipelines::{LightsEnvUniform3d, depth_map, depth_pass, shape_shadow_pipe};
 use super::skin::{SkinnedJob, draw_skinned_pass, skin_shadow_pipes};
 use super::splats::takes_light;
 use super::terrain::TerrainJob;
@@ -419,14 +419,7 @@ impl Renderer3d {
     ) {
         let one = &self.shadow_pipe;
         let pipes = [one, both.and_then(|b| b.shapes.as_ref()).unwrap_or(one)];
-        for &(i, shape, dbl) in casting.shapes {
-            pass.set_pipeline(pipes[usize::from(dbl)]);
-            let mesh = &self.primitives[&shape];
-            pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
-            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-        }
+        self.draw_primitives(pass, casting.shapes, pipes);
         self.draw_ter(pass, casting.terrain, pipes);
         if let Some(mp) = &self.model_pipes {
             let one = &mp.shadow_pipe;

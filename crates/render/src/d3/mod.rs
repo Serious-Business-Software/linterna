@@ -228,6 +228,31 @@ impl Renderer3d {
         }
     }
 
+    /// Draws shapes in their order, and sets the pipeline and the buffers only when they change. A pass can have anything
+    /// set before this.
+    pub(super) fn draw_primitives(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        jobs: &[(u32, game::d3::Primitive3d, bool)],
+        pipes: [&wgpu::RenderPipeline; 2],
+    ) {
+        let (mut culling, mut bound, mut count) = (None, None, 0);
+        for &(i, shape, dbl) in jobs {
+            if culling != Some(dbl) {
+                pass.set_pipeline(pipes[usize::from(dbl)]);
+                culling = Some(dbl);
+            }
+            if bound != Some(shape) {
+                let mesh = &self.primitives[&shape];
+                pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                (bound, count) = (Some(shape), mesh.index_count);
+            }
+            pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+            pass.draw_indexed(0..count, 0, 0..1);
+        }
+    }
+
     pub(super) fn draw_ter(
         &self,
         p: &mut wgpu::RenderPass<'_>,

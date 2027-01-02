@@ -228,6 +228,8 @@ mod d3_rigged_meshes;
 mod d3_shadow_filter;
 #[path = "../d3_shadows.rs"]
 mod d3_shadows;
+#[path = "../d3_shapes_drawn_in_a_row.rs"]
+mod d3_shapes_drawn_in_a_row;
 #[path = "../d3_shiny_splats.rs"]
 mod d3_shiny_splats;
 #[path = "../d3_skin_pipeline_init.rs"]

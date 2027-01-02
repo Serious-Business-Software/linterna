@@ -557,14 +557,7 @@ impl Renderer3d {
                 });
                 set_vp(&mut p, f3d.viewport_px);
                 p.set_bind_group(0, &self.frame_group, &[]);
-                for &(di, shape, dbl) in &jobs {
-                    let mesh = &self.primitives[&shape];
-                    p.set_pipeline([&ap.solid_cull, &ap.solid_nocull][usize::from(dbl)]);
-                    p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                    p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                    p.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                    p.draw_indexed(0..mesh.index_count, 0, 0..1);
-                }
+                self.draw_primitives(&mut p, &jobs, [&ap.solid_cull, &ap.solid_nocull]);
                 self.draw_ter(&mut p, &t_jobs, [&ap.solid_cull, &ap.solid_nocull]);
                 for &(di, key, si, dbl, detail) in &m_jobs {
                     if let Some(cm) = self.uploaded(key) {
@@ -590,20 +583,29 @@ impl Renderer3d {
                 self.draw_splats_diagnostic(&mut p, &splats);
                 if pass_kind == P::Wireframe {
                     p.set_pipeline(&ap.wire);
+                    let (mut bound, mut count) = (None, 0);
                     for &(di, shape, _) in &jobs {
-                        let mesh = &self.primitives[&shape];
+                        if bound != Some(shape) {
+                            let mesh = &self.primitives[&shape];
+                            let edges = mesh.edge_buffer.slice(..);
+                            p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                            p.set_index_buffer(edges, wgpu::IndexFormat::Uint16);
+                            (bound, count) = (Some(shape), mesh.edge_count);
+                        }
                         p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                        p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                        p.set_index_buffer(mesh.edge_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                        p.draw_indexed(0..mesh.edge_count, 0, 0..1);
+                        p.draw_indexed(0..count, 0, 0..1);
                     }
+                    let mut format = None;
                     for &(di, key, si, _, _) in &m_jobs {
                         if let Some(cm) = self.uploaded(key) {
                             let sm = &cm.submeshes[si];
                             if let Some(eb) = sm.edge_buffer.as_ref()
                                 && sm.edge_count > 0
                             {
-                                p.set_pipeline(&ap.model_wire[sm.vertex_format as usize]);
+                                if format != Some(sm.vertex_format as usize) {
+                                    p.set_pipeline(&ap.model_wire[sm.vertex_format as usize]);
+                                    format = Some(sm.vertex_format as usize);
+                                }
                                 p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
                                 p.set_vertex_buffer(0, sm.vertex_buffer.slice(..));
                                 p.set_index_buffer(eb.slice(..), wgpu::IndexFormat::Uint32);

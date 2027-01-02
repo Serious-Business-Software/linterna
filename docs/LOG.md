@@ -22009,3 +22009,17 @@ First failing test: none, as nothing may change. `crates/render/tests/d3_cameras
 Results: its 2 tests pass on the parent and here, and so do the other tests of `render`. Three faults that were put in on purpose fail them: all cameras in one submission, bindings that stay when the texture changes, and bindings that stay when a camera's part moves.
 
 Gate flags: `--refactor "the enlarged picture keeps its bindings and tone mapping goes out with the last camera"`.
+
+### [CR-step-7] Shapes in a row set the pipeline and the buffers once
+
+Mode: DIRECT
+
+Plan: the picture, the shadow maps and the diagnostic views each had the same loop over shapes, and set the pipeline and the buffers for every one of them. `draw_primitives` is now that loop, and sets them only when the shape or the way of culling changes. The lines of a wireframe do the same for shapes, and for the vertex format of models. The order stays, and each shape still has its own numbers and its own draw.
+
+Hypothesis: no pixel changes. Nothing here measures time.
+
+First failing test: none, as nothing may change. `crates/render/tests/d3_shapes_drawn_in_a_row.rs` keeps the behaviour and passes on the parent too. It draws 16 shapes in a grid, where from one to the next only the shape, only the culling, both or nothing changes, and compares each cell with a picture where that shape is alone. It does so for the picture with and without the lighting passes, for depth, normals and numbers, and for the wireframe.
+
+Results: its test passes on the parent and here, and so do the other tests of `render`. Four faults that were put in on purpose fail it: buffers that stay when the shape changes, in the surfaces and in the wireframe, buffers that stay when only the size of a capsule changes, and culling that stays.
+
+Gate flags: `--refactor "shapes in a row share the pipeline and the buffers"`.
