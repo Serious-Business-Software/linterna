@@ -71,6 +71,7 @@ impl<'a> Collapse<'a> {
         tris: Vec<[u32; 3]>,
         mut locked: Vec<bool>,
         bones: Option<&'a [[u8; 4]]>,
+        lock_boundaries: bool,
         (attrs, attr_weight, attr_limit): (Option<AttrQuadrics>, f64, f64),
     ) -> Self {
         let (vc, live_tris) = (pos.len(), tris.len());
@@ -85,7 +86,7 @@ impl<'a> Collapse<'a> {
             }
             for [a, b] in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] {
                 *edges.entry([a.min(b), a.max(b)]).or_insert(0) += 1;
-                if bones.is_some_and(|bs| bs[a as usize] != bs[b as usize]) {
+                if lock_boundaries && bones.is_some_and(|bs| bs[a as usize] != bs[b as usize]) {
                     locked[a as usize] = true;
                     locked[b as usize] = true;
                 }
@@ -286,8 +287,68 @@ pub fn generate_shared_vb_lods_with_attrs(
         bone_ids,
         attrs,
         ratios,
-        false,
+        Policy::Explicit,
     )
+}
+
+pub(crate) enum Policy {
+    Explicit,
+    Automatic,
+    Rigged,
+}
+
+/// Bake alternate index lists once, outside the frame loop. For generated rigs a
+/// collapse may follow a weight boundary but may never cross it. The exact joint
+/// and weight tuple identifies one linear blend in every pose. Open edges stay
+/// locked. Unique weights can prevent reduction entirely.
+pub fn rigged_lods(mesh: &game::d3::RiggedMesh3d, ratios: &[f32]) -> Vec<(Fx, Vec<u32>)> {
+    let data = mesh.mesh().data();
+    let unit = |v: Fx| v.0 as f32 / 65536.;
+    let pos: Vec<_> = data
+        .positions
+        .iter()
+        .map(|p| [p.x, p.y, p.z].map(unit))
+        .collect();
+    let mut classes = BTreeMap::new();
+    let ids: Vec<_> = mesh
+        .skin()
+        .iter()
+        .map(|skin| {
+            let next = classes.len() as u32;
+            let key = (skin.joints, skin.weights.map(|w| w.0));
+            classes.entry(key).or_insert(next).to_le_bytes()
+        })
+        .collect();
+    let attrs: Vec<_> = (0..pos.len())
+        .map(|i| {
+            let [r, g, b, a] = data.colors.get(i).map_or([1.; 4], |c| {
+                [c.r, c.g, c.b, c.a].map(|x| f32::from(x) / 255.)
+            });
+            let uv = data.uvs.get(i).copied().unwrap_or_default();
+            [r, g, b, a, unit(uv.x), unit(uv.y), 0., 0.]
+        })
+        .collect();
+    let (indices, levels) = shared_vb_lods(
+        &pos,
+        &data.indices,
+        &vec![false; pos.len()],
+        Some(&ids),
+        &attrs,
+        ratios,
+        Policy::Rigged,
+    );
+    levels
+        .into_iter()
+        .skip(1)
+        .filter(|level| level.index_count > 0)
+        .map(|level| {
+            let start = level.index_offset as usize;
+            (
+                level.min_distance_fx,
+                indices[start..start + level.index_count as usize].to_vec(),
+            )
+        })
+        .collect()
 }
 
 /// As [`generate_shared_vb_lods_with_attrs`]. The third and further `automatic` versions wait until their error is about
@@ -299,7 +360,7 @@ pub(crate) fn shared_vb_lods(
     bone_ids: Option<&[[u8; 4]]>,
     attrs: &[[f32; 8]],
     ratios: &[f32],
-    automatic: bool,
+    policy: Policy,
 ) -> (Vec<u32>, Vec<LodRange3d>) {
     assert_eq!(
         locked_vertices.len(),
@@ -336,7 +397,14 @@ pub(crate) fn shared_vb_lods(
     let attrs = AttrQuadrics::new(&pos, &tris, attrs, radius);
     let attr_weight = radius * MAX_UV_SHIFT * radius * MAX_UV_SHIFT;
     let locked = locked_vertices.to_vec();
-    let mut st = Collapse::new(pos, tris, locked, bone_ids, (attrs, attr_weight, 1.0));
+    let mut st = Collapse::new(
+        pos,
+        tris,
+        locked,
+        bone_ids,
+        !matches!(policy, Policy::Rigged),
+        (attrs, attr_weight, 1.0),
+    );
 
     let (mut prev_tris, mut prev_dist) = (orig_tris, Fx::ZERO);
     for ratio in targets {
@@ -353,7 +421,21 @@ pub(crate) fn shared_vb_lods(
             lod_idx
         };
         let mut distance = (err_world * 16.0 * lod_idx).max(radius * 4.0 * lod_idx);
-        if automatic && lods.len() > 2 {
+        // Keep the first simplification below about 180 pixels in diameter,
+        // then halve that budget per level. QEM error can delay a switch further.
+        if matches!(policy, Policy::Rigged) {
+            // Keep the combined buffer acceptable to Renderer3d::set_rigged_lods.
+            if out.len() + 3 * st.live_tris > game::d3::GeneratedMesh3d::MAX_INDICES {
+                continue;
+            }
+            distance = distance
+                .max(radius * 8. * 2f64.powi(lods.len() as i32 - 1))
+                .max(err_world * PIXEL_LINES);
+            if distance >= f64::from(i16::MAX) || prev_dist.0 == i32::MAX {
+                break;
+            }
+        }
+        if matches!(policy, Policy::Automatic) && lods.len() > 2 {
             distance = distance.max(err_world * PIXEL_LINES);
             if distance >= f64::from(i16::MAX) || prev_dist.0 == i32::MAX {
                 break;

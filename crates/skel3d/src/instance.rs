@@ -40,9 +40,9 @@ pub fn select_top_8_morphs(weights: &[Fx]) -> [(u16, Fx); 8] {
     out
 }
 
-fn skin_matrices(pose: &Pose3dEval, rig: &SkeletonData3d) -> Vec<Affine3> {
-    let count = rig.bones().len().min(pose.local.len());
-    let mut world: Vec<Affine3> = Vec::with_capacity(count);
+/// All children need their parent's world matrix before inverse binds are applied.
+fn fill_skin(pose: &Pose3dEval, rig: &SkeletonData3d, world: &mut [Affine3]) {
+    let count = world.len();
     for (i, b) in rig.bones()[..count].iter().enumerate() {
         let l = pose.local[i];
         let local = Affine3::from_trs(l.pos, l.rot, l.scale);
@@ -50,9 +50,22 @@ fn skin_matrices(pose: &Pose3dEval, rig: &SkeletonData3d) -> Vec<Affine3> {
             Some(Bone3dId(p)) => world[usize::from(p)].then(local),
             None => rig.root_transform().then(local),
         };
-        world.push(w);
+        world[i] = w;
     }
-    rig.skinning_matrices(&world)
+    for (matrix, b) in world.iter_mut().zip(rig.bones()) {
+        *matrix = matrix.then(b.inverse_bind);
+    }
+}
+
+fn append_skin(pose: &Pose3dEval, rig: &SkeletonData3d, out: &mut DrawList3d) -> DrawSlice3d {
+    let len = rig
+        .bones()
+        .len()
+        .min(pose.local.len())
+        .min(usize::from(u16::MAX));
+    let (slice, matrices) = out.reserve_skin_pose(len as u16);
+    fill_skin(pose, rig, matrices);
+    slice
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,12 +182,24 @@ impl Skeleton3d {
     /// The matrix of each joint for what this character is doing now, for a mesh or a cloud of splats that was packed with
     /// the model of `rig`.
     pub fn skin_matrices(&self, rig: &SkeletonData3d) -> Vec<Affine3> {
-        skin_matrices(&self.evaluate(rig), rig)
+        let pose = self.drawing_pose(rig);
+        let mut matrices = vec![Affine3::IDENTITY; rig.bones().len().min(pose.local.len())];
+        fill_skin(&pose, rig, &mut matrices);
+        matrices
+    }
+
+    fn drawing_pose(&self, rig: &SkeletonData3d) -> std::borrow::Cow<'_, Pose3dEval> {
+        if self.morph_overrides.is_empty()
+            && let Some(pose) = &self.pose_override
+        {
+            return std::borrow::Cow::Borrowed(pose);
+        }
+        std::borrow::Cow::Owned(self.evaluate(rig))
     }
 
     /// Puts those matrices into a draw list, for the `skin_pose` of an item.
     pub fn skin_pose(&self, rig: &SkeletonData3d, out: &mut DrawList3d) -> DrawSlice3d {
-        out.alloc_skin_pose(&self.skin_matrices(rig))
+        append_skin(&self.drawing_pose(rig), rig, out)
     }
 
     pub fn draw(
@@ -186,10 +211,9 @@ impl Skeleton3d {
         rig: &SkeletonData3d,
         out: &mut DrawList3d,
     ) {
-        let pose = self.evaluate(rig);
-        let skin = skin_matrices(&pose, rig);
+        let pose = self.drawing_pose(rig);
         let top8 = select_top_8_morphs(&pose.morphs);
-        let skin_pose = out.alloc_skin_pose(&skin);
+        let skin_pose = append_skin(&pose, rig, out);
         let morph_weights = out.alloc_morphs(&top8);
         out.push(
             id,

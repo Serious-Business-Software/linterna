@@ -64,7 +64,11 @@ impl PartLevels {
             inputs.bone_ids.as_deref(),
             &inputs.attrs,
             ratios,
-            automatic,
+            if automatic {
+                crate::models3d_lod::Policy::Automatic
+            } else {
+                crate::models3d_lod::Policy::Explicit
+            },
         );
         // The first simpler ones are tried for any part, so only the far ones are expected.
         let far = automatic && ratios.len() > DEFAULT_LOD_RATIOS.len();

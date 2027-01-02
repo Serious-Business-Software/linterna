@@ -351,7 +351,7 @@ impl ClothRig3d {
                 );
             }
             if c.groups & groups != 0 {
-                let radius = at_rest(rest.world_trs(c.bone).0, c.radius).max(Fx(1));
+                let radius = at_rest(rest.world_affine(c.bone), c.radius).max(Fx(1));
                 self.colliders.push(SpringCollider3d { radius, ..c });
             }
         }
@@ -372,7 +372,7 @@ impl ClothRig3d {
                 let holds = |c: &&SpringCollider3d| {
                     let there = usize::from(c.bone.0) < pose.local.len();
                     there && c.groups & sheet.feel.groups != 0 && {
-                        let place = pose.world_trs(c.bone).0;
+                        let place = pose.world_affine(c.bone);
                         let ends = [c.from, c.to].map(|p| place.apply(p));
                         let reach = i128::from(c.radius.0) + i128::from(sheet.feel.radius.0);
                         off_line(pin, ends) < reach * reach
