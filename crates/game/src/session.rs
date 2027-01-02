@@ -449,6 +449,9 @@ impl<G: Game> Session<G> {
             self.truncate_future();
         }
         let mut ctx = self.ctx(self.tick);
+        if !self.recorded {
+            ctx.reuse_events(&mut self.last);
+        }
         let state = &mut self.state;
         let run = |ctx: &mut TickCtx| match recorder {
             Some(rec) => ctx.with_profiler(rec, |ctx| G::tick(state, inputs, ctx)),
