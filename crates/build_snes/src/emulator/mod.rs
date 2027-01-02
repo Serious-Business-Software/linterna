@@ -3,14 +3,17 @@
 //! S-PPU (`$2100..$213F`) + Auto-Joypad (`$4200`/`$4212`/`$4218`) + SPC700 IPL & S-DSP (`$2140..$2143`).
 
 pub mod apu;
+mod clock;
 pub mod cpu;
 pub mod ppu;
 
 pub use apu::{PlayedVoice, SnesApu};
+pub use clock::{LINE_CLOCKS, MASTER_HZ, REFRESH_CLOCKS, Ran};
 pub use cpu::{Bus65816, Cpu65816};
 pub use ppu::SnesPpu;
 
 use anyhow::{Result, bail};
+use clock::Clock;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct DmaChannel {
@@ -25,7 +28,23 @@ struct DmaChannel {
     extras: [u8; 8],
 }
 
+/// Bytes written to the memories of the PPU while it shows a picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Transfers {
+    /// Bytes that arrived.
+    pub sent: u64,
+    /// Bytes written outside VBlank, which the PPU ignored.
+    pub dropped: u64,
+}
+
 struct SystemBus {
+    clock: Clock,
+    /// When the multiplier and divider have their result.
+    math_ready: u64,
+    /// An NMI that the CPU has still to take.
+    nmi: bool,
+    pads: [u16; 2],
+    transfers: Transfers,
     rom: Vec<u8>,
     wram: Vec<u8>,
     sram: Vec<u8>,
@@ -33,9 +52,6 @@ struct SystemBus {
     nmitimen: u8,
     memsel: u8,
     rdnmi: u8,
-    hvbjoy: u8,
-    joy1: u16,
-    joy2: u16,
     wrmpya: u8,
     wrdiv: u16,
     rddiv: u16,
@@ -48,6 +64,11 @@ struct SystemBus {
 impl SystemBus {
     fn new(rom: Vec<u8>) -> SystemBus {
         SystemBus {
+            clock: Clock::new(),
+            math_ready: 0,
+            nmi: false,
+            pads: [0; 2],
+            transfers: Transfers::default(),
             rom,
             wram: vec![0u8; 128 * 1024],
             // 14 LoROM Cartridge RAM banks ($70..$7D, $0000..$7FFF each) = 448 KiB battery-backed RAM!
@@ -56,9 +77,6 @@ impl SystemBus {
             nmitimen: 0,
             memsel: 0,
             rdnmi: 0x02,
-            hvbjoy: 0,
-            joy1: 0,
-            joy2: 0,
             wrmpya: 0xFF,
             wrdiv: 0xFFFF,
             rddiv: 0,
@@ -80,7 +98,10 @@ impl SystemBus {
     fn read_bbus(&mut self, reg: u8) -> u8 {
         match reg {
             0x00..=0x3F => self.ppu.read_reg(reg),
-            0x40..=0x7F => self.apu.cpu_read_port(usize::from(reg & 3)),
+            0x40..=0x7F => {
+                self.apu.run_until(self.clock.now());
+                self.apu.cpu_read_port(usize::from(reg & 3))
+            }
             0x80 => {
                 let v = self.wram[(self.wmadd as usize) & 0x1FFFF];
                 self.wmadd = (self.wmadd + 1) & 0x1FFFF;
@@ -92,8 +113,20 @@ impl SystemBus {
 
     fn write_bbus(&mut self, reg: u8, val: u8) {
         match reg {
+            0x04 | 0x18 | 0x19 | 0x22 if self.ppu.inidisp() & 0x80 == 0 => {
+                let arrives = self.clock.in_vblank();
+                if arrives {
+                    self.transfers.sent += 1;
+                } else {
+                    self.transfers.dropped += 1;
+                }
+                self.ppu.write_memory(reg, val, arrives);
+            }
             0x00..=0x3F => self.ppu.write_reg(reg, val),
-            0x40..=0x7F => self.apu.cpu_write_port(usize::from(reg & 3), val),
+            0x40..=0x7F => {
+                self.apu.run_until(self.clock.now());
+                self.apu.cpu_write_port(usize::from(reg & 3), val);
+            }
             0x80 => {
                 self.wram[(self.wmadd as usize) & 0x1FFFF] = val;
                 self.wmadd = (self.wmadd + 1) & 0x1FFFF;
@@ -112,7 +145,7 @@ impl SystemBus {
         if (bank <= 0x3F || (0x80..=0xBF).contains(&bank)) && (0x2000..=0x5FFF).contains(&off) {
             return 0;
         }
-        self.read8(addr24)
+        self.load(addr24)
     }
 
     fn write_abus_for_dma(&mut self, addr24: u32, val: u8) {
@@ -121,7 +154,7 @@ impl SystemBus {
         if (bank <= 0x3F || (0x80..=0xBF).contains(&bank)) && (0x2000..=0x5FFF).contains(&off) {
             return;
         }
-        self.write8(addr24, val);
+        self.store(addr24, val);
     }
 
     fn run_general_dma(&mut self, mask: u8) {
@@ -145,7 +178,9 @@ impl SystemBus {
                 u32::from(raw_count)
             };
 
+            self.clock.tick(8);
             for step in 0..total {
+                self.clock.tick(8);
                 let reg_delta: u8 = match mode {
                     0 => 0,
                     1 => (step & 1) as u8,
@@ -180,10 +215,26 @@ impl SystemBus {
             self.dma[ch_idx].dash = 0;
         }
     }
-}
 
-impl Bus65816 for SystemBus {
-    fn read8(&mut self, addr24: u32) -> u8 {
+    /// Master clocks of one access to `addr24`.
+    fn access_clocks(&self, addr24: u32) -> u64 {
+        let bank = (addr24 >> 16) & 0xFF;
+        let fast_rom = if bank >= 0x80 && self.memsel != 0 {
+            6
+        } else {
+            8
+        };
+        match (bank, addr24 & 0xFFFF) {
+            (0x40..=0x7F, _) => 8,
+            (0xC0..=0xFF, _) | (_, 0x8000..) => fast_rom,
+            (_, 0x4000..=0x41FF) => 12,
+            (_, 0x2000..=0x5FFF) => 6,
+            _ => 8,
+        }
+    }
+
+    /// Reads a byte, which takes no time here.
+    fn load(&mut self, addr24: u32) -> u8 {
         let bank = ((addr24 >> 16) & 0xFF) as u8;
         let off = (addr24 & 0xFFFF) as u16;
         match bank {
@@ -197,20 +248,30 @@ impl Bus65816 for SystemBus {
                 0x0000..=0x1FFF => self.wram[usize::from(off)],
                 0x2100..=0x21FF => self.read_bbus((off & 0xFF) as u8),
                 0x4210 => {
-                    let v = self.rdnmi;
+                    let v = if self.clock.in_vblank() {
+                        self.rdnmi
+                    } else {
+                        0x02
+                    };
                     self.rdnmi &= !0x80;
                     v
                 }
                 0x4211 => 0,
-                0x4212 => self.hvbjoy,
+                0x4212 => {
+                    let reading = self.nmitimen & 1 != 0 && self.clock.reading_pads();
+                    u8::from(self.clock.in_vblank()) << 7 | u8::from(reading)
+                }
+                // Read too early, the multiplier and divider give a number that is not the result.
+                0x4214..=0x4217 if self.clock.now() < self.math_ready => 0xA5,
                 0x4214 => (self.rddiv & 0xFF) as u8,
                 0x4215 => (self.rddiv >> 8) as u8,
                 0x4216 => (self.rdmpy & 0xFF) as u8,
                 0x4217 => (self.rdmpy >> 8) as u8,
-                0x4218 => (self.joy1 & 0xFF) as u8,
-                0x4219 => (self.joy1 >> 8) as u8,
-                0x421A => (self.joy2 & 0xFF) as u8,
-                0x421B => (self.joy2 >> 8) as u8,
+                0x4218..=0x421B if self.nmitimen & 1 == 0 || self.clock.reading_pads() => 0,
+                0x4218..=0x421B => {
+                    let pad = self.pads[usize::from((off - 0x4218) >> 1)];
+                    pad.to_le_bytes()[usize::from(off & 1)]
+                }
                 0x4300..=0x437F => {
                     let ch = usize::from((off >> 4) & 7);
                     match off & 0x0F {
@@ -237,7 +298,7 @@ impl Bus65816 for SystemBus {
         }
     }
 
-    fn write8(&mut self, addr24: u32, val: u8) {
+    fn store(&mut self, addr24: u32, val: u8) {
         let bank = ((addr24 >> 16) & 0xFF) as u8;
         let off = (addr24 & 0xFFFF) as u16;
         match bank {
@@ -250,14 +311,21 @@ impl Bus65816 for SystemBus {
             0x00..=0x3F | 0x80..=0xBF => match off {
                 0x0000..=0x1FFF => self.wram[usize::from(off)] = val,
                 0x2100..=0x21FF => self.write_bbus((off & 0xFF) as u8, val),
-                0x4200 => self.nmitimen = val,
+                0x4200 => {
+                    // Turned on in the middle of a VBlank that nobody has acknowledged, the NMI comes at once.
+                    let on = val & 0x80 != 0 && self.nmitimen & 0x80 == 0;
+                    self.nmi |= on && self.rdnmi & 0x80 != 0 && self.clock.in_vblank();
+                    self.nmitimen = val;
+                }
                 0x4202 => self.wrmpya = val,
                 0x4203 => {
                     self.rdmpy = u16::from(self.wrmpya) * u16::from(val);
+                    self.math_ready = self.clock.now() + 8 * 6;
                 }
                 0x4204 => self.wrdiv = (self.wrdiv & 0xFF00) | u16::from(val),
                 0x4205 => self.wrdiv = (self.wrdiv & 0x00FF) | (u16::from(val) << 8),
                 0x4206 => {
+                    self.math_ready = self.clock.now() + 16 * 6;
                     if val == 0 {
                         self.rddiv = 0xFFFF;
                         self.rdmpy = self.wrdiv;
@@ -291,6 +359,22 @@ impl Bus65816 for SystemBus {
     }
 }
 
+impl Bus65816 for SystemBus {
+    fn read8(&mut self, addr24: u32) -> u8 {
+        self.clock.tick(self.access_clocks(addr24));
+        self.load(addr24)
+    }
+
+    fn write8(&mut self, addr24: u32, val: u8) {
+        self.clock.tick(self.access_clocks(addr24));
+        self.store(addr24, val);
+    }
+
+    fn idle(&mut self, cycles: u64) {
+        self.clock.tick(cycles * 6);
+    }
+}
+
 /// Top-level Super NES console verification harness.
 pub struct SnesEmulator {
     cpu: Cpu65816,
@@ -300,7 +384,19 @@ pub struct SnesEmulator {
 impl SnesEmulator {
     /// Powers on a virtual Super NES console with `rom` inserted and resets the 65C816 at `$00:FFFC`.
     pub fn new(rom: Vec<u8>) -> SnesEmulator {
+        SnesEmulator::power_on(rom, 0, None)
+    }
+
+    /// Like [`SnesEmulator::new`], with every memory of the console holding `fill`, since a real console starts with
+    /// anything in them. Cartridge RAM holds `battery` (what [`SnesEmulator::sram`] gave before), or `fill` too.
+    pub fn power_on(rom: Vec<u8>, fill: u8, battery: Option<&[u8]>) -> SnesEmulator {
         let mut bus = SystemBus::new(rom);
+        bus.wram.fill(fill);
+        bus.sram.fill(fill);
+        bus.ppu.fill_memory(fill);
+        if let Some(battery) = battery {
+            bus.sram[..battery.len()].copy_from_slice(battery);
+        }
         let mut cpu = Cpu65816::new();
         cpu.reset(&mut bus);
         SnesEmulator { cpu, bus }
@@ -330,84 +426,74 @@ impl SnesEmulator {
         self.bus.ppu.render_rgba()
     }
 
-    /// Runs the cartridge boot sequence until the main loop enters `WAI` waiting for the first VBlank NMI.
-    pub fn boot(&mut self) -> Result<usize> {
-        const MAX_BOOT_STEPS: usize = 25_000_000;
-        for steps in 0..MAX_BOOT_STEPS {
-            if self.cpu.waiting {
-                return Ok(steps);
-            }
-            if self.cpu.stopped {
-                bail!("65C816 executed STP during boot");
-            }
-            self.cpu.step(&mut self.bus)?;
-        }
-        let wlp = u16::from_le_bytes([self.bus.wram[0x18], self.bus.wram[0x19]]);
-        let wfp = u16::from_le_bytes([self.bus.wram[0x1A], self.bus.wram[0x1B]]);
-        let alloc_top = u32::from_le_bytes([
-            self.bus.wram[0x2000],
-            self.bus.wram[0x2001],
-            self.bus.wram[0x2002],
-            self.bus.wram[0x2003],
-        ]);
-        bail!(
-            "cartridge boot did not reach VBlank WAI within {MAX_BOOT_STEPS} instructions (PC=${:02X}:{:04X}, X=${:04X}, Y=${:04X}, S=${:04X}, WLP=${wlp:04X}, WFP=${wfp:04X}, wram0=${alloc_top:08X})",
-            self.cpu.pbr,
-            self.cpu.pc,
-            self.cpu.x,
-            self.cpu.y,
-            self.cpu.s
-        )
+    /// Master clocks since power-on.
+    pub fn clocks(&self) -> u64 {
+        self.bus.clock.now()
     }
 
-    /// Advances one 60 Hz NTSC frame: enters VBlank, latches Auto-Joypad `$4218..$421B` when enabled, fires VBlank NMI
-    /// (`$00:FFEA`) when `NMITIMEN` bit 7 is set, and runs the main loop until the next `WAI`.
-    pub fn step_frame(&mut self, pad1: u16, pad2: u16) -> Result<usize> {
-        // Enter VBlank: HVBJOY bit 7 = 1, RDNMI bit 7 = 1.
-        self.bus.hvbjoy = 0x80;
-        self.bus.rdnmi = 0x82;
-        if (self.bus.nmitimen & 0x01) != 0 {
-            self.bus.joy1 = pad1;
-            self.bus.joy2 = pad2;
-        } else {
-            self.bus.joy1 = 0;
-            self.bus.joy2 = 0;
-        }
-        self.bus.apu.step_spc700(128);
+    /// What has been written to the memories of the PPU while it showed a picture, since the last call.
+    pub fn take_transfers(&mut self) -> Transfers {
+        std::mem::take(&mut self.bus.transfers)
+    }
 
-        if (self.bus.nmitimen & 0x80) != 0 {
-            self.cpu.trigger_nmi(&mut self.bus);
-        } else {
-            self.cpu.waiting = false;
-        }
-
-        const MAX_FRAME_STEPS: usize = 16_000_000;
-        let mut ran = 0usize;
-        while ran < MAX_FRAME_STEPS {
-            if self.cpu.waiting {
-                break;
-            }
-            if self.cpu.stopped {
-                bail!("65C816 executed STP during frame");
-            }
-            self.cpu.step(&mut self.bus)?;
-            ran += 1;
-            if ran == 2_000 {
-                // End of VBlank -> active display scanlines (`HVBJOY` bit 7 = 0).
-                self.bus.hvbjoy = 0x00;
-                self.bus.rdnmi = 0x02;
-            }
-        }
-        if !self.cpu.waiting {
+    /// Runs one instruction, or waits for VBlank after `WAI`. True when a VBlank started meanwhile.
+    pub fn step_cpu(&mut self) -> Result<bool> {
+        if self.cpu.stopped {
             bail!(
-                "frame did not complete before next VBlank within {MAX_FRAME_STEPS} instructions (PC=${:02X}:{:04X})",
+                "the cartridge stopped itself (PC=${:02X}:{:04X})",
                 self.cpu.pbr,
                 self.cpu.pc
             );
         }
-        self.bus.hvbjoy = 0x00;
-        self.bus.rdnmi = 0x02;
-        self.bus.apu.step_spc700(256);
-        Ok(ran)
+        if self.cpu.waiting {
+            self.bus.clock.skip_to_vblank();
+        } else {
+            self.cpu.step(&mut self.bus)?;
+        }
+        let vblank = self.bus.clock.vblank_started();
+        if vblank {
+            self.bus.rdnmi |= 0x80;
+            self.bus.nmi |= self.bus.nmitimen & 0x80 != 0;
+            self.bus.ppu.start_vblank();
+            self.bus.apu.run_until(self.bus.clock.now());
+        }
+        if std::mem::take(&mut self.bus.nmi) {
+            self.cpu.trigger_nmi(&mut self.bus);
+        }
+        Ok(vblank)
+    }
+
+    /// Runs until the main loop waits for a VBlank (`WAI`), for at most `limit` refreshes of the picture.
+    fn run_to_wait(&mut self, limit: u64) -> Result<Ran> {
+        let start = self.clocks();
+        let mut refreshes = 0;
+        loop {
+            refreshes += u64::from(self.step_cpu()?);
+            if self.cpu.waiting {
+                let clocks = self.clocks() - start;
+                return Ok(Ran { clocks, refreshes });
+            }
+            if refreshes > limit {
+                bail!(
+                    "not done after {limit} refreshes of the picture (PC=${:02X}:{:04X}, S=${:04X}, X=${:04X})",
+                    self.cpu.pbr,
+                    self.cpu.pc,
+                    self.cpu.s,
+                    self.cpu.x
+                );
+            }
+        }
+    }
+
+    /// Runs from power-on until the main loop waits for its first VBlank.
+    pub fn boot(&mut self) -> Result<Ran> {
+        self.run_to_wait(40 * 60)
+    }
+
+    /// Holds the buttons `pad1` and `pad2` and runs the game until it waits for VBlank again: one step of the game,
+    /// however many refreshes of the picture that takes.
+    pub fn step_frame(&mut self, pad1: u16, pad2: u16) -> Result<Ran> {
+        self.bus.pads = [pad1, pad2];
+        self.run_to_wait(1_000)
     }
 }

@@ -21115,3 +21115,19 @@ First failing test: none (documents only).
 Results: `cargo xtask docs check` has no problems.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+## Super NES export, after review (SNES)
+
+The review of pull request 102 found that an exported cartridge could not be played, that saves and custom sounds did nothing on it, and that the emulator of the tests hid all of this. These steps follow it, on top of the commit of the pull request. Nothing here ran on a console or in an emulator other than the one in `build_snes`.
+
+### [SNES-1] The test emulator keeps the time of a console
+
+Mode: DIRECT
+
+Plan: the emulator counts master clocks: 6, 8 or 12 for each access to memory, 6 for each cycle without one, 8 for each byte of a DMA, and the 40 that work RAM takes out of every scanline. VBlank comes every 357,368 clocks, also while the game still works, and not when the game waits for it. The PPU ignores what is written to its memories outside VBlank, unless the screen is off, and the emulator counts it. `BRK` follows its vector. `SnesEmulator::power_on` starts with any byte in every memory and with a kept battery. The multiplier, the divider and the boot ROM of the sound chip take their time. `boot` and `step_frame` return clocks and refreshes of the picture, and not instructions.
+
+First failing test: `crates/build_snes/tests/emulator_timing.rs`, which does not compile on the parent, where the clocks are missing.
+
+Results: the 7 new tests pass, and the rest of the crate. The sample still passes because nothing limits its time yet.
+
+Gate flags: `--allow-protected-edits crates/build_snes/tests/aot_and_emulator.rs`, new in this pull request (the sound chip now needs a moment to play a command).

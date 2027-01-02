@@ -177,7 +177,8 @@ fn wasm_aot_compiles_wat_into_valid_lorom_and_executes_on_65c816_ppu_dma_spc700(
     // 3. Step 2 VBlank frames: Frame 1 idle, Frame 2 pressing SNES A button (0x0080)!
     emu.step_frame(0, 0).unwrap();
     emu.step_frame(0x0080, 0).unwrap();
-    // Frame 3 NMI transfers Frame 2's results into PPU & SPC700!
+    // Frame 3 NMI transfers Frame 2's results into PPU & SPC700, whose driver then needs a moment.
+    emu.step_frame(0, 0).unwrap();
     emu.step_frame(0, 0).unwrap();
 
     assert!(

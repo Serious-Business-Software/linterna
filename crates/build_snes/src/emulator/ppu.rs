@@ -28,6 +28,9 @@ pub struct SnesPpu {
     cg_latch: u8,
     tm: u8,
     ts: u8,
+    m7_latch: u8,
+    m7a: i16,
+    m7b: i8,
     vram: Vec<u16>,
     cgram: [u16; 256],
     oam: [u8; 544],
@@ -62,6 +65,9 @@ impl SnesPpu {
             cg_latch: 0,
             tm: 0,
             ts: 0,
+            m7_latch: 0,
+            m7a: 0,
+            m7b: 0,
             vram: vec![0u16; 32768],
             cgram: [0u16; 256],
             oam: [0u8; 544],
@@ -94,6 +100,37 @@ impl SnesPpu {
 
     pub fn oam(&self) -> &[u8; 544] {
         &self.oam
+    }
+
+    /// Every byte of VRAM, CGRAM and OAM becomes `fill`, as after power-on.
+    pub(super) fn fill_memory(&mut self, fill: u8) {
+        let word = u16::from_le_bytes([fill, fill]);
+        self.vram.fill(word);
+        self.cgram.fill(word & 0x7FFF);
+        self.oam.fill(fill);
+    }
+
+    /// The PPU goes back to the sprite address that was set last when VBlank starts.
+    pub(super) fn start_vblank(&mut self) {
+        if self.inidisp & 0x80 == 0 {
+            self.oam_byte_addr = (self.oamadd << 1) & 0x03FF;
+        }
+    }
+
+    /// A write to OAM, VRAM or CGRAM (`$2104`, `$2118`, `$2119`, `$2122`). Unless it `arrives`, the PPU is busy with
+    /// the picture: the address moves on and the memory keeps what it had.
+    pub(super) fn write_memory(&mut self, reg: u8, val: u8, arrives: bool) {
+        if arrives {
+            self.write_reg(reg, val);
+            return;
+        }
+        let (at, color) = (self.vmadd & 0x7FFF, self.cgadd);
+        let (word, old_color) = (self.vram[usize::from(at)], self.cgram[usize::from(color)]);
+        let oam = self.oam;
+        self.write_reg(reg, val);
+        self.vram[usize::from(at)] = word;
+        self.cgram[usize::from(color)] = old_color;
+        self.oam = oam;
     }
 
     pub fn write_reg(&mut self, reg: u8, val: u8) {
@@ -181,6 +218,14 @@ impl SnesPpu {
                     self.step_vmadd();
                 }
             }
+            0x1B => {
+                self.m7a = i16::from_le_bytes([self.m7_latch, val]);
+                self.m7_latch = val;
+            }
+            0x1C => {
+                self.m7b = val as i8;
+                self.m7_latch = val;
+            }
             0x21 => {
                 self.cgadd = val;
                 self.cg_flip = false;
@@ -204,6 +249,11 @@ impl SnesPpu {
 
     pub fn read_reg(&mut self, reg: u8) -> u8 {
         match reg {
+            // The product of M7A (16 bits) and the last byte of M7B, both signed, which takes no time.
+            0x34..=0x36 => {
+                let product = i32::from(self.m7a) * i32::from(self.m7b);
+                product.to_le_bytes()[usize::from(reg - 0x34)]
+            }
             0x38 => {
                 let addr = usize::from(self.oam_byte_addr);
                 let out = if addr < 512 {

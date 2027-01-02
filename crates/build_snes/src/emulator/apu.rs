@@ -42,7 +42,16 @@ pub struct SnesApu {
     n_flag: bool,
     c_flag: bool,
     played: Vec<PlayedVoice>,
+    /// The time in master clocks that the SPC700 has reached.
+    now: u64,
+    /// What the boot ROM answers on port 0, and when.
+    answer: Option<(u64, u8)>,
 }
+
+/// Master clocks of one SPC700 instruction: about 4 cycles at 1.024 MHz.
+const SPC_INSTRUCTION: u64 = 84;
+/// Master clocks that the boot ROM needs to take one byte and answer: about 30 cycles.
+const IPL_BYTE: u64 = 630;
 
 impl Default for SnesApu {
     fn default() -> Self {
@@ -68,6 +77,8 @@ impl SnesApu {
             n_flag: false,
             c_flag: false,
             played: Vec::new(),
+            now: 0,
+            answer: None,
         }
     }
 
@@ -87,11 +98,25 @@ impl SnesApu {
         &self.played
     }
 
+    /// Runs until `clocks` after power-on.
+    pub(super) fn run_until(&mut self, clocks: u64) {
+        if let Some((at, value)) = self.answer
+            && clocks >= at
+        {
+            self.apu_to_cpu[0] = value;
+            self.answer = None;
+        }
+        if self.ipl == IplState::Running {
+            let steps = clocks.saturating_sub(self.now) / SPC_INSTRUCTION;
+            self.step_spc700(steps as usize);
+            self.now += steps * SPC_INSTRUCTION;
+        } else {
+            self.now = clocks;
+        }
+    }
+
     /// 65C816 reads `$2140..$2143`.
     pub fn cpu_read_port(&mut self, port: usize) -> u8 {
-        if self.ipl == IplState::Running {
-            self.step_spc700(64);
-        }
         self.apu_to_cpu[port & 3]
     }
 
@@ -104,7 +129,7 @@ impl SnesApu {
                 if p == 0 && val == 0xCC {
                     let dest = u16::from_le_bytes([self.cpu_to_apu[2], self.cpu_to_apu[3]]);
                     let cmd = self.cpu_to_apu[1];
-                    self.apu_to_cpu[0] = 0xCC;
+                    self.answer = Some((self.now + IPL_BYTE, 0xCC));
                     if cmd == 0 {
                         self.start_driver(dest);
                     } else {
@@ -122,7 +147,7 @@ impl SnesApu {
                 if p == 0 {
                     if val == expected_index {
                         self.aram[usize::from(dest)] = self.cpu_to_apu[1];
-                        self.apu_to_cpu[0] = val;
+                        self.answer = Some((self.now + IPL_BYTE, val));
                         self.ipl = IplState::Transfer {
                             dest: dest.wrapping_add(1),
                             expected_index: expected_index.wrapping_add(1),
@@ -131,7 +156,7 @@ impl SnesApu {
                         // Exact Nintendo SPC700 IPL Boot ROM `$FFE9` (`CMP Y, $F4; BPL loop`) end-of-block check!
                         let new_dest = u16::from_le_bytes([self.cpu_to_apu[2], self.cpu_to_apu[3]]);
                         let cmd = self.cpu_to_apu[1];
-                        self.apu_to_cpu[0] = val;
+                        self.answer = Some((self.now + IPL_BYTE, val));
                         if cmd == 0 {
                             self.start_driver(new_dest);
                         } else {
@@ -143,18 +168,13 @@ impl SnesApu {
                     }
                 }
             }
-            IplState::Running => {
-                if p == 0 {
-                    self.step_spc700(256);
-                }
-            }
+            IplState::Running => {}
         }
     }
 
     fn start_driver(&mut self, entry: u16) {
         self.ipl = IplState::Running;
         self.pc = entry;
-        self.step_spc700(512);
     }
 
     fn spc_read(&self, addr: u16) -> u8 {

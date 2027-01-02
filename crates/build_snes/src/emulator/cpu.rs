@@ -16,6 +16,9 @@ pub trait Bus65816 {
     fn read8(&mut self, addr24: u32) -> u8;
     fn write8(&mut self, addr24: u32, val: u8);
 
+    /// Passes CPU cycles in which the CPU does not use the bus.
+    fn idle(&mut self, _cycles: u64) {}
+
     fn read16_linear(&mut self, addr24: u32) -> u16 {
         let lo = self.read8(addr24 & 0xFF_FFFF);
         let hi = self.read8((addr24.wrapping_add(1)) & 0xFF_FFFF);
@@ -68,6 +71,35 @@ pub struct Cpu65816 {
     pub waiting: bool,
     /// Stopped on `STP`.
     pub stopped: bool,
+    /// The opcode of the instruction that runs now.
+    op: u8,
+}
+
+/// The cycles of instruction `op` in which the CPU does not use the bus, without those that depend on the address, the
+/// width of the registers or a branch.
+fn internal_cycles(op: u8) -> u64 {
+    match op {
+        // XBA, WAI, STP, PLA, PLX, PLY, PLP, PLB, PLD, RTL, RTI, (sr,S),Y and read-modify-write with an index
+        0xEB | 0xCB | 0xDB | 0x68 | 0xFA | 0x7A | 0x28 | 0xAB | 0x2B | 0x6B | 0x40 => 2,
+        0x13 | 0x33 | 0x53 | 0x73 | 0x93 | 0xB3 | 0xD3 | 0xF3 | 0x54 | 0x44 => 2,
+        0x16 | 0x36 | 0x56 | 0x76 | 0xD6 | 0xF6 | 0x1E | 0x3E | 0x5E | 0x7E | 0xDE | 0xFE => 2,
+        0x60 => 3, // RTS
+        // One byte, no memory: flags, transfers, INC, DEC and shifts of a register, NOP, XCE
+        0x18 | 0x38 | 0x58 | 0x78 | 0xB8 | 0xD8 | 0xF8 | 0xFB | 0xEA => 1,
+        0xAA | 0xA8 | 0x8A | 0x98 | 0xBA | 0x9A | 0x9B | 0xBB | 0x5B | 0x7B | 0x1B | 0x3B => 1,
+        0x1A | 0x3A | 0xE8 | 0xCA | 0xC8 | 0x88 | 0x0A | 0x4A | 0x2A | 0x6A => 1,
+        // REP, SEP, pushes, PER, BRL, JSR, JSL, JMP (abs,X), JSR (abs,X)
+        0xC2 | 0xE2 | 0x48 | 0xDA | 0x5A | 0x08 | 0x8B | 0x0B | 0x4B | 0x62 | 0x82 => 1,
+        0x20 | 0x22 | 0x7C | 0xFC => 1,
+        // dp,X, dp,Y, (dp,X) and sr,S
+        0x15 | 0x35 | 0x55 | 0x75 | 0x95 | 0xB5 | 0xD5 | 0xF5 | 0x34 | 0x74 | 0x94 | 0xB4 => 1,
+        0x96 | 0xB6 | 0x01 | 0x21 | 0x41 | 0x61 | 0x81 | 0xA1 | 0xC1 | 0xE1 => 1,
+        0x03 | 0x23 | 0x43 | 0x63 | 0x83 | 0xA3 | 0xC3 | 0xE3 => 1,
+        // Read-modify-write without an index
+        0x06 | 0x26 | 0x46 | 0x66 | 0xC6 | 0xE6 | 0x04 | 0x14 => 1,
+        0x0E | 0x2E | 0x4E | 0x6E | 0xCE | 0xEE | 0x0C | 0x1C => 1,
+        _ => 0,
+    }
 }
 
 impl Default for Cpu65816 {
@@ -91,6 +123,7 @@ impl Cpu65816 {
             emulation: true,
             waiting: false,
             stopped: false,
+            op: 0,
         }
     }
 
@@ -134,20 +167,25 @@ impl Cpu65816 {
     /// or `$00:FFFA` (emulation).
     pub fn trigger_nmi(&mut self, bus: &mut dyn Bus65816) {
         self.waiting = false;
-        if self.emulation {
-            self.push16(bus, self.pc);
-            self.push8(bus, self.p & !0x10);
-            self.p = (self.p | FLAG_I) & !FLAG_D;
-            self.pbr = 0;
-            self.pc = bus.read16_bank0(0xFFFA);
-        } else {
+        bus.idle(2);
+        self.interrupt(bus, self.p & !0x10, 0xFFFA, 0xFFEA);
+    }
+
+    /// Saves where the CPU is and goes to the address at the vector of its mode.
+    fn interrupt(&mut self, bus: &mut dyn Bus65816, emulation_p: u8, emulation: u16, native: u16) {
+        if !self.emulation {
             self.push8(bus, self.pbr);
-            self.push16(bus, self.pc);
-            self.push8(bus, self.p);
-            self.p = (self.p | FLAG_I) & !FLAG_D;
-            self.pbr = 0;
-            self.pc = bus.read16_bank0(0xFFEA);
         }
+        self.push16(bus, self.pc);
+        let (p, vector) = if self.emulation {
+            (emulation_p, emulation)
+        } else {
+            (self.p, native)
+        };
+        self.push8(bus, p);
+        self.p = (self.p | FLAG_I) & !FLAG_D;
+        self.pbr = 0;
+        self.pc = bus.read16_bank0(vector);
     }
 
     fn fetch8(&mut self, bus: &mut dyn Bus65816) -> u8 {
@@ -231,23 +269,40 @@ impl Cpu65816 {
     }
 
     // Addressing mode helpers returning 24-bit linear bus addresses:
+    /// The direct page offset of the instruction. A direct page that does not start at a page costs a cycle.
+    fn fetch_dp(&mut self, bus: &mut dyn Bus65816) -> u8 {
+        bus.idle(u64::from(self.d & 0xFF != 0));
+        self.fetch8(bus)
+    }
+
+    /// `base + index`, which costs a cycle when the index is 16 bits wide, the address is in another page than `base`
+    /// or the instruction writes. Read-modify-write has that cycle in [`internal_cycles`].
+    fn indexed(&self, bus: &mut dyn Bus65816, base: u32, index: u16) -> u32 {
+        let address = (base + u32::from(index)) & 0xFF_FFFF;
+        let writes = matches!(self.op, 0x9D | 0x99 | 0x9E | 0x91);
+        let modifies = self.op & 0x0F == 0x0E && self.op != 0xBE && self.op != 0x9E;
+        let costs = !self.x_is_8bit() || base & 0xFF00 != address & 0xFF00 || writes;
+        bus.idle(u64::from(costs && !modifies));
+        address
+    }
+
     fn addr_dp(&mut self, bus: &mut dyn Bus65816) -> u32 {
-        let off = u16::from(self.fetch8(bus));
+        let off = u16::from(self.fetch_dp(bus));
         u32::from(self.d.wrapping_add(off))
     }
 
     fn addr_dp_x(&mut self, bus: &mut dyn Bus65816) -> u32 {
-        let off = u16::from(self.fetch8(bus));
+        let off = u16::from(self.fetch_dp(bus));
         u32::from(self.d.wrapping_add(off).wrapping_add(self.x))
     }
 
     fn addr_dp_y(&mut self, bus: &mut dyn Bus65816) -> u32 {
-        let off = u16::from(self.fetch8(bus));
+        let off = u16::from(self.fetch_dp(bus));
         u32::from(self.d.wrapping_add(off).wrapping_add(self.y))
     }
 
     fn addr_dp_ind(&mut self, bus: &mut dyn Bus65816) -> u32 {
-        let dp = self.d.wrapping_add(u16::from(self.fetch8(bus)));
+        let dp = self.d.wrapping_add(u16::from(self.fetch_dp(bus)));
         let ptr = bus.read16_bank0(dp);
         (u32::from(self.dbr) << 16) | u32::from(ptr)
     }
@@ -255,20 +310,20 @@ impl Cpu65816 {
     fn addr_dp_x_ind(&mut self, bus: &mut dyn Bus65816) -> u32 {
         let dp = self
             .d
-            .wrapping_add(u16::from(self.fetch8(bus)))
+            .wrapping_add(u16::from(self.fetch_dp(bus)))
             .wrapping_add(self.x);
         let ptr = bus.read16_bank0(dp);
         (u32::from(self.dbr) << 16) | u32::from(ptr)
     }
 
     fn addr_dp_ind_y(&mut self, bus: &mut dyn Bus65816) -> u32 {
-        let dp = self.d.wrapping_add(u16::from(self.fetch8(bus)));
+        let dp = self.d.wrapping_add(u16::from(self.fetch_dp(bus)));
         let ptr = bus.read16_bank0(dp);
-        ((u32::from(self.dbr) << 16) + u32::from(ptr) + u32::from(self.y)) & 0xFF_FFFF
+        self.indexed(bus, (u32::from(self.dbr) << 16) + u32::from(ptr), self.y)
     }
 
     fn addr_dp_ind_long(&mut self, bus: &mut dyn Bus65816) -> u32 {
-        let dp = self.d.wrapping_add(u16::from(self.fetch8(bus)));
+        let dp = self.d.wrapping_add(u16::from(self.fetch_dp(bus)));
         let lo = u32::from(bus.read8(u32::from(dp)));
         let hi = u32::from(bus.read8(u32::from(dp.wrapping_add(1))));
         let bank = u32::from(bus.read8(u32::from(dp.wrapping_add(2))));
@@ -287,12 +342,12 @@ impl Cpu65816 {
 
     fn addr_abs_x(&mut self, bus: &mut dyn Bus65816) -> u32 {
         let a = self.fetch16(bus);
-        ((u32::from(self.dbr) << 16) + u32::from(a) + u32::from(self.x)) & 0xFF_FFFF
+        self.indexed(bus, (u32::from(self.dbr) << 16) + u32::from(a), self.x)
     }
 
     fn addr_abs_y(&mut self, bus: &mut dyn Bus65816) -> u32 {
         let a = self.fetch16(bus);
-        ((u32::from(self.dbr) << 16) + u32::from(a) + u32::from(self.y)) & 0xFF_FFFF
+        self.indexed(bus, (u32::from(self.dbr) << 16) + u32::from(a), self.y)
     }
 
     fn addr_long(&mut self, bus: &mut dyn Bus65816) -> u32 {
@@ -489,8 +544,25 @@ impl Cpu65816 {
     fn branch_rel8(&mut self, bus: &mut dyn Bus65816, cond: bool) {
         let rel = self.fetch8(bus) as i8;
         if cond {
+            bus.idle(1);
             self.pc = self.pc.wrapping_add(rel as i16 as u16);
         }
+    }
+
+    /// One byte of a block move. The instruction runs again for the next byte, so that an NMI can come in between.
+    fn move_byte(&mut self, bus: &mut dyn Bus65816, step: u16) {
+        let dst_bank = self.fetch8(bus);
+        let src_bank = self.fetch8(bus);
+        self.dbr = dst_bank;
+        let byte = bus.read8((u32::from(src_bank) << 16) | u32::from(self.x));
+        bus.write8((u32::from(dst_bank) << 16) | u32::from(self.y), byte);
+        self.x = self.x.wrapping_add(step);
+        self.y = self.y.wrapping_add(step);
+        self.enforce_widths();
+        if self.c != 0 {
+            self.pc = self.pc.wrapping_sub(3);
+        }
+        self.c = self.c.wrapping_sub(1);
     }
 
     /// Executes one WDC 65C816 instruction.
@@ -501,6 +573,8 @@ impl Cpu65816 {
         let op_pc = self.pc;
         let op_pbr = self.pbr;
         let op = self.fetch8(bus);
+        self.op = op;
+        bus.idle(internal_cycles(op));
 
         match op {
             0xEA => {} // NOP
@@ -693,7 +767,7 @@ impl Cpu65816 {
                 self.push16(bus, val);
             }
             0xD4 => {
-                let dp = self.d.wrapping_add(u16::from(self.fetch8(bus))); // PEI
+                let dp = self.d.wrapping_add(u16::from(self.fetch_dp(bus))); // PEI
                 let val = bus.read16_bank0(dp);
                 self.push16(bus, val);
             }
@@ -1701,50 +1775,15 @@ impl Cpu65816 {
             }
 
             // Block move MVN ($54 dst_bank src_bank) & MVP ($44 dst_bank src_bank)
-            0x54 => {
-                let dst_bank = self.fetch8(bus);
-                let src_bank = self.fetch8(bus);
-                self.dbr = dst_bank;
-                loop {
-                    let b = bus.read8((u32::from(src_bank) << 16) | u32::from(self.x));
-                    bus.write8((u32::from(dst_bank) << 16) | u32::from(self.y), b);
-                    self.x = self.x.wrapping_add(1);
-                    self.y = self.y.wrapping_add(1);
-                    if self.x_is_8bit() {
-                        self.x &= 0xFF;
-                        self.y &= 0xFF;
-                    }
-                    let done = self.c == 0;
-                    self.c = self.c.wrapping_sub(1);
-                    if done {
-                        break;
-                    }
-                }
-            }
-            0x44 => {
-                let dst_bank = self.fetch8(bus);
-                let src_bank = self.fetch8(bus);
-                self.dbr = dst_bank;
-                loop {
-                    let b = bus.read8((u32::from(src_bank) << 16) | u32::from(self.x));
-                    bus.write8((u32::from(dst_bank) << 16) | u32::from(self.y), b);
-                    self.x = self.x.wrapping_sub(1);
-                    self.y = self.y.wrapping_sub(1);
-                    if self.x_is_8bit() {
-                        self.x &= 0xFF;
-                        self.y &= 0xFF;
-                    }
-                    let done = self.c == 0;
-                    self.c = self.c.wrapping_sub(1);
-                    if done {
-                        break;
-                    }
-                }
-            }
+            0x54 => self.move_byte(bus, 1),
+            0x44 => self.move_byte(bus, u16::MAX),
 
-            // BRK ($00) - catches any Wasm `unreachable` trap cleanly!
-            0x00 => {
-                bail!("65C816 executed BRK/trap at ${op_pbr:02X}:{op_pc:04X}");
+            // BRK and COP: the byte after the opcode is skipped.
+            0x00 | 0x02 => {
+                let _ = self.fetch8(bus);
+                let native = if op == 0x00 { 0xFFE6 } else { 0xFFE4 };
+                let emulation = if op == 0x00 { 0xFFFE } else { 0xFFF4 };
+                self.interrupt(bus, self.p | 0x10, emulation, native);
             }
 
             other => {
