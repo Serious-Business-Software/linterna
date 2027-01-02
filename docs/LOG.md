@@ -21801,3 +21801,17 @@ Results: the new test and the other tests of `physics` pass. From the pull reque
 What does not gain: one moving body anywhere in the world ends the first case for all of it. An island with a joint always runs all its passes. The code is that of pull requests 148, 149 and 159, with the tests outside the source.
 
 Gate flags: `--refactor "contacts that would repeat the same numbers are not solved again; the new test compares them with results recorded before"`.
+
+### [PF-step-20] Bodies that fall or turn together skip the solver
+
+Mode: DIRECT
+
+Plan: step 18 left out gravity and turning. When all bodies fall with one velocity they stay as far apart as they are, so a full tick finds how far they may travel before one could leave the scene, and each tick without commands takes its travel from that. Bodies that turn may skip too, if all move alike and the space that each box or circle needs at any angle is free of the others. Hypothesis: the same bodies, events, errors and snapshots in every tick, and almost no time for such a world.
+
+First failing test: none (a refactor). `crates/physics/tests/fixed_falling_flight.rs` passes on the parent and on the candidate. It compares 240 random worlds, tick by tick, with a copy that was restored first and so solves every tick, and long boxes that turn while they come closer.
+
+Results: the new test and the other tests of `physics` pass. The new test fails when bodies with different speeds are let through under gravity, when the end of the scene, the travel or the speed limit is not counted, when the space for turning is not checked, is too small or leaves out a shape's offset, and when bodies that turn may move at different speeds. From the pull requests (release build, one Mac, 1,024 boxes): falling took 435 microseconds a tick before and 1.0 after, turning 458 and 1.3. The first tick, which looks for the free space, took 657 microseconds before and 758 after.
+
+What does not gain: any body that is fixed, may sleep under gravity or sweeps, and bodies under gravity with different speeds. So a world with a floor gains nothing from this step. The code is that of pull requests 150 and 151, with the tests outside the source.
+
+Gate flags: `--refactor "bodies that fall or turn together only move; the new test compares them with solved ticks"`.

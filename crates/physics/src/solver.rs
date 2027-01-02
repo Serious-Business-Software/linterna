@@ -191,7 +191,8 @@ pub struct FixedWorld {
     contact_warm: BTreeMap<ContactKey, ContactImpulse>,
     stats: SolverStats,
     queries: QueryBounds,
-    /// For how many ticks without commands nothing can meet. Scratch: never hashed or checkpointed.
+    /// For how many ticks without commands nothing can meet or, under gravity, how far all bodies may still
+    /// travel. Scratch: never hashed or checkpointed.
     flight: u32,
     // Scratch proof. Never serialized, never inherited by a staged step.
     equilibrium: bool,
@@ -487,12 +488,7 @@ impl FixedWorld {
             };
             let mut delta = deltas[&id];
             let mut walls = Vec::new();
-            // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
-            // as 2^32. Dividing by the tick rate keeps the exact rational
-            // turn per tick; the low 32 bits then wrap the signed turn.
-            let turn = i64::from(velocity.angular.raw()) * i64::from(Fx::ONE.raw())
-                / i64::from(self.config.tick_hz);
-            let mut rotation = pose.rotation.wrapping_add(Angle(turn as u32));
+            let mut rotation = next_rotation(pose.rotation, velocity.angular, self.config.tick_hz);
             // From revision 2 a CCD body that neither moves nor turns spends no budget, and a moving
             // one past the budget is held at its start pose, its last known safe pose, and reported
             // (fixed rule 5). Revision 1 moved it unswept and unreported.
@@ -3131,8 +3127,11 @@ impl PhysicsBackend for FixedWorld {
                 ..TickResult::default()
             });
         }
-        if commands.is_empty() && self.flight > 0 {
-            return self.fly();
+        if commands.is_empty()
+            && self.flight > 0
+            && let Some(result) = self.fly()
+        {
+            return Ok(result);
         }
         let staged = self.topology.stage(&self.config, commands)?;
         let before = touching_pairs(&self.contact_warm);
@@ -3166,7 +3165,7 @@ impl PhysicsBackend for FixedWorld {
         if commands.is_empty() && parked.is_none() {
             // The broad-phase bounds still describe these poses. Consume
             // one step of the window in the ordinary position pass below.
-            next.flight = next.flight_window().unwrap_or(0).saturating_sub(1);
+            next.flight = next.flight_window().unwrap_or(0);
         }
         let stats = next.stats;
         let ccd_clamped = next.advance_positions()?;
@@ -3430,6 +3429,13 @@ fn relative_vec(config: &PhysicsConfig, position: WorldPos) -> Result<Vec2Fx, Ph
             .map_err(|_| PhysicsError::LimitExceeded("relative position"))
     };
     Ok(Vec2Fx::new(axis(x)?, axis(y)?))
+}
+
+// Fx stores one turn as Fx::ONE.raw(), Angle as 2^32. Keep the exact
+// rational turn per tick and wrap the low 32 bits.
+fn next_rotation(rotation: Angle, angular: Fx, hz: u32) -> Angle {
+    let turn = i64::from(angular.raw()) * i64::from(Fx::ONE.raw()) / i64::from(hz);
+    rotation.wrapping_add(Angle(turn as u32))
 }
 
 fn advance(

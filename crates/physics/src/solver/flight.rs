@@ -1,4 +1,4 @@
-//! Reuse a separation proof for unforced, nonrotating bodies. Scratch only.
+//! Reuse a separation proof for independent bodies. Scratch only.
 //! A command, restore or ordinary solver pass always discards the proof.
 use super::*;
 
@@ -19,10 +19,58 @@ fn separated_ticks(points: &mut [(i32, i32)], mut ticks: i64) -> i64 {
     ticks
 }
 
+// Bound either component after an arbitrary fixed-point rotation.
+// In quarter_sin, x <= pi/2 (rounded), t < 2.5, so even dropping the
+// negative terms gives a multiplier below 1.053. Complementary angles
+// sum to at most HALF_PI, hence |sin| + |cos| < 7/4. Allow two raw units
+// for the rounded products in rotate. Revisit if the trig kernel changes.
+fn rotation_extent(v: Vec2Fx) -> i32 {
+    let m = v.x.raw().abs().max(v.y.raw().abs());
+    (7 * m + 3) / 4 + 2
+}
+
 impl FixedWorld {
+    fn spins_apart(&self) -> Option<()> {
+        let mut bounds = Vec::with_capacity(self.topology.colliders.len());
+        for def in self.topology.colliders.values() {
+            let ColliderShape::Convex(shape) = &def.shape else {
+                return None;
+            };
+            let b = self.bodies.get(&def.body)?;
+            let pos = relative_vec(&self.config, b.pose.position).ok()?;
+            let (lo, hi) = if b.velocity.angular == Fx::ZERO {
+                place_shape(shape, pos, b.pose.rotation, def.local_pose).bounds()
+            } else {
+                let r = rotation_extent(def.local_pose.offset)
+                    + match shape {
+                        ConvexShape::Box { half_extents } => rotation_extent(*half_extents),
+                        ConvexShape::Circle { radius } => radius.raw(),
+                        _ => return None,
+                    };
+                let pad = Vec2Fx::new(Fx(r), Fx(r));
+                (pos.sub(pad), pos.add(pad))
+            };
+            bounds.push((lo.x, hi.x, lo.y, hi.y));
+        }
+        bounds.sort_unstable();
+        // A crowded column must not turn this speculative check quadratic.
+        let mut budget = bounds.len().saturating_mul(32);
+        for (i, &(_, right, bottom, top)) in bounds.iter().enumerate() {
+            for &(left, _, low, high) in &bounds[i + 1..] {
+                if left > right {
+                    break;
+                }
+                budget = budget.checked_sub(1)?;
+                if low <= top && bottom <= high {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+
     pub(super) fn flight_window(&self) -> Option<u32> {
-        if self.config.gravity != Vec2Fx::ZERO
-            || self.stats.pairs_tested != 0
+        if self.stats.pairs_tested != 0
             || !self.topology.joints.is_empty()
             || !self.topology.parked.is_empty()
             // Keep rotated offsets and shape vertices well within Q16.16
@@ -33,7 +81,10 @@ impl FixedWorld {
             return None;
         }
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
-        let drift = self.bodies.values().next()?.velocity.linear.scale(dt);
+        let first = self.bodies.values().next()?.velocity.linear;
+        let drift = first.scale(dt);
+        let falling = self.config.gravity != Vec2Fx::ZERO;
+        let mut spinning = false;
         let mut uniform = true;
         let edge = i64::from(self.config.limits.scene_extent.raw());
         let mut available = i64::from(u32::MAX);
@@ -46,8 +97,9 @@ impl FixedWorld {
             else {
                 return None;
             };
+            spinning |= b.velocity.angular != Fx::ZERO;
             if b.sleeping
-                || b.velocity.angular != Fx::ZERO
+                || (falling && (can_sleep || b.velocity.linear != first))
                 || (can_sleep && b.below_sleep_thresholds(&self.config.sleep))
             {
                 return None;
@@ -57,7 +109,11 @@ impl FixedWorld {
             let v = b.velocity.linear.scale(dt);
             for (position, speed) in [(x, v.x), (y, v.y)] {
                 let step = i64::from(speed.raw());
-                if step != 0 {
+                if falling {
+                    // With common acceleration store a travel budget in
+                    // raw units instead of predicting the number of ticks.
+                    available = available.min(edge - position.abs());
+                } else if step != 0 {
                     let room = edge - position * step.signum();
                     available = available.min(room / step.abs());
                 }
@@ -70,6 +126,12 @@ impl FixedWorld {
         // position advance. No new sweep is necessary in that case.
         if available == 0 {
             return None;
+        }
+        if spinning {
+            if !uniform {
+                return None;
+            }
+            self.spins_apart()?;
         }
         let mut axes: [Vec<_>; 2] = std::array::from_fn(|_| {
             Vec::with_capacity(if uniform {
@@ -95,25 +157,59 @@ impl FixedWorld {
         for axis in &mut axes {
             available = separated_ticks(axis, available);
         }
-        Some(available as u32)
+        let cost = if falling { Self::travel(drift) } else { 1 };
+        Some((available as u32).saturating_sub(cost))
     }
 
-    pub(super) fn fly(&mut self) -> Result<TickResult, PhysicsError> {
-        // Positions, constant velocities and unchanged checkpoint size were
-        // validated before caching. Tick overflow is the only remaining error.
-        let tick = self
-            .topology
-            .tick
-            .checked_add(1)
-            .ok_or(PhysicsError::LimitExceeded("tick"))?;
+    // Consume the larger absolute component so the budget bounds
+    // cumulative motion on both axes, even across a direction reversal.
+    fn travel(delta: Vec2Fx) -> u32 {
+        delta
+            .x
+            .raw()
+            .unsigned_abs()
+            .max(delta.y.raw().unsigned_abs())
+    }
+
+    pub(super) fn fly(&mut self) -> Option<TickResult> {
+        // Fall back before mutation for errors so regular error ordering
+        // and transactional rollback still apply.
+        let tick = self.topology.tick.checked_add(1)?;
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
-        for b in self.bodies.values_mut() {
-            b.pose.position = b.pose.position.offset(b.velocity.linear.scale(dt));
+        if self.config.gravity == Vec2Fx::ZERO {
+            self.flight -= 1;
+            for b in self.bodies.values_mut() {
+                if b.velocity.angular != Fx::ZERO {
+                    b.pose.rotation =
+                        next_rotation(b.pose.rotation, b.velocity.angular, self.config.tick_hz);
+                }
+                b.pose.position = b.pose.position.offset(b.velocity.linear.scale(dt));
+            }
+        } else {
+            // Equal velocity is stronger than equal rounded displacement.
+            // Every body receives the same acceleration before translation.
+            let v = self
+                .bodies
+                .values()
+                .next()?
+                .velocity
+                .linear
+                .add(self.config.gravity.scale(dt));
+            self.config.validate_velocity(v, Fx::ZERO).ok()?;
+            let delta = v.scale(dt);
+            self.flight = self.flight.checked_sub(Self::travel(delta))?;
+            for b in self.bodies.values_mut() {
+                if b.velocity.angular != Fx::ZERO {
+                    b.pose.rotation =
+                        next_rotation(b.pose.rotation, b.velocity.angular, self.config.tick_hz);
+                }
+                b.velocity.linear = v;
+                b.pose.position = b.pose.position.offset(delta);
+            }
         }
         self.queries = QueryBounds::default();
         self.topology.tick = tick;
-        self.flight -= 1;
-        Ok(TickResult {
+        Some(TickResult {
             tick,
             ..TickResult::default()
         })
