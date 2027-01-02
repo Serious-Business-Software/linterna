@@ -12,11 +12,19 @@ fn time(label: &str, mut f: impl FnMut()) {
         let start = Instant::now();
         f();
         if i >= 8 {
-            samples.push(start.elapsed().as_secs_f64() * 1e6);
+            samples.push(start.elapsed().as_nanos());
         }
     }
-    samples.sort_by(f64::total_cmp);
-    println!("{label},{COUNT},{:.2},{:.2}", samples[25], samples[48]);
+    samples.sort_unstable();
+    let micros = |ns: u128| {
+        let hundredths = (ns + 5) / 10;
+        format!("{}.{:02}", hundredths / 100, hundredths % 100)
+    };
+    println!(
+        "{label},{COUNT},{},{}",
+        micros(samples[25]),
+        micros(samples[48])
+    );
 }
 
 fn main() {

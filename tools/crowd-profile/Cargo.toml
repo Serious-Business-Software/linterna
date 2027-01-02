@@ -1,0 +1,29 @@
+[workspace]
+
+[package]
+name = "crowd-profile"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Share the renderer's fixture without adding a profiling allocator to the engine.
+[lib]
+name = "crowd_fixture"
+path = "../../crates/render/examples/crowd.rs"
+
+[features]
+default = ["crowd-profile"]
+crowd-profile = ["render/crowd-profile"]
+
+[dependencies]
+stats_alloc = "0.1.10"
+fixed = { path = "../../crates/fixed" }
+game = { path = "../../crates/game" }
+render = { path = "../../crates/render", features = ["d3"] }
+render_core = { path = "../../crates/render_core", features = ["d3"] }
+devtools = { path = "../../crates/devtools" }
+serde_json = "1"
+wgpu = "30.0"
+
+[dev-dependencies]
+anyhow = "1"

@@ -30,16 +30,16 @@ cargo test --locked --manifest-path tools/perf-lint/Cargo.toml
 
 ## Runtime profiling and regression checks
 
-The optional crowd-profile feature adds counters and a counting allocator for the crowd example. Build once, compare repeated runs on the same machine with the same build settings and keep both the original and candidate data. Run without competing workloads when possible. Profiling changes timing. The ordinary renderer builds without these counters.
+The crowd-profile feature adds timing and renderer counters. The standalone tool below also counts allocations. The regular example omits that metric and uses the application allocator. Build once, compare repeated runs on the same machine with the same build settings and keep both the original and candidate data. Run without competing workloads when possible. Profiling changes timing. The ordinary renderer builds without these counters.
 
 ```sh
-cargo build --release -p render --features crowd-profile --example crowd
+cargo build --release --manifest-path tools/crowd-profile/Cargo.toml
 for n in 1 2 3 4 5; do
-  target/release/examples/crowd --profile > "target/crowd-$n.jsonl"
+  tools/crowd-profile/target/release/crowd-profile --profile > "target/crowd-$n.jsonl"
 done
 python3 tools/perf-lint/median.py target/crowd-[1-5].jsonl > target/crowd.jsonl
 "$lint" --profile=target/crowd.jsonl --baseline=docs/performance/scaling-post.jsonl --profile-only
-target/release/examples/crowd --quality > target/quality.csv
+tools/crowd-profile/target/release/crowd-profile --quality > target/quality.csv
 "$lint" --profile=target/quality.csv --baseline=docs/performance/rigged-quality.csv --profile-only
 ```
 

@@ -10,6 +10,8 @@ mod chunk_cache;
 mod chunk_vault;
 #[path = "../compact_chunks.rs"]
 mod compact_chunks;
+#[path = "../const_blob_indices.rs"]
+mod const_blob_indices;
 #[path = "../cut_never_fills.rs"]
 mod cut_never_fills;
 #[path = "../depth_pairs.rs"]
@@ -162,6 +164,8 @@ mod sweep;
 mod sweep_sliding;
 #[path = "../tile_base.rs"]
 mod tile_base;
+#[path = "../tile_edit_cache.rs"]
+mod tile_edit_cache;
 #[path = "../tile_grid.rs"]
 mod tile_grid;
 #[path = "../tile_map_identity.rs"]
@@ -192,7 +196,3 @@ mod tiles;
 mod view_cone;
 #[path = "../visibility_field.rs"]
 mod visibility_field;
-#[path = "../const_blob_indices.rs"]
-mod const_blob_indices;
-#[path = "../tile_edit_cache.rs"]
-mod tile_edit_cache;

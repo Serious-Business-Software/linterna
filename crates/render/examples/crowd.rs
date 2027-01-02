@@ -124,7 +124,12 @@ fn measure(name: &str, count: u32, poses: u32, n: usize, mut run: impl FnMut(usi
     );
 }
 
-fn main() {
+pub fn main() {
+    run(None);
+}
+
+/// An external profiler can supply a cumulative allocation count.
+pub fn run(_counter: Option<fn() -> usize>) {
     if std::env::args().any(|s| s == "--primitives") {
         primitives();
         return;
@@ -137,7 +142,7 @@ fn main() {
     }
     #[cfg(feature = "crowd-profile")]
     if std::env::args().any(|s| s == "--profile" || s == "--tail") {
-        profile(&mesh);
+        profile(&mesh, _counter);
         return;
     }
     #[cfg(not(feature = "crowd-profile"))]
@@ -391,11 +396,7 @@ fn rigged_levels_follow_screen_size_and_survive_invalid_replacement() {
 }
 
 #[cfg(feature = "crowd-profile")]
-#[global_allocator]
-static ALLOC: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
-
-#[cfg(feature = "crowd-profile")]
-fn profile(mesh: &RiggedMesh3d) {
+fn profile(mesh: &RiggedMesh3d, counter: Option<fn() -> usize>) {
     use render::crowd_profile::{BREAKS, take};
     use serde_json::json;
     let mut cap = Capturer::new().unwrap();
@@ -426,11 +427,11 @@ fn profile(mesh: &RiggedMesh3d) {
             let mut c = take();
             for i in 0..warm + samples {
                 take();
-                let scope = stats_alloc::Region::new(ALLOC);
+                let before = counter.map(|read| read());
                 let t = Instant::now();
                 let image = cap.capture_3d(&lists[i % 2], &overlay, SIZE).unwrap();
                 let us = t.elapsed().as_secs_f64() * 1e6;
-                let mem = scope.change();
+                let allocations = counter.zip(before).map(|(read, start)| read() - start);
                 c = take();
                 if i < 2 {
                     hashes[i] = image
@@ -443,7 +444,7 @@ fn profile(mesh: &RiggedMesh3d) {
                         us,
                         c.pack_us,
                         c.wait_us,
-                        (mem.allocations + mem.reallocations) as f64,
+                        allocations.map_or(f64::NAN, |n| n as f64),
                     ]);
                 }
             }
@@ -463,18 +464,19 @@ fn profile(mesh: &RiggedMesh3d) {
                 "{}-{count}-{poses}",
                 if hidden { "hidden" } else { "visible" }
             );
-            println!(
-                "{}",
-                json!({
-                "scene":scene,"samples":samples,"warmups":warm,"actors":count,"poses":poses,"bones":poses*BONES,"changed":count,
-                "visible":stats.parts-stats.hidden,"width":SIZE[0],"height":SIZE[1],"image":hashes,
-                "draws":stats.draws,"triangles":stats.triangles,"upload_bytes":c.upload_bytes,
-                "evaluations":c.evaluations,"transforms":c.transforms,"prepared_hidden":c.prepared_hidden,
-                "hits":c.hits,"misses":c.evaluations,"evictions":c.evictions,"breaks":breaks,
-                "p50_us":metric(0,50),"p95_us":metric(0,95),"p99_us":metric(0,99),
-                "pack_us":metric(1,50),"wait_us":metric(2,50),"allocations":metric(3,50)
-                })
-            );
+            let mut row = json!({
+            "scene":scene,"samples":samples,"warmups":warm,"actors":count,"poses":poses,"bones":poses*BONES,"changed":count,
+            "visible":stats.parts-stats.hidden,"width":SIZE[0],"height":SIZE[1],"image":hashes,
+            "draws":stats.draws,"triangles":stats.triangles,"upload_bytes":c.upload_bytes,
+            "evaluations":c.evaluations,"transforms":c.transforms,"prepared_hidden":c.prepared_hidden,
+            "hits":c.hits,"misses":c.evaluations,"evictions":c.evictions,"breaks":breaks,
+            "p50_us":metric(0,50),"p95_us":metric(0,95),"p99_us":metric(0,99),
+            "pack_us":metric(1,50),"wait_us":metric(2,50)
+            });
+            if counter.is_some() {
+                row["allocations"] = json!(metric(3, 50));
+            }
+            println!("{row}");
         }
     }
 }
@@ -708,6 +710,7 @@ fn shared_hidden_reuses_bounds_before_preparation() {
     assert_eq!(cap.composer().d3().view_stats().hidden, 1024);
 }
 
+#[cfg(any(test, feature = "crowd-profile"))]
 fn sequence_frames<'a>(
     lists: &'a [DrawList3d; 2],
     overlay: &'a DrawList,

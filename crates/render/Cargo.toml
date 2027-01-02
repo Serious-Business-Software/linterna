@@ -35,7 +35,6 @@ png = "0.17"
 gif = { version = "0.13", default-features = false, features = ["std", "color_quant"] }
 
 [dev-dependencies]
-stats_alloc = "0.1.10"
 naga = { version = "30.0.2", features = ["msl-out", "spv-out"] }
 world = { path = "../world" }
 port = { path = "../port" }

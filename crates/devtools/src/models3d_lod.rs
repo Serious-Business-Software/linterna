@@ -407,6 +407,7 @@ pub(crate) fn shared_vb_lods(
     );
 
     let (mut prev_tris, mut prev_dist) = (orig_tris, Fx::ZERO);
+    let mut rigged_distance = radius * 8.0;
     for ratio in targets {
         let target_tris = ((orig_tris as f64) * f64::from(ratio)).floor().max(1.0) as usize;
         st.collapse_until(target_tris);
@@ -428,9 +429,7 @@ pub(crate) fn shared_vb_lods(
             if out.len() + 3 * st.live_tris > game::d3::GeneratedMesh3d::MAX_INDICES {
                 continue;
             }
-            distance = distance
-                .max(radius * 8. * 2f64.powi(lods.len() as i32 - 1))
-                .max(err_world * PIXEL_LINES);
+            distance = distance.max(rigged_distance).max(err_world * PIXEL_LINES);
             if distance >= f64::from(i16::MAX) || prev_dist.0 == i32::MAX {
                 break;
             }
@@ -452,6 +451,10 @@ pub(crate) fn shared_vb_lods(
             min_distance_fx,
         });
         out.extend_from_slice(&reordered);
+        // Only an emitted level halves the next projected-size budget.
+        if matches!(policy, Policy::Rigged) {
+            rigged_distance *= 2.0;
+        }
         prev_tris = st.live_tris;
         prev_dist = min_distance_fx;
     }
