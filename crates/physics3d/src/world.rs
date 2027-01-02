@@ -330,6 +330,34 @@ impl FixedPhysics3d {
         self.bodies.get(&id).map(|b| (b.prev_pose, b.pose))
     }
 
+    // Many scenes are inserted in spatial runs. Keep two enclosing boxes:
+    // the current run and everything before it. Every new collider has to
+    // miss both, so a successful pass proves there is no possible pair.
+    // Start a new run when X wraps. Unordered or touching bounds fall back
+    // to the full grid as soon as either envelope overlaps.
+    fn separated_runs(&self) -> bool {
+        let mut bounds = self.colliders.values().map(|c| c.world_aabb);
+        let Some(mut run) = bounds.next() else {
+            return true;
+        };
+        let mut previous: Option<Aabb3> = None;
+        for next in bounds {
+            if previous.is_some_and(|b| b.overlaps(next)) {
+                return false;
+            }
+            if next.min.x > run.max.x {
+                run = run.union(next);
+            } else {
+                if run.overlaps(next) {
+                    return false;
+                }
+                previous = Some(previous.map_or(run, |b| b.union(run)));
+                run = next;
+            }
+        }
+        true
+    }
+
     pub fn broadphase_pairs(&self) -> Vec<(Collider3dId, Collider3dId)> {
         // Every eligible pair needs a dynamic body or a sensor. In a
         // scenery-only world even building the grid would be wasted work.
@@ -339,6 +367,9 @@ impl FixedPhysics3d {
             .any(|b| matches!(b.kind, BodyKind3d::Dynamic { .. }))
             && !self.colliders.values().any(|c| c.def.is_sensor)
         {
+            return Vec::new();
+        }
+        if self.separated_runs() {
             return Vec::new();
         }
         let cell_raw = i64::from(Fx::from_int(4).0);

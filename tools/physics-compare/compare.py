@@ -2,6 +2,10 @@ import subprocess, statistics, os, csv, tempfile, sys, itertools
 from pathlib import Path
 
 mode = sys.argv[2:]
+direct_3d = mode == ["3d"]
+if direct_3d:
+    mode = []
+dimension = "3" if direct_3d else "2"
 outdir = Path(sys.argv[1])
 with open(outdir / "runs.csv", "w") as out:
     w = csv.writer(out, lineterminator="\n")
@@ -24,11 +28,13 @@ with open(outdir / "runs.csv", "w") as out:
     )
     for i in range(8):
         for n in [128, 1024]:
-            for j, e in enumerate(
-                list(itertools.permutations(["Godot", "Before", "After"]))[
+            if direct_3d:
+                order = ["Godot", "Linterna"][::1 if i % 2 == 0 else -1]
+            else:
+                order = list(itertools.permutations(["Godot", "Before", "After"]))[
                     i % 6 if i < 6 else (i - 6) * 5
                 ]
-            ):
+            for j, e in enumerate(order):
                 cmd = (
                     [
                         "./godot",
@@ -43,7 +49,7 @@ with open(outdir / "runs.csv", "w") as out:
                     else ["./parent" if e == "Before" else "./candidate"]
                 )
                 with tempfile.TemporaryFile() as f:
-                    p = subprocess.Popen(cmd + ["2", str(n)] + mode, stdout=f, stderr=f)
+                    p = subprocess.Popen(cmd + [dimension, str(n)] + mode, stdout=f, stderr=f)
                     _, s, r = os.wait4(p.pid, 0)
                     p.returncode = os.waitstatus_to_exitcode(s)
                     f.seek(0)
@@ -59,7 +65,7 @@ with open(outdir / "runs.csv", "w") as out:
                     dist = float(
                         next(l for l in lines if l.startswith("POS ")).split()[1]
                     ) / (65536 if e != "Godot" else 1)
-                    assert abs(dist - 2.5) < 0.005, dist
+                    assert abs(dist - (1.886 if direct_3d else 2.5)) < 0.005, dist
                     w.writerow(
                         [
                             i + 1,
