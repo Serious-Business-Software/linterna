@@ -132,6 +132,20 @@ impl GameboyEmulator {
         })
     }
 
+    /// Switches the console off and on again. The battery keeps the cartridge RAM. All other memory holds noise, as
+    /// after a real start.
+    pub fn power_cycle(&mut self) -> Result<()> {
+        let mut next = GameboyEmulator::from_rom(core::mem::take(&mut self.rom))?;
+        next.sram = core::mem::take(&mut self.sram);
+        let noise = |i: usize| (i * 167 + i / 256 + 91) as u8;
+        next.wram = core::array::from_fn(noise);
+        next.hram = core::array::from_fn(noise);
+        next.vram = core::array::from_fn(noise);
+        next.oam = core::array::from_fn(noise);
+        *self = next;
+        Ok(())
+    }
+
     /// Sets currently held Game Boy buttons (`gameboy::keys::*`).
     pub fn set_buttons(&mut self, held: u8) {
         let newly_pressed = held & !self.buttons_held;

@@ -1,10 +1,10 @@
 //! WebAssembly-to-Sharp-SM83 native Ahead-Of-Time compiler and MBC5 `.gb` cartridge linker.
 
-use crate::header::{CgbMode, HeaderSpec, RAM_BYTES, stamp_cartridge_header};
+use crate::header::{CgbMode, HeaderSpec, RAM_BANK_BYTES, RAM_BYTES, stamp_cartridge_header};
 use crate::sm83_asm::{Reg16, Sm83Asm};
 use crate::sm83_runtime::{
     BANK1_DATA_DIR_ADDR, BANK1_FUNC_DIR_ADDR, BANK1_TABLE_DIR_ADDR, Bank0Symbols, BootMode, MemOp,
-    RuntimeInit, VmOp, WRAM_TEST_RESULT, build_bank0,
+    RuntimeInit, SaveFns, VmOp, WRAM_TEST_RESULT, build_bank0,
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::BTreeMap;
@@ -16,6 +16,10 @@ use wasmparser::{
 const PAGE_BYTES: usize = 64 * 1024;
 /// The most memory a game can have, in WebAssembly pages.
 const MAX_PAGES: u8 = (RAM_BYTES / PAGE_BYTES) as u8;
+
+/// The bank of cartridge RAM with the saves of a game that has any. It is the end of the first page of the game's
+/// memory: above its data and stack, which `link_saves` checks, and below the pages that its allocator asks for.
+pub const SAVE_BANK: usize = PAGE_BYTES / RAM_BANK_BYTES - 1;
 
 #[derive(Clone, Copy, Debug)]
 struct FuncSig {
@@ -35,6 +39,8 @@ struct ParsedModule<'a> {
     table: Vec<u16>,
     initial_pages: u8,
     max_pages: u8,
+    /// Where the memory that the linker laid out ends, if the module says so.
+    heap_base: Option<u64>,
     globals: Vec<(u16, u64)>,
     exports: BTreeMap<String, u16>,
     start_fn: Option<u16>,
@@ -239,6 +245,7 @@ fn parse_wasm(wasm: &[u8]) -> Result<ParsedModule<'_>> {
     let mut max_pages = MAX_PAGES;
     let mut globals = Vec::new();
     let mut exports = BTreeMap::new();
+    let mut heap_base = None;
     let mut start_fn = None;
     let mut data_segments = Vec::new();
     let mut bodies = Vec::new();
@@ -326,6 +333,9 @@ fn parse_wasm(wasm: &[u8]) -> Result<ParsedModule<'_>> {
                     if exp.kind == ExternalKind::Func {
                         exports.insert(exp.name.to_string(), exp.index as u16);
                     }
+                    if exp.kind == ExternalKind::Global && exp.name == "__heap_base" {
+                        heap_base = globals.get(exp.index as usize).map(|&(_, base)| base);
+                    }
                 }
             }
             Payload::StartSection { func, .. } => {
@@ -411,6 +421,7 @@ fn parse_wasm(wasm: &[u8]) -> Result<ParsedModule<'_>> {
         table,
         initial_pages,
         max_pages,
+        heap_base,
         globals,
         exports,
         start_fn,
@@ -443,6 +454,24 @@ fn eval_funcref_expr(expr: &ConstExpr<'_>) -> Result<Option<u16>> {
     }
 }
 
+/// The save functions of a game that has any, after checking that its memory leaves `SAVE_BANK` alone.
+fn link_saves(module: &ParsedModule<'_>) -> Result<Option<SaveFns>> {
+    let export = |name: &str| module.exports.get(name).copied();
+    let Some(copy_at) = export("gb_saves") else {
+        return Ok(None);
+    };
+    let changed = export("gb_saves_changed").context("the game exports no `gb_saves_changed`")?;
+    let used = module
+        .heap_base
+        .context("a game with saves has to export `__heap_base`")?;
+    ensure!(
+        used <= (SAVE_BANK * RAM_BANK_BYTES) as u64 && module.initial_pages == 1,
+        "the game's data and stack take {used} bytes, and a game with saves has {} KiB for them",
+        SAVE_BANK * RAM_BANK_BYTES / 1024
+    );
+    Ok(Some(SaveFns { copy_at, changed }))
+}
+
 fn link_cartridge(
     module: &ParsedModule<'_>,
     mode: BootMode,
@@ -451,6 +480,7 @@ fn link_cartridge(
     let init = RuntimeInit {
         initial_pages: module.initial_pages,
         max_pages: module.max_pages,
+        saves: link_saves(module)?,
         globals: &module.globals,
         mode,
     };

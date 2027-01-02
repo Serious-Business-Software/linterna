@@ -21215,3 +21215,15 @@ First failing test: `crates/build_gameboy/tests/jump_tables.rs` of step 4. It pa
 Results: the test passes with both kernels.
 
 Gate flags: `--no-test-reason "covered by jump_tables.rs, which fails without this once the kernel of the next step moves the code"`.
+
+### [GB-step-9] Saves survive switching the console off
+
+Mode: DIRECT
+
+Plan: the kernel cleared all cartridge RAM at the start, as the game's memory is there. A game that exports `gb_saves` and `gb_saves_changed` now keeps one bank of it. Bank 7 is the end of the first 64 KiB: above the game's data and stack, and below the pages that the allocator asks for, so it costs the game nothing. The build refuses a saving game whose data and stack need more than 56 KiB. The kernel copies the bank into the game's memory before the game starts, and copies a half back after the frame in which it changed. `GameboyEmulator::power_cycle` switches the console off and on: cartridge RAM stays, and all other memory is noise.
+
+First failing test: `crates/build_gameboy/tests/cartridge_saves.rs`, which does not compile on the parent (no save bank, and no way to switch the console off).
+
+Results: the 3 new tests pass.
+
+Gate flags: none.

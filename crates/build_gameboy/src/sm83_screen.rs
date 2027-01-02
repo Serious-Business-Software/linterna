@@ -33,8 +33,18 @@ pub fn emit_vblank_isr(a: &mut Sm83Asm) {
     a.reti();
 }
 
+/// Routines that reach the game's memory relative to `WRAM_ABI_PTR`.
+pub struct RamLabels {
+    /// Shows the byte at offset `HL` as `(HL)`. Changes `A` only.
+    pub map: Label,
+    /// `HL` ran out of the window, so goes on in the next bank. Changes `A` only.
+    pub next_bank: Label,
+    /// Copies `C` bytes from offset `HL` to `DE`.
+    pub copy: Label,
+}
+
 /// Emits `present`, which shows the picture at `WRAM_ABI_PTR` and returns in VBlank, or at once while the LCD is off.
-pub fn emit_present(a: &mut Sm83Asm, lbl_present: Label) {
+pub fn emit_present(a: &mut Sm83Asm, lbl_present: Label) -> RamLabels {
     let map_ram = a.label();
     let next_ram_bank = a.label();
     let copy_ram = a.label();
@@ -58,7 +68,6 @@ pub fn emit_present(a: &mut Sm83Asm, lbl_present: Label) {
     emit_registers(a);
     a.ret();
 
-    // `map_ram`: shows the byte at `HL` of the picture as `(HL)`. Changes `A` only.
     a.bind(map_ram);
     a.ld_a_mem16(WRAM_ABI_PTR);
     a.add_a_r(Reg8::L);
@@ -89,7 +98,6 @@ pub fn emit_present(a: &mut Sm83Asm, lbl_present: Label) {
     a.ld_r_r(Reg8::H, Reg8::A);
     a.ret();
 
-    // `next_ram_bank`: `HL` ran out of the window, so go on in the next bank. Changes `A` only.
     a.bind(next_ram_bank);
     a.ldh_a_imm8(HR_RAM_BANK);
     a.inc_r(Reg8::A);
@@ -100,7 +108,6 @@ pub fn emit_present(a: &mut Sm83Asm, lbl_present: Label) {
     a.ld_r_r(Reg8::H, Reg8::A);
     a.ret();
 
-    // `copy_ram`: copies `C` bytes from `HL` of the picture to `DE`.
     a.bind(copy_ram);
     a.call_label(map_ram);
     let byte = a.label();
@@ -154,6 +161,12 @@ pub fn emit_present(a: &mut Sm83Asm, lbl_present: Label) {
     a.xor_a_r(Reg8::A);
     a.ldh_imm8_a(HR_QUEUE_END);
     a.ret();
+
+    RamLabels {
+        map: map_ram,
+        next_bank: next_ram_bank,
+        copy: copy_ram,
+    }
 }
 
 /// Sends the tiles that video memory does not have yet. Tiles are only ever added, until the generation changes.

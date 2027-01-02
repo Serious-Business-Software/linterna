@@ -1,7 +1,9 @@
 //! Sharp SM83 Bank-0 hardware boot kernel, VBlank DMA/PPU/APU sync, and WebAssembly runtime helpers.
 
 use crate::sm83_asm::{Cond, Label, Reg8, Reg16, Sm83Asm, StackReg16};
+use crate::sm83_saves::{SaveLabels, emit_saves};
 use crate::sm83_screen::{emit_present, emit_vblank_isr};
+use crate::wasm_aot::SAVE_BANK;
 use anyhow::Result;
 
 // HRAM (`0xFF00 + offset`) allocations
@@ -200,11 +202,22 @@ pub enum BootMode {
     },
 }
 
+/// What a game with saves exports.
+#[derive(Clone, Copy, Debug)]
+pub struct SaveFns {
+    /// Returns where the game has its copy of the save bank.
+    pub copy_at: u16,
+    /// Returns which half of it has to go back to the bank (1 or 2), or 0.
+    pub changed: u16,
+}
+
 /// Initial values for Wasm globals (`(global_index, initial_u64)`).
 pub struct RuntimeInit<'a> {
     pub initial_pages: u8,
     /// What memory may grow to, in pages of 64 KiB.
     pub max_pages: u8,
+    /// The functions of a game with saves.
+    pub saves: Option<SaveFns>,
     pub globals: &'a [(u16, u64)],
     pub mode: BootMode,
 }
@@ -273,6 +286,10 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     let lbl_pop_ba = a.label();
     let lbl_init_data_segments = a.label();
     let lbl_present = a.label();
+    let save_labels = SaveLabels {
+        load: a.label(),
+        store: a.label(),
+    };
     let lbl_read_joypad = a.label();
     let lbl_done = a.label();
 
@@ -369,6 +386,11 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     let clr_sram_bank = a.label();
     a.bind(clr_sram_bank);
     a.ld_r_r(Reg8::A, Reg8::D);
+    let keep_bank = a.label();
+    if init.saves.is_some() {
+        a.cp_a_imm8(SAVE_BANK as u8);
+        a.jr_cc(Cond::Z, keep_bank);
+    }
     a.ld_mem16_a(0x4000);
     a.ld_rr_imm16(Reg16::HL, 0xA000);
     a.ld_rr_imm16(Reg16::BC, 0x2000);
@@ -380,6 +402,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     a.ld_r_r(Reg8::A, Reg8::B);
     a.or_a_r(Reg8::C);
     a.jr_cc(Cond::NZ, clr_sram_byte);
+    a.bind(keep_bank);
     a.inc_r(Reg8::D);
     a.ld_r_r(Reg8::A, Reg8::D);
     a.cp_a_imm8(sram_banks_to_clear);
@@ -451,6 +474,12 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
                 a.rst(0x20);
                 a.emit_u16(sfn);
             }
+            if let Some(saves) = init.saves {
+                a.rst(0x20);
+                a.emit_u16(saves.copy_at);
+                emit_pop_abi_ptr(&mut a, lbl_pop_hr_a);
+                a.call_label(save_labels.load);
+            }
             if let Some(bfn) = boot_fn {
                 a.rst(0x20);
                 a.emit_u16(bfn);
@@ -461,12 +490,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
             a.emit_u32(0);
             a.rst(0x20);
             a.emit_u16(step_fn);
-            a.call_label(lbl_pop_hr_a);
-            a.ld_rr_imm16(Reg16::HL, WRAM_ABI_PTR);
-            for i in 0..4u8 {
-                a.ldh_a_imm8(HR_A + i);
-                a.ld_hli_a();
-            }
+            emit_pop_abi_ptr(&mut a, lbl_pop_hr_a);
             a.call_label(lbl_present);
             a.call_imm16(0xFF00 | u16::from(HR_DMA));
 
@@ -496,14 +520,23 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
 
             a.rst(0x20);
             a.emit_u16(step_fn);
-            a.call_label(lbl_pop_hr_a);
-            a.ld_rr_imm16(Reg16::HL, WRAM_ABI_PTR);
-            for i in 0..4u8 {
-                a.ldh_a_imm8(HR_A + i);
-                a.ld_hli_a();
-            }
+            emit_pop_abi_ptr(&mut a, lbl_pop_hr_a);
 
             a.call_label(lbl_present);
+            if let Some(saves) = init.saves {
+                a.rst(0x20);
+                a.emit_u16(saves.changed);
+                a.call_label(lbl_pop_hr_a);
+                a.ldh_a_imm8(HR_A);
+                a.or_a_r(Reg8::A);
+                a.jp_cc_label(Cond::Z, frame_loop);
+                a.push(StackReg16::AF);
+                a.rst(0x20);
+                a.emit_u16(saves.copy_at);
+                emit_pop_abi_ptr(&mut a, lbl_pop_hr_a);
+                a.pop(StackReg16::AF);
+                a.call_label(save_labels.store);
+            }
             a.jp_label(frame_loop);
 
             a.bind(lbl_done);
@@ -653,7 +686,8 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     a.ld_mem16_a(0x3000);
     a.ret();
 
-    emit_present(&mut a, lbl_present);
+    let ram_labels = emit_present(&mut a, lbl_present);
+    emit_saves(&mut a, &ram_labels, &save_labels);
 
     // -------------------------------------------------------------------------
     // Core Stack & Frame Primitives
@@ -1067,6 +1101,16 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     let mut bank0 = a.finish()?;
     bank0.resize(0x4000, 0x00);
     Ok((bank0, symbols))
+}
+
+/// Moves the address on top of the operand stack to `WRAM_ABI_PTR`.
+fn emit_pop_abi_ptr(a: &mut Sm83Asm, lbl_pop_hr_a: Label) {
+    a.call_label(lbl_pop_hr_a);
+    a.ld_rr_imm16(Reg16::HL, WRAM_ABI_PTR);
+    for i in 0..4u8 {
+        a.ldh_a_imm8(HR_A + i);
+        a.ld_hli_a();
+    }
 }
 
 fn emit_store_hr_u16(a: &mut Sm83Asm, hr: u8, val: u16) {
