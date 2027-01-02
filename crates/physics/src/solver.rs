@@ -499,12 +499,34 @@ impl FixedWorld {
         let mut ccd_bodies = 0;
         let mut skip_translation = None;
         let mut rotation_targets = None;
-        // Tile casts search the collider table for each mover. A world without
-        // solid tile maps can skip that work for the entire position pass.
-        let tile_walls_present = self.topology.colliders.values().any(|def| {
-            matches!(def.shape, ColliderShape::TileMap { .. })
-                && !matches!(def.kind, ColliderKind::Sensor)
-        });
+        // Every cast sees the same static maps in collider ID order.
+        // Keep the common zero- and one-map cases on the stack.
+        let mut first = None;
+        let mut multiple = Vec::new();
+        for (&id, def) in &self.topology.colliders {
+            if !matches!(def.shape, ColliderShape::TileMap { .. })
+                || matches!(def.kind, ColliderKind::Sensor)
+                || !matches!(
+                    self.topology.body(def.body).map(|b| b.kind),
+                    Some(BodyKind::Static)
+                )
+            {
+                continue;
+            }
+            if let Some(initial) = first {
+                if multiple.is_empty() {
+                    multiple.push(initial);
+                }
+                multiple.push((id, def));
+            } else {
+                first = Some((id, def));
+            }
+        }
+        let tile_walls = if multiple.is_empty() {
+            first.as_slice()
+        } else {
+            &multiple
+        };
         for &(id, mut delta, ccd) in &deltas {
             let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
             let (pose, velocity) = (body.pose, body.velocity);
@@ -595,8 +617,8 @@ impl FixedWorld {
                     delta = shoved;
                 }
             }
-            if tile_walls_present {
-                let (limited, tile_walls) = self.clamp_tile_motion(id, delta)?;
+            if !tile_walls.is_empty() {
+                let (limited, tile_walls) = self.clamp_tile_motion(id, delta, tile_walls)?;
                 if limited != delta {
                     clamped.insert(id);
                 }
@@ -1095,6 +1117,7 @@ impl FixedWorld {
         &self,
         id: BodyId,
         delta: Vec2Fx,
+        tile_walls: &[(ColliderId, &ColliderDef)],
     ) -> Result<(Vec2Fx, Vec<(Vec2Fx, Fx)>), PhysicsError> {
         let mut delta = delta;
         let mut walls = Vec::new();
@@ -1102,7 +1125,8 @@ impl FixedWorld {
             if delta == Vec2Fx::ZERO {
                 break;
             }
-            let Some((toi, normal, restitution)) = self.first_tile_hit(id, delta)? else {
+            let Some((toi, normal, restitution)) = self.first_tile_hit(id, delta, tile_walls)?
+            else {
                 break;
             };
             if toi > Fx::ZERO {
@@ -1122,6 +1146,7 @@ impl FixedWorld {
         &self,
         id: BodyId,
         delta: Vec2Fx,
+        tile_walls: &[(ColliderId, &ColliderDef)],
     ) -> Result<Option<(Fx, Vec2Fx, Fx)>, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
         let mut best: Option<(Fx, Vec2Fx, Fx)> = None;
@@ -1143,18 +1168,10 @@ impl FixedWorld {
                 filter: def.filter,
                 kind: def.kind,
             };
-            for (&tile_id, tile_def) in &self.topology.colliders {
+            for &(tile_id, tile_def) in tile_walls {
                 let ColliderShape::TileMap { bounds, solid } = &tile_def.shape else {
                     continue;
                 };
-                if matches!(tile_def.kind, ColliderKind::Sensor)
-                    || !matches!(
-                        self.topology.body(tile_def.body).map(|body| body.kind),
-                        Some(BodyKind::Static)
-                    )
-                {
-                    continue;
-                }
                 let tile_view = ColliderView {
                     id: tile_id,
                     body: tile_def.body,

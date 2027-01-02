@@ -61,6 +61,7 @@ enum Motion {
     Mixed,
     Turn,
     TurnWithWall,
+    TileMap,
 }
 fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
     let factory = FixedFactory::default();
@@ -70,6 +71,35 @@ fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
     };
     let mut world = factory.create(factory.id(), &config).unwrap();
     let mut batch = fixture(count, ccd);
+    if matches!(motion, Motion::TileMap) {
+        let id = BodyId(count as u64 + 1);
+        let tile = TileCoord { x: 0, y: 8 };
+        batch.push(PhysicsCommand::InsertBody(
+            id,
+            BodyDef {
+                kind: BodyKind::Static,
+                pose: Pose::default(),
+                velocity: Velocity::default(),
+            },
+        ));
+        batch.push(PhysicsCommand::InsertCollider(
+            ColliderId(id.0),
+            ColliderDef {
+                body: id,
+                local_pose: LocalPose::default(),
+                shape: ColliderShape::TileMap {
+                    bounds: TileRect {
+                        min: tile,
+                        size: [1, 1],
+                    },
+                    solid: vec![tile],
+                },
+                filter: CollisionFilter::ALL,
+                material: Material::default(),
+                kind: ColliderKind::Solid,
+            },
+        ));
+    }
     if matches!(motion, Motion::Turn | Motion::TurnWithWall) {
         for command in &mut batch {
             if let PhysicsCommand::InsertBody(id, body) = command {
@@ -131,6 +161,7 @@ pub fn measure() -> String {
     let [gravity, fall] = first::first(false);
     let [rotation, spin] = first::first(true);
     serde_json::json!({
+        "tile": sample(64, false, Motion::TileMap),
         "turn_wall": sample(33, true, Motion::TurnWithWall),
         "turn_ccd": sample(32, true, Motion::Turn),
         "convoy": sample(64, true, Motion::Convoy),
