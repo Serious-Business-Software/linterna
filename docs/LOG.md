@@ -21208,3 +21208,9 @@ The independent wake test passed before and after the change. All 267 physics in
 Ray queries highlighted in the arena and slime loops perform full hit construction while visiting spatial bounds. Share the existing fixed-point slab calculation, returning just entry distance for pruning in the geometry tree and physics queries. Only normalize local direction when a candidate needs a detailed test. Expect 10% lower time per repeated ray. Start with bounds_distance_agrees_with_full_hits and compare prior results for hits, misses and mesh traversal.
 
 The new test first failed with E0599 and then passed across 4,536 ray/box cases. All 210 fixed, geom3d and physics3d tests passed and all 12 cast results matched the control. See [eight alternating pairs](performance/rays-runs.csv). Run cast_cost with --rays or --results and ray_order_cost (divide its nanoseconds by 50). Warm collider queries took 10.0–27.6% less time and layered mesh queries took 24.3–32.2% less.
+
+## Bounded maze lighting
+
+While investigating the repeated tile visibility scans, found a complete maze traversal even for light of radius three. Limit breadth-first expansion to the lighting radius. Expect at least 10% lower draw list construction time on a mostly dark 64 by 64 map. Compare lighting_matches_full_distances_during_moves for all source cells and six radii and compare complete draw lists for six scenarios.
+
+The reference lighting test passed before and after for four seeds, including moves, zero range and maximum radius. All 51 Lantern tests and Clippy passed. All six draw lists matched byte for byte using `cargo run --release -p lantern --example tile_cost -- --output`. The [eight-pair benchmark](performance/tiles-runs.csv) without --output measured 10.9–20.5% lower CPU time to build the lists.
