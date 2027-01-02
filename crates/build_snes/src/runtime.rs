@@ -1,0 +1,327 @@
+//! The machine code that programs share: what the CPU has no instruction for. Everything here is called with `JSL`, has
+//! its operands in the direct page (`a` at `$00`, `b` at `$08`), and may change all registers and `$00` to `$1F`.
+
+use crate::asm::Code;
+use crate::rom::Rom;
+use crate::wasm_ir::Trap;
+use anyhow::Result;
+
+/// Where the routines are.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Runtime {
+    /// 16 by 16 bits, the low 16 in the accumulator.
+    pub multiply_low: u32,
+    /// 16 by 16 bits to 32.
+    pub multiply_16: u32,
+    /// 32 by 32 bits to 32.
+    pub multiply_32: u32,
+    /// 32 by 32 bits with signs to 64.
+    pub multiply_signed: u32,
+    pub multiply_64: u32,
+    /// The quotient goes to `a` and the remainder to `b`.
+    pub divide_16: u32,
+    pub divide_32: u32,
+    pub divide_signed_32: u32,
+    pub divide_64: u32,
+    pub divide_signed_64: u32,
+    pub shift_left_32: u32,
+    pub shift_left_64: u32,
+    pub shift_right_32: u32,
+    pub shift_right_64: u32,
+    pub shift_signed_32: u32,
+    pub shift_signed_64: u32,
+    pub rotate_left_32: u32,
+    pub rotate_left_64: u32,
+    pub rotate_right_32: u32,
+    pub rotate_right_64: u32,
+    /// Count the bits of `a`, with how many there can be in X.
+    pub clz: u32,
+    pub ctz: u32,
+    pub popcnt: u32,
+    /// `$08` bytes from `$04` to `$00`, which may overlap.
+    pub copy: u32,
+    /// `$08` bytes of `$04` from `$00` on.
+    pub fill: u32,
+    /// Calls entry `$08` of the table, which has to be of the type in X.
+    pub call_indirect: u32,
+}
+
+/// `BRK` with the number of a trap, at the label `trap`.
+fn stop(why: Trap) -> String {
+    format!("trap:\n.byte 0, {}\n", why as u8)
+}
+
+/// Multiplies the 16-bit words at `$00` and `$08` with the CPU's multiplier for bytes, which needs 8 cycles. The
+/// result is at `$18`, and its upper word in the accumulator. Needs bank `$80` as the data bank.
+const PRODUCT: &str = "
+product:
+    sep #$20
+    lda $00
+    sta $4202
+    lda $08
+    sta $4203
+    lda $09
+    nop
+    nop
+    ldx $4216
+    sta $4203
+    stz $11
+    stx $16
+    nop
+    ldx $4216
+    lda $01
+    sta $4202
+    lda $08
+    sta $4203
+    stx $12
+    nop
+    lda $09
+    ldy $4216
+    sta $4203
+    rep #$20
+    tya
+    clc
+    adc $12
+    sta $12
+    lda #$0000
+    rol
+    sta $14
+    lda $16
+    clc
+    adc $11
+    sta $18
+    lda $4216
+    adc $13
+    sta $1A
+    rts
+";
+
+fn divide_16() -> String {
+    let trap = stop(Trap::Divide);
+    format!(
+        "
+    lda $08
+    beq trap
+    cmp #$0100
+    bcs long
+    lda $00
+    sta $004204
+    sep #$20
+    lda $08
+    sta $004206
+    rep #$20
+    nop
+    nop
+    nop
+    nop
+    nop
+    lda $004214
+    sta $00
+    lda $004216
+    sta $08
+    rtl
+long:
+    lda #$0000
+    ldx #$0010
+next:
+    asl $00
+    rol
+    bcs fits
+    cmp $08
+    bcc less
+fits:
+    sbc $08
+    inc $00
+less:
+    dex
+    bne next
+    sta $08
+    rtl
+{trap}"
+    )
+}
+
+/// Divides `words` words bit by bit, after skipping the words of the dividend that are zero.
+fn divide(words: u32) -> String {
+    let last = 2 * (words - 1);
+    let each = |line: &dyn Fn(u32) -> String| (0..words).map(line).collect::<String>();
+    let clear = each(&|i| format!("stz ${:02X}\n", 0x10 + 2 * i));
+    let any = each(&|i| format!("ora ${:02X}\n", 8 + 2 * i));
+    let mut skip = String::new();
+    // While the top word is zero, the words move up by one.
+    for i in (1..words).rev() {
+        skip += &format!("lda ${:02X}\nsta ${:02X}\n", 2 * i - 2, 2 * i);
+    }
+    let shift = each(&|i| format!("rol ${:02X}\n", 2 * i)).replacen("rol", "asl", 1);
+    let shift_rest = each(&|i| format!("rol ${:02X}\n", 0x10 + 2 * i));
+    let subtract = each(&|i| {
+        let (r, b) = (0x10 + 2 * i, 8 + 2 * i);
+        format!(
+            "lda ${r:02X}\nsbc ${b:02X}\n{}",
+            if i < words - 1 { "pha\n" } else { "" }
+        )
+    });
+    let drop = "pla\n".repeat(words as usize - 1);
+    let keep: String = (0..words - 1)
+        .rev()
+        .map(|i| format!("pla\nsta ${:02X}\n", 0x10 + 2 * i))
+        .collect();
+    let finish = each(&|i| format!("lda ${:02X}\nsta ${:02X}\n", 0x10 + 2 * i, 8 + 2 * i));
+    let trap = stop(Trap::Divide);
+    format!(
+        "
+    lda #$0000
+    {any}
+    beq trap
+    {clear}
+    ldx #${:04X}
+skip:
+    lda ${last:02X}
+    bne next
+    {skip}
+    stz $00
+    txa
+    sec
+    sbc #$0010
+    tax
+    bne skip
+    bra done
+next:
+    {shift}
+    {shift_rest}
+    bcs over
+    sec
+    {subtract}
+    bcs fits
+    {drop}
+    dex
+    bne next
+    bra done
+over:
+    {subtract}
+fits:
+    sta ${:02X}
+    {keep}
+    inc $00
+    dex
+    bne next
+done:
+    {finish}
+    rtl
+{trap}",
+        16 * words,
+        0x10 + last,
+    )
+}
+
+/// Divides numbers with signs: without them first, and then the quotient and the remainder get theirs. X is not 0 when
+/// the quotient is wanted, which can be too large.
+fn divide_signed(words: u32, unsigned: u32) -> String {
+    let last = 2 * (words - 1);
+    let negate = |at: u32| {
+        let each = (0..words).map(|i| {
+            let at = at + 2 * i;
+            format!("lda #$0000\nsbc ${at:02X}\nsta ${at:02X}\n")
+        });
+        format!("sec\n{}", each.collect::<String>())
+    };
+    let trap = stop(Trap::Divide);
+    format!(
+        "
+    phx
+    lda ${last:02X}
+    pha
+    eor ${b:02X}
+    pha
+    lda ${last:02X}
+    bpl first
+    {na}
+first:
+    lda ${b:02X}
+    bpl second
+    {nb}
+second:
+    jsl ${unsigned:06X}
+    pla
+    bpl same
+    {na}
+    bra rest
+same:
+    lda ${last:02X}
+    bpl rest
+    lda $03,s
+    bne trap
+rest:
+    pla
+    bpl end
+    {nb}
+end:
+    plx
+    rtl
+{trap}",
+        b = 8 + last,
+        na = negate(0),
+        nb = negate(8),
+    )
+}
+
+/// Shifts or rotates `words` words by the count at `$08`: whole words first, then bits.
+fn shift(words: u32, left: bool, fill: &str) -> String {
+    let last = 2 * (words - 1);
+    let order: Vec<u32> = if left {
+        (0..words).rev().collect()
+    } else {
+        (0..words).collect()
+    };
+    let fill = match fill {
+        "zero" => "stz $10".to_string(),
+        "sign" => format!("lda ${last:02X}\nasl\nlda #$0000\nsbc #$0000\neor #$FFFF\nsta $10"),
+        _ => format!("lda ${:02X}\nsta $10", if left { last } else { 0 }),
+    };
+    let mut whole = String::new();
+    for pair in order.windows(2) {
+        whole += &format!("lda ${:02X}\nsta ${:02X}\n", 2 * pair[1], 2 * pair[0]);
+    }
+    let end = 2 * order[order.len() - 1];
+    // The bits that come in are at the end of $10 that is next to the value.
+    let (take, step) = if left {
+        ("asl $10", "rol")
+    } else {
+        ("lsr $10", "ror")
+    };
+    let bits: String = order
+        .iter()
+        .rev()
+        .map(|i| format!("{step} ${:02X}\n", 2 * i))
+        .collect();
+    format!(
+        "
+    lda $08
+    and #${mask:04X}
+    sta $08
+words:
+    cmp #$0010
+    bcc bits
+    sbc #$0010
+    sta $08
+    {fill}
+    {whole}
+    lda $10
+    sta ${end:02X}
+    lda $08
+    bra words
+bits:
+    tax
+    beq end
+    {fill}
+next:
+    {take}
+    {bits}
+    dex
+    bne next
+end:
+    rtl
+",
+        mask = 16 * words - 1,
+    )
+}

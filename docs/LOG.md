@@ -21293,3 +21293,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-15] Arithmetic that the CPU lacks: division and shifts
+
+Mode: DIRECT
+
+Plan: `runtime` has the routines for what takes more than a few instructions. It multiplies and divides with the chips of the console where the numbers are small enough.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
