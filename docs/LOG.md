@@ -21384,3 +21384,15 @@ First failing test: `crates/sega8_hw/tests/cpu_reference_vectors.rs`, which asse
 Results: `cpu_reference_vectors.rs::zilog_um0080_worked_examples` passes (Zilog Z80 CPU User Manual UM008011-0816 worked examples for IX/IY loads, DDCB SET/BIT, RLD/RRD, NEG, DAA, CPIR, EX (SP), IY with exact T-states), and all 8 previous tests pass; `fmt` and `clippy -D warnings` are clean.
 
 Gate flags: none.
+
+### [GAMEGEAR-s1-6] Implement shared Sega Mapper and dirty-memory power-on
+
+Mode: DIRECT
+
+Plan: add `crates/sega8_hw/src/mapper.rs` implementing the Sega Mapper (`0xFFFC..0xFFFF`, three 16 KiB ROM slots with `0x0000..0x03FF` fixed to bank 0, 32 KiB 2-bank cartridge SRAM controlled by `$FFFC` bits 3 and 2, 8 KiB internal Work RAM mirrored at `0xE000..0xFFFF`) and `RamInit` dirty-memory power-on (`AllFf`, `Pattern55`, `Seeded(u64)`, `Zero`).
+
+First failing test: `crates/sega8_hw/tests/mapper_and_dirty_memory.rs`, which fails to compile before `sega8_hw::mapper` exists.
+
+Results: 2 new tests in `mapper_and_dirty_memory.rs` (fixed `0x0000..0x03FF` vectors, 3-slot 16 KiB ROM banking, 32 KiB 2-bank SRAM, mirrored Work RAM, and `FF`/`55`/seeded dirty-memory init) and all 9 previous tests pass; `fmt` and `clippy -D warnings` are clean.
+
+Gate flags: none.
