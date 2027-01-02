@@ -108,6 +108,8 @@ mod fixed_tile_ccd_fast;
 mod fixed_tile_contacts;
 #[path = "../fixed_tile_door.rs"]
 mod fixed_tile_door;
+#[path = "../fixed_tile_guard.rs"]
+mod fixed_tile_guard;
 #[path = "../fixed_tile_seams.rs"]
 mod fixed_tile_seams;
 #[path = "../fixed_tile_touching_push.rs"]

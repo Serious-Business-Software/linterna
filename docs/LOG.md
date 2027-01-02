@@ -21401,3 +21401,15 @@ First failing test: none (a refactor). `crates/devtools/tests/splat_cap_keeps_th
 Results: the new test and the other `splat_` tests of `devtools` pass. The new test fails without the numbers in the comparison, without the last sort and when the wrong place is selected. The original measurement, on the machine it was made on, was 35.3% less time for 1,024 of 32,768 splats and 10.1% less with many equal ones. It was not measured again here. This is pull request 137.
 
 Gate flags: `--refactor "a capped splat import selects before it sorts; the new test compares the splats that stay with a stable sort"`.
+
+### [PF-step-17] A world without solid tiles looks for no tile walls
+
+Mode: DIRECT
+
+Plan: each moving body read the whole table of colliders twice in a tick to find tile walls in its way, also in a world that has no tiles. Look once in each position pass if there is a solid tile map, and skip the search when there is none. Hypothesis: the same bodies in every tick, and much less time for many moving bodies without tiles.
+
+First failing test: none (a refactor). `crates/physics/tests/fixed_tile_guard.rs` passes on the parent and on the candidate. It compares 24 bodies in a world without tiles with the same ones beside far solid tiles and among sensor tiles, tick by tick, and puts a wall in front of bodies at 240 units a second.
+
+Results: the new test and the other tests of `physics` pass. The new test fails when the search is always skipped. The original measurement, on the machine it was made on, was 4,501 to 438 microseconds for a step with 1,024 moving boxes, and 81 to 34 with 128. It was not measured again here. This is the code of pull request 139. Its comparison tool and its dashboard are not part of this step.
+
+Gate flags: `--refactor "a world without solid tiles skips the search for tile walls; the new test compares it with worlds that make the search"`.
