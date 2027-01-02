@@ -191,6 +191,8 @@ pub struct FixedWorld {
     stats: SolverStats,
     queries: QueryBounds,
     flight: u32,
+    // Scratch proof. Never serialized, never inherited by a staged step.
+    equilibrium: bool,
     /// The last solve's normal (from the lower collider ID's body toward the other) and first
     /// point per touching pair, for contact begin events. Scratch: never hashed or checkpointed.
     touched: BTreeMap<(ColliderId, ColliderId), (Vec2Fx, Vec2Fx)>,
@@ -208,6 +210,7 @@ impl FixedWorld {
             stats: SolverStats::default(),
             queries: QueryBounds::default(),
             flight: 0,
+            equilibrium: false,
             touched: BTreeMap::new(),
         }
     }
@@ -3079,6 +3082,21 @@ impl PhysicsBackend for FixedWorld {
     }
 
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
+        if commands.is_empty() && self.equilibrium {
+            // The solver is autonomous. All input rows are unchanged and
+            // there can be no begin/end edges or clamps on this next tick.
+            let tick = self
+                .topology
+                .tick
+                .checked_add(1)
+                .ok_or(PhysicsError::LimitExceeded("tick"))?;
+            self.topology.tick = tick;
+            return Ok(TickResult {
+                tick,
+                solver: self.stats,
+                ..TickResult::default()
+            });
+        }
         if commands.is_empty() && self.flight > 0 {
             return self.fly();
         }
@@ -3131,6 +3149,14 @@ impl PhysicsBackend for FixedWorld {
             }
         }
         next.check_checkpoint_budget()?;
+        // Empty batches change topology only by incrementing the tick. Include
+        // warm starts and sleep counters in the comparison, not just poses.
+        next.equilibrium = commands.is_empty()
+            && !next.contact_warm.is_empty()
+            && ccd_clamped.is_empty()
+            && self.bodies == next.bodies
+            && self.contact_warm == next.contact_warm
+            && self.joint_warm == next.joint_warm;
         *self = next;
         let contacts = self.contact_events(&before);
         Ok(TickResult {
@@ -3235,6 +3261,7 @@ impl PhysicsBackend for FixedWorld {
             stats: SolverStats::default(),
             queries: QueryBounds::default(),
             flight: 0,
+            equilibrium: false,
             touched: BTreeMap::new(),
         };
         Ok(())
@@ -3493,4 +3520,72 @@ impl<'a> Reader<'a> {
     fn is_empty(&self) -> bool {
         self.input.is_empty()
     }
+}
+
+#[test]
+fn contact_fixed_point_expires_on_commands_and_restore() {
+    let mut world = FixedWorld::new(
+        FixedFactory::default().id().clone(),
+        PhysicsConfig::default(),
+    );
+    let mut commands = Vec::new();
+    for (body, kind, y) in [
+        (BodyId(1), BodyKind::Static, Fx::ratio(-199, 100)),
+        (
+            BodyId(2),
+            BodyKind::Dynamic {
+                mass: Fx::ONE,
+                inertia: Fx::ONE,
+                ccd: false,
+                can_sleep: false,
+            },
+            Fx::ZERO,
+        ),
+    ] {
+        commands.push(PhysicsCommand::InsertBody(
+            body,
+            BodyDef {
+                kind,
+                pose: Pose {
+                    position: WorldPos::from_units(Fx::ZERO, y),
+                    rotation: Angle(0),
+                },
+                velocity: Velocity::default(),
+            },
+        ));
+        commands.push(PhysicsCommand::InsertCollider(
+            ColliderId(body.0),
+            ColliderDef {
+                body,
+                local_pose: LocalPose::default(),
+                shape: ColliderShape::Convex(ConvexShape::Box {
+                    half_extents: Vec2Fx::new(Fx::ONE, Fx::ONE),
+                }),
+                filter: CollisionFilter::ALL,
+                kind: ColliderKind::Solid,
+                material: Material::default(),
+            },
+        ));
+    }
+    world.step(&commands).unwrap();
+    for _ in 0..60 {
+        world.step(&[]).unwrap();
+    }
+    assert!(world.equilibrium);
+    let mut reference = world.clone();
+    for _ in 0..5 {
+        reference.equilibrium = false;
+        assert_eq!(world.step(&[]), reference.step(&[]));
+        assert_eq!(world.snapshot(), reference.snapshot());
+    }
+    world.restore(&world.snapshot()).unwrap();
+    assert!(!world.equilibrium);
+    world.step(&[]).unwrap();
+    assert!(world.equilibrium);
+    let result = world
+        .step(&[PhysicsCommand::RemoveBody(BodyId(1))])
+        .unwrap();
+    assert_eq!(result.contacts.len(), 1);
+    assert!(!world.equilibrium);
+    assert!(world.body(BodyId(2)).unwrap().velocity.linear.y < Fx::ZERO);
 }

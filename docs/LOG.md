@@ -21331,3 +21331,9 @@ All 30 tests and Clippy passed. The new rules flag first_tile_hit twice at 29941
 Add headless 2D workloads with gravity, rotating boxes, sustained contacts and body replacement. Check motion and contact activity and compare the release solver with Godot at 60 Hz before changing the solver.
 
 Eight paired macOS release runs for each case verified final poses. Sustained contact minimums were 4,096 Rust awake rows and 2,944 Godot candidate pairs. Median Linterna vs Godot µs were 6,976 vs 867 contacts, 397 vs 209 gravity, 401 vs 66 rotation and 619 vs 117 replacement. Harness Clippy passed.
+
+## Fixed points in contact solving
+
+Check whether a command-free contact solve produced exactly the same body and impulse rows. Reuse only proven fixed points with no clamping, invalidating the proof for commands and restores. Compare all events and snapshots against full solves.
+
+All 270 release tests passed, including rollback and removal after restoring a fixed point. Linterna dumps matched for all 150 steps. The warmed contact median fell below the individual timer resolution. Supplemental contacts --batch totals in ns for 100,000 cached steps each were 644042, 582584, 588292, 637375, 588583, 586792, 647875 and 570875 (5.88 ns per tick median). No claim about moving contacts. See equilibrium-runs.csv.

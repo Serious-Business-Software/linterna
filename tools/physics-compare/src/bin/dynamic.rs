@@ -125,6 +125,16 @@ fn main() {
             _ => panic!("unknown case"),
         }
     }
+    // A single cached step can be below the hardware timer resolution.
+    if std::env::args().any(|arg| arg == "--batch") {
+        assert_eq!(mode, "contacts");
+        let start = Instant::now();
+        for _ in 0..100_000 {
+            std::hint::black_box(w.step(&[]).unwrap());
+        }
+        println!("BATCH {}", start.elapsed().as_nanos());
+        return;
+    }
     if !dump {
         println!("ROWS {min_rows}");
         for t in times {
