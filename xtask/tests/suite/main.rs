@@ -328,6 +328,8 @@ mod normal_manifest;
 mod release_command;
 #[path = "../release_desktop_platforms.rs"]
 mod release_desktop_platforms;
+#[path = "../release_gameboy.rs"]
+mod release_gameboy;
 #[path = "../release_platforms.rs"]
 mod release_platforms;
 #[path = "../release_playdate.rs"]

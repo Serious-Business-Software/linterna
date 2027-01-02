@@ -1,0 +1,28 @@
+[package]
+name = "pocket_coin"
+description = "Pocket Coin: a 160x144 deterministic Game Boy arcade game."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "pocket_coin"
+
+[package.metadata.linterna]
+gameboy_title = "POCKET COIN"
+web_player = "saves"
+
+[lints]
+workspace = true
+
+[features]
+default = ["desktop"]
+desktop = ["std", "dep:anyhow", "dep:linterna"]
+std = ["gameboy/std", "serde/std", "schemars/std"]
+
+[dependencies]
+gameboy = { path = "../gameboy", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+schemars = { version = "1", default-features = false, features = ["derive"] }
+anyhow = { version = "1", optional = true }
+linterna = { path = "../linterna", default-features = false, features = ["window"], optional = true }

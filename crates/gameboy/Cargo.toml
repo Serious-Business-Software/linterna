@@ -1,0 +1,28 @@
+[package]
+name = "gameboy"
+description = "Run a deterministic Linterna game on a 160x144 4-shade Game Boy display, four-channel synth and eight-button pad, without the standard library."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["std"]
+std = ["fixed/std", "game/std", "serde/std"]
+
+[dependencies]
+fixed = { path = "../fixed", default-features = false }
+game = { path = "../game", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+
+[dev-dependencies]
+schemars = "1"
+
