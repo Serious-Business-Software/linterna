@@ -3,6 +3,7 @@
 
 pub mod ea;
 mod ops_arith;
+mod ops_logic;
 mod ops_move;
 mod ops_mul_div;
 
@@ -291,11 +292,19 @@ impl Cpu {
             }
         };
         let res = match opcode >> 12 {
+            0 if (opcode & 0x0100) != 0 && ((opcode >> 3) & 7) != 1 => {
+                self.exec_bit_op(bus, opcode, true)
+            }
+            0 if (opcode & 0xFF00) == 0x0800 => self.exec_bit_op(bus, opcode, false),
+            0 if matches!((opcode >> 8) & 0xF, 0x0 | 0x2 | 0xA) => self.exec_imm_logic(bus, opcode),
             0 if matches!((opcode >> 8) & 0xF, 0x4 | 0x6) => self.exec_addi_subi(bus, opcode),
             0 if ((opcode >> 8) & 0xF) == 0xC => self.exec_cmpi(bus, opcode),
             1..=3 => self.exec_move(bus, opcode),
             4 if (opcode & 0x01C0) == 0x01C0 => self.exec_lea(bus, opcode),
             4 if (opcode & 0xFFC0) == 0x4840 => self.exec_swap_or_pea(bus, opcode),
+            4 if matches!((opcode >> 8) & 0xF, 0x2 | 0x6 | 0xA) && (opcode & 0x00C0) != 0x00C0 => {
+                self.exec_unary_logic(bus, opcode)
+            }
             4 if (opcode & 0xFFB8) == 0x4880 || (opcode & 0xFF00) == 0x4400 => {
                 self.exec_neg_or_ext(bus, opcode)
             }
@@ -306,10 +315,16 @@ impl Cpu {
             5 if (opcode & 0x00C0) != 0x00C0 => self.exec_addq_subq(bus, opcode),
             7 => Ok(self.exec_moveq(opcode)),
             8 if (opcode & 0x00C0) == 0x00C0 => self.exec_mul_div(bus, opcode, op_pc, true),
+            8 => self.exec_reg_logic(bus, opcode, 0),
             9 => self.exec_add_sub(bus, opcode, true),
+            0xB if (opcode & 0x0100) != 0 && (opcode & 0x00C0) != 0x00C0 => {
+                self.exec_reg_logic(bus, opcode, 2)
+            }
             0xB => self.exec_cmp(bus, opcode),
             0xC if (opcode & 0x00C0) == 0x00C0 => self.exec_mul_div(bus, opcode, op_pc, false),
+            0xC => self.exec_reg_logic(bus, opcode, 1),
             0xD => self.exec_add_sub(bus, opcode, false),
+            0xE if (opcode & 0x00C0) != 0x00C0 => Ok(self.exec_shift(opcode)),
             _ => Ok(None),
         };
         match res {
