@@ -54,6 +54,8 @@ mod platformer_tool_ranges;
 mod platformer_tools;
 #[path = "../portrait_ui_matches_goldens.rs"]
 mod portrait_ui_matches_goldens;
+#[path = "../ragdoll_demo.rs"]
+mod ragdoll_demo;
 #[path = "../repro_from_bug_reports.rs"]
 mod repro_from_bug_reports;
 #[path = "../samples_25d.rs"]

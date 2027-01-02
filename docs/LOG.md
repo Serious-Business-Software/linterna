@@ -22191,3 +22191,17 @@ First failing test: `crates/physics3d/tests/ragdoll_blend_partial.rs` (`blend_ba
 Results: both tests in `crates/physics3d/tests/ragdoll_blend_partial.rs` and all 9 prior ragdoll tests pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 268 (limit 300).
 
 Gate flags: none.
+
+### [RAG-step-6] Add headless ragdoll sample with multi-angle captures and 3D guide section
+
+Mode: DIRECT
+
+Plan: add `samples::ragdoll_demo::RagdollDemo` in `crates/samples/src/ragdoll_demo.rs` using an in-code articulated humanoid `RiggedMesh3d` on an ordinary 12 by 12 metre floor that strides forward, starts full ragdoll physics with inherited tick velocity, falls onto the floor, and blends smoothly back to standing animation (plus a partial-ragdoll right-arm mode and 4 camera angles), register headless multi-angle tests in `crates/samples/tests/ragdoll_demo.rs` and `crates/samples/tests/suite/main.rs`, update `Cargo.lock`, and document ragdolls with a compiling code block in `docs/site/3d/physics.md`.
+
+Hypothesis: the sample replays deterministically, drops head height during ragdoll fall without passing through the floor, recovers smoothly during blend-back, renders visible character pixels from 4 distinct angles with lower fallen centroids and raised recovered centroids, and `cargo xtask docs check` compiles the new guide block with 0 problems.
+
+First failing test: `crates/samples/tests/ragdoll_demo.rs` (`ragdoll_sample_animates_falls_recovers_and_replays_deterministically`). On the parent `b80959359` it fails to compile with `E0432` because `samples::ragdoll_demo` does not exist.
+
+Results: all 3 tests in `crates/samples/tests/ragdoll_demo.rs` pass both with default features and with `--features d3`, all tests in `physics3d` pass, `cargo clippy -p physics3d -p samples --all-targets -- -D warnings` and `--features d3` are clean, minimal-feature checks on `linterna` and `samples` pass, and changed engine source lines are 0 (game source lines: 458, limit 600).
+
+Gate flags: none.

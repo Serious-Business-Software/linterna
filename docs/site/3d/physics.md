@@ -122,6 +122,65 @@ fn walk(world: &FixedPhysics3d, me: &mut Character3dState, walk: Vec3Fx, fall: &
 
 After the call, `me` says where it is (`position`, the middle of the capsule), and whether it is `grounded`, `hit_wall` or `hit_ceiling`. The capsule is `2 * (half_height + radius)` tall. A character that is covered with new soil is lifted out of it.
 
+## Ragdolls
+
+`linterna::physics3d::ragdoll` turns a 3D animated character into linked rigid bodies and reads their pose back into `Skeleton3d`. A `RagdollDef` is plain serializable data listing which bones get a body, with each body's shape (`RagdollShape`), mass, local offset and rotation, and joint (`RagdollJoint`). Call `propose_ragdoll(&rig)` (or `propose_ragdoll_with(&rig, Some(&limits))` when you already have `JointLimits3d`) to build a valid default definition from any skeleton's rest geometry.
+
+Because `JointKind3d::Ball` currently has no swing limits in the solver, `propose_ragdoll` uses limited hinges (`RagdollJoint::Hinge`) for limbs meanwhile. Use ordinary floor sizes (for example a 12 by 12 metre box) rather than very large floors.
+
+```rust
+use linterna::physics3d::ragdoll::{
+    RagdollDef, RagdollState, propose_ragdoll, subtree_bones,
+};
+use linterna::physics3d::{FixedPhysics3d, Physics3dBackend};
+use linterna::prelude::*;
+use linterna::skel3d::{Pose3dEval, Skeleton3d, SkeletonData3d};
+
+fn ragdoll_fall_and_recover(
+    world: &mut FixedPhysics3d,
+    rig: &SkeletonData3d,
+    hero: &mut Skeleton3d,
+    prev_root: Pose3d,
+    prev_pose: &Pose3dEval,
+    curr_root: Pose3d,
+    curr_pose: &Pose3dEval,
+) {
+    let def: RagdollDef = propose_ragdoll(rig).expect("valid ragdoll definition");
+    let mut ragdoll = RagdollState::start(
+        world, rig, &def, prev_root, prev_pose, curr_root, curr_pose,
+    )
+    .expect("spawn ragdoll bodies");
+
+    for _ in 0..60 {
+        world.step();
+    }
+    // Bones without a body keep their local pose from `curr_pose` and ride on their parent.
+    let fallen = ragdoll.read_pose(world, rig, &def, curr_root, curr_pose);
+    ragdoll.begin_blend_from_snapshot(world, fallen, 20);
+    while ragdoll.is_blending() {
+        ragdoll.step_blend(world);
+        let blended = ragdoll.evaluate_pose(world, rig, &def, curr_root, curr_pose);
+        hero.set_pose_override(Some(blended));
+    }
+
+    // For a partial ragdoll on one limb, drive only that subtree dynamically and sync anchors each tick.
+    if let Some(arm_root) = rig.bone_id("arm_r") {
+        let arm_bones = subtree_bones(rig, arm_root);
+        if let Ok(mut partial) = RagdollState::start_partial(
+            world, rig, &def, &arm_bones, prev_root, prev_pose, curr_root, curr_pose,
+        ) {
+            partial.sync_kinematic(world, rig, &def, prev_root, prev_pose, curr_root, curr_pose);
+            world.step();
+            let pose = partial.evaluate_pose(world, rig, &def, curr_root, curr_pose);
+            hero.set_pose_override(Some(pose));
+            partial.remove(world);
+        }
+    }
+}
+```
+
+Keep `RagdollState` in your game state and hash it with `ragdoll.hash_into(h)`. `RagdollState::start` derives each body's linear and angular velocity from the previous and current tick poses, `read_pose` converts dynamic body poses back into local bone transforms while preserving unbodied bones, `begin_blend_from_snapshot` or `begin_blend_back` blends smoothly back to animation, and `start_partial` plus `sync_kinematic` lets a subset of bones simulate while the rest of the character keeps animating.
+
 ## Show it to agents
 
 `world.describe_spatial(out)` in your `Game::spatial_3d` lists the colliders, so the [collider picture and the floating and overlap checks](checking.md) see what the physics sees.

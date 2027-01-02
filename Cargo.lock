@@ -3033,6 +3033,7 @@ dependencies = [
  "geom3d",
  "serde",
  "serde_json",
+ "skel3d",
 ]
 
 [[package]]
