@@ -756,6 +756,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_palmos"
+version = "0.22.0"
+dependencies = [
+ "anyhow",
+ "builders",
+]
+
+[[package]]
 name = "build_playdate"
 version = "0.22.0"
 dependencies = [

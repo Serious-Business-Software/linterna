@@ -1,0 +1,19 @@
+[package]
+name = "build_palmos"
+description = "The Palm OS 68K builder and honest Motorola 68000 / DragonBall EZ emulator, for `cargo xtask release`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+builders = { path = "../builders" }

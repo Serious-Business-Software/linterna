@@ -21150,3 +21150,123 @@ First failing test: none (documents only).
 Results: `port_check.py check palmos --stage 0` passes with 2 commits on `feat/palmos-s0`. Updated estimates: `palm_coin` (30 Hz) 52.5 fps; 60 Hz `pocket_coin` (2 ticks + 1 draw per 30 fps frame) ~34.9 fps at `opt-level = "s"` (~56 fps at `opt-level = "3"`).
 
 Gate flags: --no-test-reason "docs only".
+
+### [PALMOS-s1a-1] Add build_palmos crate skeleton and builder conformance
+
+Mode: DIRECT
+
+Plan: create `crates/build_palmos` with `#![forbid(unsafe_code)]` and a `PalmOs` implementation of `builders::Builder` that passes `builders::conformance::check`.
+
+First failing test: `crates/build_palmos/tests/conformance.rs`, which does not compile on the parent because `build_palmos` does not exist yet.
+
+Results: 3 new tests in `crates/build_palmos/tests/conformance.rs` pass; `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: --allow-new-member build_palmos.
+
+### [PALMOS-s1a-2] Parse and write Palm PRC resource databases
+
+Mode: DIRECT
+
+Plan: implement deterministic Palm `.prc` resource database encoding and parsing in `crates/build_palmos/src/prc.rs`, enforcing the 78-byte big-endian header, `dmHdrAttrResDB` flag, 65,500-byte resource chunk cap, and monotonic resource offsets.
+
+First failing test: `crates/build_palmos/tests/prc_format.rs`, which fails to compile on the parent (`E0432`: unresolved import `build_palmos::prc`).
+
+Results: all 4 new tests in `crates/build_palmos/tests/prc_format.rs` pass (7 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
+
+### [PALMOS-s1a-3] Add 68000 CPU state, dirty-memory bus, and exception vectors
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/mod.rs` with the Motorola 68000 register file, 24-bit big-endian `Bus` trait and `RamBus`, `MemoryInit` dirty-memory fills (`0xFF`, `0x55`, seeded PRNG), odd-address error detection, and exception vector dispatch (switching USP/SSP and jumping through `[vector * 4]`).
+
+First failing test: `crates/build_palmos/tests/dirty_memory_and_vectors.rs`, which fails to compile on the parent (`E0432`: unresolved import `build_palmos::m68k`).
+
+Results: all 4 new tests in `crates/build_palmos/tests/dirty_memory_and_vectors.rs` pass (11 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
+
+### [PALMOS-s1a-4] Implement 68000 effective addressing and MOVE/MOVEA/MOVEQ
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ea.rs` (all 12 Motorola 68000 effective addressing modes and cycle tables) and `crates/build_palmos/src/m68k/ops_move.rs` (`MOVE`, `MOVEA`, `MOVEQ`), and wire them into `Cpu::step`.
+
+First failing test: `crates/build_palmos/tests/cpu_move_vectors.rs`, where all 3 tests fail on the parent because move opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_move_vectors.rs` pass (14 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
+
+### [PALMOS-s1a-5] Implement 68000 LEA, PEA, SWAP, and MOVEM instructions
+
+Mode: DIRECT
+
+Plan: add `LEA`, `PEA`, `SWAP`, and `MOVEM.W/L` (including predecrement and postincrement register-list masks) to `crates/build_palmos/src/m68k/ops_move.rs` and dispatch them in `Cpu::step`.
+
+First failing test: `crates/build_palmos/tests/cpu_lea_movem_vectors.rs`, where all 3 tests fail on the parent because `LEA`, `PEA`, `SWAP`, and `MOVEM` dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_lea_movem_vectors.rs` pass (17 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
+
+### [PALMOS-s1a-6] Implement 68000 ADD and SUB instruction families
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ops_arith.rs` implementing `ADD`/`ADDA`/`ADDI`/`ADDQ`/`ADDX` and `SUB`/`SUBA`/`SUBI`/`SUBQ`/`SUBX` with exact Motorola 68000 CCR flags (`X, N, Z, V, C`) and cycle counts.
+
+First failing test: `crates/build_palmos/tests/cpu_arith_vectors.rs`, where all 3 tests fail on the parent because add/sub opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_arith_vectors.rs` pass (20 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
+
+### [PALMOS-s1a-7] Implement 68000 CMP, NEG, EXT, MULU/MULS, and DIVU/DIVS
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ops_mul_div.rs` implementing `CMP`/`CMPA`/`CMPI`, `NEG`, `EXT.W`/`EXT.L`, `MULU.W`/`MULS.W`, and `DIVU.W`/`DIVS.W` (including overflow preservation and Vector 5 divide-by-zero exception dispatch).
+
+First failing test: `crates/build_palmos/tests/cpu_mul_div_cmp_vectors.rs`, where all 3 tests fail on the parent because these opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_mul_div_cmp_vectors.rs` pass (23 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
+
+### [PALMOS-s1a-8] Implement 68000 logic, shift, rotate, and bit instructions
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ops_logic.rs` implementing `AND`/`ANDI`, `OR`/`ORI`, `EOR`/`EORI`, `NOT`, `TST`, `CLR`, `LSL`/`LSR`, `ASL`/`ASR`, `ROL`/`ROR`, and `BTST`/`BSET`/`BCLR`/`BCHG` with exact CCR flags and cycle counts.
+
+First failing test: `crates/build_palmos/tests/cpu_logic_shift_vectors.rs`, where all 3 tests fail on the parent because these opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_logic_shift_vectors.rs` pass (26 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
+
+### [PALMOS-s1a-9] Implement 68000 control flow, DBcc/Scc, LINK/UNLK, and TRAP/Line-A
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ops_flow.rs` implementing `Bcc`, `BRA`, `BSR`, `DBcc`, `Scc`, `JMP`, `JSR`, `RTS`, `RTE`, `LINK`, `UNLK`, `STOP`, `TRAP #n`, and Line-A (`0xAxxx` Palm OS SysTrap) / Line-F vector dispatch.
+
+First failing test: `crates/build_palmos/tests/cpu_flow_and_traps.rs`, where all 3 tests fail on the parent because flow and trap opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_flow_and_traps.rs` pass (29 total in `build_palmos`), including exact 266-cycle timing on a 10-iteration `DBF` + `BSR`/`LINK`/`UNLK`/`RTS` loop and full `TRAP #0` + Line-A `0xA123` SysTrap + `RTE` roundtrips; `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
+
+### [PALMOS-s1a-10] Fix 68000 review findings: ADDX Z, DIV0 PC, EA checks, Group 0 frame, ROXL/ROXR, and cycle counts
+
+Mode: DIRECT
+
+Plan: fix all 7 blocking and 3 minor Stage 1a review findings in `crates/build_palmos`: preserve `Z` in `ADDX` when `X == 0`, stack next PC on Vector 5 zero divide, reject `CMPM`/`ABCD`/`SBCD`/`EXG` and illegal `An`/PC-relative EA writes, preserve loaded `An` in `MOVEM (An)+`, keep 32-bit internal addresses in `LEA`/`PEA`, push the 14-byte MC68000 Group 0 Bus/Address Error frame, implement `ROXL`/`ROXR`, fix `LINK A7` order, correct M68000PM/AD Sec. 8 cycle counts, and re-validate mutated `PrcDatabase` fields in `to_bytes`.
+
+First failing test: `crates/build_palmos/tests/cpu_review_fixes.rs`, where all 6 tests fail on the parent before these fixes.
+
+Results: all 6 new tests in `crates/build_palmos/tests/cpu_review_fixes.rs` pass (35 total in `build_palmos`); `cargo fmt --all --check`, `cargo clippy -p build_palmos --all-targets -- -D warnings`, and `port_check.py check palmos --stage 0 --base feat/palmos-s0` pass cleanly.
+
+Gate flags: none.
