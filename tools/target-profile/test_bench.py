@@ -64,3 +64,12 @@ class Devices(unittest.TestCase):
         cleanup = invoke.call_args_list[-1].args[0]
         self.assertEqual(push[:4], ["adb", "-s", "mock-device", "push"])
         self.assertEqual(cleanup, ["adb", "-s", "mock-device", "shell", "rm", "-f", push[-1]])
+
+
+class Active(unittest.TestCase):
+    def test_title_and_fishing_are_distinct(self):
+        data = {"web": {"metrics": dict(ticks=1260, frames=1200, shows=1260,
+                                         state=[1271540039, 926742370], pixels=1669180861)}}
+        limits = {"web": {"frames": 1200}}
+        self.assertFalse(bench.check(data, limits, fishing=True))
+        self.assertTrue(bench.check(data, limits))

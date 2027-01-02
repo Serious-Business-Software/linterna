@@ -21615,3 +21615,24 @@ ios_sim allocated_bytes 129600 0 -100.0
 ios_sim sampled_live_max_bytes 135007 135219 0.16
 android executable_bytes 1416432 1418216 0.13
 ios executable_bytes 1358256 1374688 1.21
+
+### PERF · Active fishing fixture
+
+Plan: keep the animated title gate and add a separate crank reversal workload with independent golden hashes.
+
+Add a reversible crank fixture and distinct golden checksums. Measure before both reuse changes and at their tip. Chrome and iOS simulator went from 13388 to 372 allocations per 1200 active frames with matching states and pictures. Eight gate tests and strict probe Clippy passed.
+web allocations 13388 372
+web reallocations 0 0
+web allocated_bytes 644768 23168
+web sampled_live_max_bytes 130259 130519
+web frame_median_ns 25000.0 25000.0
+web frame_p99_ns 40000.0 40000.0
+web gzip_bytes 536068 535994
+ios_sim allocations 13388 372
+ios_sim reallocations 0 0
+ios_sim allocated_bytes 731616 34688
+ios_sim sampled_live_max_bytes 134919 135395
+ios_sim frame_median_ns 14791.5 14895.5
+ios_sim frame_p99_ns 29229.5 29125.0
+ios executable_bytes 1358224 1374672
+android executable_bytes 1415816 1418248

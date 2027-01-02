@@ -108,7 +108,7 @@ def mobile(triple, command, runs):
                       for _ in range(runs)], executable_bytes=size)
 
 
-def check(data, limits):
+def check(data, limits, fishing=False):
     failures = []
     if not limits:
         return ["empty budgets"]
@@ -119,6 +119,8 @@ def check(data, limits):
         if name in ("ios_sim", "web", "android_device", "ios_device"):
             golden = {"ticks": 1260, "frames": 1200, "shows": 1260,
                       "state": [3878720925, 3767875801], "pixels": 27800542}
+            if fishing:
+                golden.update(state=[1271540039, 926742370], pixels=1669180861)
             if any(metrics.get(k) != v for k, v in golden.items()):
                 failures.append(name + " fixture mismatch")
         if name == "playdate" and metrics.get("frames") != 4600:
@@ -136,6 +138,7 @@ if __name__ == "__main__":
     parser.add_argument("--pdx", type=Path)
     parser.add_argument("--measure", type=Path)
     parser.add_argument("--runs", type=int, default=8)
+    parser.add_argument("--fishing", action="store_true", help="Validate the active fishing build")
     parser.add_argument("--check", type=Path)
     parser.add_argument("--limits", type=Path, default=HERE / "limits.json")
     args = parser.parse_args()
@@ -153,6 +156,9 @@ if __name__ == "__main__":
         if args.pdx and args.measure:
             data["playdate"] = playdate(args.pdx, args.measure)
         print(json.dumps(data, indent=2, sort_keys=True))
-    failures = check(data, json.loads(args.limits.read_text()))
+    if args.fishing and args.limits == HERE / "limits.json":
+        args.limits = HERE / "fishing.json"
+    limits = json.loads(args.limits.read_text())
+    failures = check(data, limits, fishing=args.fishing)
     if failures:
         sys.exit("\n".join(failures))

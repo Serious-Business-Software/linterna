@@ -74,3 +74,16 @@ The default Drop Line input never presses A, exercising the animated title.
 After 60 frames the Chrome and simulator budgets require zero allocation
 requests, zero reallocations and zero requested bytes over 1,200 frames.
 This ceiling does not cover startup, device logging or arbitrary games.
+
+## Active fishing
+
+    PROBE_FEATURES=fishing sh build.sh
+    python3 bench.py --fishing --sim "$UDID" --pdx "Drop Line.pdx" --measure dropline.txt > active.json
+    python3 bench.py --fishing --check active.json
+
+The active fixture presses A on the second frame, turns nine degrees per
+frame and reverses every 160 frames. Both directions matter because the
+surface waves leave and reenter the view. The game has a separate state and
+pixel checksum from the animated title. Keep the same Playdate recording.
+Rebuild with plain sh build.sh to restore the title probe before measuring
+the default budgets or deploying the Android probe.
