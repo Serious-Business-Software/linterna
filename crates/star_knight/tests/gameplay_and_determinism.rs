@@ -1,6 +1,6 @@
 //! TDD tests for `star_knight`: deterministic replays, PNG sprite atlas integrity, gameplay rules, and SNES projection.
 
-use snes::ppu::unpack_oam_entry;
+use snes::ppu::{OamSprite, unpack_oam_entry};
 use snes::prelude::*;
 use snes::pretend::Pretend;
 use star_knight::{Config, StarKnight, runner, sprites};
@@ -46,6 +46,11 @@ fn identical_inputs_produce_identical_state_hashes_across_sessions() {
     );
 }
 
+fn sprites(device: &Pretend) -> Vec<OamSprite> {
+    let all = (0..128).map(|i| unpack_oam_entry(device.display.oam_bytes(), i));
+    all.filter(|sprite| sprite.y < 224).collect()
+}
+
 #[test]
 fn snes_runner_projects_star_knight_oam_sprites_bg3_hud_and_spc700_audio() {
     let mut device = Pretend::default();
@@ -53,8 +58,11 @@ fn snes_runner_projects_star_knight_oam_sprites_bg3_hud_and_spc700_audio() {
 
     // Frame 0: initial boot draw.
     game_runner.frame(&mut device);
-    let initial_ship = unpack_oam_entry(device.display.oam_bytes(), 0);
-    assert!(initial_ship.y < 224, "player ship is visible in OAM");
+    // The ship starts with its middle at 48, 112, and is the only one with its tiles.
+    let initial_ship = sprites(&device)
+        .into_iter()
+        .find(|s| (s.x, s.y, s.large) == (40, 104, true))
+        .expect("player ship is visible in OAM");
     let initial_bg3_zero = device.display.bg3_entry(10, 1);
     assert_ne!(
         initial_bg3_zero & 0x2000,
@@ -72,7 +80,10 @@ fn snes_runner_projects_star_knight_oam_sprites_bg3_hud_and_spc700_audio() {
         game_runner.frame(&mut device);
     }
 
-    let moved_ship = unpack_oam_entry(device.display.oam_bytes(), 0);
+    let mut ships = sprites(&device);
+    ships.retain(|s| s.large && s.tile == initial_ship.tile);
+    assert_eq!(ships.len(), 1, "one ship in {ships:?}");
+    let moved_ship = ships[0];
     assert!(
         moved_ship.x > initial_ship.x,
         "ship OAM X moved right ({} -> {})",

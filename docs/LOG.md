@@ -21171,3 +21171,17 @@ First failing test: none (behaviour stays the same). The save over a power cycle
 Results: all tests of `game` pass. Loading needs about 5 KB less at its peak, without which Star Knight ran out of memory.
 
 Gate flags: `--no-test-reason "no change of behaviour in an ordinary build"` and `--allow-protected-edits Cargo.toml` (the lint knows the new `cfg`).
+
+### [SNES-5] Star Knight does less work for the same game
+
+Mode: DIRECT
+
+Plan: the atlas is a compressed PNG file with the same pixels and not 200 lines that make one, positions are compared with one subtraction, the score is written without divisions, items are pushed in the order of their layers, and `snes_sounds` names the sound table. The test looks for the ship where it starts and then by its tiles: slot 0 was a comet.
+
+Hypothesis: 32-bit absolute values, divisions by ten and sorting are a tenth of a picture on the cartridge.
+
+First failing test: none (the game stays the same). The test that read slot 0 is corrected.
+
+Results: the 3 tests pass. The atlas takes 325 bytes and not 4,180.
+
+Gate flags: `--no-test-reason "the game plays the same"` and `--allow-protected-edits crates/star_knight/tests/gameplay_and_determinism.rs`, new in this pull request.

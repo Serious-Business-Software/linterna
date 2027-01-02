@@ -8,7 +8,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-#[macro_use]
 extern crate alloc;
 
 pub mod sprites;
@@ -220,7 +219,7 @@ impl Game for StarKnight {
             let hit = state
                 .comets
                 .iter()
-                .position(|c| (bolt.x - c.x).abs() <= 12 && (bolt.y - c.y).abs() <= 12);
+                .position(|c| near(bolt.x, c.x) && near(bolt.y, c.y));
             if let Some(c_idx) = hit {
                 let cx = state.comets[c_idx].x;
                 let cy = state.comets[c_idx].y;
@@ -246,7 +245,7 @@ impl Game for StarKnight {
         // Ship vs Comet collisions.
         for idx in 0..state.comets.len() {
             let c = state.comets[idx];
-            if (state.ship_x - c.x).abs() <= 12 && (state.ship_y - c.y).abs() <= 12 {
+            if near(state.ship_x, c.x) && near(state.ship_y, c.y) {
                 if state.shield_ticks > 0 {
                     state.score = state.score.saturating_add(50);
                     state.sparks.push(Spark {
@@ -355,6 +354,24 @@ impl Game for StarKnight {
             },
         );
 
+        // Incoming Comets (16x16 OAM sprites).
+        for comet in &state.comets {
+            out.push_in(
+                Space::Screen,
+                ids.one(),
+                false,
+                DrawItem::Sprite {
+                    center: WorldPos::from_units(Fx::from_int(comet.x), Fx::from_int(comet.y)),
+                    half: Vec2Fx::new(Fx::from_int(8), Fx::from_int(8)),
+                    sprite: sprites::COMET,
+                    frame: 0,
+                    flip_x: false,
+                    tint: Color::White,
+                    layer: 1,
+                },
+            );
+        }
+
         // Player Star Knight 16x16 OAM sprite.
         let ship_tint = if state.hurt_ticks % 4 >= 2 {
             Color::Red
@@ -418,24 +435,6 @@ impl Game for StarKnight {
             );
         }
 
-        // Incoming Comets (16x16 OAM sprites).
-        for comet in &state.comets {
-            out.push_in(
-                Space::Screen,
-                ids.one(),
-                false,
-                DrawItem::Sprite {
-                    center: WorldPos::from_units(Fx::from_int(comet.x), Fx::from_int(comet.y)),
-                    half: Vec2Fx::new(Fx::from_int(8), Fx::from_int(8)),
-                    sprite: sprites::COMET,
-                    frame: 0,
-                    flip_x: false,
-                    tint: Color::White,
-                    layer: 1,
-                },
-            );
-        }
-
         // Impact sparks (8x8 OAM sprites).
         for spark in &state.sparks {
             out.push_in(
@@ -455,15 +454,21 @@ impl Game for StarKnight {
         }
 
         // BG3 2bpp high-priority HUD text.
-        let hud_left = format!("SCORE {:05}", state.score);
-        let hud_right = format!("W{} HP{}", state.wave, state.lives);
+        let mut hud_left = String::with_capacity(16);
+        hud_left.push_str("SCORE ");
+        push_number(&mut hud_left, state.score, 5);
+        let mut hud_right = String::with_capacity(20);
+        hud_right.push('W');
+        push_number(&mut hud_right, state.wave, 1);
+        hud_right.push_str(" HP");
+        push_number(&mut hud_right, state.lives, 1);
         out.push_in(
             Space::Screen,
             ids.one(),
             false,
             DrawItem::Text {
                 pos: WorldPos::from_units(Fx::from_int(8), Fx::from_int(8)),
-                text: String::from(hud_left.as_str()),
+                text: hud_left,
                 font: FontId::DEFAULT,
                 px: 8,
                 color: Color::White,
@@ -478,7 +483,7 @@ impl Game for StarKnight {
             false,
             DrawItem::Text {
                 pos: WorldPos::from_units(Fx::from_int(248), Fx::from_int(8)),
-                text: String::from(hud_right.as_str()),
+                text: hud_right,
                 font: FontId::DEFAULT,
                 px: 8,
                 color: Color::Yellow,
@@ -487,6 +492,42 @@ impl Game for StarKnight {
                 layer: 10,
             },
         );
+    }
+}
+
+/// Whether two positions are at most 12 pixels apart. All are near the screen, so 16 bits are enough to tell, and a
+/// Super NES needs one subtraction for that.
+fn near(a: i32, b: i32) -> bool {
+    (a - b + 12) as u16 <= 24
+}
+
+/// Adds `number` with at least `digits` digits. `format!` does this too, but it and a division need many times as long
+/// on a CPU of 3.58 MHz that has no instruction for either, which is a lot for something that each picture shows.
+fn push_number(text: &mut String, number: u32, digits: usize) {
+    const TENS: [u32; 10] = [
+        1,
+        10,
+        100,
+        1_000,
+        10_000,
+        100_000,
+        1_000_000,
+        10_000_000,
+        100_000_000,
+        1_000_000_000,
+    ];
+    let mut count = digits.clamp(1, TENS.len());
+    while count < TENS.len() && number >= TENS[count] {
+        count += 1;
+    }
+    let mut rest = number;
+    for ten in TENS[..count].iter().rev() {
+        let mut digit = b'0';
+        while rest >= *ten {
+            rest -= ten;
+            digit += 1;
+        }
+        text.push(char::from(digit));
     }
 }
 
