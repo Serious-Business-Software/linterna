@@ -21682,3 +21682,15 @@ First failing test: `crates/sega8_hw/tests/vdp_timing_and_cram.rs`, which fails 
 Results: 2 new tests in `vdp_timing_and_cram.rs` (Game Gear 12-bit CRAM latch, SMS 6-bit CRAM, 262*228=59,736 T-state timing, VBlank IRQ, and active-display `< 29 T` VRAM write dropping) and all 11 previous tests pass; `fmt` and `clippy -D warnings` are clean.
 
 Gate flags: none.
+
+### [GAMEGEAR-s1-8] Implement shared Mode 4 VDP background tile and 64-sprite renderer
+
+Mode: DIRECT
+
+Plan: add `crates/sega8_hw/src/vdp/render.rs` rendering 4bpp Mode 4 background tiles (horizontal/vertical scroll, flip, palette bit 11, priority bit 12) and 64 hardware sprites with 8-per-scanline overflow detection across the 256x192 canvas, outputting 256x192 for `MasterSystem` and 160x144 cropped at `(X+48, Y+24)` for `GameGear`.
+
+First failing test: `crates/sega8_hw/tests/vdp_render_modes.rs`, which fails to compile before `Vdp::render_frame` exists.
+
+Results: 2 new tests in `vdp_render_modes.rs` (Game Gear 160x144 crop at X+48/Y+24, off-viewport sprites counting against the 8-per-scanline overflow limit, and SMS 256x192 render) and all 13 previous tests pass; `fmt` and `clippy -D warnings` are clean.
+
+Gate flags: none.
