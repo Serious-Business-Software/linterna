@@ -21247,3 +21247,9 @@ Full run g-3126 on ebe64d7363fe did not recognize the example's tests in red_gre
 The decoration loop calls blob_index for each solid cell and scans up to 47 variants. Generate a 256-byte table at compile time, preserving the public order. Expect a 50% reduction for mask selection. Test all raw masks in const_blob_indices and measure full decoration separately.
 
 const_blob_indices initially failed with E0015. Run `cargo run --release -p world --example decor_cost`. Concurrent builds moved the unchanged large edge control by 37% in an initial short run. Taking the median of nine interleaved invocations per run stabilized both controls to within 1%. Across [eight pairs](performance/blob-runs.csv), 65,536 mask selections took 87.60 → 14.21 µs. Whole blob decoration fell 3.5% at 32² and 5.1% at 96².
+
+## Room decoration writes
+
+Every decorated tile clones the same layer name and performs a tree entry lookup. Resolve one layer per nonempty pass and keep staged writes in order. Expect at least 5% lower decoration time. Start with flush_skips_empty_layers_and_preserves_write_order.
+
+The new test first failed with E0061 on the old per-tile flush signature. Run `cargo run --release -p world --example decor_cost`. Across [eight paired runs](performance/decor-runs.csv), full blob and edge decoration took 9.3–13.8% less time, with all pairs faster.

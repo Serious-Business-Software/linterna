@@ -42,9 +42,9 @@ pub fn decorate(level: &mut Level, passes: &[DecorPass]) {
             y: c.y + dy,
         })
     };
-    let mut writes: Vec<(String, TileCoord, u16)> = Vec::new();
+    let mut writes: Vec<(TileCoord, u16)> = Vec::new();
     for (i, pass) in passes.iter().enumerate() {
-        match pass {
+        let layer = match pass {
             DecorPass::Scatter {
                 layer,
                 tiles,
@@ -72,9 +72,10 @@ pub fn decorate(level: &mut Level, passes: &[DecorPass]) {
                     );
                     if rand_below(r, chance[1]) < chance[0] {
                         let pick = rand_below(mix32(r), tiles.len() as u32) as usize;
-                        writes.push((layer.clone(), c, tiles[pick]));
+                        writes.push((c, tiles[pick]));
                     }
                 }
+                layer
             }
             DecorPass::Autotile { layer, mask, first } => {
                 for c in level
@@ -101,23 +102,29 @@ pub fn decorate(level: &mut Level, passes: &[DecorPass]) {
                             near(c, -1, 0),
                         ]),
                     };
-                    writes.push((layer.clone(), c, first.wrapping_add(u16::from(index))));
+                    writes.push((c, first.wrapping_add(u16::from(index))));
                 }
+                layer
             }
-        }
-        flush(&mut level.layers, level.seed, &mut writes);
+        };
+        flush(&mut level.layers, level.seed, layer, &mut writes);
     }
 }
 
 fn flush(
     layers: &mut BTreeMap<String, TileMap>,
     seed: u32,
-    writes: &mut Vec<(String, TileCoord, u16)>,
+    layer: &str,
+    writes: &mut Vec<(TileCoord, u16)>,
 ) {
-    for (layer, at, id) in writes.drain(..) {
-        let map = layers
-            .entry(layer)
-            .or_insert_with(|| TileMap::new(seed, 0, empty));
+    // A pass targets one layer. An empty pass must not create it.
+    if writes.is_empty() {
+        return;
+    }
+    let map = layers
+        .entry(layer.to_owned())
+        .or_insert_with(|| TileMap::new(seed, 0, empty));
+    for (at, id) in writes.drain(..) {
         map.set(
             at,
             Tile {
@@ -152,4 +159,18 @@ pub fn generate_with(
     let mut rng = Rng::with_stream(level.sub_seed, HOOK_STREAM);
     decorate(&mut level, &mut rng);
     Ok(level)
+}
+
+#[test]
+fn flush_skips_empty_layers_and_preserves_write_order() {
+    let mut layers = BTreeMap::new();
+    let mut writes = Vec::new();
+    flush(&mut layers, 42, "empty", &mut writes);
+    assert!(layers.is_empty());
+    let at = TileCoord { x: -1, y: 0 };
+    writes.extend([(at, 2), (at, 7)]);
+    flush(&mut layers, 42, "art", &mut writes);
+    assert!(writes.is_empty());
+    assert_eq!(layers["art"].get(at).id, 7);
+    assert_eq!(layers["art"].revision(), 2);
 }
