@@ -21554,5 +21554,14 @@ Plan: address the second-round PR 124 review comments in `docs/superpowers/specs
 First failing test: none (documents only).
 
 Results: updated the port sheet with all four corrections; `port_check.py check lynx --stage 0` passes after rebasing onto `origin/develop`.
+### [GAMEGEAR-s0-1] Write the Sega Game Gear port contract and speed estimate
+
+Mode: DIRECT
+
+Plan: write the Stage 0 Sega Game Gear port contract (`docs/superpowers/specs/2027-01-01-gamegear-port-contract.md`) with sourced hardware limits, controller mappings, shared `crates/sega8_hw` plan for Stage 1, and an empirically measured Z80 speed and code-size estimate from a throwaway `pocket_coin`-scale compiled `Game` spike.
+
+First failing test: none (documents only).
+
+Results: compiled a throwaway `pocket_coin`-scale `#![no_std]` `Game` (`gg_real_spike`: `Fx` Q16.16 physics via `i64.mul`, `ctx.rand`, `ctx.emit`, HUD text, 8 sprites, saves; `--no-default-features --target wasm32-unknown-unknown`, `opt-level = "z"`, `lto = true`, `-zstack-size=2048`). Basic-block instrumentation via `wasm-encoder` counted exact raw Wasm ops over 120 steady-state frames with strict Z80A timings (155/170 T bounds-checked load/store, recursion-safe `IX+d` frames, 3,800 T full `i64.mul`, and 96 T Slot-1 cross-bank calls). The direct sprite/tile/PSG path (part of the design from Stage 2) runs 852 raw ops/frame avg (1,239 worst event frame) = 64,766 T-states avg (29.96 fps, 45.8% headroom vs 119,472 T target) and 94,184 T-states worst event frame (29.96 fps, 21.2% headroom); boot (`gg_init`) takes 0.004 s. The `DrawList` path runs 2,036 raw ops + 11 `LDIR` = 134,909+ T-states (19.97 fps, misses target). Code size is 19,558 Z80 bytes (3,236 static Wasm ops, 2 Slot-1 banks), scaling to ~155,100 Z80 bytes (10 Slot-1 banks, 176 KiB of 512 KiB ROM) for PR 101's 25,674-op speed-tuned `pocket_coin`. `port_check.py check gamegear --stage 0` passes.
 
 Gate flags: --no-test-reason "docs only".
