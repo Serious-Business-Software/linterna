@@ -116,7 +116,7 @@ pub struct WebBackend {
     sfx: GainNode,
     volumes: BusVolumes,
     effects: BusEffectSpecs,
-    buffers: HashMap<String, AudioBuffer>,
+    buffers: HashMap<String, (std::sync::Weak<SoundData>, AudioBuffer)>,
     music_src: Option<Playing>,
     /// One-shots that may still be playing, pruned as they end.
     playing: Vec<Playing>,
@@ -153,8 +153,10 @@ impl WebBackend {
         &self.ctx
     }
 
-    fn buffer_for(&mut self, name: &str, sound: &SoundData) -> Option<AudioBuffer> {
-        if let Some(buf) = self.buffers.get(name) {
+    fn buffer_for(&mut self, name: &str, sound: &Arc<SoundData>) -> Option<AudioBuffer> {
+        if let Some((source, buf)) = self.buffers.get(name)
+            && source.ptr_eq(&Arc::downgrade(sound))
+        {
             return Some(buf.clone());
         }
         let frames = sound.frames();
@@ -174,7 +176,8 @@ impl WebBackend {
             }
             let _ = buf.copy_to_channel(&channel_data, c as i32);
         }
-        self.buffers.insert(name.to_string(), buf.clone());
+        self.buffers
+            .insert(name.to_string(), (Arc::downgrade(sound), buf.clone()));
         Some(buf)
     }
 
@@ -346,11 +349,13 @@ impl AudioBackend for WebBackend {
         if let Some(old) = self.music_src.take() {
             old.fade_out(now, seconds);
         }
-        if self.effects.any_active_for(Bus::Music) {
-            if let Some(m) = self.stream_mixer() {
-                m.borrow_mut()
-                    .crossfade_music(Arc::clone(sound), volume, seconds);
-            }
+        // If the software mixer is unavailable, let native Web Audio
+        // crossfade the fallback track even when effects were requested.
+        if self.effects.any_active_for(Bus::Music)
+            && let Some(m) = self.stream_mixer()
+        {
+            m.borrow_mut()
+                .crossfade_music(Arc::clone(sound), volume, seconds);
             return;
         }
         if let Some(s) = &self.streams {

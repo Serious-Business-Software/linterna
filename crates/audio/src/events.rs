@@ -421,9 +421,8 @@ impl<B: AudioBackend> AudioPlayer<B> {
         let mode = if self.backend.start_score(player) {
             ScoreMode::Synchronized
         } else {
-            let layer = &score.sections[&score.start].layers[0];
-            self.backend
-                .play_music(&layer.sound, &self.sounds[&layer.sound], layer.gain[0]);
+            let (sound, gain) = score.sections[&score.start].fallback();
+            self.backend.play_music(sound, &self.sounds[sound], gain);
             ScoreMode::Crossfade
         };
         self.score_mode = Some(mode);
@@ -444,11 +443,11 @@ impl<B: AudioBackend> AudioPlayer<B> {
             ScoreMode::Synchronized => self.backend.score_event(kind, intensity),
             ScoreMode::Crossfade => {
                 if let Some(name) = cue.and_then(|c| c.section.as_ref()) {
-                    let layer = &score.sections[name].layers[0];
+                    let (sound, gain) = score.sections[name].fallback();
                     self.backend.crossfade_music(
-                        &layer.sound,
-                        &self.sounds[&layer.sound],
-                        layer.gain[0],
+                        sound,
+                        &self.sounds[sound],
+                        gain,
                         score.fade_seconds,
                     );
                 }

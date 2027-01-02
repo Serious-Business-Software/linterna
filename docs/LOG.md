@@ -22169,3 +22169,9 @@ Parent failed with two sample assertions. The new audio test passed after implem
 First failing test in `score_interrupt.rs`.
 
 Parent failed with three interruption assertions. The new audio test passed after implementation.
+
+## MUS-step-9 Keep fallback music audible when the first layer is muted or browser mixer creation fails.
+
+First failing test in `score_fallback.rs`.
+
+Parent failed with a fallback track assertion. The new audio test passed after implementation.

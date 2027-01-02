@@ -70,6 +70,8 @@ mod score_cues;
 mod score_data;
 #[path = "../score_events.rs"]
 mod score_events;
+#[path = "../score_fallback.rs"]
+mod score_fallback;
 #[path = "../score_interrupt.rs"]
 mod score_interrupt;
 #[path = "../score_layers.rs"]

@@ -29,6 +29,18 @@ pub struct Section {
     pub layers: Vec<Layer>,
 }
 
+impl Section {
+    /// A validated section always has a layer. Preserve deliberate all-zero rests.
+    pub(crate) fn fallback(&self) -> (&str, f32) {
+        for endpoint in 0..2 {
+            if let Some(layer) = self.layers.iter().find(|l| l.gain[endpoint] > 0.) {
+                return (&layer.sound, layer.gain[endpoint]);
+            }
+        }
+        (&self.layers[0].sound, 0.)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layer {
