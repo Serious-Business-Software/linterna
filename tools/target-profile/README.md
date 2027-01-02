@@ -50,3 +50,22 @@ allocations, 2 MiB of retained scene and renderer storage and 16.67 ms p99.
 Require all levels through 2,048 to pass. Report the highest contiguous
 passing level, capped at 8,192. This measures simple moving draws, excluding
 physics, gameplay, display presentation and physical device overhead.
+
+## Physical captures
+
+    python3 device.py android_device --serial "$ANDROID_SERIAL" --label "$MODEL_OS_MODE" > android.json
+    python3 device.py ios_device --jsonl metered.jsonl --label "$MODEL_OS_MODE" --max-uj "$LIMIT" > ios.json
+
+The first command copies the arm64 probe into a unique temporary path on the
+specified development device, runs it eight times and removes it. No root
+access is needed. Use a physical device and check the model and thermal
+state before recording. An emulator flag alone cannot establish provenance.
+
+For other devices, export at least eight JSON lines, one per run, using the
+metric names in hardware.json. For native mobile include the state and image
+checksums and counts from the benchmark. Use identical metrics in each row.
+For metered runs include integer energy_uj and metered_frames from the same
+interval on every line. Take the median of per-run microjoules per frame.
+Choose a ceiling from a matched device baseline, keeping display brightness,
+refresh rate and power mode constant. The gate fails on missing meter inputs
+when --max-uj is specified. Importing measurements does not measure a battery.
