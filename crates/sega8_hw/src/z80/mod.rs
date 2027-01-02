@@ -1,6 +1,7 @@
 //! Zilog Z80A processor core with exact T-state accounting.
 
 mod alu;
+mod cb;
 
 pub mod flags {
     pub const C: u8 = 0x01;
@@ -159,6 +160,53 @@ impl Z80 {
             6 => bus.write(self.hl(), val),
             _ => self.a = val,
         }
+    }
+
+    pub(crate) fn cond(&self, cc: u8) -> bool {
+        match cc & 7 {
+            0 => (self.f & flags::Z) == 0,
+            1 => (self.f & flags::Z) != 0,
+            2 => (self.f & flags::C) == 0,
+            3 => (self.f & flags::C) != 0,
+            4 => (self.f & flags::PV) == 0,
+            5 => (self.f & flags::PV) != 0,
+            6 => (self.f & flags::S) == 0,
+            _ => (self.f & flags::S) != 0,
+        }
+    }
+
+    /// Triggers a maskable interrupt if IFF1 is set (IM 1 vector `0x0038`, 13 T-states).
+    pub fn irq(&mut self, bus: &mut impl Bus) -> u32 {
+        if !self.iff1 {
+            return 0;
+        }
+        self.halted = false;
+        self.iff1 = false;
+        self.iff2 = false;
+        self.inc_r();
+        self.push16(bus, self.pc);
+        self.pc = match self.im {
+            2 => {
+                let ptr = u16::from_be_bytes([self.i, 0xFF]);
+                u16::from_le_bytes([bus.read(ptr), bus.read(ptr.wrapping_add(1))])
+            }
+            _ => 0x0038,
+        };
+        let t = if self.im == 2 { 19 } else { 13 };
+        self.cycles += u64::from(t);
+        t
+    }
+
+    /// Triggers a non-maskable interrupt (vector `0x0066`, 11 T-states).
+    pub fn nmi(&mut self, bus: &mut impl Bus) -> u32 {
+        self.halted = false;
+        self.iff2 = self.iff1;
+        self.iff1 = false;
+        self.inc_r();
+        self.push16(bus, self.pc);
+        self.pc = 0x0066;
+        self.cycles += 11;
+        11
     }
 
     /// Executes one instruction and returns the exact T-states consumed.
@@ -353,6 +401,93 @@ impl Z80 {
             0xF9 => {
                 self.sp = self.hl();
                 6
+            }
+            0x10 => {
+                let rel = self.fetch8(bus) as i8;
+                self.b = self.b.wrapping_sub(1);
+                if self.b != 0 {
+                    self.pc = self.pc.wrapping_add(rel as u16);
+                    13
+                } else {
+                    8
+                }
+            }
+            0x18 => {
+                let rel = self.fetch8(bus) as i8;
+                self.pc = self.pc.wrapping_add(rel as u16);
+                12
+            }
+            0x20 | 0x28 | 0x30 | 0x38 => {
+                let rel = self.fetch8(bus) as i8;
+                if self.cond((op >> 3) & 3) {
+                    self.pc = self.pc.wrapping_add(rel as u16);
+                    12
+                } else {
+                    7
+                }
+            }
+            0x76 => {
+                self.halted = true;
+                4
+            }
+            0xC0 | 0xC8 | 0xD0 | 0xD8 | 0xE0 | 0xE8 | 0xF0 | 0xF8 => {
+                if self.cond(op >> 3) {
+                    self.pc = self.pop16(bus);
+                    11
+                } else {
+                    5
+                }
+            }
+            0xC2 | 0xCA | 0xD2 | 0xDA | 0xE2 | 0xEA | 0xF2 | 0xFA => {
+                let addr = self.fetch16(bus);
+                if self.cond(op >> 3) {
+                    self.pc = addr;
+                }
+                10
+            }
+            0xC3 => {
+                self.pc = self.fetch16(bus);
+                10
+            }
+            0xC4 | 0xCC | 0xD4 | 0xDC | 0xE4 | 0xEC | 0xF4 | 0xFC => {
+                let addr = self.fetch16(bus);
+                if self.cond(op >> 3) {
+                    self.push16(bus, self.pc);
+                    self.pc = addr;
+                    17
+                } else {
+                    10
+                }
+            }
+            0xC7 | 0xCF | 0xD7 | 0xDF | 0xE7 | 0xEF | 0xF7 | 0xFF => {
+                self.push16(bus, self.pc);
+                self.pc = u16::from(op & 0x38);
+                11
+            }
+            0xC9 => {
+                self.pc = self.pop16(bus);
+                10
+            }
+            0xCB => self.exec_cb(bus),
+            0xCD => {
+                let addr = self.fetch16(bus);
+                self.push16(bus, self.pc);
+                self.pc = addr;
+                17
+            }
+            0xD3 => {
+                let port = self.fetch8(bus);
+                bus.io_write(port, self.a);
+                11
+            }
+            0xDB => {
+                let port = self.fetch8(bus);
+                self.a = bus.io_read(port);
+                11
+            }
+            0xE9 => {
+                self.pc = self.hl();
+                4
             }
             0xF3 => {
                 self.iff1 = false;
