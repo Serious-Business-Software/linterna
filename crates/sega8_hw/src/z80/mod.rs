@@ -2,6 +2,7 @@
 
 mod alu;
 mod cb;
+mod ed;
 
 pub mod flags {
     pub const C: u8 = 0x01;
@@ -489,6 +490,7 @@ impl Z80 {
                 self.pc = self.hl();
                 4
             }
+            0xED => self.exec_ed(bus),
             0xF3 => {
                 self.iff1 = false;
                 self.iff2 = false;
