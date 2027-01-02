@@ -28,10 +28,6 @@ pub mod buttons {
     pub const X: u16 = RUN;
     /// Fourth face button on four-face controllers (such as `Y`/`X` on Super NES).
     pub const Y: u16 = INTERACT;
-    /// Left shoulder trigger (`L` on Super NES and modern gamepads).
-    pub const SHOULDER_L: u16 = 1 << 7;
-    /// Right shoulder trigger (`R` on Super NES and modern gamepads).
-    pub const SHOULDER_R: u16 = 1 << 8;
     /// Set on player one for the last tick before the app goes to the background (F-154). Recorded like any
     /// button, so replays see it on the same tick.
     pub const BACKGROUNDED: u16 = 1 << 14;

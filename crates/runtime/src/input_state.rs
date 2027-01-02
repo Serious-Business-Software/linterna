@@ -317,8 +317,6 @@ impl InputState {
                 (Action::Run, buttons::RUN),
                 (Action::Interact, buttons::INTERACT),
                 (Action::Sleep, buttons::SLEEP),
-                (Action::ShoulderLeft, buttons::SHOULDER_L),
-                (Action::ShoulderRight, buttons::SHOULDER_R),
             ] {
                 if self.action_down(p, action) {
                     btns |= bit;
