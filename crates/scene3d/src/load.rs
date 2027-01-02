@@ -1,5 +1,6 @@
 //! Instantiating `.scene3d.json` documents and nested `PrefabRef` assets into a [`Scene3d`].
 
+use crate::blob::scaled_blob;
 use crate::format::{NodeMeta, NodePayload, Scene3dDoc, SceneNodeDoc};
 use crate::{Node3dId, Scene3d, Scene3dError, Transform3d};
 use content::ContentSet;
@@ -98,6 +99,19 @@ impl Scene3d {
         });
         let mut scene = Scene3d::new(origin);
         instantiate_doc(&mut scene, doc, None, None, content, &mut Vec::new())?;
+        for id in scene.ids() {
+            if let Some(NodePayload::Blob { blend, parts, .. }) =
+                scene.meta(id).and_then(|meta| meta.payload.as_ref())
+            {
+                let name = &scene.node(id).ok_or(Scene3dError::UnknownNode(id))?.name;
+                let scale = scene.blob_scale(id).ok_or_else(|| {
+                    ferr(format!("blob node {name:?} and its parents need positive uniform scales that fit fixed-point"))
+                })?;
+                let (_, rotation, _) = scene.world_pose(id).ok_or(Scene3dError::UnknownNode(id))?;
+                scaled_blob(*blend, parts, scale, rotation)
+                    .map_err(|message| ferr(format!("blob node {name:?}: {message}")))?;
+            }
+        }
         Ok(scene)
     }
 }

@@ -43,7 +43,7 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 - Blobs, the soft bodies whose balls melt together, are no colliders, have no textures and cast no shadow when they are see-through. See [Limits](../3d/blobs.md#limits).
 - Splats, ground that players dig, blobs, meshes made while the game runs and debug lines have not been tried on a phone or in a browser.
 - Models come in as `.glb` only, with PNG textures. Some glTF extensions are read in part, with a warning.
-- There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter, ground that players dig, a blob or a mesh made while the game runs. Make the emitter in `init`, and push the others in `draw_3d`.
+- There is no 3D editor. A level is JSON or code. A level file has no node for a particle emitter, ground that players dig or a mesh made while the game runs. Make the emitter in `init`, and push the others in `draw_3d`.
 - 3D particles have a hard edge where they meet anything but their own flat floor, and cast no shadows. Lit ones take those of point and spot lights, but not the sun's. Their look on a phone has not been checked, and Safari has not been tried. See [Limits](../3d/particles.md#limits).
 - `spatial_check` approximates colliders with bounding boxes. See [Checking a scene](../3d/checking.md#exact-questions) for reachability profiles.
 - Springs do not push each other, and cloth does not touch cloth or push back on what it touches. A collider that moves further than its own radius in a tick can pass through a spring. There is no record of joint limits, springs or cloth on a phone. See [Models and animation](../3d/models-and-animation.md#coats-cloaks-and-skirts).

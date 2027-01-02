@@ -21238,3 +21238,19 @@ First failing test: none (a refactor). `crates/render/tests/d3_terrain_switches.
 Results: the 2 new tests and all 858 tests of `render` with `d3` pass, on an Apple M4 Pro, with no golden picture changed. They fail when the first culling is kept, and when pieces are told apart by their revision alone. The original measurement, on the machine it was made on, was 8.4% less time for a frame with 256 pieces of 16 parts with one culling, and 18.0% with both in turn. It was not measured again here.
 
 Gate flags: `--refactor "ground is bound when it changes and not for every part; the new test checks each part in the picture"`.
+
+### [SB-step-1] Add blob nodes to 3D level files
+
+Plan. Let a scene file place a blob made from balls and capsules. Emit the existing blob draw item with the node's pose, uniform scale and material.
+
+First failing test. `a_blob_node_emits_its_parented_balls_and_capsules` loads a blob payload and checks the resulting draw item.
+
+Results. All five new tests failed on the parent because the scene parser rejected the Blob payload. The scene suite passes with all features, including blob drawing, hashing, and validation of shape settings and scale.
+
+Adversarial review. Three added tests reproduced overflowing geometry and missing schema limits. Scaling now checks fixed-point values and capsule spans during load and draw. The world-transform cache also records whether the scale can be used for a blob, and the generated schema advertises the part count and cell limits. The scene suite passes.
+
+Follow-up review. The new regressions caught bounds that overflow after radius and blend expansion, and an omitted endpoint that hashed the same as an explicit capsule endpoint. Blob validation uses the same checked bounds as the field shape, and the scene hash includes endpoint presence.
+
+Third review. The load and draw regressions reproduced overflow from rotation even with valid local bounds. Both paths now check the rotated box with the same fixed-point transform used by scene bounds. The draw test verifies the custom cell count.
+
+Gate flags: none.

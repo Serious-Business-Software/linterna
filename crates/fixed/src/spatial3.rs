@@ -82,9 +82,20 @@ impl Aabb3 {
     }
 
     pub fn transformed_bounds(self, xf: Affine3) -> Aabb3 {
+        self.transformed_bounds_with(xf, &mut Sat::default())
+    }
+
+    /// Bounds of this box after transformation, or `None` if an extent does not fit in fixed point.
+    pub fn checked_transformed_bounds(self, xf: Affine3) -> Option<Aabb3> {
+        let mut sat = Sat::default();
+        let bounds = self.transformed_bounds_with(xf, &mut sat);
+        (sat.0 == 0).then_some(bounds)
+    }
+
+    fn transformed_bounds_with(self, xf: Affine3, sat: &mut Sat) -> Aabb3 {
         let [min_a, max_a] = [self.min, self.max].map(|v| to_arr(v).map(i128::from));
         let (cols, tr) = (xf.cols.map(to_arr), to_arr(xf.translation));
-        let (mut sat, mut out_min, mut out_max) = (Sat::default(), [0; 3], [0; 3]);
+        let (mut out_min, mut out_max) = ([0; 3], [0; 3]);
         for r in 0..3 {
             let (mut lo, mut hi) = (0i128, 0i128);
             for j in 0..3 {
