@@ -21509,3 +21509,15 @@ Results: all 57 tests of `build_snes`, `snes` and `star_knight` pass. Star Knigh
 30 pictures a second and not 60. The simulation keeps its 60 ticks. Of a picture, about half goes into turning items into sprites, a fifth into the ticks and a seventh into `draw`. A save stops the game for about 48 refreshes, and loading one for about 52. 12,000 random programs gave the same in the cartridge and in `wasmi`. They found three wrong translations on the way, which `cartridge_numbers.rs` has now.
 
 Gate flags: `--allow-large-step` (most of it is code that goes). `--allow-protected-edits` for `aot_and_emulator.rs`, `conformance_and_settings.rs` and `end_to_end_rom.rs` in `crates/build_snes/tests` and for `crates/snes/tests/runner_audio_sram.rs`, all new in this pull request, and for `crates/build_snes/Cargo.toml` (`wasmi`, in the version that `mods` has, checks the numbers).
+
+### [SNES-32] What a cartridge can do, in the docs
+
+Mode: DIRECT
+
+Plan: the page for the Super NES says what was measured and where, how long saves take, what stops a cartridge, how to make a game faster, the new settings, and that nothing ran on a console yet.
+
+First failing test: none (documents only).
+
+Results: `cargo xtask docs check` has no problems.
+
+Gate flags: `--no-test-reason "docs only"`.
