@@ -204,6 +204,7 @@ impl Renderer3d {
         let view = LodView::new(f3d, false);
         let mut stretches = super::skin::PoseCache::default();
         let mut last_hidden = false;
+        let mut last_kept = None;
         let share_stretch = f3d.shared_skin_palettes && view.orthographic();
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             let DrawKind3d::RiggedMesh(palette) = inst.kind else {
@@ -228,6 +229,11 @@ impl Renderer3d {
                         && clearly_hidden(sight, &model, mesh, &f3d.skin_palettes[palette as usize])
                 };
                 if hidden {
+                    // A shared pose was prepared in this frame, which keeps its mesh.
+                    if !f3d.shared_skin_palettes && last_kept != Some(mesh) {
+                        self.generated.keep(&mesh.clone().into());
+                        last_kept = Some(mesh);
+                    }
                     #[cfg(feature = "crowd-profile")]
                     if f3d.shared_skin_palettes {
                         crate::crowd_profile::record(|c| c.hits += 1);

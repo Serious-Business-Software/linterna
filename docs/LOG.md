@@ -21265,3 +21265,11 @@ The cache test counted three generations instead of two on the parent. The new i
 Full gate g-3126 identified a nondeterministic power operation in model cooking, floating point benchmark clocks in simulation crates, an unused test import and an unapproved allocator dependency. The caption tests have since moved into the integration harness. Preserve decimal timing units with integer clocks and use exact doubling for accepted rigged LOD levels. Keep heap instrumentation in the standalone profiling tool, away from renderer benchmarks. First run renderer_examples_use_the_default_allocator on the parent. The reviewer authorized removing only the unused AlphaMode3d import in crowd_matching.rs.
 
 The allocator regression failed on the parent and passed after isolation. Workspace Clippy and standalone tool Clippy passed with warnings denied. The model cooking guard and both render_core crowd matching tests passed. The reviewer also authorized sorting the world test harness registrations for const_blob_indices and tile_edit_cache. Sorted harness lines are identical before and after. Run the full gate with --allow-protected-edits crates/render_core/tests/crowd_matching.rs --allow-protected-edits crates/world/tests/suite/main.rs. No assertion changed.
+
+## Hidden rigged meshes stay on the graphics card
+
+The early check for hidden actors skipped a rigged mesh before anything marked it as used, so it was dropped after two hidden frames and uploaded again when it came back into view. Keep a mesh that is there for each frame in which the game draws it out of view. Hypothesis: no upload after the first, however long it is hidden, and a mesh that the game no longer draws is still given back.
+
+First failing test: `crates/render/tests/d3_rigged_mesh_hidden.rs` (`hidden_meshes_are_not_uploaded_again`). On the parent the graphics card has 0 meshes instead of 1 in the second hidden frame. Shared poses did not have the fault, and the test covers them too.
+
+Both new tests and the other 857 tests of `render` pass with all features, and Clippy passes with warnings denied. Gate flags: none.
