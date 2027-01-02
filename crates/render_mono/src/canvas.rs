@@ -97,9 +97,23 @@ impl Canvas {
         let (white, cover) = (ink.white[(y & 7) as usize], ink.cover[(y & 7) as usize]);
         let (first, last) = (x0 / 32, (x1 - 1) / 32);
         let row = self.frame.row_mut(y);
-        for word in first..=last {
-            let keep = inside(word, x0, x1);
-            put(row, word as usize, cover & keep, white, ink.blend);
+        let head = cover & (u32::MAX >> (x0 & 31));
+        let tail = cover & (u32::MAX << ((-x1) & 31));
+        if first == last {
+            put(row, first as usize, head & tail, white, ink.blend);
+            return;
+        }
+        put(row, first as usize, head, white, ink.blend);
+        put(row, last as usize, tail, white, ink.blend);
+        // Complete interior words need no clipping or destination read
+        // for opaque alpha. Keep the big-endian pattern and row padding.
+        let middle = &mut row[(first as usize + 1) * 4..last as usize * 4];
+        if cover == u32::MAX && ink.blend == BlendMode::Alpha {
+            middle.as_chunks_mut::<4>().0.fill(white.to_be_bytes());
+        } else {
+            for word in middle.chunks_exact_mut(4) {
+                put(word, 0, cover, white, ink.blend);
+            }
         }
     }
 
@@ -167,6 +181,47 @@ impl Canvas {
     pub fn rect(&mut self, [x0, y0, x1, y1]: [i32; 4], ink: &Ink) {
         for y in self.rows(y0, y1) {
             self.span(y, x0, x1, ink);
+        }
+    }
+}
+
+#[test]
+fn spans_preserve_masked_words_and_padding() {
+    let mut canvas = Canvas::new([131, 1]);
+    canvas.clip_to(None);
+    for blend in [
+        BlendMode::Alpha,
+        BlendMode::Add,
+        BlendMode::Screen,
+        BlendMode::Multiply,
+    ] {
+        for cover in [u32::MAX, 0x87654321, 0] {
+            let white = 0x457812ef;
+            let ink = Ink {
+                white: [white; 8],
+                cover: [cover; 8],
+                blend,
+            };
+            for from in -1..132 {
+                for to in from + 1..=132 {
+                    let mut expected = [0x69; 20];
+                    let (a, b) = (from.max(0), to.min(131));
+                    if a < b {
+                        for word in a / 32..=(b - 1) / 32 {
+                            put(
+                                &mut expected,
+                                word as usize,
+                                cover & inside(word, a, b),
+                                white,
+                                blend,
+                            );
+                        }
+                    }
+                    canvas.frame.row_mut(0).fill(0x69);
+                    canvas.span(0, from, to, &ink);
+                    assert_eq!(canvas.frame.bytes(), expected);
+                }
+            }
         }
     }
 }
