@@ -100,25 +100,52 @@ fn mover_art(s: &LanternState, m: &Mover, sprite: SpriteId, period: u32) -> Draw
     art(mover_pos(s, m), half, sprite, frame as u16, west)
 }
 
+// Cell tiles have odd x. An even x touches the cells on either side.
+// For a wall or corner, light (2) takes priority over memory (1).
+fn visibility_row(row: &mut [u8], light: &[bool], seen: &[bool], w: usize, ty: usize) {
+    let above = ty.saturating_sub(1) / 2 * w;
+    let below = (ty / 2 * w).min(light.len() - w);
+    let mut previous = 0;
+    for (x, pair) in row.chunks_exact_mut(2).enumerate() {
+        let current = if light[above + x] || light[below + x] {
+            2
+        } else {
+            u8::from(seen[above + x] || seen[below + x])
+        };
+        pair[0] = previous.max(current);
+        pair[1] = current;
+        previous = current;
+    }
+    row[2 * w] = previous;
+}
+
 pub fn draw(s: &LanternState, out: &mut DrawList) {
     let light = lit(s);
     let (w, h) = (s.maze.width as usize, s.maze.height as usize);
     let (tw, th) = (2 * w + 1, 2 * h + 1);
     let half = Vec2Fx::new(Fx(ONE / 2), Fx(ONE / 2));
     let wall = Vec2Fx::new(Fx(ONE * 3 / 10), Fx(ONE * 3 / 10));
+    let mut scratch = [0; 2 * crate::MAX_SIDE as usize + 1];
+    // All validated configurations fit. Keep supporting larger custom mazes.
+    let mut large;
+    let row = if let Some(row) = scratch.get_mut(..tw) {
+        row
+    } else {
+        large = vec![0; tw];
+        &mut large[..]
+    };
     for ty in 0..th {
-        for tx in 0..tw {
-            // The cells this tile touches: one for a cell tile, two for a side, up to four for a corner.
-            let xs = (tx.saturating_sub(1) / 2)..=(tx / 2).min(w - 1);
-            let ys = (ty.saturating_sub(1) / 2)..=(ty / 2).min(h - 1);
-            let touching = || ys.clone().flat_map(|y| xs.clone().map(move |x| y * w + x));
+        visibility_row(row, &light, &s.seen, w, ty);
+        for (tx, &visibility) in row.iter().enumerate() {
+            if visibility == 0 {
+                continue;
+            }
             let floor = floor(s, tx, ty);
-            let (color, half) = match (floor, touching().any(|c| light[c])) {
-                (true, true) => (Color::Gray, half),
-                (false, true) => (Color::Orange, half),
-                // Remembered: floor and walls in `Dim`, walls smaller so the outline stays readable.
-                _ if touching().any(|c| s.seen[c]) => (Color::Dim, if floor { half } else { wall }),
-                _ => continue,
+            let (color, half) = match (floor, visibility) {
+                (true, 2) => (Color::Gray, half),
+                (false, 2) => (Color::Orange, half),
+                // Remembered walls are smaller so the outline stays readable.
+                _ => (Color::Dim, if floor { half } else { wall }),
             };
             let (x, y) = tile_offset(s, tx as i32, ty as i32);
             let rect = if s.params.art {
@@ -236,4 +263,31 @@ fn message(text: String, out: &mut DrawList) {
         layer: 0,
     };
     out.push_in(Space::Screen, MESSAGE_ID, false, item);
+}
+
+#[test]
+fn row_visibility_matches_neighbor_scans() {
+    for (w, h) in [(2, 3), (7, 5), (64, 64)] {
+        let light: Vec<_> = (0..w * h).map(|i| i % 7 == 0).collect();
+        let seen: Vec<_> = (0..w * h).map(|i| i % 3 == 1).collect();
+        let mut row = vec![0; 2 * w + 1];
+        for ty in 0..=2 * h {
+            visibility_row(&mut row, &light, &seen, w, ty);
+            for (tx, &got) in row.iter().enumerate() {
+                let touches = |cells: &[bool]| {
+                    (ty.saturating_sub(1) / 2..=(ty / 2).min(h - 1)).any(|y| {
+                        (tx.saturating_sub(1) / 2..=(tx / 2).min(w - 1)).any(|x| cells[y * w + x])
+                    })
+                };
+                assert_eq!(
+                    got,
+                    if touches(&light) {
+                        2
+                    } else {
+                        u8::from(touches(&seen))
+                    }
+                );
+            }
+        }
+    }
 }

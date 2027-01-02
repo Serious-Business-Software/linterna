@@ -21214,3 +21214,9 @@ The new test first failed with E0599 and then passed across 4,536 ray/box cases.
 While investigating the repeated tile visibility scans, found a complete maze traversal even for light of radius three. Limit breadth-first expansion to the lighting radius. Expect at least 10% lower draw list construction time on a mostly dark 64 by 64 map. Compare lighting_matches_full_distances_during_moves for all source cells and six radii and compare complete draw lists for six scenarios.
 
 The reference lighting test passed before and after for four seeds, including moves, zero range and maximum radius. All 51 Lantern tests and Clippy passed. All six draw lists matched byte for byte using `cargo run --release -p lantern --example tile_cost -- --output`. The [eight-pair benchmark](performance/tiles-runs.csv) without --output measured 10.9–20.5% lower CPU time to build the lists.
+
+## Tile visibility scans
+
+The draw loop checks the same adjoining cells once for light and again for memory. Merge both properties in one byte per cell and reuse the horizontal result for adjacent tiles. Expect at least 15% less CPU time on new maps. First compare row_visibility_matches_neighbor_scans against the two original scans including exterior corners and narrow layouts. Preserve draw order, identifiers and exact output.
+
+The visibility test failed with E0425 then passed. All 51 Lantern tests, the lighting reference and release Clippy passed. Six complete draw lists matched the preceding lighting build. The [eight-pair benchmark](performance/visibility-runs.csv) measured 32.4–87.5% lower CPU draw-list time. Run tile_cost with the same options as the previous step.
