@@ -1,7 +1,7 @@
 //! Decides how much detail each part of a model is packed with: clusters, simpler versions of the whole part, or neither.
 
 use crate::models3d_cluster_levels::{ClusterMesh, cluster_levels};
-use crate::models3d_lod::{AUTO_LOD_MIN_TRIS, DEFAULT_LOD_RATIOS, shared_vb_lods};
+use crate::models3d_lod::{AUTO_LOD_MIN_TRIS, DEFAULT_LOD_RATIOS, Policy, shared_vb_lods};
 use crate::models3d_moving_levels::moving_levels;
 use crate::models3d_opt::{OptimizedSubmesh, decode_qtangent_cpu};
 use crate::models3d_qem::submesh_lod_inputs;
@@ -83,7 +83,11 @@ impl PartLevels {
             inputs.bone_ids.as_deref(),
             &inputs.attrs,
             ratios,
-            automatic,
+            if automatic {
+                Policy::Automatic
+            } else {
+                Policy::Listed
+            },
         );
         // The first simpler ones are tried for any part, so only the far ones are expected.
         let far = automatic && ratios.len() > DEFAULT_LOD_RATIOS.len();

@@ -22079,3 +22079,17 @@ First failing test: `crates/render/tests/d3_rigged_mesh_levels.rs` (`an_actor_sh
 Results: its 7 tests and the other tests of `render` pass. Six faults that were put in on purpose fail them: quality that is ignored, levels that all start at the same triangle, the largest bone of another pose, a wireframe with levels, a bad list that is kept, and a mesh that is not uploaded again with its new levels.
 
 Gate flags: none.
+
+### [CR-step-12] Simpler versions of a rigged mesh are made for it
+
+Mode: DIRECT
+
+Plan: `devtools::models3d_lod::rigged_lods` makes the levels that `Renderer3d::set_rigged_lods` takes, with the simplifier that packed models already have. A position only gives way to one with the very same joints and weights, which moves with it in every pose. Unlike in a packed model, positions on the border between two kinds of weights may move along it, because bands of weights would otherwise hold every position. Open edges stay, and so do colours and texture coordinates. The first level starts once the mesh is about 180 pixels across in a picture of 720 lines, each further one at twice the distance, and all of them wait until their error is about a pixel. The distance is doubled step by step rather than with a power, which gives other numbers on other machines.
+
+Hypothesis: a sheet with bands of weights gets versions of half and a quarter of its triangles that keep its edge and every kind of weights. Packed models come out as before, which the pinned tests of the simplifier hold.
+
+First failing test: `crates/devtools/tests/models3d_rigged_levels.rs` (`versions_are_half_and_a_quarter_with_the_same_edge`). On the parent it does not compile, as there is no `rigged_lods`.
+
+Results: its 4 tests and the other tests of `devtools` pass. Six faults that were put in on purpose fail them: weights that are not compared, borders that are held, no wait for the error, distances that do not double, and colours or texture coordinates that are left out.
+
+Gate flags: none.

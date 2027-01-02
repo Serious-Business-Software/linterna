@@ -43,6 +43,7 @@ pub(crate) fn moving_levels(
         tris.clone(),
         inputs.locked.clone(),
         None,
+        true,
         limits,
     );
     let piece = Piece {

@@ -23,6 +23,7 @@ use crate::models3d_qem::{
 };
 use assets3d::l3d2_meta::LodRange3d;
 use fixed::Fx;
+use game::d3::{GeneratedMesh3d, RiggedMesh3d, SkinWeights3d};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Minimum `LOD0` triangle count before automatic LOD generation activates.
@@ -65,12 +66,14 @@ pub(crate) struct Collapse<'a> {
 }
 
 impl<'a> Collapse<'a> {
-    /// `locked` vertices stay where they are, and so do those on an edge that has not exactly two triangles.
+    /// `locked` vertices stay where they are, and so do those on an edge that has not exactly two triangles. A vertex only
+    /// ever goes to one with the same `bones`. With `hold_borders` those on an edge between different ones stay too.
     pub(crate) fn new(
         pos: Vec<[f64; 3]>,
         tris: Vec<[u32; 3]>,
         mut locked: Vec<bool>,
         bones: Option<&'a [[u8; 4]]>,
+        hold_borders: bool,
         (attrs, attr_weight, attr_limit): (Option<AttrQuadrics>, f64, f64),
     ) -> Self {
         let (vc, live_tris) = (pos.len(), tris.len());
@@ -85,7 +88,7 @@ impl<'a> Collapse<'a> {
             }
             for [a, b] in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] {
                 *edges.entry([a.min(b), a.max(b)]).or_insert(0) += 1;
-                if bones.is_some_and(|bs| bs[a as usize] != bs[b as usize]) {
+                if hold_borders && bones.is_some_and(|bs| bs[a as usize] != bs[b as usize]) {
                     locked[a as usize] = true;
                     locked[b as usize] = true;
                 }
@@ -286,12 +289,72 @@ pub fn generate_shared_vb_lods_with_attrs(
         bone_ids,
         attrs,
         ratios,
-        false,
+        Policy::Listed,
     )
 }
 
-/// As [`generate_shared_vb_lods_with_attrs`]. The third and further `automatic` versions wait until their error is about
-/// a pixel, and are left out when that is further away than a level can say.
+/// What the versions of a part are for, which decides from where they are shown.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Policy {
+    /// A list that somebody wrote.
+    Listed,
+    /// The third and further versions wait until their error is about a pixel, and are left out when that is further away
+    /// than a level can say.
+    Automatic,
+    /// For [`rigged_lods`], where every version waits for that.
+    Rigged,
+}
+
+/// Simpler versions of a rigged mesh that a game makes, for `Renderer3d::set_rigged_lods`: the distance from which each
+/// is shown, and its triangles between the positions of the mesh. `ratios` say how many of the triangles to keep, such as
+/// 0.5 and 0.25. This takes a while, so call it once, while loading.
+///
+/// Positions only give way to others with the very same joints and weights, which move with them in every pose, so a mesh
+/// whose weights all differ has no simpler version. Open edges stay, and so do colours and texture coordinates. The first
+/// version is shown once the mesh is about 180 pixels across in a picture of 720 lines, each further one at half of that,
+/// and all of them only where their error is under about a pixel.
+pub fn rigged_lods(mesh: &RiggedMesh3d, ratios: &[f32]) -> Vec<(Fx, Vec<u32>)> {
+    let data = mesh.mesh().data();
+    let float = |v: Fx| v.0 as f32 / 65_536.0;
+    let places = data.positions.iter();
+    let places: Vec<_> = places.map(|p| [p.x, p.y, p.z].map(float)).collect();
+    // A number for each way to share out the joints.
+    let mut ways = BTreeMap::new();
+    let way = |skin: &SkinWeights3d| {
+        let next = ways.len() as u32;
+        let way = ways.entry((skin.joints, skin.weights)).or_insert(next);
+        way.to_le_bytes()
+    };
+    let bones: Vec<_> = mesh.skin().iter().map(way).collect();
+    let attrs = |i: usize| {
+        let color = data
+            .colors
+            .get(i)
+            .map_or([255; 4], |c| [c.r, c.g, c.b, c.a]);
+        let [r, g, b, a] = color.map(|v| f32::from(v) / 255.0);
+        let uv = data.uvs.get(i).copied().unwrap_or_default();
+        [r, g, b, a, float(uv.x), float(uv.y), 0.0, 0.0]
+    };
+    let attrs: Vec<_> = (0..places.len()).map(attrs).collect();
+    let (free, bones) = (vec![false; places.len()], Some(bones.as_slice()));
+    let (indices, levels) = shared_vb_lods(
+        &places,
+        &data.indices,
+        &free,
+        bones,
+        &attrs,
+        ratios,
+        Policy::Rigged,
+    );
+    let list = |level: &LodRange3d| {
+        let start = level.index_offset as usize;
+        let own = &indices[start..start + level.index_count as usize];
+        (level.min_distance_fx, own.to_vec())
+    };
+    levels.iter().skip(1).map(list).collect()
+}
+
+/// As [`generate_shared_vb_lods_with_attrs`], with the distances that `policy` asks for.
 pub(crate) fn shared_vb_lods(
     positions: &[[f32; 3]],
     indices: &[u32],
@@ -299,7 +362,7 @@ pub(crate) fn shared_vb_lods(
     bone_ids: Option<&[[u8; 4]]>,
     attrs: &[[f32; 8]],
     ratios: &[f32],
-    automatic: bool,
+    policy: Policy,
 ) -> (Vec<u32>, Vec<LodRange3d>) {
     assert_eq!(
         locked_vertices.len(),
@@ -336,13 +399,20 @@ pub(crate) fn shared_vb_lods(
     let attrs = AttrQuadrics::new(&pos, &tris, attrs, radius);
     let attr_weight = radius * MAX_UV_SHIFT * radius * MAX_UV_SHIFT;
     let locked = locked_vertices.to_vec();
-    let mut st = Collapse::new(pos, tris, locked, bone_ids, (attrs, attr_weight, 1.0));
+    let rigged = policy == Policy::Rigged;
+    let limits = (attrs, attr_weight, 1.0);
+    let mut st = Collapse::new(pos, tris, locked, bone_ids, !rigged, limits);
 
     let (mut prev_tris, mut prev_dist) = (orig_tris, Fx::ZERO);
+    let mut rigged_distance = radius * 8.0;
     for ratio in targets {
         let target_tris = ((orig_tris as f64) * f64::from(ratio)).floor().max(1.0) as usize;
         st.collapse_until(target_tris);
         if st.live_tris >= prev_tris {
+            continue;
+        }
+        // The renderer takes no more in one mesh.
+        if rigged && out.len() + 3 * st.live_tris > GeneratedMesh3d::MAX_INDICES {
             continue;
         }
         let lod_idx = lods.len() as f64;
@@ -353,7 +423,11 @@ pub(crate) fn shared_vb_lods(
             lod_idx
         };
         let mut distance = (err_world * 16.0 * lod_idx).max(radius * 4.0 * lod_idx);
-        if automatic && lods.len() > 2 {
+        if rigged {
+            distance = distance.max(rigged_distance);
+            rigged_distance *= 2.0;
+        }
+        if rigged || (policy == Policy::Automatic && lods.len() > 2) {
             distance = distance.max(err_world * PIXEL_LINES);
             if distance >= f64::from(i16::MAX) || prev_dist.0 == i32::MAX {
                 break;

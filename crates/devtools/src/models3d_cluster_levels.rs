@@ -160,7 +160,7 @@ fn simplify(
     let quadrics = AttrQuadrics::with(&pos, &old, &attrs, channels, &[], radius);
     let weight = radius * MAX_UV_SHIFT * radius * MAX_UV_SHIFT;
     let limits = (quadrics, weight, f64::INFINITY);
-    let mut work = Collapse::new(pos.clone(), old.clone(), locked, None, limits);
+    let mut work = Collapse::new(pos.clone(), old.clone(), locked, None, true, limits);
     work.collapse_until(old.len() / 2);
     let new: Vec<[u32; 3]> = work.left().collect();
     if new.len() as f64 > old.len() as f64 * MOST_KEPT {
