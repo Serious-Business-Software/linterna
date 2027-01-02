@@ -33,7 +33,8 @@ pub(crate) fn moving_levels(
         varying(&pos, &tris, &inputs.attrs),
     );
     let bend = Bend::new(opt, inputs);
-    let quadrics = AttrQuadrics::with(&pos, &tris, &inputs.attrs, &channels, radius);
+    let pulls = bend.as_ref().map_or_else(Vec::new, |b| b.pulls(&pos));
+    let quadrics = AttrQuadrics::with(&pos, &tris, &inputs.attrs, &channels, &pulls, radius);
     let slide = radius * MAX_UV_SHIFT;
     // Nothing is refused: what a version changes is measured, and decides how far away it is drawn.
     let limits = (quadrics, slide * slide, f64::INFINITY);

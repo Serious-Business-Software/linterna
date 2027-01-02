@@ -157,7 +157,7 @@ fn simplify(
         .map(|v| mesh.locked[of(v)] || border(of(v)))
         .collect();
     let radius = bounding_radius(&pos);
-    let quadrics = AttrQuadrics::with(&pos, &old, &attrs, channels, radius);
+    let quadrics = AttrQuadrics::with(&pos, &old, &attrs, channels, &[], radius);
     let weight = radius * MAX_UV_SHIFT * radius * MAX_UV_SHIFT;
     let limits = (quadrics, weight, f64::INFINITY);
     let mut work = Collapse::new(pos.clone(), old.clone(), locked, None, limits);

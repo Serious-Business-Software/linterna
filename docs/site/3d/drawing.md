@@ -328,7 +328,7 @@ To see the clusters and how much detail each place gets, capture the [`clusters`
 
 Not covered:
 
-- A part with bones, morphs or a see-through material has whole simpler versions, not clusters, and a cluster model with a see-through `material_override` is drawn in full. A [mesh made while the game runs](generated-meshes.md) has no simpler versions.
+- A part with bones, morphs or a see-through material has whole simpler versions, not clusters. Those of a part with bones or morphs are drawn from where they are off by a pixel, also when its joints are bent by up to about 60 degrees. Vertices on a seam between textures or on a hard edge stay, so a character with few seams gets much simpler. A cluster model with a see-through `material_override` is drawn in full. A [mesh made while the game runs](generated-meshes.md) has no simpler versions.
 - A model is loaded whole unless you [stream it](#stream-a-huge-model), and its simpler clusters need graphics memory too. A model that would be too large for the format gets fewer versions, and the step says so.
 - A pack holds about 5.5 million triangles. Cut something larger into several models.
 - What is far from the camera has the same simple shape in the shadow map, so a long shadow from a far thing onto near ground can be a little plainer.

@@ -35,15 +35,17 @@ impl AttrQuadrics {
             attrs.is_empty() || attrs.len() == pos.len(),
             "attrs length mismatch"
         );
-        Self::with(pos, tris, attrs, &varying(pos, tris, attrs), radius)
+        Self::with(pos, tris, attrs, &varying(pos, tris, attrs), &[], radius)
     }
 
-    /// As [`Self::new`], for a piece of a part that has these `channels`.
+    /// As [`Self::new`], for a piece of a part that has these `channels`. `lengths` are more values to keep for every
+    /// vertex, in the units of the surface, or empty.
     pub fn with(
         pos: &[[f64; 3]],
         tris: &[[u32; 3]],
         attrs: &[[f32; 8]],
         channels: &[Channel],
+        lengths: &[[f64; 4]],
         radius: f64,
     ) -> Option<Self> {
         let scales: Vec<(usize, f64)> = channels
@@ -54,14 +56,19 @@ impl AttrQuadrics {
             })
             .filter(|(_, scale)| scale.is_finite())
             .collect();
-        let channels = scales.len();
+        let channels = scales.len() + if lengths.is_empty() { 0 } else { 4 };
+        let unit = 1.0 / (MAX_UV_SHIFT * radius);
         if channels == 0 {
             return None;
         }
         let mut out = Self {
             values: attrs
                 .iter()
-                .flat_map(|a| scales.iter().map(|&(k, s)| f64::from(a[k]) * s))
+                .enumerate()
+                .flat_map(|(v, a)| {
+                    let looks = scales.iter().map(|&(k, s)| f64::from(a[k]) * s);
+                    looks.chain(lengths.get(v).into_iter().flatten().map(|l| l * unit))
+                })
                 .collect(),
             channels,
             squares: vec![([0.0; 10], 0.0); pos.len()],

@@ -11,8 +11,20 @@ use std::collections::BTreeMap;
 
 /// How far each joint is taken to turn from the pose that the part was made in, in radians.
 const TURN: f64 = 1.0;
+/// How much more a collapse avoids what bones pull apart than what moves the still surface. Found by trying on a runner of
+/// 300,000 triangles: half of them were enough from 25 units with 0, from 3.7 with 1 and from 3.1 with 5, and no nearer
+/// with more.
+const CARE: f64 = 5.0;
 /// The most bones of a vertex and of the three corners of a triangle.
 const MOST: usize = 16;
+/// The directions to the corners of a tetrahedron.
+const WAYS: [[f64; 3]; 4] = [
+    [1.0, 1.0, 1.0],
+    [1.0, -1.0, -1.0],
+    [-1.0, 1.0, -1.0],
+    [-1.0, -1.0, 1.0],
+];
+
 /// The bones that a vertex follows, and how much.
 type Skin = [(u8, f64); 4];
 
@@ -63,6 +75,27 @@ impl Bend {
     fn joint(&self, a: u8, b: u8) -> Option<&[f64; 3]> {
         let pairs = [[a.min(b), a.max(b)], [b, b], [a, a]];
         pairs.iter().find_map(|p| self.joints.get(p))
+    }
+
+    /// How far bones pull each vertex along four directions of their own, for a collapse to keep.
+    pub fn pulls(&self, pos: &[[f64; 3]]) -> Vec<[f64; 4]> {
+        let pull = |(skin, p): (&Skin, &[f64; 3])| {
+            let mut out = [0.0; 4];
+            for &(bone, share) in skin.iter().filter(|s| s.1 > 0.0) {
+                let Some(joint) = self.joints.get(&[bone; 2]) else {
+                    continue;
+                };
+                let arm = [0, 1, 2].map(|k| (p[k] - joint[k]) * share * CARE);
+                for (i, sum) in out.iter_mut().enumerate() {
+                    // Neighbouring bones have to pull in different directions for their shares to count.
+                    let back = (usize::from(bone) / 4) & (1 << i) != 0;
+                    let along = dot3(arm, WAYS[(i + usize::from(bone)) % 4]) * 0.5;
+                    *sum += if back { -along } else { along };
+                }
+            }
+            out
+        };
+        self.skin.iter().zip(pos).map(pull).collect()
     }
 
     /// How far the vertex `v` and the point of the triangle `t` that shows it, with these `shares` of its corners, can

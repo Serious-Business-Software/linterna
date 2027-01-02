@@ -21486,3 +21486,15 @@ First failing test: `crates/devtools/tests/models3d_skin_levels.rs` (`every_vers
 Results: the test passes. Bent joints still pull the versions far apart (0.07 on the test arm), and say so, which step 6 mends. Do not release this step without it.
 
 A first try made these versions from clusters. It claimed 0.35 where the last version was 0.06 off, because errors of groups of groups add up.
+
+### [DC-step-6] Keep what bones would pull apart
+
+Mode: DIRECT
+
+Plan: a collapse also avoids moving a vertex to one that its bones would carry elsewhere. Four more values for each vertex say how far its bones pull it along four directions, and the quadrics that keep colors keep them too. An even change costs nothing.
+
+Hypothesis: without it the first version of a runner waits until 25 units because of a few joints; with it, about 3.
+
+First failing test: `crates/devtools/tests/models3d_skin_weights.rs` (`a_bending_part_is_made_much_simpler`). On the parent half the triangles of a bent arm are 0.07 off; it asks for 0.004.
+
+Results: the test passes, and the runner's first version, of 192,000 triangles, is drawn from 2.2 units. The benchmark before and after, and the pictures, are in `docs/dense-crowd.md`. Tried and left out: seams that become simpler from both sides, which did not change the time of the football game's player.

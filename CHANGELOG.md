@@ -10,6 +10,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: `cargo xtask release <game> --platform snes` makes a Super NES and Super Famicom cartridge (`.sfc`) from a `no_std` game, with its sounds and saves. The `snes` crate runs such a game, and `star_knight` is the example. It shows 30 pictures a second in the emulator of the tests, and it also plays in SuperZSNES 0.400, with sound and saves. No console has run it yet.
 - Added: online Pong plays its sounds, in the desktop window and in the browser, once their events are confirmed. `OnlineMatch::take_confirmed_events` and `runtime::plans::play_frame_audio` do it for another host.
 - Added: shoulder buttons, `buttons::SHOULDER_L` and `buttons::SHOULDER_R`, which are U, O and the bumpers of a gamepad. An exhaustive Rust match on `Action` needs arms for `ShoulderL` and `ShoulderR`.
+- Changed: characters are packed with better simpler versions. Each version of a part with bones or morphs is measured against the full mesh, also for what bent joints pull apart, and is drawn from where it is off by a pixel. 22 runners of 300,000 triangles each took 1.5 to 1.7 ms of an Apple M4 Pro's graphics chip at 1920 by 1080 in two views of a field, in place of 2.3 to 2.4, and 3.6 in place of 4.1 close up. Characters with many seams gain little. Run `cargo xtask assets <game>` to give it to a model that you packed before. `docs/dense-crowd.md` has the measurements, and the `dense_crowd` example of the `render` crate repeats them.
 
 ## 0.22.0 (preview)
 

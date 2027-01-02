@@ -80,6 +80,8 @@ mod models3d_pages;
 mod models3d_partition;
 #[path = "../models3d_skin_levels.rs"]
 mod models3d_skin_levels;
+#[path = "../models3d_skin_weights.rs"]
+mod models3d_skin_weights;
 #[path = "../models3d_stage_build.rs"]
 mod models3d_stage_build;
 #[path = "../models3d_stage_profile.rs"]
