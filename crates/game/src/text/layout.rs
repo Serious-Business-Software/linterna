@@ -54,7 +54,6 @@ pub struct LayoutRoom {
     /// The last text laid out.
     pub laid: TextLayout,
     chars: Vec<char>,
-    widths: Vec<Fx>,
 }
 
 fn advance(font: &FontChain, ch: char) -> Fx {
@@ -94,11 +93,7 @@ pub fn layout_into<'a>(
     room: &mut LayoutRoom,
 ) {
     let font = &font.into();
-    let LayoutRoom {
-        laid,
-        chars,
-        widths,
-    } = room;
+    let LayoutRoom { laid, chars } = room;
     let TextLayout { glyphs, lines, .. } = laid;
     chars.clear();
     chars.extend(text.chars());
@@ -107,12 +102,12 @@ pub fn layout_into<'a>(
     let mut start = 0;
     for (i, &ch) in chars.iter().enumerate() {
         if ch == '\n' {
-            wrap(font, chars, start, i, max_width, widths, lines);
+            wrap(font, chars, start, i, max_width, lines);
             start = i + 1;
         }
     }
     let end = chars.len();
-    wrap(font, chars, start, end, max_width, widths, lines);
+    wrap(font, chars, start, end, max_width, lines);
 
     let width = lines.iter().map(|l| l.width).max().unwrap_or(Fx::ZERO);
     let room = max_width.unwrap_or(width);
@@ -150,45 +145,99 @@ fn wrap(
     from: usize,
     to: usize,
     max_width: Option<Fx>,
-    cum: &mut Vec<Fx>,
     lines: &mut Vec<Line>,
 ) {
-    // `cum[k]` is the width of `chars[from..from + k]`.
-    cum.clear();
-    cum.push(Fx::ZERO);
-    for &ch in &chars[from..to] {
-        cum.push(cum[cum.len() - 1].add(advance(font, ch)));
-    }
-    let w = |a: usize, b: usize| cum[b - from].sub(cum[a - from]);
-    let line = |a: usize, mut b: usize| {
-        while b > a && chars[b - 1] == ' ' {
-            b -= 1;
-        }
-        Line {
-            start: a,
-            end: b,
-            width: w(a, b),
-        }
+    // Only three prefix widths matter: the line start, the last
+    // breakable space and the current position. Keep the last non-space
+    // end separately so trailing spaces never contribute to a line.
+    let mut total = Fx::ZERO;
+    let mut base = Fx::ZERO;
+    let mut line = Line {
+        start: from,
+        end: from,
+        width: Fx::ZERO,
     };
-    let (mut start, mut space) = (from, None);
+    let mut space = None;
     for (i, &ch) in chars.iter().enumerate().take(to).skip(from) {
+        let before = total;
+        total = total.add(advance(font, ch));
         if ch == ' ' {
-            space = Some(i);
+            if i > line.start {
+                space = Some((line, i + 1, total));
+            }
             continue;
         }
-        let Some(max) = max_width else { continue };
-        if i > start && w(start, i + 1) > max {
-            // Break at the last space if there is one; the characters after it all fit before `i` did.
-            if let Some(s) = space.filter(|&s| s > start) {
-                lines.push(line(start, s));
-                start = s + 1;
+        if let Some(max) = max_width
+            && i > line.start
+            && total.sub(base) > max
+        {
+            if let Some((finished, start, prefix)) = space.take() {
+                lines.push(finished);
+                line.start = start;
+                base = prefix;
+                line.width = before.sub(base);
             }
-            if i > start && w(start, i + 1) > max {
-                lines.push(line(start, i));
-                start = i;
+            // A long word may still need a second break.
+            if i > line.start && total.sub(base) > max {
+                lines.push(line);
+                line.start = i;
+                base = before;
             }
-            space = None;
+        }
+        line.end = i + 1;
+        line.width = total.sub(base);
+    }
+    lines.push(line);
+}
+
+#[test]
+fn streaming_wrap_matches_prefix_widths() {
+    let font = super::FontId::DEFAULT.chain(16).unwrap();
+    // Compare all short paragraphs, including runs of spaces, ignored
+    // carriage returns, a missing glyph and words wider than the limit.
+    for mut code in 0..4096 {
+        let chars: [char; 6] = core::array::from_fn(|_| {
+            let ch = ['A', ' ', '\r', '界'][code % 4];
+            code /= 4;
+            ch
+        });
+        let mut prefix = [Fx::ZERO; 7];
+        for (i, &ch) in chars.iter().enumerate() {
+            prefix[i + 1] = prefix[i].add(advance(&font, ch));
+        }
+        for limit in [
+            None,
+            Some(Fx::ZERO),
+            Some(Fx::from_int(15)),
+            Some(Fx::from_int(32)),
+        ] {
+            let mut actual = Vec::new();
+            wrap(&font, &chars, 0, chars.len(), limit, &mut actual);
+            let mut start = 0;
+            let mut expected = Vec::new();
+            while start < chars.len() {
+                let overflow = (start + 1..chars.len()).find(|&i| {
+                    chars[i] != ' ' && limit.is_some_and(|m| prefix[i + 1].sub(prefix[start]) > m)
+                });
+                let (mut end, next) = if let Some(i) = overflow {
+                    (start + 1..i)
+                        .rev()
+                        .find(|&k| chars[k] == ' ')
+                        .map_or((i, i), |k| (k, k + 1))
+                } else {
+                    (chars.len(), chars.len())
+                };
+                while end > start && chars[end - 1] == ' ' {
+                    end -= 1;
+                }
+                expected.push(Line {
+                    start,
+                    end,
+                    width: prefix[end].sub(prefix[start]),
+                });
+                start = next;
+            }
+            assert_eq!(actual, expected, "{chars:?} {limit:?}");
         }
     }
-    lines.push(line(start, to));
 }
