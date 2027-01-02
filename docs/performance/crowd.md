@@ -291,3 +291,7 @@ Allocate a skin pose once with `DrawList3d::alloc_skin_pose` and reuse the retur
 At 1,024 visible single-part rigs with eight shared poses, the calculated skin uniform payload falls from 3 MiB to 24 KiB per view (3,072 bytes per uniform). Active morphs bypass that uniform cache. For independent rigs, the next measurements should isolate GPU vertex cost and draw submission with readback disabled, then vary real character meshes, material counts and shadow passes.
 
 The measured comparison preceded a follow-up that skips allocation on morph cache hits and accepts zero-padded inactive morphs. The benchmark uses rigged surfaces without morph targets, so it assigns no performance gain to those edits. A final verification run matched all baseline checksums. The [static review](lint.md) covers the wider engine.
+
+## Terrain material bindings
+
+Run `cargo run --release -p render --features crowd-profile --example terrain_bindings` for each revision and alternate order across eight pairs. The [raw measurements](terrain-runs.csv) use 256 chunks, eight warmups and 61 measured captures per run. Geometry and pipeline state are tracked separately. All three scenarios preserved hashes, draws and triangles. Median capture time fell 8.4% for 16 parts per chunk with uniform culling and 18.0% when culling alternated. The single-part control improved 23.3%. Other system load varied, so the binding counts are the stronger evidence.

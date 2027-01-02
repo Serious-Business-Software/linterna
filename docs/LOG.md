@@ -21172,3 +21172,9 @@ Red observed 1,024 preparations instead of eight. Green recorded eight, 1,016 ca
 The visible control spends about 1.5 ms blocked on GPU readback. For callers capturing sequences, queue the next frame before waiting on the previous submission. Use one render texture and two staging buffers and keep single-frame semantics intact. Expect at least 10% lower wall time per delivered image. Start with sequence_preserves_frame_order_and_padding, checking unaligned rows against individual captures. Measure all frames including the final drain.
 
 The sequence test first failed with E0599 and then passed alongside all 12 existing crowd tests. The median wall time per delivered image decreased from 2.749 to 1.577 ms for 100 actors and 8.481 to 6.921 ms for 1,000. All 16 pairs favored overlap. The [raw results](performance/readback-runs.csv) include the last delivery. This opt-in path temporarily retains one extra staging buffer.
+
+## Reuse terrain bindings within a pass
+
+Terrain changes the pipeline and binds two geometry buffers on every material part. Expect at least 10% lower median capture time across 256 chunks with 16 parts each by retaining unchanged state. First require terrain_bindings_follow_chunk_and_culling_changes to count 256 geometry bindings and one pipeline selection in the uniform-culling case. Compare a one-part control and alternating double-sided materials with the same geometry.
+
+The initial fixture reused a revision after changing materials, so the terrain cache reused the first geometry. Give each variant a different revision and assert the exact draw count. The binding test failed first with E0609 then passed for one-part, 16-part and alternating culling cases. With 16 parts per chunk, geometry bindings fell from 4,096 to 256. Uniform-culling median improved 8.4%, short of the 10% hypothesis. Alternating culling improved 18.0%. See [runs](performance/terrain-runs.csv).

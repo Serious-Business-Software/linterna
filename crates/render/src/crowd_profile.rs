@@ -3,6 +3,8 @@ use std::cell::Cell;
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Counters {
+    pub terrain_geometry: usize,
+    pub terrain_pipelines: usize,
     pub diagnostic_instances: usize,
     pub capture_targets: usize,
     pub pack_us: f64,
