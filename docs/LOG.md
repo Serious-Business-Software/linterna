@@ -21801,3 +21801,15 @@ First failing test: `crates/build_lynx/tests/suzy_sprites.rs`, which fails to co
 Results: 2 new tests in `suzy_sprites.rs` pass (15 total in `build_lynx`), verifying 16x16 multiply, 32/16 divide, divide-by-zero `MATH_WARNING`, 4bpp transparent sprite blitting to the back buffer with zero tearing, and busy-write fault rejection; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-8] Atari Lynx RSA key constants and boot-block sign/verify HLE
+
+Mode: DIRECT
+
+Plan: add `emu::rsa_keys` holding only the owner-approved published 408-bit RSA modulus and exponents (citing David Huseby's `lynxenc` / AtariAge community, zero Atari boot ROM code) and `emu::boot` implementing pure-Rust 408-bit `mod_pow`, delta-encoded 50-byte framing, `sign_boot_frame`, and `verify_boot_frame`.
+
+First failing test: `crates/build_lynx/tests/rsa_boot.rs`, which fails to compile on the parent where `emu::boot` does not exist.
+
+Results: 2 new tests in `rsa_boot.rs` pass (17 total in `build_lynx`), proving `(m^d)^3 mod N == m` round-trip recovery of an original 65SC02 boot block and rejecting 1-byte tampered blocks; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
