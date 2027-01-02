@@ -3167,6 +3167,20 @@ impl FixedWorld {
             && before.is_empty()
             && next.separate_batch().is_some()
         {
+            // A freshly populated world already proved disjoint bounds
+            // before advancing. Equal linear velocities preserve that proof
+            // across the insertion step. The ordinary window also verifies
+            // full-turn bounds for spinners and checks the scene limits.
+            // Computing it at the new poses reserves one extra step.
+            if self.bodies.is_empty()
+                && let Some(first) = next.bodies.values().next()
+                && next
+                    .bodies
+                    .values()
+                    .all(|b| b.velocity.linear == first.velocity.linear)
+            {
+                next.flight = next.flight_window().unwrap_or(0);
+            }
             next.check_checkpoint_budget()?;
             *self = next;
             return Ok(TickResult {

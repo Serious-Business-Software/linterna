@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use physics::*;
+mod first;
 #[global_allocator]
 static ALLOC: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 #[cfg(target_arch = "wasm32")]
@@ -97,5 +98,7 @@ fn sample(count: usize, ccd: bool) -> serde_json::Value {
 }
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn measure() -> String {
-    serde_json::json!({"idle_ccd":sample(128,true),"drift":sample(512,false)}).to_string()
+    let [gravity, fall] = first::first(false);
+    let [rotation, spin] = first::first(true);
+    serde_json::json!({"idle_ccd":sample(128,true),"gravity":gravity,"fall":fall,"rotation":rotation,"spin":spin,"drift":sample(512,false)}).to_string()
 }
