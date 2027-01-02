@@ -21348,3 +21348,15 @@ First failing test: `crates/build_nes/tests/cpu_load_store.rs`, which jams on `L
 Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 4 tests in `build_nes` pass (including page-cross cycle penalties on `LDA abs,X` and `LDA (zp),Y`, constant-cycle `STA abs,X`, `PHP`/`PLP` `BREAK`/`UNUSED` flag behavior, and `TXS`/`TSX`).
 
 Gate flags: none.
+
+### [NES-s1-3] Implement 2A03 binary-only ALU, logic, compare, shift, rotate, and inc/dec opcodes
+
+Mode: DIRECT
+
+Plan: add `crates/build_nes/src/emu/ops_alu.rs` implementing all official Ricoh 2A03 `ADC`/`SBC` (strictly binary arithmetic even when `D=1`), `AND`/`ORA`/`EOR`/`BIT`, `CMP`/`CPX`/`CPY`, `ASL`/`LSR`/`ROL`/`ROR`, and `INC`/`DEC`/`INX`/`DEX`/`INY`/`DEY` opcodes with exact NMOS 6502 cycle counts, wired into `Cpu::step`.
+
+First failing test: `crates/build_nes/tests/cpu_alu_no_bcd.rs`, which jams on `ADC #$09` (`0x69`) on the parent.
+
+Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 6 tests in `build_nes` pass (confirming binary-only `ADC`/`SBC` with `D=1`, signed overflow, `BIT`, `CMP`/`CPX`/`CPY`, shifts/rotates, and RMW `INC`/`DEC`).
+
+Gate flags: none.
