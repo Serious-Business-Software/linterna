@@ -1,0 +1,35 @@
+{
+  "playdate": {
+    "device_bytes": 524288,
+    "program_bytes": 737280,
+    "heap_bytes": 180224,
+    "stack_bytes": 18432,
+    "p99_instructions": 1600000,
+    "max_instructions": 5600000
+  },
+  "web": {
+    "bundle_bytes": 1245184,
+    "gzip_bytes": 573440,
+    "linear_bytes": 2097152,
+    "growth_bytes": 262144,
+    "sampled_live_max_bytes": 147456,
+    "allocations": 373,
+    "reallocations": 0,
+    "allocated_bytes": 36000,
+    "frame_p99_ns": 1000000
+  },
+  "ios_sim": {
+    "executable_bytes": 1572864,
+    "sampled_live_max_bytes": 147456,
+    "allocations": 373,
+    "reallocations": 0,
+    "allocated_bytes": 36000,
+    "frame_p99_ns": 1000000
+  },
+  "ios": {
+    "executable_bytes": 1572864
+  },
+  "android": {
+    "executable_bytes": 1572864
+  }
+}

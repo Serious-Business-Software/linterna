@@ -16,6 +16,8 @@ struct Sink {
     crank: Option<CrankReading>,
     folder: Folder,
     shows: u32,
+    #[cfg(feature = "fishing")]
+    action: bool,
 }
 impl Device for Sink {
     fn now_micros(&mut self) -> u64 {
@@ -25,6 +27,13 @@ impl Device for Sink {
         0
     }
     fn buttons(&mut self) -> Buttons {
+        #[cfg(feature = "fishing")]
+        if self.action {
+            return Buttons {
+                held: handheld::keys::A,
+                pressed: handheld::keys::A,
+            };
+        }
         Buttons::default()
     }
     fn crank(&mut self) -> Option<CrankReading> {
@@ -66,9 +75,17 @@ pub fn measure() -> String {
     let mut warmed = initial;
 
     for i in 0..WARM + FRAMES {
+        #[cfg(feature = "fishing")]
+        {
+            device.action = i == 1;
+        }
+        #[cfg(feature = "fishing")]
+        let turn = (i % 320).min(320 - i % 320);
+        #[cfg(not(feature = "fishing"))]
+        let turn = i;
         device.clock = i * 1_000_000 / rate;
         device.crank = Some(CrankReading {
-            angle: ((i * 900) % 36000) as u32,
+            angle: ((turn * 900) % 36000) as u32,
             docked: false,
         });
         #[cfg(target_arch = "wasm32")]
