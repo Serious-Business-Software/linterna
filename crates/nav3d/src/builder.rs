@@ -155,6 +155,8 @@ impl NavMesh3d {
         let verts = mesh.vertices();
         let cos_min = agent.max_slope.cos().0.max(0) as u128;
         let eps = Fx::ratio(1, 32);
+        let max_y = mesh.bounds().max.y;
+        let up = Ray3::new(Vec3Fx::ZERO, Vec3Fx::Y, agent.height.sub_sat(eps));
         let mut polys = Vec::new();
         for &t in mesh.triangles() {
             let pts = t.map(|vi| verts[vi as usize]);
@@ -167,11 +169,7 @@ impl NavMesh3d {
                 avg3(pts[0].z, pts[1].z, pts[2].z),
             );
             if agent.height > eps
-                && let Some(ray) = Ray3::new(
-                    center.add_sat(Vec3Fx::new(Fx::ZERO, eps, Fx::ZERO)),
-                    Vec3Fx::Y,
-                    agent.height.sub_sat(eps),
-                )
+                && let Some(ray) = up.and_then(|ray| headroom_ray(ray, center, eps, max_y))
                 && mesh.raycast(ray).is_some()
             {
                 continue;
@@ -403,4 +401,14 @@ fn walkable_normal(pts: [Vec3Fx; 3], cos_min: u128) -> Option<Vec3Fx> {
     let len = isqrt_u128(mag2).max(1) as i128;
     let to_fx = |v: i128| Fx(((v << 16) / len) as i32);
     Some(Vec3Fx::new(to_fx(cx), to_fx(cy), to_fx(cz)))
+}
+
+// A ray that goes up from above the whole mesh hits nothing. At the very top it still can: a face
+// right where the ray starts is in the way.
+fn headroom_ray(up: Ray3, center: Vec3Fx, eps: Fx, max_y: Fx) -> Option<Ray3> {
+    let origin = Vec3Fx {
+        y: center.y.add_sat(eps),
+        ..center
+    };
+    (origin.y <= max_y).then_some(Ray3 { origin, ..up })
 }

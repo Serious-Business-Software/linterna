@@ -21265,3 +21265,15 @@ First failing test: none (a refactor). `crates/scene3d/tests/nodes_come_out_in_o
 Results: the new test and all 23 tests of `scene3d` with all features pass. The new test fails when the metadata is read backwards, when its first node is passed over, and when models are bound in another order. The original measurement, on the machine it was made on, was 13.0 to 23.9% less time for a draw list of 1,024 nodes, and 98.8% less when none has metadata. It was not measured again here.
 
 Gate flags: `--refactor "scenes go over their metadata in the order of the nodes; the new test compares every list with a plain one"`.
+
+### [PF-step-10] Floors above the whole mesh need no look up
+
+Mode: DIRECT
+
+Plan: for each floor, `NavMesh3d::from_trimesh` made a new ray that goes up and sent it through the tree of the mesh, also when it starts above the top of the mesh and can hit nothing. Make the direction once, and send no ray that starts above the top. One that starts right at the top is still sent, for a ceiling just there is in the way. Hypothesis: the same floors are kept, for a little less time.
+
+First failing test: none (a refactor). `crates/nav3d/tests/headroom_matches_each_triangle.rs` passes on the parent and on the candidate. It tries every triangle of a mesh alone against the headroom over each floor, builds a mesh of the floors that stay, and compares all polygons and their neighbours. It does so for 120 meshes of flat and rough ground with quads over and under it, for seven heights of the agent, and for 280 meshes at both ends of the number range. Many ceilings lie right where the ray starts, at the top of the mesh. The author's test inside `builder.rs`, of the edge alone, is covered by it and left out.
+
+Results: the 2 new tests and all 25 tests of `nav3d` pass. They fail when a ray right at the top is left out, when the middle of the floor is compared instead of the start of the ray, when the ray starts at the floor itself, and when it is too long. The original measurement, on the machine it was made on, was 2.9 to 7.9% less time to build flat grids, where the largest was faster in only five pairs of eight, and 4.1 to 4.5% less for two floors. It was not measured again here. The change to the example `portal_cost` is left out.
+
+Gate flags: `--refactor "floors above the whole mesh need no ray; the new test tries every triangle alone"`.
