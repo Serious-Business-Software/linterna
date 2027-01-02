@@ -21898,3 +21898,15 @@ First failing test: `crates/build_lynx/tests/eeprom_cc65.rs`, which failed on th
 Results: `eeprom_cc65.rs` and updated `cart_and_io.rs` pass (35 total tests in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-16] Update port sheet timing evidence and mark boot ROM post-decryption check unknown
+
+Mode: DIRECT
+
+Plan: re-run the `timing` and `video-timing` checks after the Stage 1b emulator fixes, update their measured results in `docs/superpowers/specs/2027-01-01-lynx-port-contract.md`, record the Stage 1b steps, and list whether the Mikey boot ROM checks more than the `$15` byte after RSA decryption as unknown until tested on the original boot ROM.
+
+First failing test: none (documents only).
+
+Results: `cart_and_io`, `machine_sleep_and_timing`, and `suzy_tearing_and_scb` all pass (9 tests); port sheet updated.
+
+Gate flags: --no-test-reason "docs only".
