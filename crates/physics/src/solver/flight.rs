@@ -73,6 +73,60 @@ impl FixedWorld {
         Some(())
     }
 
+    // Called once, before the first translating sweep. Restrict the
+    // proof to simple non-turning shapes in a small coordinate envelope.
+    // Any unresolved case goes through the ordinary casts.
+    pub(super) fn clear_translations(&self, deltas: &[(BodyId, Vec2Fx, bool)]) -> Option<()> {
+        if deltas.len() < 8
+            || deltas.len() != self.bodies.len()
+            || !deltas.iter().take(8).all(|d| d.2)
+            || self.bodies.len() != self.topology.colliders.len()
+        {
+            return None;
+        }
+        let motion = deltas.iter().map(|d| Self::travel(d.1)).max()?;
+        if motion > Fx::from_int(1024).raw() as u32 {
+            return None;
+        }
+        // For max component M, an earlier target can already have advanced
+        // M, and a relative cast travels at most 2M per axis. Expanding both
+        // sides by 4M leaves a strict gap larger than the relative speed
+        // (at most 2 sqrt(2) M), even at the endpoint. Thus the conservative
+        // cast reaches its endpoint without consuming its iteration budget.
+        let margin = Fx(4 * motion as i32);
+        let mut bounds = Vec::with_capacity(self.bodies.len());
+        for ((id, b), col) in self.bodies.iter().zip(self.topology.colliders.values()) {
+            if col.body != *id
+                || b.velocity.angular != Fx::ZERO
+                || col.local_pose != LocalPose::default()
+            {
+                return None;
+            }
+            let half = match &col.shape {
+                ColliderShape::Convex(ConvexShape::Box { half_extents })
+                    if b.pose.rotation == Angle(0) =>
+                {
+                    *half_extents
+                }
+                ColliderShape::Convex(ConvexShape::Aabb { half_extents }) => *half_extents,
+                _ => return None,
+            };
+            let center = relative_vec(&self.config, b.pose.position).ok()?;
+            // Even the farthest pair of translated corners must fit the
+            // cast kernel's signed Q16.16 distance and coordinate ranges.
+            if Self::travel(center) > Fx::from_int(4096).raw() as u32
+                || Self::travel(half) > Fx::from_int(1024).raw() as u32
+            {
+                return None;
+            }
+            let pad = half.add(Vec2Fx::new(margin, margin));
+            let lo = center.sub(pad);
+            let hi = center.add(pad);
+            bounds.push((lo.x, hi.x, lo.y, hi.y));
+        }
+        Self::disjoint(&mut bounds)
+    }
+
     // After a command batch, no previous separation proof can be used.
     // Merge aligned owner streams and test simple bounds without allocating
     // convex geometry, pairs or per-body trees. Fall back on any ambiguity.
@@ -605,4 +659,64 @@ fn edits_recheck_bounds_and_fall_back_on_contact() {
         contact |= event.solver.pairs_tested > 0;
     }
     assert!(contact);
+}
+
+#[test]
+fn ccd_clearance_requires_strict_padding_and_no_turns() {
+    let mut world = FixedWorld::new(
+        FixedFactory::default().id().clone(),
+        PhysicsConfig {
+            gravity: Vec2Fx::ZERO,
+            ..Default::default()
+        },
+    );
+    let mut commands = Vec::new();
+    for i in 1..=8 {
+        let body = BodyId(i);
+        commands.push(PhysicsCommand::InsertBody(
+            body,
+            BodyDef {
+                kind: BodyKind::Dynamic {
+                    mass: Fx::ONE,
+                    inertia: Fx::ONE,
+                    ccd: true,
+                    can_sleep: false,
+                },
+                pose: Pose {
+                    position: WorldPos::from_units(Fx::from_int(i as i32 * 4), Fx::ZERO),
+                    rotation: Angle(0),
+                },
+                velocity: Velocity::default(),
+            },
+        ));
+        commands.push(PhysicsCommand::InsertCollider(
+            ColliderId(i),
+            ColliderDef {
+                body,
+                shape: ColliderShape::Convex(ConvexShape::Box {
+                    half_extents: Vec2Fx::new(Fx::ONE, Fx::ONE),
+                }),
+                local_pose: LocalPose::default(),
+                filter: CollisionFilter::ALL,
+                kind: ColliderKind::Solid,
+                material: Material::default(),
+            },
+        ));
+    }
+    world.step(&commands).unwrap();
+    let mut deltas: Vec<_> = (1..=8).map(|id| (BodyId(id), Vec2Fx::ZERO, true)).collect();
+    deltas[0].1.x = Fx::ratio(1, 4);
+    assert!(world.clear_translations(&deltas).is_none());
+    deltas[0].1.x = Fx(deltas[0].1.x.raw() - 1);
+    assert!(world.clear_translations(&deltas).is_some());
+    for &(id, delta, _) in &deltas {
+        assert!(
+            world
+                .first_convex_hit(id, delta, &deltas, &BTreeSet::new())
+                .unwrap()
+                .is_none()
+        );
+    }
+    world.bodies.get_mut(&BodyId(8)).unwrap().velocity.angular = Fx::ONE;
+    assert!(world.clear_translations(&deltas).is_none());
 }
