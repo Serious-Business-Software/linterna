@@ -1,3 +1,5 @@
+#[path = "../box_manifolds.rs"]
+mod box_manifolds;
 #[path = "../clip_polyline.rs"]
 mod clip_polyline;
 #[path = "../closed_segments.rs"]

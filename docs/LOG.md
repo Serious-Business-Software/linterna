@@ -21843,3 +21843,17 @@ Results: the new test and the other tests of `physics` pass. The new test fails 
 What does not gain: a world with a fixed body, such as a floor, and a tick after one with a contact. The code is that of pull request 156, with the test outside the source.
 
 Gate flags: `--refactor "a tick with commands only moves bodies that are not near each other; the new test compares it with solved ticks"`.
+
+### [PF-step-23] Two upright boxes find their contact from four gaps
+
+Mode: DIRECT
+
+Plan: for two boxes that are not turned the method for polygons works out eight directions and measures both boxes along each. Such boxes are now recognised by their corners, and the side on which they touch is the one with the smallest of four gaps, in the order in which the general method would look, so equal depths give the same side. The points are cut as before. Rounded, turned, slanted and very wide shapes go the old way. Hypothesis: the same normals, points and depths, and less time for floors and crates.
+
+First failing test: none (a refactor). `crates/geom/tests/box_manifolds.rs` passes on the parent and on the candidate. Its hash was recorded on the parent from 60,000 pairs of boxes that overlap, touch or just miss, many of them with equal depths, and from shapes that look almost like a plain box.
+
+Results: the new test and the other tests of `geom` and `physics` pass. The new test fails when equal depths choose the other side or the other axis, and when very wide or slanted shapes are let through. From the pull request (release build, one Mac, eight runs, 1,024 boxes that slide on platforms): 4.27 to 3.98 ms a tick.
+
+The code is that of pull request 157, with the test outside the source.
+
+Gate flags: `--refactor "upright boxes find the same contact with less work; the new test compares it with results recorded before"`.
