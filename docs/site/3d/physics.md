@@ -122,6 +122,44 @@ fn walk(world: &FixedPhysics3d, me: &mut Character3dState, walk: Vec3Fx, fall: &
 
 After the call, `me` says where it is (`position`, the middle of the capsule), and whether it is `grounded`, `hit_wall` or `hit_ceiling`. The capsule is `2 * (half_height + radius)` tall. A character that is covered with new soil is lifted out of it.
 
+## Drive a car
+
+Give the road layer bit 1 and let its mask accept cars. `Vehicle3d::add_chassis` makes a dynamic box on layer bit 2 with continuous collision detection. Start its centre about 0.7 metres above level ground, with local Y up and forward along negative Z. If you supply your own body, set `road.mask` to see only road layers. A ray that hits the car first cannot see through it.
+
+```rust
+use linterna::physics3d::{
+    Body3dId, Driver3d, FixedPhysics3d, Physics3dBackend, Pose3, Vehicle3d, Vehicle3dState,
+};
+use linterna::prelude::*;
+
+fn spawn(world: &mut FixedPhysics3d) -> Body3dId {
+    Vehicle3d::add_chassis(world, Pose3 {
+        position: WorldPos3::from_units(Fx::ZERO, Fx::ratio(7, 10), Fx::ZERO),
+        rotation: QuatFx::IDENTITY,
+    }).unwrap()
+}
+
+fn tick_car(world: &mut FixedPhysics3d, id: Body3dId, state: &mut Vehicle3dState) -> [Pose3; 4] {
+    let car = Vehicle3d::default();
+    let input = Driver3d {
+        throttle: Fx::ONE,
+        steer: Fx::ratio(1, 4),
+        ..Driver3d::default()
+    };
+    car.drive(world, id, state, input).unwrap();
+    world.step();
+    car.wheel_poses(world, id, state, input.steer).unwrap()
+}
+```
+
+Start each car with `Vehicle3dState::default()`. Call `drive` for every car before the single world step. It already includes suspension. Draw the chassis from its body pose and the wheels from the returned world poses in left front, right front, left rear, right rear order. Model the axle along X. Save the world, body ID and wheel state together. Call `hash_into` on both the world and wheel state, hash the ID and keep the tuning and per-tick inputs identical on replay.
+
+Throttle and steering range from -1 to 1. Negative throttle reverses and positive steering turns right. The service brake ranges from 0 to 1 and overrides throttle. The handbrake locks the rear wheels and reduces sideways control. Each tyre shares its available grip between acceleration, braking and cornering. Lower `grip` for a slippery road. The contacts returned by `drive` report the ground body, normal, wheel extension and load before integration.
+
+Each mount casts down by `travel + radius`. Increasing `spring` reduces sag, and increasing `damping` slows bouncing. The defaults target 60 ticks per second and stationary roads. The controller uses a scalar inertia and applies impulses to the chassis alone. A thin obstacle between rays can miss the wheels. The box handles body impacts. For stability the controller caps speed at 90 m/s, downward speed at 16 m/s or less depending on travel and tick rate, and rotation at 8 radians per second.
+
+From the repository root, run `cargo run -p physics3d --example vehicle > vehicle.svg` for side views on a flat box, a tilted box and a height field. Compare the tick labels and wheel angles with the captures in `crates/physics3d/vehicle.svg`.
+
 ## Show it to agents
 
 `world.describe_spatial(out)` in your `Game::spatial_3d` lists the colliders, so the [collider picture and the floating and overlap checks](checking.md) see what the physics sees.

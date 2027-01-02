@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="720" viewBox="0 0 960 720" font-family="system-ui,sans-serif" fill="#152f40">
+ <rect width="960" height="720" fill="#f5f8fa"/>
+<g transform="translate(0 0)"><text x="26" y="34" font-weight="700" font-size="21">Flat</text>
+<path fill="#d8e7e6" stroke="#386f70" stroke-width="2" d="M 20 245 L20 162 L30 162 L40 162 L50 162 L60 162 L70 162 L80 162 L90 162 L100 162 L110 162 L120 162 L130 162 L140 162 L150 162 L160 162 L170 162 L180 162 L190 162 L200 162 L210 162 L220 162 L230 162 L240 162 L250 162 L260 162 L270 162 L280 162 L290 162 L300 162 L310 162 L320 162 L330 162 L340 162 L350 162 L360 162 L370 162 L380 162 L390 162 L400 162 L410 162 L420 162 L430 162 L440 162 L450 162 L460 162 L470 162 L480 162 L490 162 L500 162 L510 162 L520 162 L530 162 L540 162 L550 162 L560 162 L570 162 L580 162 L590 162 L600 162 L610 162 L620 162 L630 162 L640 162 L650 162 L660 162 L670 162 L680 162 L690 162 L700 162 L710 162 L720 162 L730 162 L740 162 L750 162 L760 162 L770 162 L780 162 L790 162 L800 162 L810 162 L820 162 L830 162 L840 162 L850 162 L860 162 L870 162 L880 162 L890 162 L900 162 L910 162 L920 162 L930 162 L940 162 L940 245 Z"/>
+<polygon fill="#ed7335" stroke="#903918" stroke-width="2" points="93,142 93,126 121,122 137,102 185,102 205,122 229,126 229,142 "/>
+<circle cx="211" cy="149" r="14"/><circle cx="211" cy="149" r="9" fill="#a4bdca"/><path d="M211 149 L211 141" stroke="#152f40" stroke-width="4"/>
+<circle cx="111" cy="149" r="14"/><circle cx="111" cy="149" r="9" fill="#a4bdca"/><path d="M111 149 L111 141" stroke="#152f40" stroke-width="4"/>
+<text x="161" y="88" text-anchor="middle" font-size="15">Tick 1 / 0 m/s</text>
+<polygon fill="#ed7335" stroke="#903918" stroke-width="2" points="416,142 416,126 444,122 460,102 508,102 528,122 552,126 552,142 "/>
+<circle cx="534" cy="149" r="14"/><circle cx="534" cy="149" r="9" fill="#a4bdca"/><path d="M534 149 L529 155" stroke="#152f40" stroke-width="4"/>
+<circle cx="434" cy="149" r="14"/><circle cx="434" cy="149" r="9" fill="#a4bdca"/><path d="M434 149 L429 155" stroke="#152f40" stroke-width="4"/>
+<text x="484" y="88" text-anchor="middle" font-size="15">Tick 90 / 10 m/s</text>
+<polygon fill="#ed7335" stroke="#903918" stroke-width="2" points="780,142 780,126 808,122 824,102 872,102 892,122 916,126 916,142 "/>
+<circle cx="898" cy="149" r="14"/><circle cx="898" cy="149" r="9" fill="#a4bdca"/><path d="M898 149 L890 151" stroke="#152f40" stroke-width="4"/>
+<circle cx="798" cy="149" r="14"/><circle cx="798" cy="149" r="9" fill="#a4bdca"/><path d="M798 149 L790 151" stroke="#152f40" stroke-width="4"/>
+<text x="848" y="88" text-anchor="middle" font-size="15">Tick 135 / 14 m/s</text>
+</g>
+<g transform="translate(0 240)"><text x="26" y="34" font-weight="700" font-size="21">Ramp</text>
+<path fill="#d8e7e6" stroke="#386f70" stroke-width="2" d="M 20 245 L21 235 L31 234 L40 232 L50 231 L61 229 L71 227 L80 226 L91 224 L101 223 L111 221 L121 220 L130 218 L141 216 L151 215 L161 213 L170 212 L180 210 L190 208 L201 207 L211 205 L221 204 L231 202 L240 201 L251 199 L260 197 L270 196 L281 194 L291 193 L301 191 L310 189 L320 188 L331 186 L341 185 L350 183 L361 182 L370 180 L380 178 L391 177 L400 175 L410 174 L421 172 L431 170 L440 169 L451 167 L460 166 L471 164 L481 162 L491 161 L501 159 L510 158 L520 156 L531 155 L540 153 L550 151 L561 150 L570 148 L581 147 L590 145 L600 143 L611 142 L621 140 L630 139 L640 137 L650 136 L660 134 L671 132 L680 131 L691 129 L701 128 L710 126 L721 124 L730 123 L740 121 L751 120 L761 118 L770 117 L780 115 L790 113 L801 112 L811 110 L820 109 L831 107 L840 105 L850 104 L861 102 L870 101 L880 99 L891 98 L900 96 L910 94 L920 93 L930 91 L941 90 L940 245 Z"/>
+<polygon fill="#ed7335" stroke="#903918" stroke-width="2" points="94,203 92,188 119,179 131,157 179,150 202,166 226,166 229,182 "/>
+<circle cx="212" cy="191" r="14"/><circle cx="212" cy="191" r="9" fill="#a4bdca"/><path d="M212 191 L210 183" stroke="#152f40" stroke-width="4"/>
+<circle cx="113" cy="207" r="14"/><circle cx="113" cy="207" r="9" fill="#a4bdca"/><path d="M113 207 L112 199" stroke="#152f40" stroke-width="4"/>
+<text x="160" y="139" text-anchor="middle" font-size="15">Tick 1 / 0 m/s</text>
+<polygon fill="#ed7335" stroke="#903918" stroke-width="2" points="353,162 350,147 377,138 390,116 437,108 460,125 485,125 487,141 "/>
+<circle cx="470" cy="150" r="14"/><circle cx="470" cy="150" r="9" fill="#a4bdca"/><path d="M470 150 L465 144" stroke="#152f40" stroke-width="4"/>
+<circle cx="372" cy="166" r="14"/><circle cx="372" cy="166" r="9" fill="#a4bdca"/><path d="M372 166 L366 159" stroke="#152f40" stroke-width="4"/>
+<text x="419" y="98" text-anchor="middle" font-size="15">Tick 90 / 8 m/s</text>
+<polygon fill="#ed7335" stroke="#903918" stroke-width="2" points="643,116 641,101 668,92 680,70 728,62 751,79 775,79 778,95 "/>
+<circle cx="761" cy="104" r="14"/><circle cx="761" cy="104" r="9" fill="#a4bdca"/><path d="M761 104 L769 102" stroke="#152f40" stroke-width="4"/>
+<circle cx="662" cy="120" r="14"/><circle cx="662" cy="120" r="9" fill="#a4bdca"/><path d="M662 120 L670 118" stroke="#152f40" stroke-width="4"/>
+<text x="709" y="52" text-anchor="middle" font-size="15">Tick 135 / 11 m/s</text>
+</g>
+<g transform="translate(0 480)"><text x="26" y="34" font-weight="700" font-size="21">Height field</text>
+<path fill="#d8e7e6" stroke="#386f70" stroke-width="2" d="M 20 245 L20 162 L30 162 L40 162 L50 162 L60 162 L70 162 L80 162 L90 162 L100 162 L110 162 L120 162 L130 162 L140 162 L150 162 L160 162 L170 162 L180 162 L190 162 L200 162 L210 162 L220 162 L230 162 L240 162 L250 162 L260 162 L270 162 L280 162 L290 161 L300 160 L310 158 L320 157 L330 155 L340 154 L350 152 L360 151 L370 150 L380 148 L390 147 L400 145 L410 144 L420 142 L430 141 L440 140 L450 138 L460 137 L470 135 L480 134 L490 132 L500 131 L510 130 L520 128 L530 130 L540 131 L550 132 L560 134 L570 135 L580 137 L590 138 L600 140 L610 141 L620 142 L630 144 L640 145 L650 147 L660 148 L670 150 L680 151 L690 152 L700 154 L710 155 L720 157 L730 158 L740 160 L750 161 L760 162 L770 162 L780 162 L790 162 L800 162 L810 162 L820 162 L830 162 L840 162 L850 162 L860 162 L870 162 L880 162 L890 162 L900 162 L910 162 L920 162 L930 162 L940 162 L940 245 Z"/>
+<polygon fill="#ed7335" stroke="#903918" stroke-width="2" points="93,142 93,126 121,122 137,102 185,102 205,122 229,126 229,142 "/>
+<circle cx="211" cy="149" r="14"/><circle cx="211" cy="149" r="9" fill="#a4bdca"/><path d="M211 149 L211 141" stroke="#152f40" stroke-width="4"/>
+<circle cx="111" cy="149" r="14"/><circle cx="111" cy="149" r="9" fill="#a4bdca"/><path d="M111 149 L111 141" stroke="#152f40" stroke-width="4"/>
+<text x="161" y="88" text-anchor="middle" font-size="15">Tick 1 / 0 m/s</text>
+<polygon fill="#ed7335" stroke="#903918" stroke-width="2" points="403,125 401,109 428,101 441,79 489,72 511,89 536,90 538,105 "/>
+<circle cx="521" cy="115" r="14"/><circle cx="521" cy="115" r="9" fill="#a4bdca"/><path d="M521 115 L524 122" stroke="#152f40" stroke-width="4"/>
+<circle cx="422" cy="128" r="14"/><circle cx="422" cy="128" r="9" fill="#a4bdca"/><path d="M422 128 L425 136" stroke="#152f40" stroke-width="4"/>
+<text x="470" y="61" text-anchor="middle" font-size="15">Tick 90 / 9 m/s</text>
+<polygon fill="#ed7335" stroke="#903918" stroke-width="2" points="681,125 684,109 712,110 731,93 778,102 795,125 818,133 815,149 "/>
+<circle cx="796" cy="149" r="14"/><circle cx="796" cy="149" r="9" fill="#a4bdca"/><path d="M796 149 L789 150" stroke="#152f40" stroke-width="4"/>
+<circle cx="697" cy="138" r="14"/><circle cx="697" cy="138" r="9" fill="#a4bdca"/><path d="M697 138 L690 134" stroke="#152f40" stroke-width="4"/>
+<text x="749" y="83" text-anchor="middle" font-size="15">Tick 135 / 10 m/s</text>
+</g>
+</svg>

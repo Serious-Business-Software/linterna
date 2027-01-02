@@ -275,3 +275,40 @@ impl Vehicle3d {
         }))
     }
 }
+
+impl Vehicle3d {
+    /// A unit mass chassis for the default wheels. Reserve layer bit 2 for cars and bit 1 for roads.
+    pub fn add_chassis(w: &mut impl Physics3dBackend, pose: Pose3) -> Option<Body3dId> {
+        use crate::{Body3dDef, BodyKind3d, Collider3dDef, ColliderShape3d};
+        let body = w.add_body(Body3dDef {
+            kind: BodyKind3d::Dynamic {
+                mass: Fx::ONE,
+                ccd: true,
+                can_sleep: false,
+            },
+            pose,
+            velocity: Velocity3::default(),
+        });
+        if w.add_collider(Collider3dDef {
+            body,
+            local_pos: Vec3Fx::ZERO,
+            local_rot: QuatFx::IDENTITY,
+            shape: ColliderShape3d::Convex(geom3d::Convex3::Box3 {
+                half_extents: Vec3Fx::new(Fx::ratio(4, 5), Fx::ratio(1, 5), Fx::ratio(7, 4)),
+            }),
+            filter: CollisionFilter {
+                layers: 2,
+                mask: u32::MAX,
+            },
+            friction: Fx::ratio(1, 2),
+            restitution: Fx::ZERO,
+            is_sensor: false,
+        })
+        .is_none()
+        {
+            w.remove_body(body);
+            return None;
+        }
+        Some(body)
+    }
+}

@@ -22133,3 +22133,9 @@ Parent E0433 for Vehicle3d. The new fall and rest test passes with suspension.
 Plan. Add steering, engine, service brake, rear handbrake, a shared friction circle and saved wheel spin. Run vehicle_drive::controls_and_slip first and compare replay and save continuations.
 
 Parent E0422 for Driver3d. Both driving tests pass. Clippy passed with warnings denied after clarifying the shift precedence.
+
+## VEH-step-3 | Headless road course
+
+Plan. Provide a standard filtered chassis constructor and a runnable sample with side view captures of the same car driving on a flat, a ramp and a rolling height field. Run vehicle_course::crosses_each_road first. Document setup, tick order, drawing and saves.
+
+Parent E0599 for add_chassis. The course test passes, including the drop onto the height field. Inspected the sample SVG against the queried road profile.
