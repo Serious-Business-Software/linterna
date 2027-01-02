@@ -19,7 +19,7 @@ fn track(n: usize, frames: usize) -> Arc<SoundData> {
 }
 
 fn prepare(case: &str, count: usize) -> Mixer {
-    let mut mixer = Mixer::new(RATE);
+    let mut mixer = Mixer::new(if case == "fractional44" { 44100 } else { RATE });
     if case == "ordinary" {
         mixer.play_music(track(0, 96000), 1.);
         return mixer;
@@ -30,14 +30,28 @@ fn prepare(case: &str, count: usize) -> Mixer {
         let sound = n.to_string();
         let gain = match case {
             "sparse" if n > 0 => [0., 1.],
-            "ramp" => [0.1, 1.],
+            "ramp" | "fractional_ramp" => [0.1, 1.],
             _ => [1., 1.],
         };
-        bank.insert(sound.clone(), track(n, 96000));
+        bank.insert(
+            sound.clone(),
+            track(
+                n,
+                if case == "fractional_mixed" {
+                    96000 - 113 * n
+                } else {
+                    96000
+                },
+            ),
+        );
         layers.push(Layer { sound, gain });
     }
     let score = Score {
-        bpm: if case == "fractional" { 137 } else { 120 },
+        bpm: if case.starts_with("fractional") {
+            137
+        } else {
+            120
+        },
         beats_per_bar: 4,
         start: "loop".into(),
         sections: [("loop".into(), Section { bars: 1, layers })].into(),
@@ -73,7 +87,13 @@ fn main() {
         ("steady", 32, 512),
         ("sparse", 32, 512),
         ("muted", 32, 512),
+        ("fractional", 1, 512),
+        ("fractional", 4, 512),
         ("fractional", 8, 512),
+        ("fractional", 32, 512),
+        ("fractional44", 8, 512),
+        ("fractional_mixed", 8, 512),
+        ("fractional_ramp", 8, 512),
         ("ramp", 8, 512),
         ("hits", 4, 512),
         ("fade", 8, 512),
@@ -83,7 +103,7 @@ fn main() {
         let mut out = vec![0.; frames * 2];
         let mut timings = Vec::new();
         for i in 0..(1_048_576 / frames + 64) {
-            if case == "ramp" && i % 16 == 0 {
+            if case.ends_with("ramp") && i % 16 == 0 {
                 mixer.score_event("", Some(((i / 16 + 1) % 2) as f32));
             }
             if case == "hits" && i % 48 == 0 {

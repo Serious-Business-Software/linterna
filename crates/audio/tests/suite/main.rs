@@ -22,6 +22,8 @@ mod directed_backends;
 mod directed_stream;
 #[path = "../events.rs"]
 mod events;
+#[path = "../fractional_positions.rs"]
+mod fractional_positions;
 #[path = "../mixer.rs"]
 mod mixer;
 #[path = "../mixer_effects_fade_safety.rs"]

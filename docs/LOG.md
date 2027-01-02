@@ -22260,3 +22260,42 @@ The local muted headless Chrome harness timed the release WebAssembly mixer in b
 ```
 
 Parent failed with two exact stereo sample assertions. The new audio test passed after implementation.
+
+### [MUS-step-13] Share fractional positions across synchronized stems
+
+Mode: DIRECT
+
+Plan: Benchmark the existing renderer and reuse source positions for layers of equal duration. Keep linear interpolation, output order and the integer beat clock.
+
+Hypothesis: Computing interpolation positions once per run should cut median cost for eight equal-length fractional layers by at least a fifth. Check mixed lengths and isolated tracks separately.
+
+First failing test: `crates/audio/tests/fractional_positions.rs`.
+
+Apple M4 Pro, release, five alternating runs per build. Median ns per stereo frame, parent then candidate. The same extended score_bench source was compiled against both libraries. The fractional44 case changes output to 44100 Hz. The other cases use 48000 Hz.
+
+```text
+case layers frames before_ns/frame after_ns/frame speedup
+ordinary 1 512 5.7 5.29 1.08
+steady 1 512 0.49 0.49 1.0
+steady 4 512 0.89 0.98 0.91
+steady 32 512 12.37 13.84 0.89
+sparse 32 512 0.49 0.49 1.0
+muted 32 512 0.33 0.33 1.0
+fractional 1 512 2.28 1.46 1.56
+fractional 4 512 8.3 3.58 2.32
+fractional 8 512 16.44 6.51 2.53
+fractional 32 512 69.91 29.7 2.35
+fractional44 8 512 16.52 6.67 2.48
+fractional_mixed 8 512 16.28 9.85 1.65
+fractional_ramp 8 512 25.31 10.58 2.39
+ramp 8 512 9.03 5.45 1.66
+hits 4 512 1.71 1.63 1.05
+fade 8 512 6.75 6.02 1.12
+steady 8 4096 1.73 1.68 1.03
+```
+
+Results: The parent failed the exact half-rate test. Both tests now pass. The extended benchmarks above cover static and ramped gains. Desktop and muted Chrome rendered identical PCM to the parent for the fractional benchmark inputs.
+
+Limits: Position sharing uses a preallocated buffer only for equal-length stereo layers. Other stereo lengths compute positions independently. The mono path still uses scalar interpolation.
+
+Gate flags: none.

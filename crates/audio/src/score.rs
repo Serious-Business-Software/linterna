@@ -155,7 +155,14 @@ struct Hit {
     elapsed: Option<u128>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Point {
+    frame: u32,
+    fraction: f32,
+}
+
 struct Loop {
+    shared_stereo: bool,
     beats: u32,
     stems: Vec<Stem>,
 }
@@ -163,6 +170,7 @@ struct Loop {
 /// Prepared, output-only playback state. All resources are resolved before rendering.
 pub struct ScorePlayer {
     loops: Vec<Loop>,
+    positions: Box<[Point]>,
     current: usize,
     meter: u32,
     cues: BTreeMap<String, Trigger>,
@@ -206,7 +214,14 @@ impl ScorePlayer {
                     gain: layer.gain,
                 });
             }
+            let frames = stems[0].data.frames();
+            let shared_stereo = stems.len() > 1
+                && u32::try_from(frames).is_ok()
+                && stems
+                    .iter()
+                    .all(|s| s.data.channels == 2 && s.data.frames() == frames);
             loops.push(Loop {
+                shared_stereo,
                 beats: u32::from(section.bars) * u32::from(score.beats_per_bar),
                 stems,
             });
@@ -227,6 +242,11 @@ impl ScorePlayer {
             cues.insert(kind.clone(), Trigger { change, hit });
         }
         Ok(Self {
+            positions: if loops.iter().any(|s| s.shared_stereo) {
+                vec![Point::default(); 512].into_boxed_slice()
+            } else {
+                Box::default()
+            },
             loops,
             current: ids[&score.start],
             meter: u32::from(score.beats_per_bar),
@@ -423,6 +443,7 @@ impl ScorePlayer {
             let duration = u128::from(section.beats) * u128::from(unit);
             let stride = u128::from(delta);
             let direct = duration.is_multiple_of(stride) && elapsed.is_multiple_of(stride);
+            let mut prepared = false;
             for stem in &mut section.stems {
                 if stem.stopped {
                     continue;
@@ -430,7 +451,9 @@ impl ScorePlayer {
                 let [low, high] = stem.gain;
                 let gain = (low + (high - low) * gains.intensity) * volume;
                 let fixed = gains.ramp.is_none() && stem.fade.is_none();
-                if fixed && gain == 0. {
+                if stem.fade.is_none()
+                    && (volume == 0. || [low, high] == [0., 0.] || (fixed && gain == 0.))
+                {
                     continue;
                 }
                 let data = &stem.data;
@@ -445,9 +468,59 @@ impl ScorePlayer {
                     }
                     continue;
                 }
-                let scale = frames as f64 / duration as f64;
-                let base = elapsed as f64;
-                let increment = delta as f64;
+                // Use the output frame as the coordinate for exact subdivisions
+                // (e.g. half-rate material), avoiding a nearly integral position.
+                let (base, increment, scale) =
+                    if direct && (duration / stride).is_multiple_of(frames as u128) {
+                        (
+                            (elapsed / stride) as f64,
+                            1.,
+                            frames as f64 / (duration / stride) as f64,
+                        )
+                    } else {
+                        (
+                            elapsed as f64,
+                            delta as f64,
+                            frames as f64 / duration as f64,
+                        )
+                    };
+                let position = |i: usize| {
+                    let x = (base + i as f64 * increment) * scale;
+                    Point {
+                        frame: (x as u32).min(frames as u32 - 1),
+                        fraction: x.fract() as f32,
+                    }
+                };
+                if section.shared_stereo && stem.fade.is_none() {
+                    let points = &mut self.positions[..n];
+                    if !prepared {
+                        for (i, point) in points.iter_mut().enumerate() {
+                            *point = position(i);
+                        }
+                        prepared = true;
+                    }
+                    let input = data.samples.as_chunks::<2>().0;
+                    let output = block.as_chunks_mut::<2>().0;
+                    if let Some(ramp) = gains.ramp {
+                        for ((dst, &point), &[intensity, vol]) in
+                            output.iter_mut().zip(points.iter()).zip(ramp)
+                        {
+                            point.mix(input, dst, (low + (high - low) * intensity) * vol);
+                        }
+                    } else {
+                        for (dst, &point) in output.iter_mut().zip(points.iter()) {
+                            point.mix(input, dst, gain);
+                        }
+                    }
+                    continue;
+                }
+                if fixed && data.channels == 2 && u32::try_from(frames).is_ok() {
+                    let input = data.samples.as_chunks::<2>().0;
+                    for (i, dst) in block.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                        position(i).mix(input, dst, gain);
+                    }
+                    continue;
+                }
                 if fixed {
                     for (i, frame) in block.chunks_exact_mut(2).enumerate() {
                         let index = (base + i as f64 * increment) * scale;
@@ -603,4 +676,16 @@ fn add_sample(frame: &mut [f32], data: &SoundData, index: f64, gain: f32, loopin
     let left = sample(0);
     frame[0] += left;
     frame[1] += if stride == 1 { left } else { sample(1) };
+}
+
+impl Point {
+    #[inline]
+    fn mix(self, input: &[[f32; 2]], dst: &mut [f32; 2], gain: f32) {
+        let i = self.frame as usize;
+        let a = input[i];
+        let b = input[if i + 1 == input.len() { 0 } else { i + 1 }];
+        for c in 0..2 {
+            dst[c] += (a[c] + (b[c] - a[c]) * self.fraction) * gain;
+        }
+    }
 }
