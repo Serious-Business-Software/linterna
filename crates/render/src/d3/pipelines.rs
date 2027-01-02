@@ -76,6 +76,17 @@ pub struct GpuMesh3d {
     pub edge_count: u32,
     pub around: Box3,
 }
+/// Diagnostic pictures also read the numbers of the draws as a vertex buffer, where they can.
+fn draw_usage(gpu: &Gpu) -> Usages {
+    let steps = super::aov::can_step(&gpu.device.limits());
+    super::crowd::usage(gpu)
+        | if steps {
+            Usages::VERTEX
+        } else {
+            Usages::empty()
+        }
+}
+
 /// What `tonemap.wgsl` reads for one camera: the first and last pixel of its view, then the tone map and
 /// flags for disabling glow and edge smoothing.
 type TonemapView = [f32; 8];
@@ -198,7 +209,7 @@ impl Renderer3d {
         let draw_buf = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d3_draws"),
             size: INITIAL_DRAWS as u64 * DRAW_STRIDE,
-            usage: super::crowd::usage(gpu),
+            usage: draw_usage(gpu),
             mapped_at_creation: false,
         });
         let vf = Stages::VERTEX_FRAGMENT;
@@ -426,7 +437,7 @@ impl Renderer3d {
         self.draw_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d3_draws"),
             size: self.draw_capacity as u64 * DRAW_STRIDE,
-            usage: super::crowd::usage(gpu),
+            usage: draw_usage(gpu),
             mapped_at_creation: false,
         });
         let b = wgpu::BufferBinding {

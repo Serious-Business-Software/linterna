@@ -10,7 +10,7 @@ use super::{BlendDraw, model_and_normal, ops, set_vp};
 use crate::gpu::Gpu;
 use crate::readback::RgbaImage;
 use bytemuck::Zeroable;
-use game::d3::{DrawList3d, Projection3d};
+use game::d3::{DrawList3d, Primitive3d, Projection3d};
 use render_core::frame3d::{DrawKind3d, build_frames_3d};
 use render_core::view3d::Box3;
 use wgpu::{
@@ -34,6 +34,18 @@ struct VsOut {
     @location(0) world_pos: vec3<f32>,
     @location(1) world_n: vec3<f32>,
     @location(2) edge: f32,
+    @location(3) @interpolate(flat) id: vec4<f32>,
+}
+/// The numbers of a draw, as a step of the vertex buffer for each shape.
+struct Shape {
+    @location(4) x: vec4<f32>,
+    @location(5) y: vec4<f32>,
+    @location(6) z: vec4<f32>,
+    @location(7) middle: vec4<f32>,
+    @location(8) normal_x: vec4<f32>,
+    @location(9) normal_y: vec4<f32>,
+    @location(10) normal_z: vec4<f32>,
+    @location(11) id: vec4<f32>,
 }
 fn decode_qtangent_n(q: vec4<f32>) -> vec3<f32> {
     let qn = normalize(q);
@@ -49,7 +61,7 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>) -> VsOut
     let n = draw.normal_cols[0].xyz * normal.x
         + draw.normal_cols[1].xyz * normal.y
         + draw.normal_cols[2].xyz * normal.z;
-    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0);
+    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0, draw.emissive);
 }
 @vertex
 fn vs_model_main(@location(0) pos: vec3<f32>, @location(1) qtangent: vec4<f32>) -> VsOut {
@@ -58,13 +70,25 @@ fn vs_model_main(@location(0) pos: vec3<f32>, @location(1) qtangent: vec4<f32>) 
     let n = draw.normal_cols[0].xyz * normal.x
         + draw.normal_cols[1].xyz * normal.y
         + draw.normal_cols[2].xyz * normal.z;
-    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0);
+    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0, draw.emissive);
+}
+@vertex
+fn vs_shapes(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, s: Shape) -> VsOut {
+    let wp = mat4x4<f32>(s.x, s.y, s.z, s.middle) * vec4<f32>(pos, 1.0);
+    let n = s.normal_x.xyz * normal.x + s.normal_y.xyz * normal.y + s.normal_z.xyz * normal.z;
+    return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), 0.0, s.id);
+}
+fn edge(wp: vec3<f32>, id: vec4<f32>) -> VsOut {
+    let nudged = wp + cam.cam_rot[2].xyz * min(0.002 * max(length(wp), 1.0), 0.02);
+    return VsOut(cam.view_proj * vec4<f32>(nudged, 1.0), wp, vec3<f32>(0.0, 0.0, 1.0), 1.0, id);
 }
 @vertex
 fn vs_wire(@location(0) pos: vec3<f32>) -> VsOut {
-    let wp = draw.model * vec4<f32>(pos, 1.0);
-    let nudged = wp.xyz + cam.cam_rot[2].xyz * min(0.002 * max(length(wp.xyz), 1.0), 0.02);
-    return VsOut(cam.view_proj * vec4<f32>(nudged, 1.0), wp.xyz, vec3<f32>(0.0, 0.0, 1.0), 1.0);
+    return edge((draw.model * vec4<f32>(pos, 1.0)).xyz, draw.emissive);
+}
+@vertex
+fn vs_shape_edges(@location(0) pos: vec3<f32>, s: Shape) -> VsOut {
+    return edge((mat4x4<f32>(s.x, s.y, s.z, s.middle) * vec4<f32>(pos, 1.0)).xyz, s.id);
 }
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
@@ -81,7 +105,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         );
     }
     if (mode < 1.5) { return vec4<f32>(normalize(in.world_n) * 0.5 + 0.5, 1.0); }
-    if (mode < 2.5) { return draw.emissive; }
+    if (mode < 2.5) { return in.id; }
     return select(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(1.0), in.edge > 0.5);
 }
 "#;
@@ -182,7 +206,26 @@ pub fn decode_ids(mut image: RgbaImage, list: &DrawList3d) -> IdReadback {
     IdReadback { image, ids }
 }
 
+/// What `Shape` in the shader reads of a `DrawUniform3d`.
+const SHAPE_ATTRIBUTES: [wgpu::VertexAttribute; 8] = {
+    let mut all = wgpu::vertex_attr_array![
+        4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
+        8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4
+    ];
+    all[7].offset = std::mem::offset_of!(DrawUniform3d, emissive) as u64;
+    all
+};
+
+/// Whether the numbers of the draws can be a vertex buffer, which is too wide for WebGL2.
+pub(super) fn can_step(limits: &wgpu::Limits) -> bool {
+    limits.max_vertex_attributes >= 12
+        && limits.max_vertex_buffers >= 2
+        && u64::from(limits.max_vertex_buffer_array_stride) >= DRAW_STRIDE
+}
+
 pub struct AovPipelines {
+    /// For many shapes in one draw: without and with back faces, and the edges.
+    shapes: Option<[wgpu::RenderPipeline; 3]>,
     pub solid_cull: wgpu::RenderPipeline,
     pub solid_nocull: wgpu::RenderPipeline,
     pub wire: wgpu::RenderPipeline,
@@ -205,7 +248,16 @@ impl AovPipelines {
                 stencil: Default::default(),
                 bias: Default::default(),
             };
-            let (bufs, tgts) = ([Some(vb)], [Some(TextureFormat::Rgba8Unorm.into())]);
+            let each = wgpu::VertexBufferLayout {
+                array_stride: DRAW_STRIDE,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &SHAPE_ATTRIBUTES,
+            };
+            let (bufs, tgts) = (
+                [Some(vb), Some(each)],
+                [Some(TextureFormat::Rgba8Unorm.into())],
+            );
+            let steps = matches!(vs, "vs_shapes" | "vs_shape_edges");
             dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("d3_aov_pipe"),
                 layout: Some(layout),
@@ -213,7 +265,7 @@ impl AovPipelines {
                     module: &sh,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
-                    buffers: &bufs,
+                    buffers: &bufs[..1 + usize::from(steps)],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &sh,
@@ -237,7 +289,23 @@ impl AovPipelines {
         let vl = vertex_layout_3d();
         let mvls =
             super::models::ALL_VERTEX_FORMATS.map(super::models::compact_model_vertex_layout);
+        let shapes = |cull| {
+            let vl = vl.clone();
+            mk("vs_shapes", Pt::TriangleList, cull, Cf::Less, true, vl)
+        };
         Self {
+            shapes: can_step(&dev.limits()).then(|| {
+                let vl = vl.clone();
+                let edges = mk(
+                    "vs_shape_edges",
+                    Pt::LineList,
+                    None,
+                    Cf::LessEqual,
+                    false,
+                    vl,
+                );
+                [shapes(Some(Face::Back)), shapes(None), edges]
+            }),
             solid_cull: mk(
                 "vs_main",
                 Pt::TriangleList,
@@ -274,7 +342,57 @@ impl AovPipelines {
     }
 }
 
+type ShapeJob = (u32, Primitive3d, bool);
+
 impl Renderer3d {
+    /// Draws shapes or their edges in their order, with one call for all that come after each other and are of one kind.
+    /// Gives the number of calls. A shape by itself has the shader of a mesh, whose places round in the same way.
+    fn draw_shape_runs(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        ap: &AovPipelines,
+        jobs: &[ShapeJob],
+        edges: bool,
+    ) -> u32 {
+        let steps = ap.shapes.is_some();
+        if steps {
+            pass.set_vertex_buffer(1, self.draw_buf.slice(..));
+        }
+        let alike = |a: &ShapeJob, b: &ShapeJob| {
+            steps && a.0 + 1 == b.0 && a.1 == b.1 && (edges || a.2 == b.2)
+        };
+        let (mut pipe, mut bound, mut indices, mut count) = (None, None, 0, 0);
+        for run in jobs.chunk_by(alike) {
+            let (first, shape, both_sides) = run[0];
+            let kind = if edges { 2 } else { usize::from(both_sides) };
+            let many = ap.shapes.as_ref().filter(|_| run.len() > 1);
+            if pipe != Some((kind, many.is_some())) {
+                let one = [&ap.solid_cull, &ap.solid_nocull, &ap.wire];
+                pass.set_pipeline(many.map_or(one[kind], |pipes| &pipes[kind]));
+                pipe = Some((kind, many.is_some()));
+            }
+            if bound != Some(shape) {
+                let mesh = &self.primitives[&shape];
+                let (buffer, most) = if edges {
+                    (&mesh.edge_buffer, mesh.edge_count)
+                } else {
+                    (&mesh.index_buffer, mesh.index_count)
+                };
+                pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                pass.set_index_buffer(buffer.slice(..), wgpu::IndexFormat::Uint16);
+                (bound, indices) = (Some(shape), most);
+            }
+            let (offset, instances) = match many {
+                Some(_) => (0, first..first + run.len() as u32),
+                None => (first * DRAW_STRIDE as u32, 0..1),
+            };
+            pass.set_bind_group(1, &self.draw_group, &[offset]);
+            pass.draw_indexed(0..indices, 0, instances);
+            count += 1;
+        }
+        count
+    }
+
     pub fn ensure_aov(&mut self, gpu: &Gpu) -> &AovPipelines {
         self.aov
             .get_or_insert_with(|| AovPipelines::new(&gpu.device, &self.pipeline_layout))
@@ -539,6 +657,7 @@ impl Renderer3d {
             let dv = &self.depth.as_ref().expect("just ensured").2;
             let ap = self.aov.as_ref().expect("just ensured");
             let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let mut shape_draws;
             {
                 let ca = RenderPassColorAttachment {
                     view: target,
@@ -561,7 +680,7 @@ impl Renderer3d {
                 });
                 set_vp(&mut p, f3d.viewport_px);
                 p.set_bind_group(0, &self.frame_group, &[]);
-                self.draw_primitives(&mut p, &jobs, [&ap.solid_cull, &ap.solid_nocull]);
+                shape_draws = self.draw_shape_runs(&mut p, ap, &jobs, false);
                 self.draw_ter(&mut p, &t_jobs, [&ap.solid_cull, &ap.solid_nocull]);
                 for &(di, key, si, dbl, detail) in &m_jobs {
                     if let Some(cm) = self.uploaded(key) {
@@ -586,19 +705,7 @@ impl Renderer3d {
                 }
                 self.draw_splats_diagnostic(&mut p, &splats);
                 if pass_kind == P::Wireframe {
-                    p.set_pipeline(&ap.wire);
-                    let (mut bound, mut count) = (None, 0);
-                    for &(di, shape, _) in &jobs {
-                        if bound != Some(shape) {
-                            let mesh = &self.primitives[&shape];
-                            let edges = mesh.edge_buffer.slice(..);
-                            p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                            p.set_index_buffer(edges, wgpu::IndexFormat::Uint16);
-                            (bound, count) = (Some(shape), mesh.edge_count);
-                        }
-                        p.set_bind_group(1, &self.draw_group, &[di * DRAW_STRIDE as u32]);
-                        p.draw_indexed(0..count, 0, 0..1);
-                    }
+                    shape_draws += self.draw_shape_runs(&mut p, ap, &jobs, true);
                     let mut format = None;
                     for &(di, key, si, _, _) in &m_jobs {
                         if let Some(cm) = self.uploaded(key) {
@@ -625,6 +732,7 @@ impl Renderer3d {
                 }
             }
             gpu.queue.submit([enc.finish()]);
+            self.views.stats.shape_draws += shape_draws;
         }
         self.terrain.finish_frame();
         self.finish_generated_frame();

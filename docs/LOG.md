@@ -22107,3 +22107,17 @@ First failing test: `crates/render/tests/d3_crowd_in_one_draw.rs` (`a_crowd_of_o
 Results: its 12 tests and the other tests of `render` pass on Metal. Twelve faults that were put in on purpose fail them: a material, a level, a side, a morph or light inside that does not end a run, parts that are not neighbours in the buffer, normals of the first actor for all, the shaders without lamps for all, bindings of a buffer that was replaced, a run that starts one too late, and each of the two limits left out.
 
 Gate flags: none.
+
+### [CR-step-14] Shapes that come after each other take one draw in a diagnostic picture
+
+Mode: DIRECT
+
+Plan: the pictures of depth, normals, item numbers, pieces, detail and wireframe draw shapes of one kind that come right after each other in one call, and so do the edges of a wireframe. The numbers that the ordinary draws already upload are also read as a vertex buffer that goes one step for each shape, so no second list is made. A shape by itself keeps the shader that it had, which rounds as that of a mesh does. The number of the item now goes from the vertex shader to the fragment shader, as it differs inside one call. Where the limits do not allow a vertex buffer this wide, as in WebGL2, each shape has a draw as before. `ViewStats3d` tells how many draws the shapes took.
+
+Hypothesis: 300 boxes and the wall behind them take one draw rather than 301, and two rather than 602 in a wireframe, with the same picture.
+
+First failing test: `crates/render/tests/d3_diagnostic_shapes_in_one_draw.rs` (`many_boxes_take_one_draw`). On the parent it does not compile, as there is no `shape_draws`. The tests compare six kinds of picture with a device that has the limits of WebGL2, and the depth of 120 boxes in one call with that of each box drawn alone.
+
+Results: its 5 tests and the other tests of `render` pass on Metal. The new shader rounds some corners in another way than the old one: of 24,576 pixels in a depth picture of 300 boxes 26 differ, by at most 98 steps of a 16 millionth of the range, which is 0.6 millimetres here. All other kinds of picture are the same to the last bit. Eleven faults that were put in on purpose fail the tests: runs over gaps, over two kinds of shape or over two kinds of sides, edges that end a run where only the sides differ, the number from another field or from the first shape for all, a run that starts at the first draw, normals without one of their directions, cameras that are not added up, the width that is not checked, and a shape by itself after a run with the shader of the run.
+
+Gate flags: none.

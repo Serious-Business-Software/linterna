@@ -25,6 +25,8 @@ pub struct ViewStats3d {
     /// How many times the bones of a part of a model were laid out. Parts in a pose that several draws share count once or
     /// twice.
     pub poses: u32,
+    /// Draws of shapes into a diagnostic picture, where many can share one.
+    pub shape_draws: u32,
 }
 
 /// What the renderer keeps about views from one frame to the next.
