@@ -21245,3 +21245,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-11] Code that never runs is left out, and variables are split
+
+Mode: DIRECT
+
+Plan: `prune` takes out what cannot run, and what comes right before a certain stop. `webs` gives independent uses of one local their own variables.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
