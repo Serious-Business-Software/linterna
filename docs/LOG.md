@@ -21166,3 +21166,15 @@ First failing test: none (a refactor). `crates/physics3d/tests/lone_bodies_sleep
 Results: the 3 new tests and all 84 tests of `physics3d` pass. The tests fail when a fast tick does not start the count again, and when two bodies on a joint are taken for lone ones. The original measurement, on the machine it was made on, was 10.8 to 14.9% less time for a step, and one 95th percentile that rose by 7.3% (128 bodies that may not sleep). It was not measured again here.
 
 Gate flags: `--refactor "lone bodies go to sleep without islands; the new test compares them with the general path"`.
+
+### [PF-step-3] Ray queries ask boxes only for the distance
+
+Mode: DIRECT
+
+Plan: the tree of a mesh and the queries of a 3D world ask each box for a whole hit, with point and normal, and use the distance alone. `Ray3::aabb_entry` is new and gives the distance; it and `intersect_aabb` share the code that finds it, so both round alike. A world also turns the direction of a ray into a unit vector only when a collider needs a closer look. Hypothesis: the same boxes are passed over in the same order, so hits do not change and rays get cheaper.
+
+First failing test: none for the queries (a refactor). `crates/geom3d/tests/mesh_rays_match_each_triangle.rs` and `crates/physics3d/tests/world_rays_match_each_collider.rs` pass on the parent and on the candidate. They compare 6,000 rays with every triangle alone and 3,600 rays with every collider alone. `crates/fixed/tests/ray_box_entry.rs` does not compile on the parent, where `Ray3::aabb_entry` is missing. It compares both functions with slabs worked out in the test, for rays that start inside, on faces and on corners, run along an axis, or reach the ends of the number range.
+
+Results: the 5 new tests and all others of `fixed`, `geom3d` and `physics3d` pass. The tests of boxes and of meshes fail when a ray that starts inside a box misses it, and those of meshes and of worlds fail when the distance is a little too long. The original measurement, on the machine it was made on, was 24.3 to 32.2% less time for rays through layered meshes. It was not measured again here.
+
+Gate flags: `--refactor "rays ask boxes only for the distance, with the same rounding; Ray3::aabb_entry is a new API"`.

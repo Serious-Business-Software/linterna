@@ -40,6 +40,8 @@ mod ops;
 mod quat;
 #[path = "../quat_interp.rs"]
 mod quat_interp;
+#[path = "../ray_box_entry.rs"]
+mod ray_box_entry;
 #[path = "../rng.rs"]
 mod rng;
 #[path = "../spatial3.rs"]

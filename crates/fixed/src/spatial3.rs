@@ -126,6 +126,11 @@ fn round_div_sym(num: i128, den: i128) -> i128 {
     (num + num.signum() * (den / 2)) / den
 }
 
+struct BoxEntry {
+    distance: Fx,
+    face: Option<(usize, i32)>,
+}
+
 impl Ray3 {
     pub fn new(origin: Vec3Fx, dir: Vec3Fx, max_dist: Fx) -> Option<Ray3> {
         (max_dist.0 >= 0)
@@ -138,7 +143,14 @@ impl Ray3 {
             })
     }
 
-    pub fn intersect_aabb(self, box3: Aabb3) -> Option<RayHit3> {
+    /// Entry distance for spatial pruning, with the same rounding as
+    /// `intersect_aabb`. Starts inside the box return zero.
+    pub fn aabb_entry(self, box3: Aabb3) -> Option<Fx> {
+        self.box_entry(box3).map(|entry| entry.distance)
+    }
+
+    #[inline]
+    fn box_entry(self, box3: Aabb3) -> Option<BoxEntry> {
         let [orig, bmin, bmax] = [self.origin, box3.min, box3.max].map(to_arr);
         let (mut enter, mut exit) = ((0i128, 1i128), (i128::from(self.max_dist.0), 1i128));
         let mut hit_face: Option<(usize, i32)> = None;
@@ -167,6 +179,19 @@ impl Ray3 {
             }
         }
         let toi_raw = round_div_sym(enter.0, enter.1).clamp(0, i128::from(self.max_dist.0));
+        Some(BoxEntry {
+            distance: Fx(toi_raw as i32),
+            face: hit_face,
+        })
+    }
+
+    pub fn intersect_aabb(self, box3: Aabb3) -> Option<RayHit3> {
+        let BoxEntry {
+            distance: toi,
+            face: hit_face,
+        } = self.box_entry(box3)?;
+        let toi_raw = i128::from(toi.0);
+        let orig = to_arr(self.origin);
         let mut sat = Sat::default();
         let pt = [0, 1, 2].map(|i| {
             let step = round_div_sym(i128::from(self.dir_q30[i]) * toi_raw, 1i128 << 30);
@@ -177,7 +202,7 @@ impl Ray3 {
             let ax = usize::from(d[1] > d[0]).max(usize::from(d[2] > d[0] && d[2] > d[1]) * 2);
             (ax, if self.dir_q30[ax] >= 0 { -1 } else { 1 })
         });
-        let (toi, point, normal) = (Fx(toi_raw as i32), from_arr(pt), axis_normal(ax, sg));
+        let (point, normal) = (from_arr(pt), axis_normal(ax, sg));
         Some(RayHit3 { toi, point, normal })
     }
 }
