@@ -1332,11 +1332,26 @@ fn emit_with_constant(
 }
 
 fn emit_mem_op(code: &mut CodeStream, syms: &Bank0Symbols, op: MemOp, offset: u64) -> Result<()> {
-    let off32 = u32::try_from(offset).context("memory offset exceeds 32-bit Game Boy address")?;
-    code.ensure_room(8)?;
-    emit_call(code, syms.mem_op)?;
-    code.push_bytes(&[op as u8]);
-    code.push_bytes(&off32.to_le_bytes());
+    let offset = u32::try_from(offset).context("memory offset exceeds 32-bit Game Boy address")?;
+    let (high, low) = ((offset >> 16) as u16, offset as u16);
+    if usize::from(high) >= RAM_BYTES / PAGE_BYTES {
+        return emit_vm_op(code, syms, VmOp::Trap);
+    }
+    if high != 0 {
+        // Adds it to the address, which is in the top slot for a load and below the value for a store.
+        code.ensure_room(11)?;
+        code.push_bytes(&[0xEF, 0x7D]); // RST 28h; LD A, L
+        code.push_bytes(if op >= MemOp::I32Store {
+            &[0xD6, 6, 0x6F, 0x30, 1, 0x25] // SUB 6; LD L, A; JR NC, +1; DEC H
+        } else {
+            &[0xC6, 2, 0x6F] // ADD 2; LD L, A
+        });
+        code.push_bytes(&[0x34]); // INC (HL)
+    }
+    code.ensure_room(6)?;
+    let [lo, hi] = low.to_le_bytes();
+    code.push_bytes(&[0x01, lo, hi]); // LD BC, offset
+    emit_call(code, syms.mem_ops[op as usize])?;
     Ok(())
 }
 

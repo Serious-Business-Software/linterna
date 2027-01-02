@@ -1,15 +1,14 @@
-//! Sharp SM83 Bank-0 implementations of the less common `VmOp`s (see `sm83_stack` for the others) and of all `MemOp`s.
+//! Sharp SM83 Bank-0 implementations of the less common `VmOp`s (see `sm83_stack` for the others).
 
 use crate::sm83_asm::{Cond, Label, Reg8, Reg16, Sm83Asm, StackReg16};
 use crate::sm83_runtime::{
-    HR_A, HR_ADDR, HR_B, HR_CNT, HR_MEM_OP, HR_Q, HR_R, HR_SIGN_Q, HR_SIGN_R, HR_TMP0, HR_TMP1,
-    HR_WFP, HR_WLP, HR_WSB, HR_WSP, VM_OP_COUNT, VmOp, WRAM_LOCALS_STACK_END, WRAM_MEM_PAGES,
+    HR_A, HR_B, HR_CNT, HR_Q, HR_R, HR_SIGN_Q, HR_SIGN_R, HR_WFP, HR_WLP, HR_WSB, HR_WSP,
+    VM_OP_COUNT, VmOp, WRAM_LOCALS_STACK_END, WRAM_MEM_PAGES,
 };
 use crate::sm83_stack::{StackLabels, emit_stack_ops};
 
 pub struct CoreLabels {
     pub trap: Label,
-    pub sram_read_byte: Label,
     pub push_hr_a: Label,
     pub push_hr_a_u32: Label,
     pub pop_hr_a: Label,
@@ -27,7 +26,6 @@ pub fn emit_frame_and_vm_ops(
     lbl_unwind_0: Label,
     lbl_unwind_1: Label,
     stack: &StackLabels,
-    lbl_rst_mem_op: Label,
     max_pages: u8,
 ) -> Vec<Label> {
     // -------------------------------------------------------------------------
@@ -536,95 +534,6 @@ pub fn emit_frame_and_vm_ops(
     }
     a.jp_label(core.push_hr_a_u32);
 
-    // 4: MemoryCopy (`dst`, `src`, `len`)
-    a.bind(op_labels[VmOp::MemoryCopy as usize]);
-    a.call_label(core.pop_hr_a); // len -> move to HR_Q
-    for i in 0..4u8 {
-        a.ldh_a_imm8(HR_A + i);
-        a.ldh_imm8_a(HR_Q + i);
-    }
-    a.call_label(core.pop_hr_b); // src -> HR_B
-    a.call_label(core.pop_hr_a); // dst -> HR_A
-    a.call_label(lbl_zero_ext_ab32);
-    // Compare `dst` (`HR_A`) vs `src` (`HR_B`): if `dst > src` (`cmp_u64 == 2`), copy backward; else forward
-    a.call_label(lbl_cmp_u64);
-    a.cp_a_imm8(2);
-    let mcopy_bwd = a.label();
-    let mcopy_done = a.label();
-    a.jp_cc_label(Cond::Z, mcopy_bwd);
-    // Forward copy loop
-    let mcopy_fwd_lp = a.label();
-    a.bind(mcopy_fwd_lp);
-    emit_check_hr_q_u32_zero(a, mcopy_done);
-    // Read `[src]`
-    for i in 0..4u8 {
-        a.ldh_a_imm8(HR_B + i);
-        a.ldh_imm8_a(HR_ADDR + i);
-    }
-    a.call_label(core.sram_read_byte);
-    a.ldh_imm8_a(HR_TMP0);
-    // Write `[dst]`
-    for i in 0..4u8 {
-        a.ldh_a_imm8(HR_A + i);
-        a.ldh_imm8_a(HR_ADDR + i);
-    }
-    emit_sram_write_hr_tmp0(a);
-    emit_inc_hr32(a, HR_A);
-    emit_inc_hr32(a, HR_B);
-    emit_dec_hr32(a, HR_Q);
-    a.jp_label(mcopy_fwd_lp);
-
-    // Backward copy: `HR_A += HR_Q`, `HR_B += HR_Q`, then decrement before each copy
-    a.bind(mcopy_bwd);
-    emit_add_hr32(a, HR_A, HR_Q);
-    emit_add_hr32(a, HR_B, HR_Q);
-    let mcopy_bwd_lp = a.label();
-    a.bind(mcopy_bwd_lp);
-    emit_check_hr_q_u32_zero(a, mcopy_done);
-    emit_dec_hr32(a, HR_A);
-    emit_dec_hr32(a, HR_B);
-    for i in 0..4u8 {
-        a.ldh_a_imm8(HR_B + i);
-        a.ldh_imm8_a(HR_ADDR + i);
-    }
-    a.call_label(core.sram_read_byte);
-    a.ldh_imm8_a(HR_TMP0);
-    for i in 0..4u8 {
-        a.ldh_a_imm8(HR_A + i);
-        a.ldh_imm8_a(HR_ADDR + i);
-    }
-    emit_sram_write_hr_tmp0(a);
-    emit_dec_hr32(a, HR_Q);
-    a.jp_label(mcopy_bwd_lp);
-    a.bind(mcopy_done);
-    a.ret();
-
-    // 5: MemoryFill (`dst`, `val`, `len`)
-    a.bind(op_labels[VmOp::MemoryFill as usize]);
-    a.call_label(core.pop_hr_a); // len -> HR_Q
-    for i in 0..4u8 {
-        a.ldh_a_imm8(HR_A + i);
-        a.ldh_imm8_a(HR_Q + i);
-    }
-    a.call_label(core.pop_hr_b); // val -> HR_B[0]
-    a.call_label(core.pop_hr_a); // dst -> HR_ADDR
-    for i in 0..4u8 {
-        a.ldh_a_imm8(HR_A + i);
-        a.ldh_imm8_a(HR_ADDR + i);
-    }
-    let mfill_lp = a.label();
-    let mfill_done = a.label();
-    a.bind(mfill_lp);
-    emit_check_hr_q_u32_zero(a, mfill_done);
-    a.ldh_a_imm8(HR_B);
-    a.ldh_imm8_a(HR_TMP0);
-    emit_sram_write_hr_tmp0(a);
-    emit_inc_hr32(a, HR_ADDR);
-    emit_dec_hr32(a, HR_Q);
-    a.jp_label(mfill_lp);
-    a.bind(mfill_done);
-    a.ret();
-
     // Clz / Ctz / Popcnt (i32 & i64)
     for (op, bytes) in [(VmOp::I32Clz, 4u8), (VmOp::I64Clz, 8u8)] {
         a.bind(op_labels[op as usize]);
@@ -853,219 +762,5 @@ pub fn emit_frame_and_vm_ops(
     a.bind(op_labels[VmOp::Trap as usize]);
     a.jp_label(core.trap);
 
-    // -------------------------------------------------------------------------
-    // `RST 30h` (`MemOp` linear memory load / store dispatcher)
-    // -------------------------------------------------------------------------
-    a.bind(lbl_rst_mem_op);
-    a.pop(StackReg16::HL);
-    a.ld_a_hli();
-    a.ldh_imm8_a(HR_MEM_OP);
-    for i in 0..4u8 {
-        a.ld_a_hli();
-        a.ldh_imm8_a(HR_Q + i); // immediate 32-bit offset
-    }
-    a.push(StackReg16::HL);
-
-    a.ldh_a_imm8(HR_MEM_OP);
-    a.cp_a_imm8(12);
-    let is_store = a.label();
-    a.jp_cc_label(Cond::NC, is_store);
-
-    // --- LOAD (`0..=11`) ---
-    a.call_label(core.pop_hr_b); // base address in `HR_B[0..4]`
-    // `HR_ADDR = HR_B[0..4] + HR_Q[0..4]` (trap on 32-bit unsigned overflow or `>= 128 KiB`)
-    a.and_a_r(Reg8::A);
-    for i in 0..4u8 {
-        a.ldh_a_imm8(HR_B + i);
-        a.ld_r_r(Reg8::B, Reg8::A);
-        a.ldh_a_imm8(HR_Q + i);
-        a.adc_a_r(Reg8::B);
-        a.ldh_imm8_a(HR_ADDR + i);
-    }
-    a.jp_cc_label(Cond::C, core.trap);
-
-    // Determine byte width `1, 2, 4, or 8` from `HR_MEM_OP`
-    // 0: I32Load(4), 1: I64Load(8), 2/3: 8(1), 4/5: 16(2), 6/7: 8(1), 8/9: 16(2), 10/11: 32(4)
-    a.xor_a_r(Reg8::A);
-    for i in 0..8u8 {
-        a.ldh_imm8_a(HR_A + i);
-    }
-    a.ldh_a_imm8(HR_MEM_OP);
-    let ld_w_done = a.label();
-    for (op_code, width) in [
-        (0u8, 4u8),
-        (1, 8),
-        (2, 1),
-        (3, 1),
-        (4, 2),
-        (5, 2),
-        (6, 1),
-        (7, 1),
-        (8, 2),
-        (9, 2),
-        (10, 4),
-    ] {
-        let next = a.label();
-        a.cp_a_imm8(op_code);
-        a.jr_cc(Cond::NZ, next);
-        a.ld_r_imm8(Reg8::B, width);
-        a.jp_label(ld_w_done);
-        a.bind(next);
-    }
-    a.ld_r_imm8(Reg8::B, 4); // op_code == 11 (I64Load32U)
-    a.bind(ld_w_done);
-
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_A));
-    let ld_byte_lp = a.label();
-    a.bind(ld_byte_lp);
-    a.push(StackReg16::BC);
-    a.push(StackReg16::HL);
-    a.call_label(core.sram_read_byte);
-    a.ld_r_r(Reg8::E, Reg8::A);
-    emit_inc_hr32(a, HR_ADDR);
-    a.pop(StackReg16::HL);
-    a.pop(StackReg16::BC);
-    a.ld_r_r(Reg8::A, Reg8::E);
-    a.ld_hli_a();
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, ld_byte_lp);
-
-    // Apply sign extension for signed loads (`2, 4, 6, 8, 10`)
-    a.ldh_a_imm8(HR_MEM_OP);
-    for (op_code, sign_byte, fill_end) in [
-        (2u8, 0u8, 4u8), // I32Load8S
-        (4, 1, 4),       // I32Load16S
-        (6, 0, 8),       // I64Load8S
-        (8, 1, 8),       // I64Load16S
-        (10, 3, 8),      // I64Load32S
-    ] {
-        let next = a.label();
-        a.cp_a_imm8(op_code);
-        a.jr_cc(Cond::NZ, next);
-        a.ldh_a_imm8(HR_A + sign_byte);
-        a.rlca();
-        a.sbc_a_r(Reg8::A);
-        for i in (sign_byte + 1)..fill_end {
-            a.ldh_imm8_a(HR_A + i);
-        }
-        a.jp_label(core.push_hr_a);
-        a.bind(next);
-    }
-    a.jp_label(core.push_hr_a);
-
-    // --- STORE (`12..=18`) ---
-    // 12: I32Store(4), 13: I64Store(8), 14: I32Store8(1), 15: I32Store16(2), 16: I64Store8(1), 17: I64Store16(2), 18: I64Store32(4)
-    a.bind(is_store);
-    a.call_label(core.pop_hr_a); // value
-    a.call_label(core.pop_hr_b); // base address
-    a.and_a_r(Reg8::A);
-    for i in 0..4u8 {
-        a.ldh_a_imm8(HR_B + i);
-        a.ld_r_r(Reg8::B, Reg8::A);
-        a.ldh_a_imm8(HR_Q + i);
-        a.adc_a_r(Reg8::B);
-        a.ldh_imm8_a(HR_ADDR + i);
-    }
-    a.jp_cc_label(Cond::C, core.trap);
-
-    a.ldh_a_imm8(HR_MEM_OP);
-    let st_w_done = a.label();
-    for (op_code, width) in [(12u8, 4u8), (13, 8), (14, 1), (15, 2), (16, 1), (17, 2)] {
-        let next = a.label();
-        a.cp_a_imm8(op_code);
-        a.jr_cc(Cond::NZ, next);
-        a.ld_r_imm8(Reg8::B, width);
-        a.jp_label(st_w_done);
-        a.bind(next);
-    }
-    a.ld_r_imm8(Reg8::B, 4); // 18: I64Store32
-    a.bind(st_w_done);
-
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_A));
-    let st_byte_lp = a.label();
-    a.bind(st_byte_lp);
-    a.ld_a_hli();
-    a.ldh_imm8_a(HR_TMP1);
-    a.push(StackReg16::BC);
-    a.push(StackReg16::HL);
-    a.ldh_a_imm8(HR_TMP1);
-    a.ldh_imm8_a(HR_TMP0);
-    emit_sram_write_hr_tmp0(a);
-    emit_inc_hr32(a, HR_ADDR);
-    a.pop(StackReg16::HL);
-    a.pop(StackReg16::BC);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, st_byte_lp);
-    a.ret();
     op_labels
-}
-
-fn emit_check_hr_q_u32_zero(a: &mut Sm83Asm, target_if_zero: Label) {
-    a.xor_a_r(Reg8::A);
-    for i in 0..4u8 {
-        a.ld_r_r(Reg8::B, Reg8::A);
-        a.ldh_a_imm8(HR_Q + i);
-        a.or_a_r(Reg8::B);
-    }
-    a.jp_cc_label(Cond::Z, target_if_zero);
-}
-
-fn emit_inc_hr32(a: &mut Sm83Asm, hr: u8) {
-    let done = a.label();
-    for i in 0..4u8 {
-        a.ldh_a_imm8(hr + i);
-        a.inc_r(Reg8::A);
-        a.ldh_imm8_a(hr + i);
-        if i < 3 {
-            a.jr_cc(Cond::NZ, done);
-        }
-    }
-    a.bind(done);
-}
-
-fn emit_dec_hr32(a: &mut Sm83Asm, hr: u8) {
-    a.ldh_a_imm8(hr);
-    a.sub_a_imm8(1);
-    a.ldh_imm8_a(hr);
-    for i in 1..4u8 {
-        a.ldh_a_imm8(hr + i);
-        a.sbc_a_imm8(0);
-        a.ldh_imm8_a(hr + i);
-    }
-}
-
-fn emit_add_hr32(a: &mut Sm83Asm, dst_hr: u8, rhs_hr: u8) {
-    a.and_a_r(Reg8::A);
-    for i in 0..4u8 {
-        a.ldh_a_imm8(dst_hr + i);
-        a.ld_r_r(Reg8::B, Reg8::A);
-        a.ldh_a_imm8(rhs_hr + i);
-        a.adc_a_r(Reg8::B);
-        a.ldh_imm8_a(dst_hr + i);
-    }
-}
-
-fn emit_sram_write_hr_tmp0(a: &mut Sm83Asm) {
-    a.ldh_a_imm8(HR_ADDR + 1);
-    a.ld_r_r(Reg8::D, Reg8::A);
-    for _ in 0..5 {
-        a.srl_r(Reg8::A);
-    }
-    a.ld_r_r(Reg8::E, Reg8::A);
-    a.ldh_a_imm8(HR_ADDR + 2);
-    a.and_a_imm8(0x07);
-    a.rlca();
-    a.rlca();
-    a.rlca();
-    a.or_a_r(Reg8::E);
-    a.ld_mem16_a(0x4000);
-
-    a.ld_r_r(Reg8::A, Reg8::D);
-    a.and_a_imm8(0x1F);
-    a.or_a_imm8(0xA0);
-    a.ld_r_r(Reg8::H, Reg8::A);
-    a.ldh_a_imm8(HR_ADDR);
-    a.ld_r_r(Reg8::L, Reg8::A);
-    a.ldh_a_imm8(HR_TMP0);
-    a.ld_ind_hl_r(Reg8::A);
 }

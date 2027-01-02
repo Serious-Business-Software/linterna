@@ -470,6 +470,10 @@ impl Sm83Asm {
         self.emit_u8(0x3E);
     }
 
+    pub fn swap_a(&mut self) {
+        self.emit_slice(&[0xCB, 0x37]);
+    }
+
     pub fn rl_r(&mut self, r: Reg8) {
         self.emit_u8(0xCB);
         self.emit_u8(0x10 | (r as u8));

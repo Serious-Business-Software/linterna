@@ -1,6 +1,7 @@
 //! Sharp SM83 Bank-0 hardware boot kernel, VBlank DMA/PPU/APU sync, and WebAssembly runtime helpers.
 
 use crate::sm83_asm::{Cond, Label, Reg8, Reg16, Sm83Asm, StackReg16};
+use crate::sm83_memory::emit_memory_ops;
 use crate::sm83_saves::{SaveLabels, emit_saves};
 use crate::sm83_screen::{emit_present, emit_vblank_isr};
 use crate::sm83_stack::{StackLabels, emit_set_wsp, emit_top};
@@ -126,30 +127,32 @@ pub enum VmOp {
 
 pub const VM_OP_COUNT: usize = VmOp::Trap as usize + 1;
 
-/// Memory load/store operator IDs dispatched via 6-byte `RST 30h; db mem_op; dd offset`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Loads and stores. The translator calls `Bank0Symbols::mem_ops` of each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd)]
 #[repr(u8)]
 pub enum MemOp {
-    I32Load = 0,
-    I64Load = 1,
-    I32Load8S = 2,
-    I32Load8U = 3,
-    I32Load16S = 4,
-    I32Load16U = 5,
-    I64Load8S = 6,
-    I64Load8U = 7,
-    I64Load16S = 8,
-    I64Load16U = 9,
-    I64Load32S = 10,
-    I64Load32U = 11,
-    I32Store = 12,
-    I64Store = 13,
-    I32Store8 = 14,
-    I32Store16 = 15,
-    I64Store8 = 16,
-    I64Store16 = 17,
-    I64Store32 = 18,
+    I32Load,
+    I64Load,
+    I32Load8S,
+    I32Load8U,
+    I32Load16S,
+    I32Load16U,
+    I64Load8S,
+    I64Load8U,
+    I64Load16S,
+    I64Load16U,
+    I64Load32S,
+    I64Load32U,
+    I32Store,
+    I64Store,
+    I32Store8,
+    I32Store16,
+    I64Store8,
+    I64Store16,
+    I64Store32,
 }
+
+pub const MEM_OP_COUNT: usize = MemOp::I64Store32 as usize + 1;
 
 /// Fixed Bank-0 entry addresses that compiled functions in Banks `2..N` call directly.
 #[derive(Clone, Copy, Debug)]
@@ -178,7 +181,8 @@ pub struct Bank0Symbols {
     pub shl32: u16,
     pub shr_u32: u16,
     pub shr_s32: u16,
-    pub mem_op: u16,
+    /// The routine of each [`MemOp`], with the offset in `BC`.
+    pub mem_ops: [u16; MEM_OP_COUNT],
     /// The routine of each [`VmOp`].
     pub ops: [u16; VM_OP_COUNT],
     pub done_pc: u16,
@@ -226,7 +230,6 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     let mut a = Sm83Asm::new(0x0000);
 
     let lbl_rst_far_call = a.label();
-    let lbl_rst_mem_op = a.label();
     let stack = StackLabels::new(&mut a);
 
     // 0x0000: RST 00h -> Trap
@@ -387,15 +390,18 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     }
     a.ld_mem16_a(0x4000);
     a.ld_rr_imm16(Reg16::HL, 0xA000);
-    a.ld_rr_imm16(Reg16::BC, 0x2000);
-    let clr_sram_byte = a.label();
-    a.bind(clr_sram_byte);
     a.xor_a_r(Reg8::A);
-    a.ld_hli_a();
-    a.dec_rr(Reg16::BC);
-    a.ld_r_r(Reg8::A, Reg8::B);
-    a.or_a_r(Reg8::C);
-    a.jr_cc(Cond::NZ, clr_sram_byte);
+    a.ld_r_r(Reg8::C, Reg8::A);
+    a.ld_r_imm8(Reg8::B, 2);
+    let clr_sram_bytes = a.label();
+    a.bind(clr_sram_bytes);
+    for _ in 0..16 {
+        a.ld_hli_a();
+    }
+    a.dec_r(Reg8::C);
+    a.jr_cc(Cond::NZ, clr_sram_bytes);
+    a.dec_r(Reg8::B);
+    a.jr_cc(Cond::NZ, clr_sram_bytes);
     a.bind(keep_bank);
     a.inc_r(Reg8::D);
     a.ld_r_r(Reg8::A, Reg8::D);
@@ -687,33 +693,6 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     // Core Stack & Frame Primitives
     // -------------------------------------------------------------------------
 
-    // `sram_read_byte`: reads 1 byte from linear memory at `HR_ADDR` (`0x00000..0x1FFFF`) into `A`
-    let lbl_sram_read_byte = a.label();
-    a.bind(lbl_sram_read_byte);
-    // bank = ((HR_ADDR+1) >> 5) | ((HR_ADDR+2) << 3)
-    a.ldh_a_imm8(HR_ADDR + 1);
-    a.ld_r_r(Reg8::D, Reg8::A);
-    for _ in 0..5 {
-        a.srl_r(Reg8::A);
-    }
-    a.ld_r_r(Reg8::E, Reg8::A);
-    a.ldh_a_imm8(HR_ADDR + 2);
-    a.and_a_imm8(0x07);
-    a.rlca();
-    a.rlca();
-    a.rlca();
-    a.or_a_r(Reg8::E);
-    a.ld_mem16_a(0x4000);
-    // ptr = 0xA000 | ((D & 0x1F) << 8) | HR_ADDR[0]
-    a.ld_r_r(Reg8::A, Reg8::D);
-    a.and_a_imm8(0x1F);
-    a.or_a_imm8(0xA0);
-    a.ld_r_r(Reg8::H, Reg8::A);
-    a.ldh_a_imm8(HR_ADDR);
-    a.ld_r_r(Reg8::L, Reg8::A);
-    a.ld_r_ind_hl(Reg8::A);
-    a.ret();
-
     // `push_hr_a`: pushes 8 bytes of `HR_A` onto `[WSP]` and advances `WSP += 8`
     a.bind(lbl_push_hr_a);
     a.call_label(stack.push);
@@ -942,7 +921,6 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     // Emit frame prologue/epilogue/unwind and the handlers of the operators
     let core_labels = crate::sm83_ops::CoreLabels {
         trap: lbl_trap,
-        sram_read_byte: lbl_sram_read_byte,
         push_hr_a: lbl_push_hr_a,
         push_hr_a_u32: lbl_push_hr_a_u32,
         pop_hr_a: lbl_pop_hr_a,
@@ -958,8 +936,16 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
         lbl_unwind_0,
         lbl_unwind_1,
         &stack,
-        lbl_rst_mem_op,
         init.max_pages,
+    );
+
+    let mem_labels: Vec<Label> = (0..MEM_OP_COUNT).map(|_| a.label()).collect();
+    emit_memory_ops(
+        &mut a,
+        &core_labels,
+        &mem_labels,
+        &op_labels,
+        ram_labels.next_bank,
     );
 
     // Record exact Bank-0 symbol addresses before assembling
@@ -987,7 +973,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
         shl32: sym_addr(&a, stack.shl32),
         shr_u32: sym_addr(&a, stack.shr_u32),
         shr_s32: sym_addr(&a, stack.shr_s32),
-        mem_op: sym_addr(&a, lbl_rst_mem_op),
+        mem_ops: std::array::from_fn(|op| sym_addr(&a, mem_labels[op])),
         ops: std::array::from_fn(|op| sym_addr(&a, op_labels[op])),
         done_pc: sym_addr(&a, lbl_done),
     };

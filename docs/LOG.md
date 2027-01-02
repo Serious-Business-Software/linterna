@@ -21263,3 +21263,15 @@ First failing test: none, as nothing was wrong. `tests/operators.rs` of step 11 
 Results: 7.3 million cycles a game frame instead of 13.8 million, and a start of 30 s instead of 103 s.
 
 Gate flags: `--no-test-reason "speed only; operators.rs pins the results"`. More than 300 source lines change, most of them the replaced operators.
+
+### [GB-step-13] Fast access to the game's memory
+
+Mode: DIRECT
+
+Plan: a load or a store found its bank again for every byte, and a copy moved one byte at a time. Now the address is worked out once and the bytes follow in line (`src/sm83_memory.rs`), except next to the end of a page, where a bank can end. Copies and fills go in runs of up to 128 bytes. An address above 128 KiB is now a trap. It used to wrap around to the start of the memory.
+
+First failing test: none, as nothing was wrong. `tests/operators.rs` compares loads, stores, copies and fills across the edges of pages and banks with `wasmi`. A test for offsets above 64 KiB is added to it.
+
+Results: 4.0 million cycles a game frame instead of 7.3 million, and a start of 17 s instead of 30 s.
+
+Gate flags: `--no-test-reason "speed only; operators.rs pins the results"`. More than 300 source lines change, most of them the replaced operators.

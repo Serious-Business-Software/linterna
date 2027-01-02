@@ -273,3 +273,15 @@ fn constants_globals_and_calls_keep_both_widths() {
             (call $mix (i32.const -3) (i64.const 0x7766554433221100) (i32.const 0x10000))))))))"#;
     same("calls", wat);
 }
+
+#[test]
+fn offsets_reach_the_second_page() {
+    let wat = r#"(module (memory 2) (func (export "run") (param $i i32) (result i32)
+      (loop $next
+        (i64.store offset=0x11FF8 (local.get $i) (i64.mul (i64.extend_i32_u (local.get $i)) (i64.const 0x9E3779B97F4A7C15)))
+        (i32.store8 offset=0x10000 (local.get $i) (local.get $i))
+        (br_if $next (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 3))) (i32.const 300))))
+      (i32.add (i32.load offset=0x10000 (i32.const 99)) (i32.add
+        (i32.load offset=0x11FF8 (i32.const 6)) (i32.load (i32.const 0x12000))))))"#;
+    same("offsets", wat);
+}
