@@ -21232,3 +21232,9 @@ The storage test initially failed when a short cue replaced a long one. It now p
 The model emission finding led to repeated per-node metadata lookups across the scene emitters. Iterate the ordered metadata map directly, preserving node ID order. Expect at least 15% lower CPU time to emit 1,024 shallow primitive nodes. First test ordered_metadata_excludes_empty_and_removed_nodes. Compare hierarchy_cost including sparse and moving scenes.
 
 The new ordering/removal test failed to compile before implementation. All 23 release tests and library Clippy passed with all features. Run `cargo run --release -p scene3d --example hierarchy_cost`. An initial single invocation per run showed a noisy +38% for deep static trees (five wins). Repeating all workloads with 11 invocations per run and taking their median gave 8/8 wins each across [eight alternating pairs](performance/emission-runs.csv). CPU time fell 23.9% for shallow primitives, 15.0% for deep static, 13.0% for moving and 98.8% without metadata. These measure draw-list construction only.
+
+## Navigation headroom
+
+The per-face raycast finding in from_trimesh includes rays starting above the entire mesh. Reuse the vertical ray and reject those origins before traversal. Expect at least 5% lower flat-grid construction time. Check exact boundary and stacked floors, and compare complete polygons.
+
+The boundary test first failed to compile without headroom_ray. All 24 release tests and Clippy passed. Run `cargo run --release -p nav3d --example portal_cost`, adding `-- --dump` for the full polygons (7,545,434 bytes identical across builds). Across [eight alternating pairs](performance/clearance-runs.csv), median construction time dropped 2.9–7.9% on flat grids and 4.1–4.5% on layered grids. The largest flat grid fell short of the 5% target with only five faster pairs.
