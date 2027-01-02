@@ -279,10 +279,22 @@ impl TileMap {
     pub fn set(&mut self, coord: TileCoord, tile: Tile) -> Tile {
         self.revision = self.revision.wrapping_add(1);
         let (chunk, local) = coord.split();
-        let edited = self.edits.remove(&chunk);
-        let mut edited = edited.unwrap_or_else(|| self.beneath(chunk, Chunk::clone));
+        if let Some(edited) = self.edits.get_mut(&chunk) {
+            let previous = edited.set(local, tile).unwrap();
+            // Only restoring a base tile can remove the last difference.
+            if previous != tile
+                && self.beneath(chunk, |below| {
+                    below.get(local) == Some(tile) && self.edits[&chunk] == *below
+                })
+            {
+                self.edits.remove(&chunk);
+            }
+            return previous;
+        }
+
+        let mut edited = self.beneath(chunk, Chunk::clone);
         let previous = edited.set(local, tile).unwrap();
-        if self.beneath(chunk, |below| edited != *below) {
+        if previous != tile {
             self.edits.insert(chunk, edited);
         }
         previous

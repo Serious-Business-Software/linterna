@@ -194,3 +194,5 @@ mod view_cone;
 mod visibility_field;
 #[path = "../const_blob_indices.rs"]
 mod const_blob_indices;
+#[path = "../tile_edit_cache.rs"]
+mod tile_edit_cache;

@@ -21253,3 +21253,9 @@ const_blob_indices initially failed with E0015. Run `cargo run --release -p worl
 Every decorated tile clones the same layer name and performs a tree entry lookup. Resolve one layer per nonempty pass and keep staged writes in order. Expect at least 5% lower decoration time. Start with flush_skips_empty_layers_and_preserves_write_order.
 
 The new test first failed with E0061 on the old per-tile flush signature. Run `cargo run --release -p world --example decor_cost`. Across [eight paired runs](performance/decor-runs.csv), full blob and edge decoration took 9.3–13.8% less time, with all pairs faster.
+
+## In-place chunk edits
+
+Following the decoration loop into TileMap::set revealed removal and reinsertion of an entire 16×16 chunk per tile. Update existing edits in place and avoid fetching the base chunk on an unchanged edit. Expect at least 15% lower decoration time. First check repeated_edit_does_not_regenerate_evicted_base, including revision and undo behavior.
+
+The cache test counted three generations instead of two on the parent. The new implementation passes all 323 world release tests with all features, including full undo after eviction. Library and example Clippy passed. Run `cargo run --release -p world --example decor_cost`. Across [eight pairs](performance/edits-runs.csv), full decoration time fell 67.5% for blob variants and 74.8–75.6% for edge variants. This compares against the prior layer batching change in isolation.
