@@ -7,7 +7,8 @@ engine_version: "%%ENGINE_VERSION%%"
 
 What this version contains.
 
-- [Release notes for %%TAG%%](v0-21-0.md): What changed in %%TAG%% since v0.20.0 for a game maker: joints that stop where a body would, hair and coats that swing in the wind, cloth that stays out of the legs, shadows from lamps and torches, and skeletons of more than 64 bones.
+- [Release notes for %%TAG%%](v0-22-0.md): What changed in %%TAG%% since v0.21.0 for a game maker: light that goes into skin, wax and leaves, ears that glow with a light behind them, and how to make eyes shine.
+- [Release notes for v0.21.0](v0-21-0.md): The prior release: what changed in v0.21.0 since v0.20.0 for a game maker: joints that stop where a body would, hair and coats that swing in the wind, cloth that stays out of the legs, shadows from lamps and torches, and skeletons of more than 64 bones.
 - [Release notes for v0.20.0](v0-20-0.md): The prior release: what changed in v0.20.0 since v0.19.1 for a game maker: characters and crates that stand in ground that players dig, soft bodies that melt together, meshes made from shapes, meshes with a skeleton made while the game runs, splats that shine, and huge models loaded piece by piece.
 - [Release notes for v0.19.1](v0-19-1.md): The prior release: what changed in v0.19.1 since v0.19.0 for a game maker: faster crowds, physics and path finding with the same results, rewind and tuning panels in release builds, recording a run from the window, an agent guide over MCP, and glow, smoothing and reflections that switch off one by one.
 - [Release notes for v0.19.0](v0-19-0.md): The prior release: what changed in v0.19.0 since v0.18.0 for a game maker: 3D scenes from photographs as Gaussian splats, ground that players dig, meshes made while the game runs, 128 lights with light between near surfaces, models of a million triangles, and drawing less on a slow device.

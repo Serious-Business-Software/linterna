@@ -21115,3 +21115,15 @@ First failing test: none (documents only).
 Results: `cargo xtask docs check` has no problems.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [REL-22] Version 0.22.0
+
+Plan. Set the workspace version to 0.22.0, a minor bump for light in skin, wax and leaves, and write the changelog and the release notes. Check what the docs and the known gaps say about it against the code.
+
+Hypothesis. None.
+
+First failing test. None, documentation and version only.
+
+Results. The docs page and the known gaps match the code. The changelog lacked the new public fields of two types, which are added. `cargo xtask docs check` and the docs tests of `xtask` pass.
+
+Gate flags. `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

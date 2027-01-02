@@ -58,7 +58,7 @@ A test (`crates/app/tests/front_end_parity.rs`) runs those examples through the 
 
 ## 3D
 
-A 3D game is the same `Game` with one more draw method, so replays, tests, saves and the agent interface work unchanged. Turn on the `d3`, `skel3d`, `physics3d` and `nav3d` features for lit shapes and `.glb` models, shadows from the sun and from lamps, skeletal animation with inverse kinematics, joint limits, spring bones and cloth, deterministic rigid bodies and characters, and navigation over several floors. An agent can look at a scene from any camera and ask what floats, overlaps or cannot be reached. 3D is a preview. Start with [Your first 3D game](docs/site/3d/first-3d-game.md), or play a sample:
+A 3D game is the same `Game` with one more draw method, so replays, tests, saves and the agent interface work unchanged. Turn on the `d3`, `skel3d`, `physics3d` and `nav3d` features for lit shapes and `.glb` models, shadows from the sun and from lamps, light that goes into skin, skeletal animation with inverse kinematics, joint limits, spring bones and cloth, deterministic rigid bodies and characters, and navigation over several floors. An agent can look at a scene from any camera and ask what floats, overlaps or cannot be reached. 3D is a preview. Start with [Your first 3D game](docs/site/3d/first-3d-game.md), or play a sample:
 
 ```sh
 cargo run -p samples --features d3 --bin arena_3d       # first person, with physics and an animated character
