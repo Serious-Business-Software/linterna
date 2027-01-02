@@ -1,5 +1,6 @@
 //! Deterministic 3D ragdolls linking [`skel3d`] rigs and [`crate::FixedPhysics3d`] bodies.
 
+mod pose;
 mod propose;
 mod runtime;
 

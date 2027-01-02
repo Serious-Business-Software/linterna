@@ -22163,3 +22163,17 @@ First failing test: `crates/physics3d/tests/ragdoll_start.rs` (`start_transfers_
 Results: all 3 tests in `crates/physics3d/tests/ragdoll_start.rs` pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 291 (limit 300).
 
 Gate flags: none.
+
+### [RAG-step-4] Read skeleton poses back from ragdoll bodies and add ball swing-limit example
+
+Mode: DIRECT
+
+Plan: add `RagdollState::read_pose` and `RagdollState::root_pose` in `crates/physics3d/src/ragdoll/pose.rs` to convert active dynamic body transforms back into local bone TRS relative to a character root, preserving fallback local poses for unbodied root, intermediate and leaf bones so they ride along naturally, and add the failing example `crates/physics3d/examples/ball_swing_limit.rs` showing that `JointKind3d::Ball` lacks swing limits while a limited hinge holds.
+
+Hypothesis: starting a ragdoll from an arbitrary posed and rotated character and reading its pose back reproduces every bone's world transform, fallen bodies drive their bones and unbodied descendants accurately, and `ball_swing_limit` fails on `JointKind3d::Ball` after passing on limited `JointKind3d::Hinge`.
+
+First failing test: `crates/physics3d/tests/ragdoll_pose.rs` (`read_pose_roundtrips_posed_rotated_character_with_unbodied_root_mid_and_leaf`). On the parent `29ed9577e` it fails to compile with `E0599` because `read_pose` and `root_pose` do not exist.
+
+Results: both tests in `crates/physics3d/tests/ragdoll_pose.rs` and all prior ragdoll tests pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, `cargo run -p physics3d --example ball_swing_limit` fails as expected on `JointKind3d::Ball` (`dot Fx(38088) < cos 45 deg`), and changed engine source lines are 197 (limit 300).
+
+Gate flags: none.
