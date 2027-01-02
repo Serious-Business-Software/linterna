@@ -73,6 +73,34 @@ impl FixedWorld {
         Some(())
     }
 
+    // Rotation samples use the current body's original center and only
+    // static targets. Earlier movers may already have advanced, but their
+    // bounds can only make this all-pairs proof more restrictive.
+    pub(super) fn clear_rotations(&self) -> Option<()> {
+        let mut bounds = Vec::with_capacity(self.topology.colliders.len());
+        for def in self.topology.colliders.values() {
+            let ColliderShape::Convex(ConvexShape::Box { half_extents }) = &def.shape else {
+                return None;
+            };
+            let body = self.bodies.get(&def.body)?;
+            let center = relative_vec(&self.config, body.pose.position).ok()?;
+            if def.local_pose != LocalPose::default()
+                || Self::travel(center) > Fx::from_int(4096).raw() as u32
+                || Self::travel(*half_extents) > Fx::from_int(1024).raw() as u32
+            {
+                return None;
+            }
+            let radius = Fx(rotation_extent(*half_extents));
+            bounds.push((
+                center.x.sub(radius),
+                center.x.add(radius),
+                center.y.sub(radius),
+                center.y.add(radius),
+            ));
+        }
+        Self::disjoint(&mut bounds)
+    }
+
     // Called once, before the first translating sweep. Restrict the
     // proof to simple non-turning shapes in a small coordinate envelope.
     // Any unresolved case goes through the ordinary casts.
@@ -719,4 +747,68 @@ fn ccd_clearance_requires_strict_padding_and_no_turns() {
     }
     world.bodies.get_mut(&BodyId(8)).unwrap().velocity.angular = Fx::ONE;
     assert!(world.clear_translations(&deltas).is_none());
+}
+
+#[test]
+fn rotating_ccd_requires_strict_separation_from_static_boxes() {
+    let mut world = FixedWorld::new(
+        FixedFactory::default().id().clone(),
+        PhysicsConfig::default(),
+    );
+    let half_extents = Vec2Fx::new(Fx::ONE, Fx::ONE);
+    let gap = rotation_extent(half_extents) * 2;
+    for i in 1..=2 {
+        let body = BodyId(i);
+        let kind = if i == 1 {
+            BodyKind::Static
+        } else {
+            BodyKind::Dynamic {
+                mass: Fx::ONE,
+                inertia: Fx::ONE,
+                ccd: true,
+                can_sleep: false,
+            }
+        };
+        world
+            .step(&[
+                PhysicsCommand::InsertBody(
+                    body,
+                    BodyDef {
+                        kind,
+                        pose: Pose {
+                            position: WorldPos::from_units(Fx::from_int(i as i32 * 4), Fx::ZERO),
+                            rotation: Angle(0),
+                        },
+                        velocity: Velocity::default(),
+                    },
+                ),
+                PhysicsCommand::InsertCollider(
+                    ColliderId(i),
+                    ColliderDef {
+                        body,
+                        shape: ColliderShape::Convex(ConvexShape::Box { half_extents }),
+                        local_pose: LocalPose::default(),
+                        filter: CollisionFilter::ALL,
+                        kind: ColliderKind::Solid,
+                        material: Material::default(),
+                    },
+                ),
+            ])
+            .unwrap();
+    }
+    let origin = world.bodies[&BodyId(1)].pose.position;
+    for extra in [0, 1] {
+        world.bodies.get_mut(&BodyId(2)).unwrap().pose.position =
+            origin.offset(Vec2Fx::new(Fx(gap + extra), Fx::ZERO));
+        assert_eq!(world.clear_rotations().is_some(), extra == 1);
+    }
+    world
+        .topology
+        .colliders
+        .get_mut(&ColliderId(2))
+        .unwrap()
+        .local_pose
+        .offset
+        .x = Fx::ONE;
+    assert!(world.clear_rotations().is_none());
 }
