@@ -21203,3 +21203,15 @@ First failing test: `crates/gameboy/tests/cartridge_saves.rs`, which does not co
 Results: the 6 new tests pass. One cuts the power after every byte that a save changes.
 
 Gate flags: none.
+
+### [GB-step-8] An arm of a jump table is skipped whole
+
+Mode: DIRECT
+
+Plan: an arm of a `br_table` compares the low and the high half of the index. When the low half differed, the branch over the arm was one byte short and ran the last byte of its jump. That byte is a `NOP` for a target in the same ROM bank. For a target in another bank it is the high byte of a kernel address, so what it did depended on where the kernel's code was: nothing bad (0x07, `RLCA`) until now, and an instruction that swallowed the next two bytes (0x08) once the kernel grew.
+
+First failing test: `crates/build_gameboy/tests/jump_tables.rs` of step 4. It passes on the parent, where the byte is 0x07, and failed there with the kernel of step 9 (the cartridge trapped).
+
+Results: the test passes with both kernels.
+
+Gate flags: `--no-test-reason "covered by jump_tables.rs, which fails without this once the kernel of the next step moves the code"`.

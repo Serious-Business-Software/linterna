@@ -842,14 +842,14 @@ fn compile_function(
                     let k = case_idx as u16;
                     let [k_lo, k_hi] = k.to_le_bytes();
                     // Check `HL == k`:
-                    // `LD A, L; CP k_lo; JR NZ, +(4 + arm_len); LD A, H; CP k_hi; JR NZ, +arm_len`
+                    // `LD A, L; CP k_lo; JR NZ, +(5 + arm_len); LD A, H; CP k_hi; JR NZ, +arm_len`
                     code.ensure_room(12 + usize::from(arm_len))?;
                     code.push_bytes(&[
                         0x7D, // LD A, L
                         0xFE,
                         k_lo,
                         0x20, // JR NZ
-                        4 + arm_len,
+                        5 + arm_len,
                         0x7C, // LD A, H
                         0xFE,
                         k_hi,
