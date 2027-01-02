@@ -298,6 +298,55 @@ impl Capturer {
         Ok((self.finish_capture(target, encoder)?, report))
     }
 
+    /// Capture a sequence in order, overlapping the next draw with readback.
+    /// At most two copies are in flight. A callback error stops delivery, but
+    /// the next frame may already have been drawn. The last image is delivered
+    /// before success returns. Only one staging buffer is retained afterward.
+    pub fn capture_frames(
+        &mut self,
+        frames: &[GameFrame<'_>],
+        size: [u32; 2],
+        mut deliver: impl FnMut(RgbaImage, FrameReport) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        match frames {
+            [] => return Ok(()),
+            [frame] => {
+                let (image, report) = self.capture_frame(frame, size)?;
+                return deliver(image, report);
+            }
+            _ => {}
+        }
+        let limits = self.gpu.device.limits();
+        check_size(
+            size,
+            limits.max_texture_dimension_2d,
+            limits.max_buffer_size,
+        )?;
+        let mut target = self.take_target(size, OFFSCREEN_FORMAT);
+        let mut previous = Readback::new(&self.gpu, size);
+        let mut pending = None;
+        for frame in frames {
+            let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+            let report = self
+                .composer
+                .draw(&self.gpu, &mut encoder, &target.view, size, frame);
+            // GPU queue order protects the shared texture. Only the staging
+            // buffers must remain separate until CPU access has ended.
+            target.readback.encode_copy(&mut encoder, &target.texture);
+            let index = self.gpu.queue.submit([encoder.finish()]);
+            let mapping = target.readback.map();
+            if let Some((index, mapping, report)) = pending.replace((index, mapping, report)) {
+                deliver(previous.collect(&self.gpu, Some(index), mapping)?, report)?;
+            }
+            std::mem::swap(&mut previous, &mut target.readback);
+        }
+        if let Some((index, mapping, report)) = pending {
+            deliver(previous.collect(&self.gpu, Some(index), mapping)?, report)?;
+        }
+        self.target = Some(target);
+        Ok(())
+    }
+
     /// Draws `frame` at `size` as `capture_frame` does and reads back the light pass's normal buffer
     /// (`Rgba8Unorm`, the target's size, CL contract rule 13) instead of the picture: per pixel the normal's x and y
     /// (byte 128 is 0), 255 in `b` where a normal-mapped item drew, and the coverage in `a`. A frame without normal

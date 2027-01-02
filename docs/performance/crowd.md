@@ -1,5 +1,16 @@
 # 3D crowd performance
 
+## GPU readback for sequences
+
+One render texture and two staging buffers let the next draw start while the CPU collects the previous image. Single-frame captures still wait for their own result. Eight alternating pairs of 121 visible frames each at 720 × 720. Values are medians of run totals divided by delivered frames, including the final wait. This measures sequence throughput. It does not measure individual frame latency.
+
+| Actors | ms per image | Change | CPU wait ms per image | Pairs faster |
+|---|---|---|---|---|
+| 100 | 2.749 → 1.577 | -42.6% | 1.669 → 0.491 | 8/8 |
+| 1,000 | 8.481 → 6.921 | -18.4% | 6.797 → 5.279 | 8/8 |
+
+Run `cargo run --release -p render --features crowd-profile --example crowd -- --readback`. The benchmark compares capture_frame and capture_frames in the same binary. Twelve untimed frames per size are compared pixel for pixel before timing. See [runs](readback-runs.csv).
+
 ## Cached bounds for hidden shared poses
 
 [Dashboard](summary.html#shared-bounds) · [Runs](shared-bounds-runs.csv) · [Control](shared-bounds-base.jsonl) · [Candidate](shared-bounds-new.jsonl)

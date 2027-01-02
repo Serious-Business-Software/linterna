@@ -21166,3 +21166,9 @@ Three eight-pair comparisons recorded in docs/performance/tail-runs.csv. The fir
 The long 10,000-actor control prepares 10,000 hidden jobs for eight distinct palettes. Try querying already cached exact bounds before looking up generated models again, only after a hidden job and only for the same rig. Expect at least 10% lower median packing time. First run shared_hidden_reuses_bounds_before_preparation and require eight preparations for eight palettes. Keep the mixed visibility pixel test.
 
 Red observed 1,024 preparations instead of eight. Green recorded eight, 1,016 cache hits and 1,024 hidden actors. The eight-pair 10,000-actor benchmark cut median packing by 33.9% and capture p99 by 14.2%. Visible p99 increased 9.6% while other builds were active. All three long scenes passed the unchanged budget. All 15 sampled scene outputs and 128 quality rows matched. See [runs](performance/shared-bounds-runs.csv).
+
+## Overlap consecutive frame readbacks
+
+The visible control spends about 1.5 ms blocked on GPU readback. For callers capturing sequences, queue the next frame before waiting on the previous submission. Use one render texture and two staging buffers and keep single-frame semantics intact. Expect at least 10% lower wall time per delivered image. Start with sequence_preserves_frame_order_and_padding, checking unaligned rows against individual captures. Measure all frames including the final drain.
+
+The sequence test first failed with E0599 and then passed alongside all 12 existing crowd tests. The median wall time per delivered image decreased from 2.749 to 1.577 ms for 100 actors and 8.481 to 6.921 ms for 1,000. All 16 pairs favored overlap. The [raw results](performance/readback-runs.csv) include the last delivery. This opt-in path temporarily retains one extra staging buffer.
