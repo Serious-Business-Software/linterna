@@ -21190,3 +21190,9 @@ The declaration test failed with E0433 then passed with the other 24 linter test
 UiView::advance builds a tree set and tests membership on every frame. Compare its existing sorted IDs to the UiTree index before rebuilding. Target a 50% reduction in advance time for stable menus, while retaining tween cleanup, motion reduction and changes at the same widget count. Test exact_sorted_membership_drives_tweens first. Include a churn control.
 
 The membership test first failed with E0599 then passed. All 223 UI tests and release Clippy passed. Stable widget sets improved 89.3%, 88.6% and 91.0% for 16, 256 and 4,096 widgets. Churn improved 30.2%, 18.6% and 9.1%. Run `cargo run --release -p ui --example widget_cost` for the two builds. See [runs](performance/widget-runs.csv).
+
+## Isolated physics bodies
+
+The sleep pass builds singleton islands, visited sets and traversal vectors even when there are no non-sensor contacts or joints. Handle that case while updating the sleep counters. Expect at least 10% less time per world step in separated dynamic worlds. Establish reference hashes over all 61 ticks, including the sleep transition. Test isolated_sleep_thresholds_and_velocity before the change and run existing contact, sensor and joint tests.
+
+The threshold and velocity test passed before and after the optimization. The 81 physics3d tests and release Clippy passed. Across eight alternating pairs all four cumulative world hashes matched. Median full step time fell 10.8 to 14.9 percent. P95 for 128 bodies with sleep disabled rose 7.3 percent. Run `cargo run --release -p physics3d --example sleep_cost` for the two builds. See [runs](performance/sleep-runs.csv).
