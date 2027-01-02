@@ -21209,3 +21209,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-8] WebAssembly becomes instructions with values
+
+Mode: DIRECT
+
+Plan: `wasm_lower` turns the stack machine into instructions that name their operands, so that the compiler can keep values in registers and at fixed places. This is the first half.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
