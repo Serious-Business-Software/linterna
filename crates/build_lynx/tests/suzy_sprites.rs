@@ -95,6 +95,7 @@ fn suzy_blits_literal_sprite_to_back_buffer_and_rejects_busy_writes() {
         mem.write_dram(0x0400 + i as u16, b);
     }
 
+    suzy.write_reg(0xFC90, 0x01); // SUZYBUSEN
     assert!(suzy.write_reg(0xFC91, 0x01)); // SPRGO
     let ticks = suzy.run_sprite_engine(&mut mem, &mut disp, false);
     assert!(

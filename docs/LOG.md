@@ -21873,3 +21873,15 @@ First failing test: `crates/build_lynx/tests/suzy_tearing_and_scb.rs`, which fai
 Results: 2 new tests in `suzy_tearing_and_scb.rs` pass (31 total in `build_lynx`), verifying mid-blit tearing past VBlank (7,632 ticks), unsupported SCB fault counting, and high-byte-zero chain termination; `cargo fmt` and `cargo clippy` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-14] Fix SPRGO/CPUSLEEP handshake, SPRGO-without-sleep fault, and DRAM refresh timing
+
+Mode: DIRECT
+
+Plan: wire `SUZYBUSEN` (`$FC90`, `false` on reset), `SPRINIT` (`$FC83`, count missing `$F3` in `missing_sprinit_faults`), and `SDONEACK` (`$FD90`, clearing Mikey's `sdone_pending` latch so an unacknowledged sprite run prevents subsequent `CPUSLEEP`); advance Suzy sprites only while the CPU sleeps and let timer IRQs wake `CPUSLEEP` early (fault #1); count executing past `SPRGO` without `SDONEACK`/`CPUSLEEP` in `sprgo_without_sleep_faults` without false-positives on IRQs between `SPRGO` and `CPUSLEEP` (fault #6); and advance Mikey timers by DRAM refresh ticks so `cpu.master_ticks == mikey.total_ticks` (fault #9).
+
+First failing test: `crates/build_lynx/tests/machine_sleep_and_timing.rs`, which failed on the parent.
+
+Results: all 3 tests in `machine_sleep_and_timing.rs` pass (34 total in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.

@@ -38,8 +38,11 @@ pub struct Suzy {
     pub busy_write_faults: u64,
     pub busy_read_faults: u64,
     pub unsupported_sprite_faults: u64,
-    pub joystick: u8, // $FCB0 (active high)
-    pub switches: u8, // $FCB1 (bit 0 = Pause, active high)
+    pub missing_sprinit_faults: u64,
+    pub sprinit: u8,       // SPRINIT ($FC83; $F3 required before first sprite)
+    pub bus_enabled: bool, // SUZYBUSEN ($FC90 bit 0; false on reset)
+    pub joystick: u8,      // $FCB0 (active high)
+    pub switches: u8,      // $FCB1 (bit 0 = Pause, active high)
 }
 
 impl Suzy {
@@ -51,7 +54,13 @@ impl Suzy {
         (self.sprite_busy_ticks | self.math_busy_ticks) != 0
     }
     pub fn advance(&mut self, ticks: u64) {
+        self.advance_sprites(ticks);
+        self.advance_math(ticks);
+    }
+    pub fn advance_sprites(&mut self, ticks: u64) {
         self.sprite_busy_ticks = self.sprite_busy_ticks.saturating_sub(ticks);
+    }
+    pub fn advance_math(&mut self, ticks: u64) {
         self.math_busy_ticks = self.math_busy_ticks.saturating_sub(ticks);
     }
 
@@ -122,7 +131,14 @@ impl Suzy {
                     self.run_divide();
                 }
             }
-            0xFC91 => return (value & 0x01) != 0,
+            0xFC83 => self.sprinit = value,
+            0xFC90 => self.bus_enabled = (value & 0x01) != 0,
+            0xFC91 if (value & 0x01) != 0 && self.bus_enabled => {
+                if self.sprinit != 0xF3 {
+                    self.missing_sprinit_faults += 1;
+                }
+                return true;
+            }
             0xFC92 => self.sprsys_ctrl = value,
             _ => {}
         }
