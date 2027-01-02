@@ -108,6 +108,11 @@ impl UiTree {
         &self.widgets
     }
 
+    /// Named widgets in ascending ID order, independent of layout order.
+    pub fn widget_ids(&self) -> impl ExactSizeIterator<Item = WidgetId> + '_ {
+        self.ids.keys().copied()
+    }
+
     pub fn get(&self, id: WidgetId) -> Option<&Widget> {
         self.ids.get(&id).map(|&i| &self.widgets[i])
     }

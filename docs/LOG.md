@@ -21184,3 +21184,9 @@ The initial fixture reused a revision after changing materials, so the terrain c
 Inventory the tracked workspace including modules and interface declarations, tests, shaders and platform glue. Use the same Rust parse as the performance linter. Preserve zero-finding files and distinguish declarations, heuristic checks and runtime verification. First test inventory_keeps_private_and_required_methods. Compare the inventory against git ls-files and time the additional pass.
 
 The declaration test failed with E0433 then passed with the other 24 linter tests. Three alternating release scans of all Rust and WGSL files took [0.758, 0.458, 0.472] seconds normally and [0.751, 0.584, 0.604] seconds with inventory enabled. All 64 crate directories appear in the area report. See [coverage](performance/coverage.csv) and tools/perf-lint/README.md for scope.
+
+## UI widget membership
+
+UiView::advance builds a tree set and tests membership on every frame. Compare its existing sorted IDs to the UiTree index before rebuilding. Target a 50% reduction in advance time for stable menus, while retaining tween cleanup, motion reduction and changes at the same widget count. Test exact_sorted_membership_drives_tweens first. Include a churn control.
+
+The membership test first failed with E0599 then passed. All 223 UI tests and release Clippy passed. Stable widget sets improved 89.3%, 88.6% and 91.0% for 16, 256 and 4,096 widgets. Churn improved 30.2%, 18.6% and 9.1%. Run `cargo run --release -p ui --example widget_cost` for the two builds. See [runs](performance/widget-runs.csv).
