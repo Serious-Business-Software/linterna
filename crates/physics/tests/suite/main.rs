@@ -66,6 +66,8 @@ mod fixed_checkpoint;
 mod fixed_contact_events;
 #[path = "../fixed_contacts.rs"]
 mod fixed_contacts;
+#[path = "../fixed_free_flight.rs"]
+mod fixed_free_flight;
 #[path = "../fixed_impulse_limits.rs"]
 mod fixed_impulse_limits;
 #[path = "../fixed_integration.rs"]

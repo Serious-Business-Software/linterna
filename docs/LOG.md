@@ -21498,3 +21498,17 @@ Hypothesis: without it the first version of a runner waits until 25 units becaus
 First failing test: `crates/devtools/tests/models3d_skin_weights.rs` (`a_bending_part_is_made_much_simpler`). On the parent half the triangles of a bent arm are 0.07 off; it asks for 0.004.
 
 Results: the test passes, and the runner's first version, of 192,000 triangles, is drawn from 2.2 units. The benchmark before and after, and the pictures, are in `docs/dense-crowd.md`. Tried and left out: seams that become simpler from both sides, which did not change the time of the football game's player.
+
+### [PF-step-18] Bodies that cannot meet yet skip the solver
+
+Mode: DIRECT
+
+Plan: in a world without gravity and joints, where no shapes are near each other and no body turns, sleeps or sweeps, a full tick also finds for how many ticks that stays so: until the first ends of two shapes could pass each other on an axis, or a body could leave the scene. Until then a tick without commands only moves the bodies. A command or a restore ends it. Hypothesis: the same bodies, events and snapshots in every tick, and almost no time for many bodies that move apart from each other.
+
+First failing test: none (a refactor). `crates/physics/tests/fixed_free_flight.rs` passes on the parent and on the candidate. It compares 120 random worlds, tick by tick, with a copy that solves every tick, and shapes that come to touch with gaps that differ by the smallest step.
+
+Results: the new test and the other tests of `physics` pass. The new test fails when the ticks are counted two too many, when a slow body that may sleep is not excluded, when the end of the scene is not counted, and when one axis is left out. Before this test, 450,000 ticks of random worlds were compared once, 336,874 of them without the solver, and all were the same. A tick with 1,024 moving boxes took 528 microseconds with the solver and 1.1 without, and with different speeds 562 and 1.1 (release build, one Mac, the middle of 200 ticks).
+
+What does not gain: a world with gravity, a slow body that may sleep, a fixed body, tiles, and a body with two shapes of its own that are near each other. The code is that of pull requests 140 and 141, with the test outside the source.
+
+Gate flags: `--refactor "ticks in which no bodies can meet only move them; the new test compares them with solved ticks"`.

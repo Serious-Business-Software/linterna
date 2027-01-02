@@ -1,5 +1,7 @@
 //! The fixed-point rigid-body solver. Every batch is staged and solved on a clone, then
 //! installed only when the whole tick accepts, so a rejected batch leaves no partial state.
+//! Ticks in which no bodies can meet skip all that, see `flight`.
+mod flight;
 
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -189,6 +191,8 @@ pub struct FixedWorld {
     contact_warm: BTreeMap<ContactKey, ContactImpulse>,
     stats: SolverStats,
     queries: QueryBounds,
+    /// For how many ticks without commands nothing can meet. Scratch: never hashed or checkpointed.
+    flight: u32,
     /// The last solve's normal (from the lower collider ID's body toward the other) and first
     /// point per touching pair, for contact begin events. Scratch: never hashed or checkpointed.
     touched: BTreeMap<(ColliderId, ColliderId), (Vec2Fx, Vec2Fx)>,
@@ -205,6 +209,7 @@ impl FixedWorld {
             contact_warm: BTreeMap::new(),
             stats: SolverStats::default(),
             queries: QueryBounds::default(),
+            flight: 0,
             touched: BTreeMap::new(),
         }
     }
@@ -3075,6 +3080,9 @@ impl PhysicsBackend for FixedWorld {
     }
 
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
+        if commands.is_empty() && self.flight > 0 {
+            return self.fly();
+        }
         let staged = self.topology.stage(&self.config, commands)?;
         let before = touching_pairs(&self.contact_warm);
         // Stage only mutable solver rows. Keep the committed world intact until
@@ -3104,6 +3112,11 @@ impl PhysicsBackend for FixedWorld {
         next.check_envelope()?;
         next.integrate_velocities(&moving)?;
         next.solve_contacts(&moving)?;
+        if commands.is_empty() && parked.is_none() {
+            // The broad-phase bounds still describe these poses. Consume
+            // one step of the window in the ordinary position pass below.
+            next.flight = next.flight_window().unwrap_or(0).saturating_sub(1);
+        }
         let stats = next.stats;
         let ccd_clamped = next.advance_positions()?;
         let joints = next.joint_list();
@@ -3222,6 +3235,7 @@ impl PhysicsBackend for FixedWorld {
             contact_warm,
             stats: SolverStats::default(),
             queries: QueryBounds::default(),
+            flight: 0,
             touched: BTreeMap::new(),
         };
         Ok(())
