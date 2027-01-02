@@ -21353,3 +21353,11 @@ Empty steps with common velocity and gravity preserve relative translation. Chec
 Uniform gravity median 435.15 → 1.00 µs vs Godot 211 µs. First step still 625 vs 92 µs. Peak Rust RSS 4.84 → 4.39 MiB. Guard velocity changes, limits, sleep and transactional errors. All 271 tests including velocity rejection and differential snapshots passed. Clippy passed. Both 150-tick dumps matched.
 gravity 3be186ec4278f2a8c2aa1fa4c896cb70ad48fc91233329ac372c895732b9e7a1
 rotate f2a1badf5ea553e4d778d5a16b70de67572847518c0174204fd64624c4b9bc8b
+
+## Rotation-safe motion bounds
+
+A spinning box changes its broad-phase extent even with constant linear speed. Test conservative bounds for full rotations before reusing a common translation. Compare against full steps across several turns, including near neighbours that must reject reuse.
+
+Use conservative full-turn envelopes for spinning boxes and circles. Reuse common translation only if all envelopes are disjoint. Compare opposite rotations and near-contact against full simulation over 300 ticks. All 272 tests, formatting and Clippy passed. Rotate median 458.47 → 1.29 µs vs Godot 78.25 µs. First step rose 657 → 758 µs. Probe +1,584 bytes. Both 150-tick dumps matched.
+rotate f2a1badf5ea553e4d778d5a16b70de67572847518c0174204fd64624c4b9bc8b
+gravity 3be186ec4278f2a8c2aa1fa4c896cb70ad48fc91233329ac372c895732b9e7a1

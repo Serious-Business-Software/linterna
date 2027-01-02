@@ -1,4 +1,4 @@
-//! Reuse a separation proof for nonrotating bodies. Scratch only.
+//! Reuse a separation proof for independent bodies. Scratch only.
 //! A command, restore or ordinary solver pass always discards the proof.
 use super::*;
 
@@ -19,7 +19,56 @@ fn separated_ticks(points: &mut [(i32, i32)], mut ticks: i64) -> i64 {
     ticks
 }
 
+// Bound either component after an arbitrary fixed-point rotation.
+// In quarter_sin, x <= pi/2 (rounded), t < 2.5, so even dropping the
+// negative terms gives a multiplier below 1.053. Complementary angles
+// sum to at most HALF_PI, hence |sin| + |cos| < 7/4. Allow two raw units
+// for the rounded products in rotate. Revisit if the trig kernel changes.
+fn rotation_extent(v: Vec2Fx) -> i32 {
+    let m = v.x.raw().abs().max(v.y.raw().abs());
+    (7 * m + 3) / 4 + 2
+}
+
 impl FixedWorld {
+    fn spins_apart(&self) -> Option<()> {
+        let mut bounds = Vec::with_capacity(self.topology.colliders.len());
+        for def in self.topology.colliders.values() {
+            let ColliderShape::Convex(shape) = &def.shape else {
+                return None;
+            };
+            let b = self.bodies.get(&def.body)?;
+            let pos = relative_vec(&self.config, b.pose.position).ok()?;
+            let (lo, hi) = if b.velocity.angular == Fx::ZERO {
+                place_shape(shape, pos, b.pose.rotation, def.local_pose).bounds()
+            } else {
+                let r = rotation_extent(def.local_pose.offset)
+                    + match shape {
+                        ConvexShape::Box { half_extents } => rotation_extent(*half_extents),
+                        ConvexShape::Circle { radius } => radius.raw(),
+                        _ => return None,
+                    };
+                let pad = Vec2Fx::new(Fx(r), Fx(r));
+                (pos.sub(pad), pos.add(pad))
+            };
+            bounds.push((lo.x, hi.x, lo.y, hi.y));
+        }
+        bounds.sort_unstable();
+        // A crowded column must not turn this speculative check quadratic.
+        let mut budget = bounds.len().saturating_mul(32);
+        for (i, &(_, right, bottom, top)) in bounds.iter().enumerate() {
+            for &(left, _, low, high) in &bounds[i + 1..] {
+                if left > right {
+                    break;
+                }
+                budget = budget.checked_sub(1)?;
+                if low <= top && bottom <= high {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+
     pub(super) fn flight_window(&self) -> Option<u32> {
         if self.stats.pairs_tested != 0
             || !self.topology.joints.is_empty()
@@ -35,6 +84,7 @@ impl FixedWorld {
         let first = self.bodies.values().next()?.velocity.linear;
         let drift = first.scale(dt);
         let falling = self.config.gravity != Vec2Fx::ZERO;
+        let mut spinning = false;
         let mut uniform = true;
         let edge = i64::from(self.config.limits.scene_extent.raw());
         let mut available = i64::from(u32::MAX);
@@ -47,8 +97,8 @@ impl FixedWorld {
             else {
                 return None;
             };
+            spinning |= b.velocity.angular != Fx::ZERO;
             if b.sleeping
-                || b.velocity.angular != Fx::ZERO
                 || (falling && (can_sleep || b.velocity.linear != first))
                 || (can_sleep && b.below_sleep_thresholds(&self.config.sleep))
             {
@@ -76,6 +126,12 @@ impl FixedWorld {
         // position advance. No new sweep is necessary in that case.
         if available == 0 {
             return None;
+        }
+        if spinning {
+            if !uniform {
+                return None;
+            }
+            self.spins_apart()?;
         }
         let mut axes: [Vec<_>; 2] = std::array::from_fn(|_| {
             Vec::with_capacity(if uniform {
@@ -123,6 +179,10 @@ impl FixedWorld {
         if self.config.gravity == Vec2Fx::ZERO {
             self.flight -= 1;
             for b in self.bodies.values_mut() {
+                if b.velocity.angular != Fx::ZERO {
+                    b.pose.rotation =
+                        next_rotation(b.pose.rotation, b.velocity.angular, self.config.tick_hz);
+                }
                 b.pose.position = b.pose.position.offset(b.velocity.linear.scale(dt));
             }
         } else {
@@ -139,6 +199,10 @@ impl FixedWorld {
             let delta = v.scale(dt);
             self.flight = self.flight.checked_sub(Self::travel(delta))?;
             for b in self.bodies.values_mut() {
+                if b.velocity.angular != Fx::ZERO {
+                    b.pose.rotation =
+                        next_rotation(b.pose.rotation, b.velocity.angular, self.config.tick_hz);
+                }
                 b.velocity.linear = v;
                 b.pose.position = b.pose.position.offset(delta);
             }
@@ -338,4 +402,69 @@ fn gravity_steps_match_full_solver_until_limits_or_changes() {
         }
     }
     panic!("expected velocity limit");
+}
+
+#[test]
+fn spinning_boxes_need_clearance_for_every_angle() {
+    for distance in [Fx::from_int(4), Fx::ratio(5, 2)] {
+        let mut w = FixedWorld::new(
+            FixedFactory::default().id().clone(),
+            PhysicsConfig {
+                gravity: Vec2Fx::ZERO,
+                ..Default::default()
+            },
+        );
+        let mut commands = Vec::new();
+        for i in 1..=2 {
+            let body = BodyId(i);
+            commands.push(PhysicsCommand::InsertBody(
+                body,
+                BodyDef {
+                    kind: BodyKind::Dynamic {
+                        mass: Fx::ONE,
+                        inertia: Fx::ONE,
+                        can_sleep: false,
+                        ccd: false,
+                    },
+                    pose: Pose {
+                        position: WorldPos::from_units(
+                            if i == 1 { Fx::ZERO } else { distance },
+                            Fx::ZERO,
+                        ),
+                        rotation: Angle(0),
+                    },
+                    velocity: Velocity {
+                        linear: Vec2Fx::ZERO,
+                        angular: Fx::ratio(if i == 1 { 1 } else { -1 }, 2),
+                    },
+                },
+            ));
+            commands.push(PhysicsCommand::InsertCollider(
+                ColliderId(i),
+                ColliderDef {
+                    body,
+                    shape: ColliderShape::Convex(ConvexShape::Box {
+                        half_extents: Vec2Fx::new(Fx::ONE, Fx::ONE),
+                    }),
+                    local_pose: LocalPose::default(),
+                    filter: CollisionFilter::ALL,
+                    kind: ColliderKind::Solid,
+                    material: Material::default(),
+                },
+            ));
+        }
+        w.step(&commands).unwrap();
+        w.step(&[]).unwrap();
+        assert_eq!(w.flight > 0, distance == Fx::from_int(4));
+        let mut reference = w.clone();
+        let mut tested = false;
+        for _ in 0..300 {
+            reference.flight = 0;
+            let event = w.step(&[]).unwrap();
+            tested |= event.solver.pairs_tested > 0;
+            assert_eq!(event, reference.step(&[]).unwrap());
+            assert_eq!(w.snapshot(), reference.snapshot());
+        }
+        assert_eq!(tested, distance < Fx::from_int(4));
+    }
 }

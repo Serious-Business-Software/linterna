@@ -487,12 +487,7 @@ impl FixedWorld {
             };
             let mut delta = deltas[&id];
             let mut walls = Vec::new();
-            // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
-            // as 2^32. Dividing by the tick rate keeps the exact rational
-            // turn per tick; the low 32 bits then wrap the signed turn.
-            let turn = i64::from(velocity.angular.raw()) * i64::from(Fx::ONE.raw())
-                / i64::from(self.config.tick_hz);
-            let mut rotation = pose.rotation.wrapping_add(Angle(turn as u32));
+            let mut rotation = next_rotation(pose.rotation, velocity.angular, self.config.tick_hz);
             // From revision 2 a CCD body that neither moves nor turns spends no budget, and a moving
             // one past the budget is held at its start pose, its last known safe pose, and reported
             // (fixed rule 5). Revision 1 moved it unswept and unreported.
@@ -3415,6 +3410,13 @@ fn relative_vec(config: &PhysicsConfig, position: WorldPos) -> Result<Vec2Fx, Ph
             .map_err(|_| PhysicsError::LimitExceeded("relative position"))
     };
     Ok(Vec2Fx::new(axis(x)?, axis(y)?))
+}
+
+// Fx stores one turn as Fx::ONE.raw(), Angle as 2^32. Keep the exact
+// rational turn per tick and wrap the low 32 bits.
+fn next_rotation(rotation: Angle, angular: Fx, hz: u32) -> Angle {
+    let turn = i64::from(angular.raw()) * i64::from(Fx::ONE.raw()) / i64::from(hz);
+    rotation.wrapping_add(Angle(turn as u32))
 }
 
 fn advance(
