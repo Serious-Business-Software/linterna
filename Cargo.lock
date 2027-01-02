@@ -392,6 +392,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "astro_disc"
+version = "0.21.0"
+dependencies = [
+ "anyhow",
+ "intellivision",
+ "linterna",
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "async-broadcast"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -742,6 +753,19 @@ dependencies = [
  "anyhow",
  "builders",
  "devtools",
+]
+
+[[package]]
+name = "build_intellivision"
+version = "0.21.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "devtools",
+ "intellivision",
+ "serde_json",
+ "wasmparser 0.228.0",
+ "wat",
 ]
 
 [[package]]
@@ -1892,6 +1916,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c033f80b2c113cdf91ab7a33faa9cbc014726dcad99880c8609af2a370edf37d"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "intellivision"
+version = "0.21.0"
+dependencies = [
+ "fixed",
+ "game",
+ "schemars",
+ "serde",
 ]
 
 [[package]]
@@ -5374,6 +5408,7 @@ dependencies = [
  "anyhow",
  "build_android",
  "build_apple",
+ "build_intellivision",
  "build_linux",
  "build_playdate",
  "build_web",
