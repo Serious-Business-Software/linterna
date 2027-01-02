@@ -324,6 +324,8 @@ mod new_game_agnostic_tests;
 mod new_game_tests_run;
 #[path = "../normal_manifest.rs"]
 mod normal_manifest;
+#[path = "../release_atari2600.rs"]
+mod release_atari2600;
 #[path = "../release_command.rs"]
 mod release_command;
 #[path = "../release_desktop_platforms.rs"]

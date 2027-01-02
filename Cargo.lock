@@ -523,6 +523,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "atari2600"
+version = "0.21.0"
+dependencies = [
+ "fixed",
+ "game",
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -742,6 +752,19 @@ dependencies = [
  "anyhow",
  "builders",
  "devtools",
+]
+
+[[package]]
+name = "build_atari2600"
+version = "0.21.0"
+dependencies = [
+ "anyhow",
+ "atari2600",
+ "builders",
+ "devtools",
+ "serde_json",
+ "wasmparser 0.228.0",
+ "wat",
 ]
 
 [[package]]
@@ -3970,6 +3993,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "star_vault"
+version = "0.21.0"
+dependencies = [
+ "anyhow",
+ "atari2600",
+ "linterna",
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "starter"
 version = "0.22.0"
 dependencies = [
@@ -5374,6 +5408,7 @@ dependencies = [
  "anyhow",
  "build_android",
  "build_apple",
+ "build_atari2600",
  "build_linux",
  "build_playdate",
  "build_web",

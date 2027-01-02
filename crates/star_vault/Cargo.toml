@@ -1,0 +1,29 @@
+[package]
+name = "star_vault"
+description = "Star Vault: a deterministic Atari 2600 arcade courier game for a 160x192 TIA screen and one joystick."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "star_vault"
+
+[package.metadata.linterna]
+atari2600_game = "StarVault"
+atari2600_tv = "ntsc"
+
+[lints]
+workspace = true
+
+[features]
+default = ["desktop"]
+# Opens a window on a computer. Without it the crate compiles under `#![no_std]` for Atari 2600 cartridges.
+desktop = ["std", "dep:anyhow", "dep:linterna"]
+std = ["atari2600/std", "serde/std", "schemars/std"]
+
+[dependencies]
+atari2600 = { path = "../atari2600", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+schemars = { version = "1", default-features = false, features = ["derive"] }
+anyhow = { version = "1", optional = true }
+linterna = { path = "../linterna", default-features = false, features = ["audio", "window"], optional = true }

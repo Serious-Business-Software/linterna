@@ -1,0 +1,26 @@
+[package]
+name = "build_atari2600"
+description = "The Atari 2600 builder: AOT-compiles a `#![no_std]` Linterna game through WebAssembly into a native MOS 6507 + TIA 3E `.a26` cartridge ROM, with an in-tree cycle-accurate 6507/RIOT/TIA hardware emulator."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+atari2600 = { path = "../atari2600" }
+builders = { path = "../builders" }
+devtools = { path = "../devtools" }
+serde_json = "1"
+wasmparser = { version = "=0.228.0", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+wat = "1"
