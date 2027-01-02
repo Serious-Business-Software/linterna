@@ -43,6 +43,103 @@ fn collection(e: &Expr) -> bool {
     matches!(e,Expr::MethodCall(m) if m.method=="to_vec" || m.method=="collect" && m.turbofish.as_ref().is_some_and(|t|has(&tokens(t),&["Vec","HashSet","HashMap","BTreeMap","BTreeSet"])))
 }
 
+// Match repeated dimensions, not arbitrary products such as width * height.
+fn square(e: &Expr) -> bool {
+    let same = |a: &Expr, b: &Expr| !matches!(a, Expr::Lit(_)) && tokens(a) == tokens(b);
+    match e {
+        Expr::Binary(b) if matches!(b.op, syn::BinOp::Mul(_)) => same(&b.left, &b.right),
+        Expr::MethodCall(m) if m.method == "saturating_mul" => {
+            m.args.first().is_some_and(|arg| same(&m.receiver, arg))
+        }
+        Expr::Paren(p) => square(&p.expr),
+        _ => false,
+    }
+}
+
+fn repeated_vec(m: &syn::Macro) -> Option<syn::ExprRepeat> {
+    if !m.path.is_ident("vec") {
+        return None;
+    }
+    let body = &m.tokens;
+    syn::parse2(quote::quote!([#body])).ok()
+}
+
+fn literal_bytes(e: &Expr) -> Option<usize> {
+    match e {
+        Expr::Lit(l) => match &l.lit {
+            syn::Lit::Int(i) => Some(match i.suffix() {
+                "i128" | "u128" => 16,
+                "i64" | "u64" => 8,
+                "i32" | "u32" => 4,
+                "i16" | "u16" => 2,
+                _ => 1, // Lower bound when type inference decides the width.
+            }),
+            syn::Lit::Byte(_) | syn::Lit::Bool(_) => Some(1),
+            _ => None,
+        },
+        Expr::Repeat(r) => int(&r.len)?.checked_mul(literal_bytes(&r.expr)?),
+        _ => None,
+    }
+}
+
+impl Engine<'_> {
+    fn check_size(&mut self, e: &Expr) {
+        if square(e) {
+            self.report(e.span(),"square capacity","quadratic-storage",8,
+                "Storage scales with the square of a dimension. Check realistic maximums, sparse rows or a rolling buffer.");
+        }
+    }
+
+    fn memory_method(&mut self, e: &syn::ExprMethodCall) {
+        let name = e.method.to_string();
+        let span = e.method.span();
+        let repeated = !self.loops.is_empty();
+        let rx = &*e.receiver;
+        let collection = || {
+            if let Expr::Index(i) = rx {
+                return matches!(&*i.index, Expr::Range(_));
+            }
+            has(
+                &tokens(rx),
+                &[
+                    "queue", "rows", "samples", "history", "buffer", "tiles", "frames", "items",
+                    "values", "lines", "pixels",
+                ],
+            )
+        };
+        let scan = || {
+            matches!(rx, Expr::MethodCall(m) if matches!(
+            m.method.to_string().as_str(), "values" | "keys" | "filter" | "filter_map" | "chars" | "lines"))
+        };
+        let embedded = || matches!(rx, Expr::Macro(m) if m.mac.path.is_ident("include_bytes") || m.mac.path.is_ident("include_str"));
+        match name.as_str() {
+            "read_to_end" | "read_to_string" => self.report(span, &name, "whole-file", 4,
+                "Check the largest input and peak overlap with decoded data. Stream or bound reads where possible."),
+            "resize" | "resize_with" | "reserve" | "try_reserve" | "reserve_exact" | "try_reserve_exact" => {
+                if let Some(size) = e.args.first() {
+                    self.check_size(size);
+                }
+                if repeated && name.ends_with("_exact") {
+                    self.report(span, &name, "exact-growth", 6,
+                        "Repeated exact capacity requests can copy a growing buffer. Reserve a bound once or grow geometrically.");
+                }
+            }
+            "shrink_to_fit" | "shrink_to" if repeated || self.hot => self.report(span, &name, "shrink-loop", 6,
+                "Shrinking scratch storage in a frame loop can force new allocations next frame. Trim at phase changes."),
+            // Require a collection-shaped receiver to reduce false positives on integer bit rotations.
+            "rotate_left" | "rotate_right" if repeated && e.args.first().and_then(int) != Some(0) && collection() =>
+                self.report(span, &name, "rotate-loop", 5,
+                    "If this moves a whole slice each iteration, use a ring index or a deque and preserve traversal order."),
+            "nth" | "nth_back" if repeated && scan() && e.args.first().is_some_and(|a| int(a).is_none()) =>
+                self.report(span, &name, "indexed-scan", 7,
+                    "Restarting this iterator for each index can be quadratic. Advance one cursor or index once."),
+            "to_vec" | "to_owned" | "to_string" if embedded() =>
+                self.report(span, &name, "embedded-copy", 6,
+                    "Embedded data is already in the binary. Borrow the static bytes or text if mutation is unnecessary."),
+            _ => {}
+        }
+    }
+}
 #[derive(Default)]
 struct Repeat {
     line: usize,
@@ -397,6 +494,30 @@ impl<'a> Visit<'a> for Engine<'_> {
             self.body(&f.sig, b);
         }
     }
+    fn visit_macro(&mut self, m: &syn::Macro) {
+        if let Some(r) = repeated_vec(m) {
+            self.check_size(&r.len);
+            if matches!(&*r.expr,Expr::Macro(inner) if repeated_vec(&inner.mac).is_some_and(|row| int(&row.len)!=Some(0)))
+                && int(&r.len).is_none_or(|n| n >= 2)
+            {
+                self.report(m.span(),"vec!","row-allocations",6,
+                    "Cloning a populated vector per row allocates separate backing stores. Consider one contiguous grid.");
+            }
+        }
+        if (m.path.is_ident("include_bytes") || m.path.is_ident("include_str"))
+            && let Ok(lit) = m.parse_body::<syn::LitStr>()
+            && let Some(dir) = std::path::Path::new(self.path).parent()
+            && let Ok(file) = dir.join(lit.value()).canonicalize()
+            && std::env::current_dir().is_ok_and(|root| file.starts_with(root))
+            && let Ok(meta) = file.metadata()
+            && meta.is_file()
+            && meta.len() >= 65536
+        {
+            self.report(m.span(),&format!("{} embedded bytes",meta.len()),"large-embed",7,
+                "Check the linked size on target. Consider asset compression or loading by level, accounting for decode memory.");
+        }
+        visit::visit_macro(self, m);
+    }
     fn visit_local(&mut self, l: &syn::Local) {
         if let syn::Pat::Type(t) = &l.pat
             && let syn::Pat::Ident(p) = &*t.pat
@@ -409,6 +530,13 @@ impl<'a> Visit<'a> for Engine<'_> {
             && int(&r.len).is_some_and(|n| n >= 256)
         {
             self.large.insert(p.ident.to_string());
+        }
+        if let Some(init) = &l.init
+            && let Some(bytes) = literal_bytes(&init.expr)
+            && bytes >= 16384
+        {
+            self.report(init.expr.span(),&format!("{bytes}+ bytes"),"large-local",7,
+            "Large inline array may stress a handheld stack. Measure stack high water and consider a reusable buffer.");
         }
         visit::visit_local(self, l);
     }
@@ -449,6 +577,7 @@ impl<'a> Visit<'a> for Engine<'_> {
         });
     }
     fn visit_expr_method_call(&mut self, e: &syn::ExprMethodCall) {
+        self.memory_method(e);
         self.visit_expr(&e.receiver);
         let name = e.method.to_string();
         let rx = tokens(&e.receiver);
@@ -487,6 +616,21 @@ impl<'a> Visit<'a> for Engine<'_> {
         if let Expr::Path(p) = &*e.func
             && let Some(seg) = p.path.segments.last()
         {
+            if seg.ident == "with_capacity"
+                && let Some(n) = e.args.first()
+            {
+                self.check_size(n);
+            }
+            if matches!(seg.ident.to_string().as_str(), "read" | "read_to_string")
+                && p.path
+                    .segments
+                    .iter()
+                    .rev()
+                    .nth(1)
+                    .is_some_and(|s| s.ident == "fs")
+            {
+                self.report(seg.ident.span(),"fs read","whole-file",4,"Check the largest input and peak overlap with decoded data. Stream or bound reads where possible.");
+            }
             self.operation(&seg.ident, "", &e.args);
         }
         visit::visit_expr_call(self, e);
@@ -552,6 +696,85 @@ mod tests {
         .into_iter()
         .map(|f| f.rule)
         .collect()
+    }
+    #[test]
+    fn memory_and_storage() {
+        for (body, rule) in [
+            ("let _ = vec![0; count * count];", "quadratic-storage"),
+            (
+                "let _ = Vec::with_capacity(n.saturating_mul(n));",
+                "quadratic-storage",
+            ),
+            ("let _ = vec![vec![0; w]; h];", "row-allocations"),
+            ("let mut a = [0u32; 4096];", "large-local"),
+            ("let _ = std::fs::read(path);", "whole-file"),
+            (
+                "let _ = include_bytes!(\"big.bin\").to_vec();",
+                "embedded-copy",
+            ),
+            (
+                "for x in xs { v.reserve_exact(1); v.push(x); }",
+                "exact-growth",
+            ),
+            (
+                "items.iter().for_each(|_| v.shrink_to_fit());",
+                "shrink-loop",
+            ),
+            ("for i in ids { rows.rotate_left(1); }", "rotate-loop"),
+            (
+                "for i in ids { let _ = map.values().nth(i); }",
+                "indexed-scan",
+            ),
+        ] {
+            assert!(rules(body).contains(&rule), "{rule}: {body}");
+        }
+    }
+
+    #[test]
+    fn cold_trim_and_embed_boundary() {
+        let file = format!("perf-embed-{}.bin", std::process::id());
+        let path = std::path::Path::new("target").join(&file);
+        std::fs::create_dir_all("target").unwrap();
+        let src =
+            format!(r#"fn load() {{ v.shrink_to_fit(); let bytes = include_bytes!("{file}"); }}"#);
+        let ast = syn::parse_file(&src).unwrap();
+        for n in [65535, 65536] {
+            std::fs::write(&path, vec![0; n]).unwrap();
+            let rules: Vec<_> = inspect("target/input.rs", &ast)
+                .iter()
+                .map(|r| r.rule)
+                .collect();
+            assert_eq!(rules.contains(&"large-embed"), n == 65536);
+            assert!(!rules.contains(&"shrink-loop"));
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn memory_controls() {
+        let got = rules(
+            r#"
+            let _ = vec![0; width * height];
+            let _ = vec![Vec::new(); count];
+            let _ = [0u8; 2048];
+            let _ = image.read(buf);
+            let _ = include_bytes!("icon.bin");
+            for i in ids { hash.rotate_left(1); values[i].rotate_right(7); v.reserve(1); let x = v.iter().nth(i); }
+        "#,
+        );
+        for r in [
+            "quadratic-storage",
+            "row-allocations",
+            "large-local",
+            "whole-file",
+            "embedded-copy",
+            "exact-growth",
+            "shrink-loop",
+            "indexed-scan",
+            "rotate-loop",
+        ] {
+            assert!(!got.contains(&r), "{r}");
+        }
     }
     #[test]
     fn culling_order() {

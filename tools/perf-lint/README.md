@@ -19,7 +19,9 @@ cargo test --locked --manifest-path tools/perf-lint/Cargo.toml
 
 | Area | Values for --rule |
 |---|---|
-| Repeated traversal | rescan, query, nested, shift, sort, cross-function-n+1 |
+| Memory | large-local, quadratic-storage, row-allocations, exact-growth, shrink-loop |
+| Storage | whole-file, large-embed, embedded-copy |
+| Repeated traversal | indexed-scan, rotate-loop, rescan, query, nested, shift, sort, cross-function-n+1 |
 | Frame data | allocate, capacity, copy, pose, math, large-value-copy, temporary-collection, cache-thrashing, missing-dirty-check |
 | Animation | redundant-skinning, duplicate-palette, hierarchy-rewalk, multipass-duplication |
 | Rendering | late-culling, missing-lod, batch-break, gpu-roundtrip, oversized-upload |
@@ -27,6 +29,12 @@ cargo test --locked --manifest-path tools/perf-lint/Cargo.toml
 | CPU execution | invariant-work, data-locality, unnecessary-precision, simd-opportunity, parallel-overhead, false-sharing |
 | Scheduling and I/O | sync, nested-tasks, io, log, codec |
 | WGSL | shader-inverse, shader-math, shader-fragment, shader-uniform, shader-branch, shader-index, shader-sample, shader-vertex, shader-skin, shader-layout, shader-depth |
+
+### Memory review
+
+Run from the repository root. A literal local array triggers at a lower bound of 16 KiB. Embedded files use on-disk lengths of at least 64 KiB for literal paths inside the checkout. Check the linked binary before counting embedded bytes, since feature selection, stripping and deduplication affect what ships. Whole-file reads are review leads even during loading because encoded and decoded copies can overlap. Filter by score to prioritize loops and frame functions.
+
+The checker recognizes repeated dimensions in storage expressions, nested populated vector rows, repeated exact reservations, shrinking during a frame, advancing freshly constructed iterators by variable offsets and rotating likely slices. It has no type information or general macro expansion. A bounded square or deliberate scratch allocation can be the right trade-off. Verify the high-water mark and runtime on a representative workload.
 
 ## Runtime profiling and regression checks
 
