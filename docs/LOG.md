@@ -21813,3 +21813,15 @@ First failing test: `crates/build_lynx/tests/rsa_boot.rs`, which fails to compil
 Results: 2 new tests in `rsa_boot.rs` pass (17 total in `build_lynx`), proving `(m^d)^3 mod N == m` round-trip recovery of an original 65SC02 boot block and rejecting 1-byte tampered blocks; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-9] Cartridge reader, Mikey audio registers, and 93C46 EEPROM
+
+Mode: DIRECT
+
+Plan: implement `emu::io` (`Cartridge` `.lnx` parser & `RCART0` `$FCB2` block reader, Mikey 4-channel LFSR audio + stereo registers `$FD20-$FD50`, and 93C46 128-byte serial EEPROM).
+
+First failing test: `crates/build_lynx/tests/io_devices.rs`, which fails to compile on the parent where `emu::io` does not exist.
+
+Results: 2 new tests in `io_devices.rs` pass (19 total in `build_lynx`), verifying `.lnx` header parsing, `RCART0` block shifting, Mikey audio registers, and 93C46 bit-bang EWEN/WRITE/READ; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
