@@ -74,3 +74,42 @@ impl Plans {
         G::render(state, &mut self.curr);
     }
 }
+
+/// Plays event batches using the same listener as the frame being drawn.
+#[cfg(feature = "audio")]
+pub fn play_frame_audio<'a, B: audio::AudioBackend>(
+    player: &mut audio::AudioPlayer<B>,
+    frame: &GameFrame<'_>,
+    size: [u32; 2],
+    batches: impl IntoIterator<
+        Item = (
+            &'a [game::Event],
+            &'a game::EventPositions,
+            &'a game::EventPositions3d,
+        ),
+    >,
+) {
+    let mut batches = batches
+        .into_iter()
+        .filter(|(events, _, _)| !events.is_empty())
+        .peekable();
+    if batches.peek().is_none() {
+        return;
+    }
+    let listener = render::plan::listener_camera(frame.plan, &frame.view, size);
+    let listener_3d = frame
+        .curr_3d
+        .cameras()
+        .last()
+        .map(|c| (c.eye, c.orientation));
+    for (events, positions, positions_3d) in batches {
+        player.handle_events_at_3d(
+            events,
+            positions,
+            positions_3d,
+            listener.center,
+            listener.half_extent_units[0],
+            listener_3d,
+        );
+    }
+}

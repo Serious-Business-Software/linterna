@@ -8,6 +8,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: A 3D level file can place a soft body using a `Blob` node. An exhaustive Rust match on `NodePayload` needs an arm for `Blob`.
 - Added: `Session::advance` runs a tick without the hash of the new state, for a machine on which the hash costs more than the tick. A recorded session still hashes each tick.
 - Added: `cargo xtask release <game> --platform snes` makes a Super NES and Super Famicom cartridge (`.sfc`) from a `no_std` game, with its sounds and saves. The `snes` crate runs such a game, and `star_knight` is the example. It shows 30 pictures a second in the emulator of the tests, and it also plays in SuperZSNES 0.400, with sound and saves. No console has run it yet.
+- Added: online Pong plays its sounds, in the desktop window and in the browser, once their events are confirmed. `OnlineMatch::take_confirmed_events` and `runtime::plans::play_frame_audio` do it for another host.
 - Added: shoulder buttons, `buttons::SHOULDER_L` and `buttons::SHOULDER_R`, which are U, O and the bumpers of a gamepad. An exhaustive Rust match on `Action` needs arms for `ShoulderL` and `ShoulderR`.
 
 ## 0.22.0 (preview)

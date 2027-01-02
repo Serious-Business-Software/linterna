@@ -21353,3 +21353,15 @@ Results, for Star Knight in the emulator of the tests, switched on with 0x55 in 
 The first gate run (g-3153) failed in two tests that wanted packages the server does not have. The builder read the packages of every platform without leave to download them, and now reads only those for WebAssembly. The test of a plain game made a new lock file, which cannot take a version that was withdrawn, and now keeps the versions of this repository.
 
 Gate flags: `--allow-large-step "pull request 102 in one step, allowed by the owner"`, `--allow-new-member` for `snes`, `build_snes` and `star_knight`, and `--allow-protected-edits` for `Cargo.toml` (the lint knows the new `cfg`) and for the `extern crate alloc` lines in `crates/snes/src/lib.rs`, `crates/star_knight/src/lib.rs` and `crates/build_snes/src/stage.rs`.
+
+### [OA-step-1] Online matches play confirmed sounds
+
+Mode: DIRECT
+
+Plan: online matches were silent, as an event of a predicted tick may not happen after all. The timeline already keeps the events of confirmed ticks, in order and with their places. Hand them out through the match, and let the desktop window and the browser play them with the listener of the frame on the screen. A match without a window drains them too, so they do not pile up. Sound can come later than the picture by the delay of the confirmation. This is pull request 129.
+
+First failing test: `crates/app/tests/online_audio.rs`, which does not compile on the parent. One test holds one member back, so the other one predicts and rolls back, and then compares the events of both and their sounds with the replay. The other one plays the events of two ticks in one frame, at two places.
+
+Results: both tests pass. Nobody has listened to a match on two machines.
+
+Gate flags: none.

@@ -160,6 +160,8 @@ mod mcp_spatial_check_tool;
 mod mcp_step_max_events;
 #[path = "../mcp_ui_tool.rs"]
 mod mcp_ui_tool;
+#[path = "../online_audio.rs"]
+mod online_audio;
 #[path = "../online_cli.rs"]
 mod online_cli;
 #[path = "../online_runner.rs"]

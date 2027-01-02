@@ -149,7 +149,7 @@ A join code is the only key to a room: anyone with it can join until the match s
 - Only Pong is wired into `linterna online` and the web page. Another game needs one line in each: the match in `crates/app/src/online.rs` and the one in `crates/web/src/online/play.rs` in the engine checkout. Trying another game gives `<game> does not play online in this build (try: pong)`.
 - Matches go through the relay only. There are no direct links (WebRTC or LAN UDP) yet.
 - A match ends when another member's link has been down for 10 seconds, so a player who leaves ends it for the others. There is no drop-in, rejoin or spectator.
-- There are no game sounds online yet.
+- Online Pong plays game sounds on desktop and in the browser once the inputs for a tick are confirmed. Sound can trail the picture by the confirmation delay. The rollback design also describes immediate speculative cues, which are a separate step. In the browser, click or press a key on the game canvas to enable audio.
 - Online play does not carry content packs: a match runs without them.
 - Online play does not carry a phone's motion, fingers or face, or a crank: `Inputs::motion`, `Inputs::face` and `Inputs::crank` are `None` and `Inputs::fingers` is empty in a match.
 - The relay carries no game state and keeps nothing after a room expires, but its host machine sees every join code, display name, game name and relayed byte.

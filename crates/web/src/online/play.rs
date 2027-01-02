@@ -1,9 +1,11 @@
 //! The browser's online loop: a winit app on the canvas holding an `OnlineMatch`, the keyboard driving this
-//! member's own slot (rule 11), the speculative state drawn each frame, and the view `online_status` reports. No
-//! game sounds online yet (presenting events under rollback is `NetSession`'s job).
+//! member's own slot (rule 11), the speculative state drawn each frame, and the view `online_status` reports.
+//! Game sounds play once their events are confirmed.
 
 use super::{BrowserLobby, OnlineAction, OnlineStart, online_inputs, set_view, view_of};
 use crate::gfx::init_gfx;
+use crate::player::{GestureUnlockGuard, web_audio};
+use audio::{AudioBackend, AudioPlayer};
 use game::d3::{DrawList3d, PointerMode3d};
 use game::{DrawList, Game};
 use netplay::online::{OnlineMatch, OnlineOptions};
@@ -11,7 +13,7 @@ use netplay::start::DelayPolicy;
 use runtime::game_keys::GameKeys;
 use runtime::gfx::Gfx;
 use runtime::input_state::OnlinePointer;
-use runtime::plans::Plans;
+use runtime::plans::{Plans, play_frame_audio};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -90,9 +92,12 @@ fn run<G: Game + 'static>(
     STARTED.with(|s| s.set(true));
     set_view(view_of(&m));
     let now = Instant::now();
+    let (audio, audio_unlock) = web_audio(&canvas, &plan.game);
     el.spawn_app(OnlinePlayer {
         canvas,
         m,
+        audio,
+        _audio_unlock: audio_unlock,
         gfx: Rc::new(RefCell::new(None)),
         started: false,
         keys: GameKeys::default(),
@@ -111,6 +116,8 @@ fn run<G: Game + 'static>(
 struct OnlinePlayer<G: Game> {
     canvas: web_sys::HtmlCanvasElement,
     m: OnlineMatch<G>,
+    audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    _audio_unlock: Option<GestureUnlockGuard>,
     gfx: Rc<RefCell<Option<Gfx>>>,
     started: bool,
     keys: GameKeys,
@@ -171,6 +178,7 @@ impl<G: Game> OnlinePlayer<G> {
             }
             out
         });
+        let events = self.m.take_confirmed_events();
         set_view(view_of(&self.m));
         if !self.desync_logged
             && let Some(report) = self.m.desync_report()
@@ -206,6 +214,16 @@ impl<G: Game> OnlinePlayer<G> {
                     tick,
                     1.0,
                 );
+                if let Some(audio) = &mut self.audio {
+                    let batches = events.iter().map(|batch| {
+                        (
+                            batch.events.as_slice(),
+                            &batch.positions,
+                            &batch.positions_3d,
+                        )
+                    });
+                    play_frame_audio(audio, &frame, size, batches);
+                }
                 if let Err(e) = gfx.present_game(&frame) {
                     web_sys::console::error_1(&format!("drawing failed: {e:#}").into());
                 }

@@ -1894,7 +1894,7 @@ fn web_progress<G: Game>() -> ProgressKeeper<WebProgress<LocalStorage>> {
 }
 
 /// The game's audio player on Web Audio (silent when the browser has none), with the gesture listeners that unlock it.
-fn web_audio(
+pub(crate) fn web_audio(
     canvas: &web_sys::HtmlCanvasElement,
     game: &str,
 ) -> (
