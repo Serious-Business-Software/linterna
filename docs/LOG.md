@@ -21319,3 +21319,9 @@ All 268 release physics tests passed including differential snapshots, raycasts,
 The variable-speed benchmark exposed p99 spikes from arbitrarily rebuilding every 64 ticks. Keep each existing strict axis separation until an endpoint can change order. Test coincident endpoints, exact touching and opposing velocities against the ordinary solver.
 
 Two focused tests, 267 physics integration tests, Clippy and dashboard checks passed. After the test build finished, repeated the comparison with 96 rotated processes. Varied 1,024 p99 1,005.85 → 2.00 µs vs Godot 293.50 µs. Uniform median 1.85 vs 80.75 µs. The uniform path is a control, so its between-build shift likely reflects scheduling. Peak RSS 4.37 MiB uniform, 4.42 MiB varied. Rust probe grew 16,672 bytes. No endpoint crossing occurred within the timed sample. See crossing-runs.csv.
+
+## Physics performance checks
+
+Flag global collider filters, nested traversals of the same collider table, broad-phase reconstruction, bulk tick state cloning and fixed prediction caps. Test indexed and cached controls and rescan the physics solver including its earlier revisions.
+
+All 30 tests and Clippy passed. The new rules flag first_tile_hit twice at 29941f288 and the old HORIZON cap at a4e52df7. Current scan of 3,718 Rust and WGSL files returned 15 new leads including a test. Eight paired scans took 670.82 → 655.20 ms median, peak RSS 115.13 → 114.84 MiB, tool +432 bytes. Treat the small elapsed change as noise. No runtime change. See lint-physics-runs.csv.
