@@ -163,26 +163,37 @@ impl Canvas {
         let [x, y, w, h] = from;
         let [left, top, right, bottom] = to;
         let (wide, high) = (right - left, bottom - top);
-        for row in self.rows(top, bottom) {
-            let line = y + near(row - top, high, h);
-            if wide != w {
+        let rows = self.rows(top, bottom);
+        if wide != w {
+            for row in rows {
+                let line = y + near(row - top, high, h);
                 let on = |at: i32| plane.at(x + near(at - left, wide, w), line);
                 self.dots(row, left, right, blend, |at| on(at).then_some(white));
-                continue;
             }
-            let Some([x0, x1]) = self.run(left, right) else {
-                return;
-            };
-            let pixels = self.frame.row_mut(row);
-            for word in x0 / 32..=(x1 - 1) / 32 {
-                let shows = plane.run(x + word * 32 - left, line) & inside(word, x0, x1);
-                put(
-                    pixels,
-                    word as usize,
-                    shows,
-                    if white { u32::MAX } else { 0 },
-                    blend,
-                );
+            return;
+        }
+        // Clip once per glyph. Walk down each word so every row shares
+        // the same source column and edge mask, including clipped glyphs.
+        let (x0, x1) = (left.max(self.clip[0]), right.min(self.clip[2]));
+        if x0 >= x1 || rows.is_empty() {
+            return;
+        }
+        let count = rows.len() as u32;
+        self.work.spans += count;
+        self.work.pixels += (x1 - x0) as u32 * count;
+        let color = if white { u32::MAX } else { 0 };
+        for word in x0 / 32..=(x1 - 1) / 32 {
+            let mask = inside(word, x0, x1);
+            let source = x + word * 32 - left;
+            for row in rows.clone() {
+                let offset = row - top;
+                let line = y + if high == h {
+                    offset
+                } else {
+                    near(offset, high, h)
+                };
+                let shows = plane.run(source, line) & mask;
+                put(self.frame.row_mut(row), word as usize, shows, color, blend);
             }
         }
     }
