@@ -21233,3 +21233,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-10] The data and the stack take only what they need
+
+Mode: DIRECT
+
+Plan: `layout` reads the relocations that the linker leaves and moves the data and the stack together.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
