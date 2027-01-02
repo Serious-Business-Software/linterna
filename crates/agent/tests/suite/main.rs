@@ -142,6 +142,8 @@ mod spatial3d_sheet;
 mod spatial_check;
 #[path = "../spatial_check_wiring.rs"]
 mod spatial_check_wiring;
+#[path = "../spatial_reachability_profile.rs"]
+mod spatial_reachability_profile;
 #[path = "../splat_bounds_3d.rs"]
 mod splat_bounds_3d;
 #[path = "../step_max_events.rs"]

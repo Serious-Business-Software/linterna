@@ -41,6 +41,21 @@ pub enum SpatialRule3d {
         height: f32,
         radius: f32,
     },
+    /// Landmark reachability for a character with custom dimensions and movement limits.
+    ReachabilityWithProfile {
+        from_landmark: String,
+        to_landmark: String,
+        /// Character height in world units, positive after fixed-point rounding and at most 32767.
+        height: f64,
+        /// Character radius in world units, positive after fixed-point rounding and at most 32767.
+        radius: f64,
+        /// Maximum step height in world units, from 0 to 32767.
+        #[schemars(range(min = 0, max = 32767))]
+        max_step: f64,
+        /// Maximum walkable slope in degrees, from 0 to 90.
+        #[schemars(range(min = 0, max = 90))]
+        max_slope_degrees: f64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -324,37 +339,61 @@ const LANDMARK_EXTENT: Fx = DEFAULT_REACHABILITY_AGENT.height;
 
 type ReachabilityMesh = Option<(NavAgent3d, Result<NavMesh3d, Nav3dError>)>;
 
-fn reachability_dimension(field: &str, value: f32) -> Result<Fx, AgentError> {
-    let fixed = to_fx(value);
-    if (0.0..=32767.0).contains(&value) && fixed > Fx::ZERO {
-        Ok(fixed)
+fn reachability_fixed(value: f64) -> Fx {
+    Fx((value * f64::from(Fx::ONE.0)).round() as i32)
+}
+
+fn reachability_dimension(rule: &str, field: &str, value: f64) -> Result<Fx, AgentError> {
+    if (0.0..=32767.0).contains(&value) {
+        let fixed = reachability_fixed(value);
+        if fixed > Fx::ZERO {
+            return Ok(fixed);
+        }
+    }
+    Err(err_bad(
+        format!("{rule} {field} must round to a positive fixed-point size at most 32767"),
+        Vec::new(),
+    ))
+}
+
+fn reachability_limit(field: &str, value: f64, max: f64) -> Result<Fx, AgentError> {
+    if (0.0..=max).contains(&value) {
+        Ok(reachability_fixed(value))
     } else {
         Err(err_bad(
-            format!(
-                "reachability_with_size {field} must round to a positive fixed-point size at most 32767"
-            ),
+            format!("reachability_with_profile {field} must be between 0 and {max}"),
             Vec::new(),
         ))
     }
+}
+
+fn sized_reachability_agent(
+    rule: &str,
+    height: f64,
+    radius: f64,
+) -> Result<NavAgent3d, AgentError> {
+    Ok(NavAgent3d {
+        height: reachability_dimension(rule, "height", height)?,
+        radius: reachability_dimension(rule, "radius", radius)?,
+        ..DEFAULT_REACHABILITY_AGENT
+    })
 }
 
 fn check_reachability(
     sp: &SpatialWorld3d,
     nav: &mut ReachabilityMesh,
     agent: NavAgent3d,
-    size: Option<(f32, f32)>,
+    label: (&str, Option<std::fmt::Arguments<'_>>),
     from_landmark: &str,
     to_landmark: &str,
     out: &mut Vec<SpatialFinding3d>,
 ) {
-    let finding = |measure: &str, message: String| {
-        let (kind, message) = match size {
-            Some((height, radius)) => (
-                "reachability_with_size",
-                format!("{message} (height {height}, radius {radius})"),
-            ),
-            None => ("reachability", message),
-        };
+    let (kind, details) = label;
+    let finding = |measure: &str, mut message: String| {
+        if let Some(details) = details {
+            use std::fmt::Write;
+            let _ = write!(message, " ({details})");
+        }
         fnd(kind, Vec::new(), measure.into(), message)
     };
     let find_lm = |name: &str| {
@@ -460,7 +499,7 @@ pub fn check_session_3d(
                     &sp,
                     &mut nav,
                     DEFAULT_REACHABILITY_AGENT,
-                    None,
+                    ("reachability", None),
                     from_landmark,
                     to_landmark,
                     &mut out,
@@ -471,16 +510,47 @@ pub fn check_session_3d(
                     height,
                     radius,
                 } => {
+                    let kind = "reachability_with_size";
+                    let agent =
+                        sized_reachability_agent(kind, f64::from(*height), f64::from(*radius))?;
+                    check_reachability(
+                        &sp,
+                        &mut nav,
+                        agent,
+                        (kind, Some(format_args!("height {height}, radius {radius}"))),
+                        from_landmark,
+                        to_landmark,
+                        &mut out,
+                    );
+                }
+                SpatialRule3d::ReachabilityWithProfile {
+                    from_landmark,
+                    to_landmark,
+                    height,
+                    radius,
+                    max_step,
+                    max_slope_degrees,
+                } => {
+                    let kind = "reachability_with_profile";
                     let agent = NavAgent3d {
-                        height: reachability_dimension("height", *height)?,
-                        radius: reachability_dimension("radius", *radius)?,
-                        ..DEFAULT_REACHABILITY_AGENT
+                        max_step: reachability_limit("max_step", *max_step, 32767.0)?,
+                        max_slope: Angle::from_degrees_fx(reachability_limit(
+                            "max_slope_degrees",
+                            *max_slope_degrees,
+                            90.0,
+                        )?),
+                        ..sized_reachability_agent(kind, *height, *radius)?
                     };
                     check_reachability(
                         &sp,
                         &mut nav,
                         agent,
-                        Some((*height, *radius)),
+                        (
+                            kind,
+                            Some(format_args!(
+                                "height {height}, radius {radius}, max step {max_step}, max slope {max_slope_degrees} degrees"
+                            )),
+                        ),
                         from_landmark,
                         to_landmark,
                         &mut out,
