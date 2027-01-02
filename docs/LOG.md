@@ -21798,3 +21798,15 @@ First failing test: none (documents only).
 Results: compiled throwaway `#![no_std]` `EmeraldRun` spike (`sms_spike_wasm`, `opt-level = 3`, 4,328 static Wasm ops, 0 floats, ~5.2 KiB linear RAM) and metered 120 active 2-player frames in `wasmi` eager mode using a 100% safe `SmsFrame` wire buffer (`#![forbid(unsafe_code)]`, 0 `LDIR` bytes, 2,113 ops steady / 2,270 max event) priced with conservative sound 32-bit Bank 0 SRAM helpers (165 T load / 185 T store, 36 T compile-time static) and 2 VBlank ISRs (800 T): projected 94,503 T steady (20.9% headroom) / 102,205 T event (14.5% headroom) vs 119,472 T at 29.96 fps. `port_check.py check sms --stage 0` passes.
 
 Gate flags: --no-test-reason "docs only"
+
+### [SMS-s1-1] Add Master System 1 console Reset button (port 0xDD bit 4) to sega8_hw::io::IoPorts
+
+Mode: DIRECT
+
+Plan: add `sms_reset: bool` to `sega8_hw::io::IoPorts` so port `0xDD` bit 4 (`0x10`) reads active-low when the Master System 1 console Reset button is pressed without affecting Player 2 inputs on bits 0..3.
+
+First failing test: `crates/sega8_hw/tests/sms_reset_and_pause.rs`, which fails to compile before `IoPorts::sms_reset` exists.
+
+Results: 2 new tests in `crates/sega8_hw/tests/sms_reset_and_pause.rs` (port `0xDD` bit 4 active-low Reset combined with P2 bits 0..3 and SMS `Machine` `IN A, (0xDD)` + Pause NMI `0x0066`) and all 21 existing `sega8_hw` tests pass (23 total); `cargo fmt --all --check` and `cargo clippy -p sega8_hw --all-targets -- -D warnings` are clean.
+
+Gate flags: none.

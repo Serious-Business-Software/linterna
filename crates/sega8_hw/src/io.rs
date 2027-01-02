@@ -21,6 +21,8 @@ pub struct IoPorts {
     pub export_region: bool,
     /// Master System pause button (triggers NMI on `0x0066`).
     pub sms_pause_nmi: bool,
+    /// Master System 1 console Reset button (port `0xDD` bit 4, active low; absent on SMS II).
+    pub sms_reset: bool,
 }
 
 impl IoPorts {
@@ -30,6 +32,7 @@ impl IoPorts {
             p2: Controller::default(),
             export_region: true,
             sms_pause_nmi: false,
+            sms_reset: false,
         }
     }
 
@@ -63,7 +66,7 @@ impl IoPorts {
         v
     }
 
-    /// Reads port `0xDD` (Player 2 Left/Right/Btn1/Btn2 in bits 0..3; bits 4..7 high).
+    /// Reads port `0xDD` (Player 2 Left/Right/Btn1/Btn2 in bits 0..3, SMS 1 Reset in bit 4; bits 5..7 high).
     pub fn read_dd(&self) -> u8 {
         let mut v = 0xFFu8;
         if self.p2.left {
@@ -77,6 +80,9 @@ impl IoPorts {
         }
         if self.p2.btn2 {
             v &= !0x08;
+        }
+        if self.sms_reset {
+            v &= !0x10;
         }
         v
     }
