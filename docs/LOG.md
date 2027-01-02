@@ -21994,3 +21994,37 @@ macOS bytes 1,105,776 1,105,776 +0.0%
 Web gzip bytes 285,229 284,852 -0.1%
 iOS arm64 bytes 1,096,488 1,096,496 +0.0%
 Android arm64 bytes 1,153,208 1,153,240 +0.0%
+
+### PERF · Narrow ray slabs
+
+Keep common Q30 scaling out of the slab comparisons. Check extreme endpoints against wide arithmetic and measure 2,048 intersections per batch.
+
+Defer Q30 scaling to the selected entry and keep signed rounding for the hit position. 2,048 intersections dropped from 217.5 to 40 µs in Chrome and by 65% on Mac and simulator. Compared extreme inputs with wide arithmetic. Passed 106 fixed tests including doctests, strict Clippy and the three runtime checksum checks.
+Ray intersections · macOS median µs 66.56 23.21 -65.1%
+Ray intersections · macOS p99 µs 71.56 26.62 -62.8%
+Ray intersections · macOS allocations calls 0 0 —
+Ray intersections · macOS requested bytes 0 0 —
+Ray intersections · Chrome median µs 217.50 40.00 -81.6%
+Ray intersections · Chrome p99 µs 235.00 50.00 -78.7%
+Ray intersections · Chrome allocations calls 0 0 —
+Ray intersections · Chrome requested bytes 0 0 —
+Ray intersections · iOS simulator median µs 66.17 22.85 -65.5%
+Ray intersections · iOS simulator p99 µs 69.58 23.98 -65.5%
+Ray intersections · iOS simulator allocations calls 0 0 —
+Ray intersections · iOS simulator requested bytes 0 0 —
+Joint interpolation · macOS median µs 245.83 246.21 +0.2%
+Joint interpolation · macOS p99 µs 257.98 272.85 +5.8%
+Joint interpolation · macOS allocations calls 0 0 —
+Joint interpolation · macOS requested bytes 0 0 —
+Joint interpolation · Chrome median µs 472.50 430.00 -9.0%
+Joint interpolation · Chrome p99 µs 522.50 500.00 -4.3%
+Joint interpolation · Chrome allocations calls 0 0 —
+Joint interpolation · Chrome requested bytes 0 0 —
+Joint interpolation · iOS simulator median µs 241.02 241.94 +0.4%
+Joint interpolation · iOS simulator p99 µs 248.44 250.27 +0.7%
+Joint interpolation · iOS simulator allocations calls 0 0 —
+Joint interpolation · iOS simulator requested bytes 0 0 —
+macOS bytes 409,728 409,520 -0.1%
+Web gzip bytes 48,484 47,008 -3.0%
+iOS arm64 bytes 389,456 389,264 -0.0%
+Android arm64 bytes 399,744 396,720 -0.8%
