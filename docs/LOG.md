@@ -21313,3 +21313,15 @@ First failing test: none (a refactor). `crates/world/tests/chunk_edits_match_loo
 Results: the new test and all 324 tests of `world` with all features pass. The new test fails when a chunk that became equal stays stored, when a chunk goes as soon as one tile is back, when only empty tiles can end an edit, when a change of a flag alone is not stored, and when an edit that changes nothing is stored. The original measurement, on the machine it was made on, was 67.5% less time to decorate a room with blob tiles and 74.8 to 75.6% less with edge tiles. It was not measured again here.
 
 Gate flags: `--refactor "edited chunks change in place; the new test compares saves and hashes with loose tiles after every edit"`.
+
+### [SNES-1] A tick without the hash of the state
+
+Mode: DIRECT
+
+Plan: `Session::advance` runs a tick like `step` and leaves out the hash, which costs a small console more than the tick. Inputs that `clamped` would not change skip that and the check of UI actions. A recorded session still hashes each tick.
+
+First failing test: `crates/game/tests/session_advance.rs`, which does not compile on the parent, where `Session::advance` is missing.
+
+Results: both new tests pass. They compare `advance` with `step` over 200 ticks with odd inputs, and with a recorded session.
+
+Gate flags: none.

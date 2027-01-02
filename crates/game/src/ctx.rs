@@ -51,6 +51,7 @@ pub struct TickCtx {
 }
 
 impl TickCtx {
+    #[inline]
     pub fn new(seed: u32, tick: u32) -> TickCtx {
         TickCtx {
             seed,
@@ -65,6 +66,7 @@ impl TickCtx {
     }
 
     /// This context with the session's content set.
+    #[inline]
     pub fn with_content(mut self, content: ContentSet) -> TickCtx {
         self.content = (!content.is_empty()).then_some(content);
         self
@@ -254,6 +256,7 @@ impl TickCtx {
     }
 
     /// The tick's events and its mod log lines.
+    #[inline]
     pub(crate) fn into_parts(self) -> (TickEvents, Vec<(usize, String)>) {
         (self.output, self.mod_logs)
     }

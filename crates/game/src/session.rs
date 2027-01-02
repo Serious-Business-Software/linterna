@@ -433,18 +433,60 @@ impl<G: Game> Session<G> {
         self.step_with(inputs, Some(recorder), None)
     }
 
+    /// Runs one tick like [`Session::step`] without calculating the hash of the new state, for a machine on which that
+    /// costs more than the tick itself. [`Session::hash`] still gives it. A recorded session needs the hash of every
+    /// tick, so there this is the same as `step`.
+    pub fn advance(&mut self, inputs: &Inputs) {
+        if self.recorded {
+            self.step(inputs);
+        } else if inputs.is_settled() {
+            self.rejection = None;
+            self.last = self.tick_with(inputs, None, None);
+        } else {
+            let prepared = self.prepare(inputs);
+            self.last = self.tick_with(&prepared, None, None);
+        }
+    }
+
     fn step_with(
         &mut self,
         inputs: &Inputs,
         recorder: Option<&mut ScopeRecorder>,
         probes: Option<&mut ProbeLog>,
     ) -> StateHash {
+        let inputs = self.prepare(inputs);
+        let output = self.tick_with(&inputs, recorder, probes);
+        let hash = self.hash();
+        if !self.recorded {
+            self.last = output;
+            return hash;
+        }
+        self.inputs.push(inputs);
+        self.hashes.push(hash);
+        self.events_log.push(output);
+        if self.tick.is_multiple_of(self.every) {
+            self.keep_snapshot(false);
+        }
+        hash
+    }
+
+    /// The inputs that the next tick gets for `inputs`, and the reason kept if their UI action was dropped.
+    fn prepare(&mut self, inputs: &Inputs) -> Inputs {
         let clamped = inputs.clamped();
         let candidate = clamped.ui.map(|action| (clamped.ui_player(), action));
         let (prepared, rejection) =
             prepare_inputs::<G>(&self.state, &clamped, candidate.as_slice());
         self.rejection = rejection;
-        let inputs = &prepared;
+        prepared
+    }
+
+    /// Runs one tick with inputs that are prepared, and returns what the game gave besides its state.
+    fn tick_with(
+        &mut self,
+        inputs: &Inputs,
+        recorder: Option<&mut ScopeRecorder>,
+        probes: Option<&mut ProbeLog>,
+    ) -> TickEvents {
         if ((self.tick - self.start) as usize) < self.inputs.len() {
             self.truncate_future();
         }
@@ -459,20 +501,9 @@ impl<G: Game> Session<G> {
             None => run(&mut ctx),
         }
         self.tick += 1;
-        let hash = self.hash();
         let (output, mod_logs) = ctx.into_parts();
         self.mod_logs = mod_logs;
-        if !self.recorded {
-            self.last = output;
-            return hash;
-        }
-        self.inputs.push(*inputs);
-        self.hashes.push(hash);
-        self.events_log.push(output);
-        if self.tick.is_multiple_of(self.every) {
-            self.keep_snapshot(false);
-        }
-        hash
+        output
     }
 
     fn truncate_future(&mut self) {

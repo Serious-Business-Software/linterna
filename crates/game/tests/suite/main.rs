@@ -244,6 +244,8 @@ mod serde_fx;
 mod serde_pos_compat;
 #[path = "../session.rs"]
 mod session;
+#[path = "../session_advance.rs"]
+mod session_advance;
 #[path = "../session_clone.rs"]
 mod session_clone;
 #[path = "../session_drops_actions_the_tree_rejects.rs"]
