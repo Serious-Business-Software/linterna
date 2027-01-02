@@ -148,32 +148,48 @@ impl FixedPhysics3d {
 
     pub(crate) fn refresh_aabbs(&mut self) {
         let origin = self.cfg.origin;
-        for b in self.bodies.values() {
-            if !matches!(b.kind, BodyKind3d::Dynamic { .. }) {
-                continue;
+        let mut refresh = |b: &BodyRecord, c: &mut ColliderRecord| {
+            let center = origin.delta_to(b.pose.position);
+            // With both rotations exactly identity the local offset
+            // needs no rotation and the composed rotation is exact.
+            let bounds =
+                if b.pose.rotation == QuatFx::IDENTITY && c.def.local_rot == QuatFx::IDENTITY {
+                    shape_bounds(
+                        &c.def.shape,
+                        center.add_sat(c.def.local_pos),
+                        QuatFx::IDENTITY,
+                    )
+                } else {
+                    let pos = center.add_sat(b.pose.rotation.rotate(c.def.local_pos));
+                    shape_bounds(&c.def.shape, pos, b.pose.rotation.mul(c.def.local_rot))
+                };
+            if bounds != c.world_aabb {
+                self.query_index.clear();
+                c.world_aabb = bounds;
             }
-            for &cid in &b.colliders {
-                if let Some(c) = self.colliders.get_mut(&cid) {
-                    let center = origin.delta_to(b.pose.position);
-                    // With both rotations exactly identity the local offset
-                    // needs no rotation and the composed rotation is exact.
-                    let bounds = if b.pose.rotation == QuatFx::IDENTITY
-                        && c.def.local_rot == QuatFx::IDENTITY
-                    {
-                        shape_bounds(
-                            &c.def.shape,
-                            center.add_sat(c.def.local_pos),
-                            QuatFx::IDENTITY,
-                        )
-                    } else {
-                        let pos = center.add_sat(b.pose.rotation.rotate(c.def.local_pos));
-                        shape_bounds(&c.def.shape, pos, b.pose.rotation.mul(c.def.local_rot))
-                    };
-                    if bounds != c.world_aabb {
-                        self.query_index.clear();
-                        c.world_aabb = bounds;
-                    }
-                }
+        };
+
+        // Stream matching entries instead of seeking each ID from the tree
+        // root. At the first mismatch switch to keyed lookups for the suffix.
+        let mut pending = self
+            .bodies
+            .values()
+            .filter(|b| matches!(b.kind, BodyKind3d::Dynamic { .. }))
+            .flat_map(|b| b.colliders.iter().map(move |&id| (id, b)))
+            .peekable();
+        for (&id, collider) in &mut self.colliders {
+            let Some(&(wanted, body)) = pending.peek() else {
+                return;
+            };
+            if wanted != id {
+                break;
+            }
+            refresh(body, collider);
+            pending.next();
+        }
+        for (id, b) in pending {
+            if let Some(c) = self.colliders.get_mut(&id) {
+                refresh(b, c);
             }
         }
     }
