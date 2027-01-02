@@ -22238,3 +22238,24 @@ flat   rays  1267 drive  2509 poses  2816 reuse  1161 pairs   2277 tick   6365 S
 Limits: timings vary under load. The original drive and fresh pose timings overlap on some runs. Reuse applies to a single simulation instant. A full tick always samples new poses in this benchmark.
 
 Gate flags: none.
+
+### [VEH-step-8] Skip pairs of scenery colliders on a tiled road
+
+Mode: DIRECT
+
+Plan: walk pairs in collider ID order when a small set of dynamic colliders or sensors accounts for every possible overlap. Use the same ordered walk for continuous collision tests with few awake CCD bodies. Provide a visitor for callers needing no result allocation. Compare to the existing sorted pair contract, including static sensors and the first impact among tied candidates.
+
+Hypothesis: the grid builds buckets for every road tile and CCD checks every pair of tiles. Restricting both scans to pairs involving an eligible collider should more than halve full tick time for one car among 256 boxes.
+
+First failing test: `crates/physics3d/tests/vehicle_pairs.rs` (`ordered_pairs_match_exhaustive_scan`).
+
+Results: parent E0599 for visit_broadphase_pairs. The exhaustive comparison and tied impact tests pass. The tiled course on this host before and after the change follows, in nanoseconds per car. The pairs column measures the broad phase by itself.
+
+```text
+tiles  rays  2569 drive  2672 poses  2867 reuse  1049 pairs 1535517 tick 1359436 StateHash { a: 1782139627, b: 591746928 }
+tiles  rays  2155 drive  2768 poses  2896 reuse  1084 pairs   2569 tick  43248 StateHash { a: 1782139627, b: 591746928 }
+```
+
+Limits: above the small fixed selection buffer the existing grid or exhaustive CCD walk handles the scene. Benchmark times depend on load.
+
+Gate flags: none.

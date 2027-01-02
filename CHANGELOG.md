@@ -5,6 +5,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 ## Unreleased
 
 - Added: `physics3d::vehicle` provides `Vehicle3d`, `Driver3d`, `Wheel3d` and `Vehicle3dState` for four-wheel driving, braking, suspension, wheel poses and replay.
+- Added: `FixedPhysics3d::visit_broadphase_pairs` visits overlaps in ID order and `Vehicle3d::poses_from_contacts` reuses suspension contacts for drawing.
 
 - Added: `spatial_check` supports `reachability_with_profile` for custom step and slope limits. An exhaustive Rust match on `SpatialRule3d` needs an arm for `ReachabilityWithProfile`.
 - Added: A 3D level file can place a soft body using a `Blob` node. An exhaustive Rust match on `NodePayload` needs an arm for `Blob`.

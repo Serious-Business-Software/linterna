@@ -331,6 +331,14 @@ impl FixedPhysics3d {
     }
 
     pub fn broadphase_pairs(&self) -> Vec<(Collider3dId, Collider3dId)> {
+        let mut pairs = Vec::new();
+        self.visit_broadphase_pairs(|a, b| pairs.push((a, b)));
+        pairs
+    }
+
+    /// Visit overlapping pairs in ascending collider ID order. A sparse
+    /// scene needs no grid or result allocation.
+    pub fn visit_broadphase_pairs(&self, mut visit: impl FnMut(Collider3dId, Collider3dId)) {
         // Every eligible pair needs a dynamic body or a sensor. In a
         // scenery-only world even building the grid would be wasted work.
         if !self
@@ -339,7 +347,24 @@ impl FixedPhysics3d {
             .any(|b| matches!(b.kind, BodyKind3d::Dynamic { .. }))
             && !self.colliders.values().any(|c| c.def.is_sensor)
         {
-            return Vec::new();
+            return;
+        }
+
+        if self.visit_sparse_pairs(
+            |c| {
+                c.def.is_sensor
+                    || matches!(self.bodies[&c.def.body].kind, BodyKind3d::Dynamic { .. })
+            },
+            |a, ca, b, cb| {
+                if ca.def.body != cb.def.body
+                    && ca.def.filter.allows(cb.def.filter)
+                    && ca.world_aabb.overlaps(cb.world_aabb)
+                {
+                    visit(a, b);
+                }
+            },
+        ) {
+            return;
         }
         let cell_raw = i64::from(Fx::from_int(4).0);
         let mut grid: BTreeMap<[i32; 3], Vec<Collider3dId>> = BTreeMap::new();
@@ -397,7 +422,49 @@ impl FixedPhysics3d {
                 try_pair(lc, cid);
             }
         }
-        pairs.into_iter().collect()
+        for (a, b) in pairs {
+            visit(a, b);
+        }
+    }
+
+    /// For every possible pair at least one endpoint must qualify. If too
+    /// many qualify, let the caller fall back before reporting any pairs.
+    pub(crate) fn visit_sparse_pairs(
+        &self,
+        qualifies: impl Fn(&ColliderRecord) -> bool,
+        mut visit: impl FnMut(Collider3dId, &ColliderRecord, Collider3dId, &ColliderRecord),
+    ) -> bool {
+        use std::ops::Bound::{Excluded, Unbounded};
+        let mut selected = [None; 16];
+        let mut count = 0;
+        for (&id, c) in &self.colliders {
+            if qualifies(c) {
+                let Some(slot) = selected.get_mut(count) else {
+                    return false;
+                };
+                *slot = Some((id, c));
+                count += 1;
+            }
+        }
+        // Walk the same order as a nested loop. For an unselected first
+        // endpoint the only possible partners are in the remaining suffix.
+        let mut rest = &selected[..count];
+        for (&a, ca) in &self.colliders {
+            let Some(Some((first, _))) = rest.first() else {
+                break;
+            };
+            if *first == a {
+                rest = &rest[1..];
+                for (&b, cb) in self.colliders.range((Excluded(a), Unbounded)) {
+                    visit(a, ca, b, cb);
+                }
+            } else {
+                for &(b, cb) in rest.iter().flatten() {
+                    visit(a, ca, b, cb);
+                }
+            }
+        }
+        true
     }
 
     pub(crate) fn collider_pose(&self, bp: &Pose3, def: &Collider3dDef) -> (Vec3Fx, QuatFx) {

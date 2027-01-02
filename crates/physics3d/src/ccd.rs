@@ -129,48 +129,58 @@ impl FixedPhysics3d {
     /// The first hit of each pair in this time.
     fn ccd_hits(&self, dt: Fx, skip_zero: &BTreeSet<(Collider3dId, Collider3dId)>) -> Vec<CcdHit> {
         let mut hits = Vec::new();
-        for (&ca_id, ca) in &self.colliders {
-            if ca.def.is_sensor {
-                continue;
+        let mut check = |ca_id, ca: &ColliderRecord, cb_id, cb: &ColliderRecord| {
+            if ca.def.body == cb.def.body
+                || ca.def.is_sensor
+                || cb.def.is_sensor
+                || !ca.def.filter.allows(cb.def.filter)
+            {
+                return;
             }
             let ba = &self.bodies[&ca.def.body];
-            for (&cb_id, cb) in self.colliders.range((Excluded(ca_id), Unbounded)) {
-                let bb = &self.bodies[&cb.def.body];
-                if ca.def.body == cb.def.body
-                    || cb.def.is_sensor
-                    || !ca.def.filter.allows(cb.def.filter)
-                    || (!is_ccd(ba) && !is_ccd(bb))
-                {
+            let bb = &self.bodies[&cb.def.body];
+            let (dp_a, dp_b) = (body_dp(ba, dt), body_dp(bb, dt));
+            if dp_a == dp_b
+                || !swept_box(ca.world_aabb, dp_a).overlaps(swept_box(cb.world_aabb, dp_b))
+            {
+                return;
+            }
+            let (pa, ra) = self.collider_pose(&ba.pose, &ca.def);
+            let (pb, rb) = self.collider_pose(&bb.pose, &cb.def);
+            let Some((frac, normal, point)) = sweep_pair(ca, (pa, ra), dp_a, cb, (pb, rb), dp_b)
+            else {
+                return;
+            };
+            if frac == Fx::ZERO
+                && (skip_zero.contains(&(ca_id, cb_id))
+                    || dp_a.sub_sat(dp_b).dot(normal) >= Fx::ZERO)
+            {
+                return;
+            }
+            hits.push(CcdHit {
+                frac,
+                ca: ca_id,
+                cb: cb_id,
+                body_a: ca.def.body,
+                body_b: cb.def.body,
+                normal,
+                point,
+            });
+        };
+        if !self.visit_sparse_pairs(
+            |c| !c.def.is_sensor && is_ccd(&self.bodies[&c.def.body]),
+            &mut check,
+        ) {
+            for (&ca_id, ca) in &self.colliders {
+                if ca.def.is_sensor {
                     continue;
                 }
-                let (dp_a, dp_b) = (body_dp(ba, dt), body_dp(bb, dt));
-                if dp_a == dp_b
-                    || !swept_box(ca.world_aabb, dp_a).overlaps(swept_box(cb.world_aabb, dp_b))
-                {
-                    continue;
+                let active = is_ccd(&self.bodies[&ca.def.body]);
+                for (&cb_id, cb) in self.colliders.range((Excluded(ca_id), Unbounded)) {
+                    if active || is_ccd(&self.bodies[&cb.def.body]) {
+                        check(ca_id, ca, cb_id, cb);
+                    }
                 }
-                let (pa, ra) = self.collider_pose(&ba.pose, &ca.def);
-                let (pb, rb) = self.collider_pose(&bb.pose, &cb.def);
-                let Some((frac, normal, point)) =
-                    sweep_pair(ca, (pa, ra), dp_a, cb, (pb, rb), dp_b)
-                else {
-                    continue;
-                };
-                if frac == Fx::ZERO
-                    && (skip_zero.contains(&(ca_id, cb_id))
-                        || dp_a.sub_sat(dp_b).dot(normal) >= Fx::ZERO)
-                {
-                    continue;
-                }
-                hits.push(CcdHit {
-                    frac,
-                    ca: ca_id,
-                    cb: cb_id,
-                    body_a: ca.def.body,
-                    body_b: cb.def.body,
-                    normal,
-                    point,
-                });
             }
         }
         hits
