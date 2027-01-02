@@ -21238,3 +21238,6 @@ The new ordering/removal test failed to compile before implementation. All 23 re
 The per-face raycast finding in from_trimesh includes rays starting above the entire mesh. Reuse the vertical ray and reject those origins before traversal. Expect at least 5% lower flat-grid construction time. Check exact boundary and stacked floors, and compare complete polygons.
 
 The boundary test first failed to compile without headroom_ray. All 24 release tests and Clippy passed. Run `cargo run --release -p nav3d --example portal_cost`, adding `-- --dump` for the full polygons (7,545,434 bytes identical across builds). Across [eight alternating pairs](performance/clearance-runs.csv), median construction time dropped 2.9–7.9% on flat grids and 4.1–4.5% on layered grids. The largest flat grid fell short of the 5% target with only five faster pairs.
+### Caption gate follow-up
+
+Full run g-3126 on ebe64d7363fe did not recognize the example's tests in red_green. Move caption_replacement_reuses_storage and the ordering test to the audio integration suite so the parent must demonstrate the allocation regression. Validate the combined PR tree against #115 without rewriting the published branch.
