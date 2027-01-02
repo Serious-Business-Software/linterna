@@ -7,6 +7,7 @@ pub mod header;
 pub mod settings;
 pub mod shim;
 pub mod sm83_asm;
+mod sm83_math;
 mod sm83_memory;
 pub mod sm83_ops;
 pub mod sm83_runtime;

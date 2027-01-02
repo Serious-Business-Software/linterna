@@ -21275,3 +21275,15 @@ First failing test: none, as nothing was wrong. `tests/operators.rs` compares lo
 Results: 4.0 million cycles a game frame instead of 7.3 million, and a start of 17 s instead of 30 s.
 
 Gate flags: `--no-test-reason "speed only; operators.rs pins the results"`. More than 300 source lines change, most of them the replaced operators.
+
+### [GB-step-14] Fast multiplication and division
+
+Mode: DIRECT
+
+Plan: a division went through 64 rounds of 8 bytes, whatever its size, and a multiplication through 32 or 64. They were 45 percent of a game frame. Both now skip leading zeros, and have their own loops for 32 bits and for a divisor of up to 16 bits (`src/sm83_math.rs`).
+
+First failing test: none, as nothing was wrong. `tests/operators.rs` compares them with `wasmi`.
+
+Results: 2.4 million cycles a game frame instead of 4.0 million.
+
+Gate flags: `--no-test-reason "speed only; operators.rs pins the results"`. More than 300 source lines change.

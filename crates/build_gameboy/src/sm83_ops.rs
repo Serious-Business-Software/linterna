@@ -1,6 +1,7 @@
 //! Sharp SM83 Bank-0 implementations of the less common `VmOp`s (see `sm83_stack` for the others).
 
 use crate::sm83_asm::{Cond, Label, Reg8, Reg16, Sm83Asm, StackReg16};
+use crate::sm83_math::{emit_mul32, emit_mul64, emit_udivrem};
 use crate::sm83_runtime::{
     HR_A, HR_B, HR_CNT, HR_Q, HR_R, HR_SIGN_Q, HR_SIGN_R, HR_WFP, HR_WLP, HR_WSB, HR_WSP,
     VM_OP_COUNT, VmOp, WRAM_LOCALS_STACK_END, WRAM_MEM_PAGES,
@@ -287,70 +288,16 @@ pub fn emit_frame_and_vm_ops(
     a.bind(shrs_done);
     a.ret();
 
-    // `mul64_n`: multiplies `HR_A * HR_B` -> `HR_A` using `C` bit iterations (`32` for i32, `64` for i64)
-    let lbl_mul64_n = a.label();
-    a.bind(lbl_mul64_n);
-    a.xor_a_r(Reg8::A);
-    for i in 0..8u8 {
-        a.ldh_imm8_a(HR_Q + i);
-    }
-    let mul_lp = a.label();
-    let mul_skip_add = a.label();
-    a.bind(mul_lp);
-    // Shift `HR_B` right 1 bit; carry = LSB of `HR_B`
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_B + 7));
-    a.srl_ind_hl();
-    for _ in 0..7 {
-        a.dec_rr(Reg16::HL);
-        a.rr_ind_hl();
-    }
-    a.jr_cc(Cond::NC, mul_skip_add);
-    // `HR_Q += HR_A`
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_Q));
-    a.ld_rr_imm16(Reg16::DE, 0xFF00 | u16::from(HR_A));
-    a.ld_r_imm8(Reg8::B, 8);
-    a.and_a_r(Reg8::A);
-    let mul_add_lp = a.label();
-    a.bind(mul_add_lp);
-    a.ld_a_ind_de();
-    a.adc_a_ind_hl();
-    a.ld_hli_a();
-    a.inc_rr(Reg16::DE);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, mul_add_lp);
-    a.bind(mul_skip_add);
-    // Shift `HR_A` left 1 bit
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_A));
-    a.sla_ind_hl();
-    for _ in 0..7 {
-        a.inc_rr(Reg16::HL);
-        a.rl_ind_hl();
-    }
-    a.dec_r(Reg8::C);
-    a.jr_cc(Cond::NZ, mul_lp);
-    // Copy `HR_Q` -> `HR_A`
-    for i in 0..8u8 {
-        a.ldh_a_imm8(HR_Q + i);
-        a.ldh_imm8_a(HR_A + i);
-    }
-    a.ret();
+    let lbl_mul32 = a.label();
+    let lbl_mul64 = a.label();
+    emit_mul32(a, lbl_mul32);
+    emit_mul64(a, lbl_mul64);
 
     // `udivrem64`: unsigned 64-bit `HR_A / HR_B` -> quotient `HR_Q`, remainder `HR_R` (traps if `HR_B == 0`)
     let lbl_udivrem64 = a.label();
-    a.bind(lbl_udivrem64);
-    // Check `HR_B == 0`
-    a.xor_a_r(Reg8::A);
-    for i in 0..8u8 {
-        a.ld_r_r(Reg8::B, Reg8::A);
-        a.ldh_a_imm8(HR_B + i);
-        a.or_a_r(Reg8::B);
-    }
-    a.jp_cc_label(Cond::Z, core.trap);
-    a.xor_a_r(Reg8::A);
-    for i in 0..8u8 {
-        a.ldh_imm8_a(HR_Q + i);
-        a.ldh_imm8_a(HR_R + i);
-    }
+    let long_division = a.label();
+    emit_udivrem(a, lbl_udivrem64, long_division, core.trap);
+    a.bind(long_division);
     a.ld_a_imm8(64);
     a.ldh_imm8_a(HR_CNT);
 
@@ -613,15 +560,12 @@ pub fn emit_frame_and_vm_ops(
     // Mul
     a.bind(op_labels[VmOp::I32Mul as usize]);
     a.call_label(core.pop_ba);
-    a.call_label(lbl_zero_ext_ab32);
-    a.ld_r_imm8(Reg8::C, 32);
-    a.call_label(lbl_mul64_n);
+    a.call_label(lbl_mul32);
     a.jp_label(core.push_hr_a_u32);
 
     a.bind(op_labels[VmOp::I64Mul as usize]);
     a.call_label(core.pop_ba);
-    a.ld_r_imm8(Reg8::C, 64);
-    a.call_label(lbl_mul64_n);
+    a.call_label(lbl_mul64);
     a.jp_label(core.push_hr_a);
 
     // Div / Rem (i32 & i64, signed & unsigned)
