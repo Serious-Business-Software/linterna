@@ -1,5 +1,7 @@
 //! Zilog Z80A processor core with exact T-state accounting.
 
+mod alu;
+
 pub mod flags {
     pub const C: u8 = 0x01;
     pub const N: u8 = 0x02;
@@ -182,6 +184,60 @@ impl Z80 {
     fn exec_main(&mut self, op: u8, bus: &mut impl Bus) -> u32 {
         match op {
             0x00 => 4, // NOP
+            0x01 | 0x11 | 0x21 | 0x31 => {
+                let v = self.fetch16(bus);
+                self.set_rp(op >> 4, v);
+                10
+            }
+            0x03 | 0x13 | 0x23 | 0x33 => {
+                let v = self.get_rp(op >> 4).wrapping_add(1);
+                self.set_rp(op >> 4, v);
+                6
+            }
+            0x0B | 0x1B | 0x2B | 0x3B => {
+                let v = self.get_rp(op >> 4).wrapping_sub(1);
+                self.set_rp(op >> 4, v);
+                6
+            }
+            0x09 | 0x19 | 0x29 | 0x39 => {
+                let rhs = self.get_rp(op >> 4);
+                let res = self.add16(self.hl(), rhs);
+                self.set_hl(res);
+                11
+            }
+            0x04 | 0x0C | 0x14 | 0x1C | 0x24 | 0x2C | 0x34 | 0x3C => {
+                let r = (op >> 3) & 7;
+                let v = self.get_r8(r, bus);
+                let res = self.inc8(v);
+                self.set_r8(r, res, bus);
+                if r == 6 { 11 } else { 4 }
+            }
+            0x05 | 0x0D | 0x15 | 0x1D | 0x25 | 0x2D | 0x35 | 0x3D => {
+                let r = (op >> 3) & 7;
+                let v = self.get_r8(r, bus);
+                let res = self.dec8(v);
+                self.set_r8(r, res, bus);
+                if r == 6 { 11 } else { 4 }
+            }
+            0x07 | 0x0F | 0x17 | 0x1F => self.exec_rot_a(op),
+            0x22 => {
+                let addr = self.fetch16(bus);
+                let [lo, hi] = self.hl().to_le_bytes();
+                bus.write(addr, lo);
+                bus.write(addr.wrapping_add(1), hi);
+                16
+            }
+            0x2A => {
+                let addr = self.fetch16(bus);
+                let lo = bus.read(addr);
+                let hi = bus.read(addr.wrapping_add(1));
+                self.set_hl(u16::from_le_bytes([lo, hi]));
+                16
+            }
+            0x27 => {
+                self.daa();
+                4
+            }
             0x02 => {
                 bus.write(self.bc(), self.a);
                 7
@@ -262,6 +318,41 @@ impl Z80 {
                 let v = self.get_r8(src, bus);
                 self.set_r8(dst, v, bus);
                 if dst == 6 || src == 6 { 7 } else { 4 }
+            }
+            0x80..=0xBF => {
+                let src = op & 7;
+                let v = self.get_r8(src, bus);
+                self.alu8(op >> 3, v);
+                if src == 6 { 7 } else { 4 }
+            }
+            0xC6 | 0xCE | 0xD6 | 0xDE | 0xE6 | 0xEE | 0xF6 | 0xFE => {
+                let v = self.fetch8(bus);
+                self.alu8(op >> 3, v);
+                7
+            }
+            0xC1 | 0xD1 | 0xE1 | 0xF1 => {
+                let v = self.pop16(bus);
+                self.set_rp2(op >> 4, v);
+                10
+            }
+            0xC5 | 0xD5 | 0xE5 | 0xF5 => {
+                let v = self.get_rp2(op >> 4);
+                self.push16(bus, v);
+                11
+            }
+            0xE3 => {
+                let lo = bus.read(self.sp);
+                let hi = bus.read(self.sp.wrapping_add(1));
+                let old = self.hl();
+                let [olo, ohi] = old.to_le_bytes();
+                bus.write(self.sp, olo);
+                bus.write(self.sp.wrapping_add(1), ohi);
+                self.set_hl(u16::from_le_bytes([lo, hi]));
+                19
+            }
+            0xF9 => {
+                self.sp = self.hl();
+                6
             }
             0xF3 => {
                 self.iff1 = false;
