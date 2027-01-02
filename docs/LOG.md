@@ -21863,3 +21863,38 @@ title ios_sim frame_p99_ns 36604.5 25396.0
 title ios_sim sampled_live_max_bytes 134963 134707
 title ios executable_bytes 1341944 1341928
 title android executable_bytes 1384200 1383792
+
+### PERF · Scanline edges
+
+Address repeated polygon indexing in the stroke path. Verify edge ordering with a reference and repeat the balanced latency comparison.
+
+Carry the previous vertex through each scanline. Fishing median improved from 25 to 20 µs in Chrome and 17.02 to 13.81 µs in the simulator. Playdate average fell by 10k instructions but p99 rose by 10k and device size rose 263 bytes. Across the series balanced simulator title p99 improved from 32.21 to 29.50 µs and browser p99 held at 45 µs. Passed 906 targeted Rust tests, library Clippy, both probes, balanced runs and replay.
+web allocations 0 0
+web reallocations 0 0
+web allocated_bytes 0 0
+web sampled_live_max_bytes 130007 130007
+web frame_median_ns 25000.0 20000.0
+web frame_p99_ns 40000.0 40000.0
+web gzip_bytes 502718 502754
+ios_sim allocations 0 0
+ios_sim reallocations 0 0
+ios_sim allocated_bytes 0 0
+ios_sim sampled_live_max_bytes 134883 134883
+ios_sim frame_median_ns 17020.5 13812.5
+ios_sim frame_p99_ns 27792.0 25479.0
+ios executable_bytes 1341928 1341928
+android executable_bytes 1383824 1383792
+playdate device_bytes 463223 463486
+playdate median_instructions 480000 480000
+playdate p99_instructions 1050000 1060000
+playdate heap_bytes 158439 158439
+playdate stack_bytes 16036 16036
+title web frame_median_ns 30000.0 30000.0
+title web frame_p99_ns 40000.0 40000.0
+title web gzip_bytes 502581 502630
+title web sampled_live_max_bytes 129927 129927
+title ios_sim frame_median_ns 22687.0 22458.0
+title ios_sim frame_p99_ns 25396.0 30187.0
+title ios_sim sampled_live_max_bytes 134707 134707
+title ios executable_bytes 1341928 1341928
+title android executable_bytes 1383792 1383760

@@ -21,8 +21,13 @@ pub(crate) fn first_pixel(at: i32) -> i32 {
 pub(crate) fn run_at(points: &[Point], y: i32) -> [i32; 2] {
     let middle = y * FINE + FINE / 2;
     let (mut left, mut right) = (i32::MAX, i32::MIN);
-    for (i, &a) in points.iter().enumerate() {
-        let b = points[(i + 1) % points.len()];
+    // Start with the closing edge so the inner loop can scan forward
+    // without a remainder or a second indexed load per edge.
+    let Some(&last) = points.last() else {
+        return [0, 0];
+    };
+    let mut a = last;
+    for &b in points {
         // The same edge from either side gives the same pixels.
         let [top, bottom] = if a[1] <= b[1] { [a, b] } else { [b, a] };
         if top[1] <= middle && middle < bottom[1] {
@@ -31,6 +36,7 @@ pub(crate) fn run_at(points: &[Point], y: i32) -> [i32; 2] {
             let x = top[0] + edge_offset(run, middle - top[1], rise);
             (left, right) = (left.min(x), right.max(x));
         }
+        a = b;
     }
     if left > right {
         return [0, 0];
@@ -218,6 +224,26 @@ fn small_ellipses_match_wide_rows() {
                 let expected = ((wide * 256 - wide * part / i64::from(h)) / 2 + 127) >> 8;
                 assert_eq!(i64::from(small_inset(w, h, y)), expected);
             }
+        }
+    }
+}
+
+#[test]
+fn scanline_extents_ignore_starting_corner() {
+    let corners = [[-32, 0], [64, 0], [64, 48], [-32, 48]];
+    assert_eq!(run_at(&[], 0), [0, 0]);
+    assert_eq!(run_at(&corners[..1], 0), [0, 0]);
+    for mut shape in [corners, [corners[3], corners[2], corners[1], corners[0]]] {
+        for _ in 0..4 {
+            for row in -1..=3 {
+                let expected = if (0..3).contains(&row) {
+                    [-2, 4]
+                } else {
+                    [0, 0]
+                };
+                assert_eq!(run_at(&shape, row), expected);
+            }
+            shape.rotate_left(1);
         }
     }
 }
