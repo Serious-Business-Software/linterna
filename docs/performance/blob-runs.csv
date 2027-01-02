@@ -1,0 +1,81 @@
+pair,order,version,case,median_ns
+1,1,base,65536 masks,87750
+1,1,base,Blob 32 × 32,116208
+1,1,base,Edge 32 × 32,100750
+1,1,base,Blob 96 × 96,1723458
+1,1,base,Edge 96 × 96,1469083
+1,2,new,65536 masks,14250
+1,2,new,Blob 32 × 32,111583
+1,2,new,Edge 32 × 32,100500
+1,2,new,Blob 96 × 96,1650458
+1,2,new,Edge 96 × 96,1471166
+2,1,new,65536 masks,14167
+2,1,new,Blob 32 × 32,111125
+2,1,new,Edge 32 × 32,204958
+2,1,new,Blob 96 × 96,1680333
+2,1,new,Edge 96 × 96,1502917
+2,2,base,65536 masks,87458
+2,2,base,Blob 32 × 32,114500
+2,2,base,Edge 32 × 32,99833
+2,2,base,Blob 96 × 96,1779542
+2,2,base,Edge 96 × 96,1615750
+3,1,base,65536 masks,87125
+3,1,base,Blob 32 × 32,114041
+3,1,base,Edge 32 × 32,100042
+3,1,base,Blob 96 × 96,1803042
+3,1,base,Edge 96 × 96,3011250
+3,2,new,65536 masks,14209
+3,2,new,Blob 32 × 32,111292
+3,2,new,Edge 32 × 32,100666
+3,2,new,Blob 96 × 96,1681958
+3,2,new,Edge 96 × 96,1516250
+4,1,new,65536 masks,13375
+4,1,new,Blob 32 × 32,111459
+4,1,new,Edge 32 × 32,102500
+4,1,new,Blob 96 × 96,1683750
+4,1,new,Edge 96 × 96,1470000
+4,2,base,65536 masks,88209
+4,2,base,Blob 32 × 32,116167
+4,2,base,Edge 32 × 32,101541
+4,2,base,Blob 96 × 96,1761916
+4,2,base,Edge 96 × 96,1510834
+5,1,base,65536 masks,87000
+5,1,base,Blob 32 × 32,115500
+5,1,base,Edge 32 × 32,100875
+5,1,base,Blob 96 × 96,1702125
+5,1,base,Edge 96 × 96,1471417
+5,2,new,65536 masks,14209
+5,2,new,Blob 32 × 32,110875
+5,2,new,Edge 32 × 32,100417
+5,2,new,Blob 96 × 96,1696792
+5,2,new,Edge 96 × 96,1490125
+6,1,new,65536 masks,14208
+6,1,new,Blob 32 × 32,110125
+6,1,new,Edge 32 × 32,100000
+6,1,new,Blob 96 × 96,1649917
+6,1,new,Edge 96 × 96,1489500
+6,2,base,65536 masks,87541
+6,2,base,Blob 32 × 32,115375
+6,2,base,Edge 32 × 32,101667
+6,2,base,Blob 96 × 96,1796459
+6,2,base,Edge 96 × 96,1493875
+7,1,base,65536 masks,87666
+7,1,base,Blob 32 × 32,230250
+7,1,base,Edge 32 × 32,102292
+7,1,base,Blob 96 × 96,1918042
+7,1,base,Edge 96 × 96,4786583
+7,2,new,65536 masks,14208
+7,2,new,Blob 32 × 32,111875
+7,2,new,Edge 32 × 32,101166
+7,2,new,Blob 96 × 96,2009750
+7,2,new,Edge 96 × 96,3265959
+8,1,new,65536 masks,14417
+8,1,new,Blob 32 × 32,111708
+8,1,new,Edge 32 × 32,101792
+8,1,new,Blob 96 × 96,1647042
+8,1,new,Edge 96 × 96,1485542
+8,2,base,65536 masks,87667
+8,2,base,Blob 32 × 32,114000
+8,2,base,Edge 32 × 32,100458
+8,2,base,Blob 96 × 96,1741250
+8,2,base,Edge 96 × 96,1470917

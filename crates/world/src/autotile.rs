@@ -110,17 +110,28 @@ const fn make_blob_masks() -> [u8; 47] {
 /// The 47 canonical blob masks, in ascending numeric order.
 pub const BLOB_MASKS: [u8; 47] = make_blob_masks();
 
-/// The index into a blob rule's variants for a raw eight-neighbour mask.
-pub fn blob_index(mask: u8) -> u8 {
-    let reduced = reduce_blob(mask);
-    let mut index = 0;
-    while index < BLOB_MASKS.len() {
-        if BLOB_MASKS[index] == reduced {
-            return index as u8;
+// Reduction only clears bits, so every noncanonical mask points to an
+// earlier entry. Canonical masks appear in the same order as BLOB_MASKS.
+const BLOB_INDICES: [u8; 256] = {
+    let mut table = [0; 256];
+    let mut next = 0;
+    let mut i = 0;
+    while i < table.len() {
+        let reduced = reduce_blob(i as u8) as usize;
+        if reduced == i {
+            table[i] = next;
+            next += 1;
+        } else {
+            table[i] = table[reduced];
         }
-        index += 1;
+        i += 1;
     }
-    0
+    table
+};
+
+/// The index into a blob rule's variants for a raw eight-neighbour mask.
+pub const fn blob_index(mask: u8) -> u8 {
+    BLOB_INDICES[mask as usize]
 }
 
 /// One terrain's variants and connection choices.

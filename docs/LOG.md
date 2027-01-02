@@ -21241,3 +21241,9 @@ The boundary test first failed to compile without headroom_ray. All 24 release t
 ### Caption gate follow-up
 
 Full run g-3126 on ebe64d7363fe did not recognize the example's tests in red_green. Move caption_replacement_reuses_storage and the ordering test to the audio integration suite so the parent must demonstrate the allocation regression. Validate the combined PR tree against #115 without rewriting the published branch.
+
+## Blob tile selection
+
+The decoration loop calls blob_index for each solid cell and scans up to 47 variants. Generate a 256-byte table at compile time, preserving the public order. Expect a 50% reduction for mask selection. Test all raw masks in const_blob_indices and measure full decoration separately.
+
+const_blob_indices initially failed with E0015. Run `cargo run --release -p world --example decor_cost`. Concurrent builds moved the unchanged large edge control by 37% in an initial short run. Taking the median of nine interleaved invocations per run stabilized both controls to within 1%. Across [eight pairs](performance/blob-runs.csv), 65,536 mask selections took 87.60 → 14.21 µs. Whole blob decoration fell 3.5% at 32² and 5.1% at 96².
