@@ -168,11 +168,11 @@ Stage 1 (`feat/lynx-s1`, Honest machine: `crates/build_lynx` emulator):
 
 | Id | Status | Test | Measured |
 | --- | --- | --- | --- |
-| `cpu-reference` | later |  |  |
-| `timing` | later |  |  |
-| `video-timing` | later |  |  |
-| `dirty-memory` | later |  |  |
-| `trap-vector` | later |  |  |
+| `cpu-reference` | pass | `crates/build_lynx/tests/cpu_reference.rs::gte_65sc02_reference_vectors_and_cmos_fixes` | GTE/CMD 65SC02 verified against WDC/GTE manual & Bruce Clark 65C02 vectors (STZ abs, EOR/AND/ORA/STA, BCD $79+$01 V=1 / $99+$01 / $00-$01, JMP page fix, BRA, JSR/RTS) |
+| `timing` | pass | `crates/build_lynx/tests/cart_and_io.rs::lynx_machine_full_frame_timing_and_suzy_blit_preserve_scanlines` | End-to-end LynxMachine: 16-iter DEX/BNE loop takes 81 CPU cycles, 267,120 ticks/frame (59.90 Hz), 34,680 Display DMA ticks across 102 lines with Suzy blit, >4,000 DRAM refresh ticks |
+| `video-timing` | pass | `crates/build_lynx/tests/cart_and_io.rs::lynx_machine_video_timing_vblank_irq_and_cpusleep` | End-to-end LynxMachine: active front-buffer write flagged (1 fault), back-buffer write clean, CPUSLEEP wakes on VBlank IRQ with 0 mid-frame DISPADR writes and VBlank-end latch |
+| `dirty-memory` | pass | `crates/build_lynx/tests/dirty_memory.rs::dirty_memory_patterns_initialize_all_64kb` | All 65,536 DRAM bytes verified initialized with 0xFF, 0x55, and SplitMix64 seeded PRNG (>60,000 nonzero bytes) |
+| `trap-vector` | pass | `crates/build_lynx/tests/cpu_reference.rs::brk_irq_and_nmi_follow_program_vectors_and_clear_decimal` | BRK (7 cyc, B=1), hardware IRQ (7 cyc, B=0) via $FFFE-$FFFF and NMI (7 cyc) via $FFFA-$FFFB clear D, set I, and return via RTI (6 cyc); also verified end-to-end on LynxMachine |
 | `thin-slice` | later |  |  |
 | `speed` | later |  |  |
 | `boot-time` | later |  |  |

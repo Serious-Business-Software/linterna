@@ -6,6 +6,7 @@ mod cpu_alu;
 mod cpu_flow;
 pub mod display;
 pub mod io;
+pub mod machine;
 pub mod memory;
 pub mod mikey;
 pub mod rsa_keys;

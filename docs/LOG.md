@@ -21825,3 +21825,15 @@ First failing test: `crates/build_lynx/tests/io_devices.rs`, which fails to comp
 Results: 2 new tests in `io_devices.rs` pass (19 total in `build_lynx`), verifying `.lnx` header parsing, `RCART0` block shifting, Mikey audio registers, and 93C46 bit-bang EWEN/WRITE/READ; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-10] Unified LynxMachine bus, signed boot HLE, and Stage 1 evidence
+
+Mode: DIRECT
+
+Plan: add `emu::machine::LynxMachine` unifying CPU, DRAM/`MAPCTL`, Mikey timers, Display DMA, Suzy, audio registers, cartridge reader, 93C46 EEPROM, and clean-room RSA boot HLE, and update the 5 Stage 1 evidence rows in `docs/superpowers/specs/2027-01-01-lynx-port-contract.md` to `pass`.
+
+First failing test: `crates/build_lynx/tests/cart_and_io.rs`, which fails to compile on the parent where `emu::machine` does not exist.
+
+Results: 2 new tests in `cart_and_io.rs` pass (21 total tests across 9 test files in `build_lynx`), verifying signed `.lnx` boot across all 3 dirty-RAM patterns, `JOYSTICK`/`SWITCHES`, Mikey audio registers, `RCART0`, and 93C46 EEPROM persistence across power cycle; `port_check.py check lynx --stage 1 --base feat/lynx-s0` passes.
+
+Gate flags: none.
