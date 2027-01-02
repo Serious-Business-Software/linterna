@@ -89,12 +89,20 @@ impl Ui {
             (current, before) if current != before => current,
             _ => 0,
         };
-        self.focused = order.first().map(|_| {
+        self.focused = order.first().map(|&first| {
+            // An idle tick needs membership only. The order may change every tick.
+            let direction = edge(1);
+            if direction == 0 {
+                return self
+                    .focused
+                    .filter(|&id| id == first || order.contains(&id))
+                    .unwrap_or(first);
+            }
             let index = order
                 .iter()
                 .position(|&id| Some(id) == self.focused)
                 .unwrap_or(0);
-            let next = match edge(1) {
+            let next = match direction {
                 1 => index.checked_sub(1).unwrap_or(order.len() - 1),
                 -1 => (index + 1) % order.len(),
                 _ => index,
@@ -114,7 +122,9 @@ impl Ui {
         let down = left(inputs);
         let was_down = left(previous);
         self.hovered = None;
-        self.pressed = self.pressed.filter(|id| order.contains(id));
+        self.pressed = self
+            .pressed
+            .filter(|id| Some(*id) == self.focused || order.contains(id));
         let released = if down { None } else { self.pressed.take() };
         UiTick {
             ui: self,
@@ -312,6 +322,37 @@ impl UiDraw<'_> {
             let row = rect.row(i, items.len());
             self.rect(row, colors[usize::from(i == selected)]);
             self.label(row, label);
+        }
+    }
+}
+
+#[test]
+fn focus_matches_first_occurrence_after_order_changes() {
+    let idle = Inputs::default();
+    for order in [&[][..], &[4], &[4, 7, 8], &[7, 4, 7, 8]] {
+        for focused in [None, Some(4), Some(7), Some(8), Some(9)] {
+            for direction in [-1, 0, 1] {
+                let mut ui = Ui {
+                    focused,
+                    ..Ui::default()
+                };
+                let mut input = Inputs::default();
+                input.players[0].axis[1] = direction;
+                ui.tick(&input, &idle, order);
+                let expected = order.first().map(|_| {
+                    let pos = order
+                        .iter()
+                        .position(|&id| Some(id) == focused)
+                        .unwrap_or(0);
+                    let len = order.len();
+                    order[match direction {
+                        1 => (pos + len - 1) % len,
+                        -1 => (pos + 1) % len,
+                        _ => pos,
+                    }]
+                });
+                assert_eq!(ui.focused(), expected);
+            }
         }
     }
 }

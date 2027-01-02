@@ -21283,3 +21283,9 @@ All three package tests, Clippy and eight identical host runs passed. The displa
 The quadratic-storage finding at hex_move_range allocates a square of (u64, Hex) for costs bounded by 128 and parents at most one step away. Test dense_visit_round_trips_neighbor_offsets before changing storage. Expect at least 75% less scratch space. Measure complete range cost, allocation traffic and retained output. Compare every path with the parent and check saturation near coordinate limits.
 
 Release world tests with all features, library and probe Clippy, dashboard integrity and perf coverage passed. Run cargo run --release --manifest-path tools/handheld-profile/Cargo.toml --bin hex-memory for allocation totals and cargo run -p world --example hex_range_cost --release for timing. Complete path dumps matched (SHA-256 45bc391cf2909ffa67d57664ddef00987022e239c056277cb44982833e4e90a1). Radius 128 saved 924,686 allocated bytes with unchanged result storage. Median whole timing-process peak RSS fell 4,235,264 → 3,784,704 bytes, same 511,360-byte executable. Timings ranged from −2.7% to +0.8% over eight alternating pairs. See hex-memory-runs.csv and hex-heap.csv.
+
+## Idle UI focus membership
+
+Ui::tick scans for an index even when navigation is idle. Compare membership against positional search for first and late focus and retain a moving control. Exercise removal, wrap and repeated IDs against the previous behavior.
+
+Release game tests with all features, Clippy, coverage and dashboard checks passed. Run cargo run -p game --release --example focus_cost. Eight alternating pairs (five processes each, nine timed samples of 256 ticks) cut late focus by 50.5–88.3%, first by 5% and moving by 4.4%. Peak process RSS rose one 16 KiB page. Benchmark executable stayed at 432,320 bytes. See ui-focus-runs.csv.
