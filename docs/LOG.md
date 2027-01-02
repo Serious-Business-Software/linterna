@@ -21143,3 +21143,14 @@ Adversarial review: The boundary regression caught a negative step rounding to z
 Follow-up review: A profile dimension just above 32767 accepted by the prior candidate now returns `bad_inputs`. The four new tests pass, including a single request that alternates slope limits to exercise mesh reuse. The guide explains that the collider-box approximation can miss low overhead obstacles.
 
 Gate flags: none.
+### [PF-step-1] Lone bodies in 2D skip the islands
+
+Mode: DIRECT
+
+Plan: on a step without contacts and joints, the 2D solver still built an island for each dynamic body, only to count each one towards sleep alone. Count them in place, and leave before the islands are made. Hypothesis: nothing can carry or wake a neighbour on such a step, so the sleep of every body stays the same and the step gets cheaper. This step and the seven after it bring small speedups from `step/perf-s12-video-captions` to `develop`.
+
+First failing test: none (a refactor). `crates/physics/tests/independent_sleep.rs` passes on the parent and on the candidate. It checks the exact tick of sleep at, under and over both thresholds, a count that starts again after a fast tick or a fall, and counts that survive a restore. It also plays 24 random scenes beside a copy with a joint far away, which always takes the general path.
+
+Results: the 5 new tests and all 272 integration tests of `physics` pass. With the reset of the count taken out of the new code, the test of the fall fails. The original measurement, on the machine it was made on, was 46.7% less time for a step with 1,024 lone bodies. It was not measured again here.
+
+Gate flags: `--refactor "lone bodies count towards sleep without islands; the new test compares them with the general path"`.

@@ -17,6 +17,12 @@ use solver_codec::Feature as ContactFeature;
 use solver_codec::JointWarm;
 
 impl FixedBody {
+    fn below_sleep_thresholds(&self, sleep: &SleepSettings) -> bool {
+        // Validated thresholds are nonnegative.
+        self.velocity.linear.length_raw() <= sleep.linear_threshold.raw() as u32
+            && self.velocity.angular.raw().abs() <= sleep.angular_threshold.raw()
+    }
+
     fn new(def: &BodyDef) -> Self {
         Self {
             pose: def.pose,
@@ -1564,6 +1570,14 @@ impl FixedWorld {
         self.stats.pairs_tested = tested;
         self.touched = self.touched_pairs(&manifolds);
         let joints = self.joint_list();
+        if manifolds.is_empty() && joints.is_empty() {
+            self.joint_warm
+                .retain(|id, _| self.topology.joints.contains_key(id));
+            self.contact_warm.clear();
+            self.update_independent_sleep();
+            return Ok(());
+        }
+
         // Solving changes impulses and poses, never the contact or joint endpoints.
         let islands = self.islands(&manifolds, &joints);
         self.wake_islands(&manifolds, &joints, moving, &islands);
@@ -1584,14 +1598,6 @@ impl FixedWorld {
                 }
             }
         }
-        if manifolds.is_empty() && joints.is_empty() {
-            self.joint_warm
-                .retain(|id, _| self.topology.joints.contains_key(id));
-            self.contact_warm.clear();
-            self.update_sleep(&islands);
-            return Ok(());
-        }
-
         let mut island_of = BTreeMap::new();
         for (index, island) in islands.iter().enumerate() {
             for &body in island {
@@ -2324,9 +2330,7 @@ impl FixedWorld {
             .copied()
             .filter(|id| self.is_dynamic(*id))
             .collect();
-        if manifolds.is_empty() && joints.is_empty() {
-            return ids.into_iter().map(|id| vec![id]).collect();
-        }
+
         let mut edges: BTreeMap<BodyId, BTreeSet<BodyId>> = BTreeMap::new();
         for manifold in manifolds {
             if self.is_dynamic(manifold.a) && self.is_dynamic(manifold.b) {
@@ -2412,9 +2416,30 @@ impl FixedWorld {
         }
     }
 
+    // With no contacts or joints, nothing can carry or wake another body.
+    // A singleton's own counter determines when the whole island is ready.
+    fn update_independent_sleep(&mut self) {
+        let sleep = &self.config.sleep;
+        for (&id, body) in &mut self.bodies {
+            let Some(BodyKind::Dynamic { can_sleep, .. }) =
+                self.topology.body(id).map(|def| def.kind)
+            else {
+                continue;
+            };
+            if can_sleep && body.below_sleep_thresholds(sleep) {
+                body.still = body.still.saturating_add(1);
+                if body.still >= sleep.consecutive_ticks {
+                    body.sleeping = true;
+                    body.velocity = Velocity::default();
+                }
+            } else {
+                body.still = 0;
+                body.sleeping = false;
+            }
+        }
+    }
+
     fn update_sleep(&mut self, islands: &[Vec<BodyId>]) {
-        let linear = self.config.sleep.linear_threshold.raw();
-        let angular = self.config.sleep.angular_threshold.raw();
         let needed = self.config.sleep.consecutive_ticks;
         for island in islands {
             let settled = island.iter().all(|id| {
@@ -2428,10 +2453,7 @@ impl FixedWorld {
                         }
                     )
                 });
-                can_sleep
-                    // The threshold is validated non-negative, so its raw bits fit u32.
-                    && body.velocity.linear.length_raw() <= linear as u32
-                    && body.velocity.angular.raw().abs() <= angular
+                can_sleep && body.below_sleep_thresholds(&self.config.sleep)
             });
             if settled {
                 let ready = island

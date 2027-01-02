@@ -140,6 +140,8 @@ mod game_wiring;
 mod geom_kernels;
 #[path = "../import_clip_seams.rs"]
 mod import_clip_seams;
+#[path = "../independent_sleep.rs"]
+mod independent_sleep;
 #[path = "../keyed_fixed_backend.rs"]
 mod keyed_fixed_backend;
 #[path = "../keyed_ids.rs"]
