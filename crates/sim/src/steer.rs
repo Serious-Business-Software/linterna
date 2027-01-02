@@ -277,6 +277,10 @@ impl CellPass<'_> {
 
             let candidates = &storage[..used];
             let capped = &candidates[..self.cap.min(candidates.len())];
+            // Amortize a common chunk check over a populated cell. When
+            // both chunks agree delta_to reduces to wrapping local subtraction.
+            let chunk = self.counting.positions[first].chunk;
+            let local_only = last - first >= 4 && candidates.iter().all(|p| p.chunk == chunk);
             let steer = |(offset, result): (usize, &mut Motion)| {
                 let k = first + offset;
                 let me = self.counting.positions[k];
@@ -288,9 +292,23 @@ impl CellPass<'_> {
                     (capped, &[][..])
                 };
                 let mut push = Vec2Fx::ZERO;
-                for list in [before, after] {
-                    for &neighbor in list {
-                        push = separate(push, me, neighbor, self.radius_sq);
+                if local_only && me.chunk == chunk {
+                    for list in [before, after] {
+                        for neighbor in list {
+                            let delta = Vec2Fx::new(
+                                me.local[0].sub(neighbor.local[0]),
+                                me.local[1].sub(neighbor.local[1]),
+                            );
+                            if delta.length_sq_raw() < self.radius_sq {
+                                push = push.add(delta);
+                            }
+                        }
+                    }
+                } else {
+                    for list in [before, after] {
+                        for &neighbor in list {
+                            push = separate(push, me, neighbor, self.radius_sq);
+                        }
                     }
                 }
                 *result = finish_motion(self.world, (me, self.counting.velocities[k]), push);
