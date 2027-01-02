@@ -91,7 +91,7 @@ pub fn load_game_replay(json: &str) -> Result<GameReplay, SessionError> {
 /// Re-runs the replay from tick 0 and reports the first tick whose hash or events differ. Never
 /// panics on a malformed replay: a wrong game, version, config, hash or array length is an error.
 pub fn verify<G: Game>(r: &GameReplay) -> Result<Option<GameDivergence>, SessionError> {
-    verify_with(r, |r| Session::<G>::from_replay(r, u32::MAX))
+    Ok(verify_detailed::<G>(r)?.map(GameDivergence::from))
 }
 
 /// [`verify`] for a replay with content, whose packs are resolved in `library` (rule 13).
@@ -99,13 +99,54 @@ pub fn verify_in<G: Game>(
     r: &GameReplay,
     library: &ContentLibrary,
 ) -> Result<Option<GameDivergence>, SessionError> {
+    Ok(verify_detailed_in::<G>(r, library)?.map(GameDivergence::from))
+}
+
+/// First difference for test runners. Both indices are zero-based. The tick identifies
+/// the input just applied. The report omits the inputs, state and event payloads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "what", rename_all = "lowercase")]
+pub enum ReplayMismatch {
+    /// Recorded and computed state hashes as 16 hex digits.
+    Hash {
+        tick: u32,
+        expected: String,
+        actual: String,
+    },
+    /// First unequal event or the length of the shorter list if one is a prefix.
+    Events { tick: u32, index: usize },
+}
+
+impl From<ReplayMismatch> for GameDivergence {
+    fn from(detail: ReplayMismatch) -> Self {
+        match detail {
+            ReplayMismatch::Hash { tick, .. } => Self { tick, what: "hash" },
+            ReplayMismatch::Events { tick, .. } => Self {
+                tick,
+                what: "events",
+            },
+        }
+    }
+}
+
+/// Like [`verify`], with a serializable diagnostic on divergence. A hash
+/// difference takes precedence over an event difference at the same tick.
+pub fn verify_detailed<G: Game>(r: &GameReplay) -> Result<Option<ReplayMismatch>, SessionError> {
+    verify_with(r, |r| Session::<G>::from_replay(r, u32::MAX))
+}
+
+/// Like [`verify_detailed`], resolving the recording's content packs in `library`.
+pub fn verify_detailed_in<G: Game>(
+    r: &GameReplay,
+    library: &ContentLibrary,
+) -> Result<Option<ReplayMismatch>, SessionError> {
     verify_with(r, |r| Session::<G>::from_replay_in(r, library, u32::MAX))
 }
 
 fn verify_with<G: Game>(
     r: &GameReplay,
     start: impl FnOnce(&GameReplay) -> Result<Session<G>, SessionError>,
-) -> Result<Option<GameDivergence>, SessionError> {
+) -> Result<Option<ReplayMismatch>, SessionError> {
     if r.game != G::NAME {
         return Err(SessionError::WrongGame {
             expected: G::NAME.to_string(),
@@ -123,14 +164,23 @@ fn verify_with<G: Game>(
         let expected = StateHash::from_hex(&r.hashes[t])
             .ok_or_else(|| SessionError::Parse(format!("hashes[{t}] is not 16 hex digits")))?;
         let tick = t as u32;
-        if session.step(input) != expected {
-            return Ok(Some(GameDivergence { tick, what: "hash" }));
-        }
-        if !session.events().iter().eq(r.events[t].iter()) {
-            return Ok(Some(GameDivergence {
+        let actual = session.step(input);
+        if actual != expected {
+            return Ok(Some(ReplayMismatch::Hash {
                 tick,
-                what: "events",
+                expected: expected.to_hex(),
+                actual: actual.to_hex(),
             }));
+        }
+        let recorded = &r.events[t];
+        let observed = session.events();
+        let index = observed
+            .iter()
+            .zip(recorded)
+            .take_while(|(a, b)| a == b)
+            .count();
+        if index != observed.len() || index != recorded.len() {
+            return Ok(Some(ReplayMismatch::Events { tick, index }));
         }
     }
     Ok(None)

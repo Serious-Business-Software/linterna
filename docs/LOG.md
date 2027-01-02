@@ -21718,3 +21718,72 @@ First failing test: `crates/sega8_hw/tests/stage1_evidence.rs`, which fails to c
 Results: 4 new Stage 1 evidence tests in `stage1_evidence.rs` (`timing` 3,334 T DJNZ loop / 59,736 T frame, `video-timing` 18 T active write dropped, `dirty-memory` FF/55/seeded across GG and SMS, `trap-vector` RST 0x38 ROM handler) and all 17 previous tests pass (21 total); `fmt`, `clippy -D warnings`, and `port_check.py check gamegear --stage 1 --base feat/gamegear-s0` pass.
 
 Gate flags: none.
+
+## PLATFORM-1 — Portable replay diagnostics
+
+Mode: DIRECT
+
+Plan: Start the [platform integrations plan](superpowers/plans/2027-01-02-platform-services.md)
+with a typed, serializable first difference for native test runners and headless CI.
+Reuse the replay verifier, preserve its existing result and error semantics, and keep
+event contents and recorded inputs out of the diagnostic.
+
+First failing test: first_difference_is_portable in game/tests/replay_detail.rs.
+
+Results: The new module first failed with E0432 for the missing detailed verifiers.
+Both tests then passed, including the content-library entry point. The game suite,
+defaults-off game check, game all-targets Clippy with warnings denied, workspace
+format check and cargo deny check passed. No gate overrides requested.
+
+Original gate before rebasing on REL-22 (75ef4b01cca3)
+
+```
+# Gate report
+
+| check | status | detail |
+|---|---|---|
+| env | PASS | no override files above the worktrees; CARGO_HOME config sha256 901273960c8b079c5d5d1fdffae6d357b6986213b5514c344a3e5afcb440bbd6; mode: remote (gogate); remote: no override files above the worktrees; CARGO_HOME config sha256 unreadable; mode: local (forced by --local); gogate g-3125 (g-3125 75ef4b01cca3 passed 2792s GATE: PASS (step tier)); judge 9c64b6f4eb06a52370fa8a3ff9275817054c3a2b, https://github.com/Serious-Business-Software/linterna.git refs/heads/develop at 9c64b6f4eb06a52370fa8a3ff9275817054c3a2b (epoch 6154d9e6f90e2e7f4544774b17ecf57a06cd01f6) |
+| parent | PASS | parent 9c64b6f4eb06a52370fa8a3ff9275817054c3a2b: first parent; remote: parent 9c64b6f4eb06a52370fa8a3ff9275817054c3a2b: first parent |
+| clean | PASS | candidate is a commit and the tree is clean; remote: candidate is a commit and the tree is clean |
+| size | PASS | 66 changed engine source lines (limit 300), 66 with game lines (limit 600) |
+| protected | PASS | no protected file or assertion changed |
+| harness | PASS | 34 harness crate(s) match the merged layout |
+| targets | PASS | every parent target is unchanged |
+| static | PASS | fmt, clippy, minimal features, no floats, no HashMap/HashSet, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny |
+| red_green | PASS | red on parent, green on candidate: crates/game/tests/replay_detail.rs (MissingSymbols; features std) |
+| tests | PASS | 7708 passed (debug), 7708 passed (release), 101 passed (linterna, all features), 763 passed (runtime, all features), 289 passed (app, all features), 214 passed (web, all features); all features already on in the workspace run: fixed, game, content, field3d, geom3d, render, render_core, world, pong, samples, apple_services, social, store, render_mono, scene, scene3d, lantern, dropline, handheld, phone_speed, starter, teatime |
+| answer_key | PASS | 7706 passed against the parent's tests, 101 passed (linterna, all features), 763 passed (runtime, all features), 289 passed (app, all features), 214 passed (web, all features); all features already on in the workspace run: fixed, game, content, field3d, geom3d, render, render_core, world, pong, samples, apple_services, social, store, render_mono, scene, scene3d, lantern, dropline, handheld, phone_speed, starter, teatime |
+| twins | SKIP | SKIP (inactive) |
+| determinism | SKIP | SKIP (no simulation inputs changed; every changed path is docs, root markdown or a game crate: crates/game/src/replay.rs, crates/game/tests/replay_detail.rs, crates/game/tests/suite/main.rs, docs/LOG.md, docs/superpowers/plans/2027-01-02-platform-services.md) |
+| golden | SKIP | SKIP (inactive) |
+| fuzz | SKIP | SKIP (inactive) |
+| scorecard | SKIP | SKIP (inactive) |
+
+## Timing
+
+| check | seconds |
+|---|---|
+| lock wait (not in total) | 0.0 |
+| env | 0.0 |
+| parent | 0.0 |
+| clean | 0.0 |
+| env | 0.4 |
+| parent | 0.0 |
+| clean | 0.0 |
+| size | 0.0 |
+| protected | 0.1 |
+| harness | 0.4 |
+| targets | 0.2 |
+| static | 433.7 |
+| red_green | 87.1 |
+| tests | 1859.1 |
+| answer_key | 897.7 |
+| twins | 0.0 |
+| determinism | 0.0 |
+| golden | 0.0 |
+| fuzz | 0.0 |
+| scorecard | 0.0 |
+| total | 2959.5 |
+
+GATE: PASS (step tier)
+```

@@ -186,6 +186,8 @@ mod render_plan;
 mod render_types;
 #[path = "../replay_consumers_in.rs"]
 mod replay_consumers_in;
+#[path = "../replay_detail.rs"]
+mod replay_detail;
 #[path = "../replay_query.rs"]
 mod replay_query;
 #[path = "../replay_query_spans.rs"]
