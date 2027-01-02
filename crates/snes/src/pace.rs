@@ -42,6 +42,9 @@ impl Pace {
     ///
     /// At `rate == 60`, returns `1` every VBlank; at `rate == 30`, returns `1` on VBlank 0, `0` on VBlank 1, etc.
     pub fn vblank_ticks(&mut self) -> u32 {
+        if self.rate == NTSC_REFRESH {
+            return 1;
+        }
         self.vblank_acc = self.vblank_acc.saturating_add(self.rate);
         let due = self.vblank_acc / NTSC_REFRESH;
         self.vblank_acc %= NTSC_REFRESH;

@@ -1,10 +1,11 @@
 //! WebAssembly module parser producing a validated IR for WDC 65C816 AOT compilation.
 
+use crate::wasm_lower::Lower;
 use anyhow::{Result, bail, ensure};
 use std::collections::BTreeMap;
 use wasmparser::{
-    BlockType, CompositeInnerType, ConstExpr, DataKind, ElementItems, ElementKind, Encoding,
-    ExternalKind, Operator, Parser, Payload, TypeRef, ValType,
+    CompositeInnerType, ConstExpr, DataKind, ElementItems, ElementKind, Encoding, ExternalKind,
+    Operator, Parser, Payload, TypeRef, ValType,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,12 +37,6 @@ pub struct FuncSig {
     pub results: Vec<ValWidth>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BlockSig {
-    pub params: u32,
-    pub results: u32,
-}
-
 #[derive(Clone, Debug)]
 pub struct GlobalIr {
     pub width: ValWidth,
@@ -53,151 +48,252 @@ pub struct GlobalIr {
 pub struct DataSeg {
     pub offset: u32,
     pub bytes: Vec<u8>,
+    /// Where the bytes are in the file.
+    pub place: u32,
 }
 
+/// A function as a list of instructions whose operands are the values of earlier ones. Each value has one instruction
+/// that makes it; `Var`s are the locals, and the results of blocks.
 #[derive(Clone, Debug)]
 pub struct FuncIr {
     pub sig_idx: u32,
-    pub extra_locals: Vec<ValWidth>,
-    pub ops: Vec<IrOp>,
+    /// The parameters come first.
+    pub vars: Vec<ValWidth>,
+    /// The number of the place in memory that each has. Those with the same one are never needed at the same time.
+    pub homes: Vec<Var>,
+    pub insts: Vec<Inst>,
+    /// Where the operator of each instruction is in the file.
+    pub places: Vec<u32>,
+    /// How many values there are.
+    pub values: u32,
 }
 
-#[derive(Clone, Debug)]
-pub enum IrOp {
-    Unreachable,
-    Nop,
-    Block(BlockSig),
-    Loop(BlockSig),
-    If(BlockSig),
+pub type Val = u32;
+pub type Var = u32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    DivU,
+    DivS,
+    RemU,
+    RemS,
+    And,
+    Or,
+    Xor,
+    Shl,
+    ShrU,
+    ShrS,
+    Rotl,
+    Rotr,
+    Eq,
+    Ne,
+    LtU,
+    LtS,
+    GtU,
+    GtS,
+    LeU,
+    LeS,
+    GeU,
+    GeS,
+}
+
+impl BinOp {
+    pub fn compares(self) -> bool {
+        use BinOp::*;
+        matches!(
+            self,
+            Eq | Ne | LtU | LtS | GtU | GtS | LeU | LeS | GeU | GeS
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnOp {
+    Eqz,
+    Clz,
+    Ctz,
+    Popcnt,
+    /// The low 32 bits of a 64-bit value.
+    Wrap,
+    /// 32 bits to 64 with zeros.
+    Widen,
+    /// Copies the sign bit of the lowest 8, 16 or 32 bits upwards.
+    Sign8,
+    Sign16,
+    Sign32,
+}
+
+/// Why a game stops. The number is the byte after `BRK`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trap {
+    Unreachable = 1,
+    Float = 2,
+    Divide = 3,
+    Stack = 4,
+    Table = 5,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Inst {
+    Const {
+        out: Val,
+        value: u64,
+    },
+    Get {
+        out: Val,
+        var: Var,
+    },
+    Set {
+        var: Var,
+        val: Val,
+    },
+    /// `wide` operands have 64 bits.
+    Bin {
+        out: Val,
+        op: BinOp,
+        wide: bool,
+        a: Val,
+        b: Val,
+    },
+    Un {
+        out: Val,
+        op: UnOp,
+        wide: bool,
+        a: Val,
+    },
+    /// Reads `bytes` at `addr + offset`. `aligned` when the address is a multiple of `bytes`.
+    Load {
+        out: Val,
+        bytes: u8,
+        signed: bool,
+        wide: bool,
+        addr: Val,
+        offset: u32,
+        aligned: bool,
+    },
+    Store {
+        bytes: u8,
+        addr: Val,
+        val: Val,
+        offset: u32,
+        aligned: bool,
+    },
+    Select {
+        out: Val,
+        a: Val,
+        b: Val,
+        cond: Val,
+    },
+    GlobalGet {
+        out: Val,
+        global: u32,
+    },
+    GlobalSet {
+        global: u32,
+        val: Val,
+    },
+    Call {
+        out: Option<Val>,
+        func: u32,
+        args: Vec<Val>,
+    },
+    CallIndirect {
+        out: Option<Val>,
+        sig: u32,
+        index: Val,
+        args: Vec<Val>,
+    },
+    MemorySize {
+        out: Val,
+    },
+    MemoryGrow {
+        out: Val,
+        pages: Val,
+    },
+    Copy {
+        to: Val,
+        from: Val,
+        len: Val,
+    },
+    Fill {
+        to: Val,
+        byte: Val,
+        len: Val,
+    },
+    Block,
+    Loop,
+    If {
+        cond: Val,
+    },
     Else,
     End,
-    Br(u32),
-    BrIf(u32),
-    BrTable { targets: Vec<u32>, default: u32 },
-    Return,
-    Call(u32),
-    CallIndirect { sig_idx: u32 },
-    Drop,
-    Select,
-    LocalGet(u32),
-    LocalSet(u32),
-    LocalTee(u32),
-    GlobalGet(u32),
-    GlobalSet(u32),
+    /// To the end of the block `depth` outwards, or to the start of a loop.
+    Br {
+        depth: u32,
+    },
+    BrIf {
+        cond: Val,
+        depth: u32,
+    },
+    BrTable {
+        index: Val,
+        depths: Vec<u32>,
+        default: u32,
+    },
+    Return {
+        val: Option<Val>,
+    },
+    Trap(Trap),
+}
 
-    // Linear memory loads & stores (offset is folded with 0x7E2000 at compile time)
-    I32Load(u32),
-    I64Load(u32),
-    I32Load8S(u32),
-    I32Load8U(u32),
-    I32Load16S(u32),
-    I32Load16U(u32),
-    I64Load8S(u32),
-    I64Load8U(u32),
-    I64Load16S(u32),
-    I64Load16U(u32),
-    I64Load32S(u32),
-    I64Load32U(u32),
-    I32Store(u32),
-    I64Store(u32),
-    I32Store8(u32),
-    I32Store16(u32),
-    I64Store8(u32),
-    I64Store16(u32),
-    I64Store32(u32),
-    MemorySize,
-    MemoryGrow,
-    MemoryCopy,
-    MemoryFill,
+impl Inst {
+    /// The value it makes.
+    pub fn out(&self) -> Option<Val> {
+        use Inst::*;
+        match self {
+            Const { out, .. } | Get { out, .. } | Bin { out, .. } | Un { out, .. } => Some(*out),
+            Load { out, .. } | Select { out, .. } | GlobalGet { out, .. } => Some(*out),
+            MemorySize { out } | MemoryGrow { out, .. } => Some(*out),
+            Call { out, .. } | CallIndirect { out, .. } => *out,
+            _ => None,
+        }
+    }
 
-    // Constants
-    I32Const(i32),
-    I64Const(i64),
+    /// The values it uses.
+    pub fn uses(&self) -> Vec<Val> {
+        use Inst::*;
+        match self {
+            Set { val, .. } | GlobalSet { val, .. } => vec![*val],
+            Bin { a, b, .. } => vec![*a, *b],
+            Un { a, .. } => vec![*a],
+            Load { addr, .. } => vec![*addr],
+            Store { addr, val, .. } => vec![*addr, *val],
+            Select { a, b, cond, .. } => vec![*a, *b, *cond],
+            Call { args, .. } => args.clone(),
+            CallIndirect { index, args, .. } => [&args[..], &[*index]].concat(),
+            MemoryGrow { pages, .. } => vec![*pages],
+            Copy { to, from, len } => vec![*to, *from, *len],
+            Fill { to, byte, len } => vec![*to, *byte, *len],
+            If { cond } | BrIf { cond, .. } => vec![*cond],
+            BrTable { index, .. } => vec![*index],
+            Return { val } => val.iter().copied().collect(),
+            _ => Vec::new(),
+        }
+    }
 
-    // i32 comparisons
-    I32Eqz,
-    I32Eq,
-    I32Ne,
-    I32LtS,
-    I32LtU,
-    I32GtS,
-    I32GtU,
-    I32LeS,
-    I32LeU,
-    I32GeS,
-    I32GeU,
-
-    // i64 comparisons
-    I64Eqz,
-    I64Eq,
-    I64Ne,
-    I64LtS,
-    I64LtU,
-    I64GtS,
-    I64GtU,
-    I64LeS,
-    I64LeU,
-    I64GeS,
-    I64GeU,
-
-    // i32 ALU
-    I32Clz,
-    I32Ctz,
-    I32Popcnt,
-    I32Add,
-    I32Sub,
-    I32Mul,
-    I32DivS,
-    I32DivU,
-    I32RemS,
-    I32RemU,
-    I32And,
-    I32Or,
-    I32Xor,
-    I32Shl,
-    I32ShrS,
-    I32ShrU,
-    I32Rotl,
-    I32Rotr,
-
-    // i64 ALU
-    I64Clz,
-    I64Ctz,
-    I64Popcnt,
-    I64Add,
-    I64Sub,
-    I64Mul,
-    I64DivS,
-    I64DivU,
-    I64RemS,
-    I64RemU,
-    I64And,
-    I64Or,
-    I64Xor,
-    I64Shl,
-    I64ShrS,
-    I64ShrU,
-    I64Rotl,
-    I64Rotr,
-
-    // Conversions & sign-extensions
-    I32WrapI64,
-    I64ExtendI32S,
-    I64ExtendI32U,
-    I32Extend8S,
-    I32Extend16S,
-    I64Extend8S,
-    I64Extend16S,
-    I64Extend32S,
-
-    // Bit-level float ops that may appear in dead serde_json enum branches
-    F32Neg,
-    F32Abs,
-    F64Neg,
-    F64Abs,
-    DeadFloatUnary,
-    DeadFloatBinaryToFloat,
-    DeadFloatBinaryToI32,
+    /// Whether it does nothing but make its value.
+    pub fn pure(&self) -> bool {
+        use Inst::*;
+        match self {
+            Const { .. } | Get { .. } | Un { .. } | Load { .. } | Select { .. } => true,
+            GlobalGet { .. } | MemorySize { .. } => true,
+            Bin { op, .. } => !matches!(op, BinOp::DivU | BinOp::DivS | BinOp::RemU | BinOp::RemS),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -210,6 +306,8 @@ pub struct WasmModule {
     pub exports: BTreeMap<String, u32>,
     pub start_func: Option<u32>,
     pub initial_pages: u32,
+    /// Where the linker says that the memory it gave to statics and the stack ends.
+    pub heap_base: Option<u32>,
 }
 
 impl WasmModule {
@@ -221,6 +319,7 @@ impl WasmModule {
         let mut data = Vec::new();
         let mut exports = BTreeMap::new();
         let mut start_func = None;
+        let mut heap_base = None;
         let mut initial_pages = 1u32;
         let mut bodies = Vec::new();
 
@@ -308,6 +407,9 @@ impl WasmModule {
                 Payload::ExportSection(reader) => {
                     for exp in reader {
                         let exp = exp?;
+                        if exp.kind == ExternalKind::Global && exp.name == "__heap_base" {
+                            heap_base = Some(exp.index);
+                        }
                         if exp.kind == ExternalKind::Func {
                             exports.insert(exp.name.to_string(), exp.index);
                         }
@@ -357,6 +459,7 @@ impl WasmModule {
                                 data.push(DataSeg {
                                     offset,
                                     bytes: seg.data.to_vec(),
+                                    place: (seg.range.end - seg.data.len()) as u32,
                                 });
                             }
                         }
@@ -376,28 +479,34 @@ impl WasmModule {
         let mut funcs = Vec::with_capacity(bodies.len());
         for (fn_i, body) in bodies.into_iter().enumerate() {
             let sig_idx = func_sig_indices[fn_i];
-            let mut extra_locals = Vec::new();
-            let mut locals_reader = body.get_locals_reader()?;
-            for _ in 0..locals_reader.get_count() {
-                let (count, ty) = locals_reader.read()?;
-                let w = ValWidth::of(ty)?;
-                for _ in 0..count {
-                    extra_locals.push(w);
-                }
+            let sig: &FuncSig = sigs
+                .get(sig_idx as usize)
+                .ok_or_else(|| anyhow::anyhow!("invalid function signature index {sig_idx}"))?;
+            let mut vars = sig.params.clone();
+            for local in body.get_locals_reader()? {
+                let (count, ty) = local?;
+                vars.extend(vec![ValWidth::of(ty)?; count as usize]);
             }
-            let mut ops = Vec::new();
-            let mut ops_reader = body.get_operators_reader()?;
-            while !ops_reader.eof() {
-                let op = ops_reader.read()?;
-                ops.push(lower_operator(op, &sigs)?);
+            let returns = !sig.results.is_empty();
+            let mut lower = Lower::new(&sigs, &func_sig_indices, returns, vars);
+            let mut reader = body.get_operators_reader()?;
+            let mut places = vec![0; lower.insts.len()];
+            while !reader.eof() {
+                let place = reader.original_position() as u32;
+                lower.operator(reader.read()?)?;
+                places.resize(lower.insts.len(), place);
             }
             funcs.push(FuncIr {
                 sig_idx,
-                extra_locals,
-                ops,
+                homes: (0..lower.vars.len() as Var).collect(),
+                vars: lower.vars,
+                insts: lower.insts,
+                places,
+                values: lower.values,
             });
         }
 
+        let heap_base = heap_base.and_then(|g: u32| first_value(&globals, g));
         Ok(WasmModule {
             sigs,
             funcs,
@@ -407,30 +516,24 @@ impl WasmModule {
             exports,
             start_func,
             initial_pages,
+            heap_base,
         })
     }
 }
 
-fn block_sig(bt: BlockType, sigs: &[FuncSig]) -> Result<BlockSig> {
-    Ok(match bt {
-        BlockType::Empty => BlockSig {
-            params: 0,
-            results: 0,
-        },
-        BlockType::Type(_) => BlockSig {
-            params: 0,
-            results: 1,
-        },
-        BlockType::FuncType(idx) => {
-            let s = sigs
-                .get(idx as usize)
-                .ok_or_else(|| anyhow::anyhow!("invalid block type index {idx}"))?;
-            BlockSig {
-                params: s.params.len() as u32,
-                results: s.results.len() as u32,
-            }
-        }
-    })
+fn first_value(globals: &[GlobalIr], index: u32) -> Option<u32> {
+    globals.get(index as usize).map(|g| g.init as u32)
+}
+
+impl WasmModule {
+    /// The first value of the stack pointer, which the linker makes global 0 of a program that it gives a stack.
+    pub fn stack_top(&self) -> Option<u64> {
+        let first = self
+            .globals
+            .first()
+            .filter(|g| g.mutable && g.width == ValWidth::B32)?;
+        (self.heap_base.is_some() && first.init <= 0x1_0000).then_some(first.init)
+    }
 }
 
 fn eval_const_expr(expr: &ConstExpr<'_>, globals: &[GlobalIr]) -> Result<u64> {
@@ -467,230 +570,4 @@ fn eval_ref_func(expr: &ConstExpr<'_>) -> Result<Option<u32>> {
         }
     }
     Ok(out)
-}
-
-fn off32(off: u64) -> Result<u32> {
-    u32::try_from(off)
-        .map_err(|_| anyhow::anyhow!("64-bit memory offset {off} exceeds 32-bit SNES bus"))
-}
-
-fn lower_operator(op: Operator<'_>, sigs: &[FuncSig]) -> Result<IrOp> {
-    Ok(match op {
-        Operator::Unreachable => IrOp::Unreachable,
-        Operator::Nop => IrOp::Nop,
-        Operator::Block { blockty } => IrOp::Block(block_sig(blockty, sigs)?),
-        Operator::Loop { blockty } => IrOp::Loop(block_sig(blockty, sigs)?),
-        Operator::If { blockty } => IrOp::If(block_sig(blockty, sigs)?),
-        Operator::Else => IrOp::Else,
-        Operator::End => IrOp::End,
-        Operator::Br { relative_depth } => IrOp::Br(relative_depth),
-        Operator::BrIf { relative_depth } => IrOp::BrIf(relative_depth),
-        Operator::BrTable { targets } => {
-            let mut list = Vec::with_capacity(targets.len() as usize);
-            for item in targets.targets() {
-                list.push(item?);
-            }
-            IrOp::BrTable {
-                targets: list,
-                default: targets.default(),
-            }
-        }
-        Operator::Return => IrOp::Return,
-        Operator::Call { function_index } => IrOp::Call(function_index),
-        Operator::CallIndirect { type_index, .. } => IrOp::CallIndirect {
-            sig_idx: type_index,
-        },
-        Operator::Drop => IrOp::Drop,
-        Operator::Select | Operator::TypedSelect { .. } => IrOp::Select,
-        Operator::LocalGet { local_index } => IrOp::LocalGet(local_index),
-        Operator::LocalSet { local_index } => IrOp::LocalSet(local_index),
-        Operator::LocalTee { local_index } => IrOp::LocalTee(local_index),
-        Operator::GlobalGet { global_index } => IrOp::GlobalGet(global_index),
-        Operator::GlobalSet { global_index } => IrOp::GlobalSet(global_index),
-
-        Operator::I32Load { memarg } | Operator::F32Load { memarg } => {
-            IrOp::I32Load(off32(memarg.offset)?)
-        }
-        Operator::I64Load { memarg } | Operator::F64Load { memarg } => {
-            IrOp::I64Load(off32(memarg.offset)?)
-        }
-        Operator::I32Load8S { memarg } => IrOp::I32Load8S(off32(memarg.offset)?),
-        Operator::I32Load8U { memarg } => IrOp::I32Load8U(off32(memarg.offset)?),
-        Operator::I32Load16S { memarg } => IrOp::I32Load16S(off32(memarg.offset)?),
-        Operator::I32Load16U { memarg } => IrOp::I32Load16U(off32(memarg.offset)?),
-        Operator::I64Load8S { memarg } => IrOp::I64Load8S(off32(memarg.offset)?),
-        Operator::I64Load8U { memarg } => IrOp::I64Load8U(off32(memarg.offset)?),
-        Operator::I64Load16S { memarg } => IrOp::I64Load16S(off32(memarg.offset)?),
-        Operator::I64Load16U { memarg } => IrOp::I64Load16U(off32(memarg.offset)?),
-        Operator::I64Load32S { memarg } => IrOp::I64Load32S(off32(memarg.offset)?),
-        Operator::I64Load32U { memarg } => IrOp::I64Load32U(off32(memarg.offset)?),
-        Operator::I32Store { memarg } | Operator::F32Store { memarg } => {
-            IrOp::I32Store(off32(memarg.offset)?)
-        }
-        Operator::I64Store { memarg } | Operator::F64Store { memarg } => {
-            IrOp::I64Store(off32(memarg.offset)?)
-        }
-        Operator::I32Store8 { memarg } => IrOp::I32Store8(off32(memarg.offset)?),
-        Operator::I32Store16 { memarg } => IrOp::I32Store16(off32(memarg.offset)?),
-        Operator::I64Store8 { memarg } => IrOp::I64Store8(off32(memarg.offset)?),
-        Operator::I64Store16 { memarg } => IrOp::I64Store16(off32(memarg.offset)?),
-        Operator::I64Store32 { memarg } => IrOp::I64Store32(off32(memarg.offset)?),
-        Operator::MemorySize { .. } => IrOp::MemorySize,
-        Operator::MemoryGrow { .. } => IrOp::MemoryGrow,
-        Operator::MemoryCopy { .. } => IrOp::MemoryCopy,
-        Operator::MemoryFill { .. } => IrOp::MemoryFill,
-
-        Operator::I32Const { value } => IrOp::I32Const(value),
-        Operator::I64Const { value } => IrOp::I64Const(value),
-        Operator::F32Const { value } => IrOp::I32Const(value.bits() as i32),
-        Operator::F64Const { value } => IrOp::I64Const(value.bits() as i64),
-
-        Operator::I32Eqz => IrOp::I32Eqz,
-        Operator::I32Eq => IrOp::I32Eq,
-        Operator::I32Ne => IrOp::I32Ne,
-        Operator::I32LtS => IrOp::I32LtS,
-        Operator::I32LtU => IrOp::I32LtU,
-        Operator::I32GtS => IrOp::I32GtS,
-        Operator::I32GtU => IrOp::I32GtU,
-        Operator::I32LeS => IrOp::I32LeS,
-        Operator::I32LeU => IrOp::I32LeU,
-        Operator::I32GeS => IrOp::I32GeS,
-        Operator::I32GeU => IrOp::I32GeU,
-
-        Operator::I64Eqz => IrOp::I64Eqz,
-        Operator::I64Eq => IrOp::I64Eq,
-        Operator::I64Ne => IrOp::I64Ne,
-        Operator::I64LtS => IrOp::I64LtS,
-        Operator::I64LtU => IrOp::I64LtU,
-        Operator::I64GtS => IrOp::I64GtS,
-        Operator::I64GtU => IrOp::I64GtU,
-        Operator::I64LeS => IrOp::I64LeS,
-        Operator::I64LeU => IrOp::I64LeU,
-        Operator::I64GeS => IrOp::I64GeS,
-        Operator::I64GeU => IrOp::I64GeU,
-
-        Operator::I32Clz => IrOp::I32Clz,
-        Operator::I32Ctz => IrOp::I32Ctz,
-        Operator::I32Popcnt => IrOp::I32Popcnt,
-        Operator::I32Add => IrOp::I32Add,
-        Operator::I32Sub => IrOp::I32Sub,
-        Operator::I32Mul => IrOp::I32Mul,
-        Operator::I32DivS => IrOp::I32DivS,
-        Operator::I32DivU => IrOp::I32DivU,
-        Operator::I32RemS => IrOp::I32RemS,
-        Operator::I32RemU => IrOp::I32RemU,
-        Operator::I32And => IrOp::I32And,
-        Operator::I32Or => IrOp::I32Or,
-        Operator::I32Xor => IrOp::I32Xor,
-        Operator::I32Shl => IrOp::I32Shl,
-        Operator::I32ShrS => IrOp::I32ShrS,
-        Operator::I32ShrU => IrOp::I32ShrU,
-        Operator::I32Rotl => IrOp::I32Rotl,
-        Operator::I32Rotr => IrOp::I32Rotr,
-
-        Operator::I64Clz => IrOp::I64Clz,
-        Operator::I64Ctz => IrOp::I64Ctz,
-        Operator::I64Popcnt => IrOp::I64Popcnt,
-        Operator::I64Add => IrOp::I64Add,
-        Operator::I64Sub => IrOp::I64Sub,
-        Operator::I64Mul => IrOp::I64Mul,
-        Operator::I64DivS => IrOp::I64DivS,
-        Operator::I64DivU => IrOp::I64DivU,
-        Operator::I64RemS => IrOp::I64RemS,
-        Operator::I64RemU => IrOp::I64RemU,
-        Operator::I64And => IrOp::I64And,
-        Operator::I64Or => IrOp::I64Or,
-        Operator::I64Xor => IrOp::I64Xor,
-        Operator::I64Shl => IrOp::I64Shl,
-        Operator::I64ShrS => IrOp::I64ShrS,
-        Operator::I64ShrU => IrOp::I64ShrU,
-        Operator::I64Rotl => IrOp::I64Rotl,
-        Operator::I64Rotr => IrOp::I64Rotr,
-
-        Operator::I32WrapI64 => IrOp::I32WrapI64,
-        Operator::I64ExtendI32S => IrOp::I64ExtendI32S,
-        Operator::I64ExtendI32U => IrOp::I64ExtendI32U,
-        Operator::I32Extend8S => IrOp::I32Extend8S,
-        Operator::I32Extend16S => IrOp::I32Extend16S,
-        Operator::I64Extend8S => IrOp::I64Extend8S,
-        Operator::I64Extend16S => IrOp::I64Extend16S,
-        Operator::I64Extend32S => IrOp::I64Extend32S,
-
-        Operator::I32ReinterpretF32
-        | Operator::F32ReinterpretI32
-        | Operator::I64ReinterpretF64
-        | Operator::F64ReinterpretI64 => IrOp::Nop,
-        Operator::F32Neg => IrOp::F32Neg,
-        Operator::F32Abs => IrOp::F32Abs,
-        Operator::F64Neg => IrOp::F64Neg,
-        Operator::F64Abs => IrOp::F64Abs,
-
-        // Dead float operations in unreached `serde_json::Number` branches keep exact stack discipline:
-        Operator::F32Ceil
-        | Operator::F32Floor
-        | Operator::F32Trunc
-        | Operator::F32Nearest
-        | Operator::F32Sqrt
-        | Operator::F64Ceil
-        | Operator::F64Floor
-        | Operator::F64Trunc
-        | Operator::F64Nearest
-        | Operator::F64Sqrt
-        | Operator::F32DemoteF64
-        | Operator::F64PromoteF32
-        | Operator::I32TruncF32S
-        | Operator::I32TruncF32U
-        | Operator::I32TruncF64S
-        | Operator::I32TruncF64U
-        | Operator::I64TruncF32S
-        | Operator::I64TruncF32U
-        | Operator::I64TruncF64S
-        | Operator::I64TruncF64U
-        | Operator::I32TruncSatF32S
-        | Operator::I32TruncSatF32U
-        | Operator::I32TruncSatF64S
-        | Operator::I32TruncSatF64U
-        | Operator::I64TruncSatF32S
-        | Operator::I64TruncSatF32U
-        | Operator::I64TruncSatF64S
-        | Operator::I64TruncSatF64U
-        | Operator::F32ConvertI32S
-        | Operator::F32ConvertI32U
-        | Operator::F32ConvertI64S
-        | Operator::F32ConvertI64U
-        | Operator::F64ConvertI32S
-        | Operator::F64ConvertI32U
-        | Operator::F64ConvertI64S
-        | Operator::F64ConvertI64U => IrOp::DeadFloatUnary,
-
-        Operator::F32Add
-        | Operator::F32Sub
-        | Operator::F32Mul
-        | Operator::F32Div
-        | Operator::F32Min
-        | Operator::F32Max
-        | Operator::F32Copysign
-        | Operator::F64Add
-        | Operator::F64Sub
-        | Operator::F64Mul
-        | Operator::F64Div
-        | Operator::F64Min
-        | Operator::F64Max
-        | Operator::F64Copysign => IrOp::DeadFloatBinaryToFloat,
-
-        Operator::F32Eq
-        | Operator::F32Ne
-        | Operator::F32Lt
-        | Operator::F32Gt
-        | Operator::F32Le
-        | Operator::F32Ge
-        | Operator::F64Eq
-        | Operator::F64Ne
-        | Operator::F64Lt
-        | Operator::F64Gt
-        | Operator::F64Le
-        | Operator::F64Ge => IrOp::DeadFloatBinaryToI32,
-
-        other => bail!("unsupported WebAssembly instruction for 65C816 AOT: {other:?}"),
-    })
 }

@@ -774,6 +774,8 @@ dependencies = [
  "devtools",
  "serde_json",
  "snes",
+ "star_knight",
+ "wasmi",
  "wasmparser 0.228.0",
  "wat",
 ]

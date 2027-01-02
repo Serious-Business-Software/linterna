@@ -21485,3 +21485,27 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-31] The cartridge can be played
+
+Mode: DIRECT
+
+Plan: the compiler, the kernel and the projector of the steps before replace the stack machine in `aot_runtime.rs` and the old projector, which go. They change together, because the kernel reads the list of transfers that the projector writes. The shim turns saves on for a game with `SaveGame`, and takes a sound table and the size of memory from the settings. A program that wants more memory than it can have does not build. The cartridge gets its picture in the order tiles, backgrounds, colours, sprites.
+
+Hypothesis: nearly all of the 563 refreshes go into a stack kept in memory, into 32-bit steps for 16-bit numbers, and into making and sending everything anew for each picture. Fixed places, narrow numbers and keeping what stays give two refreshes.
+
+First failing test: `cartridge_numbers.rs`, `cartridge_pictures.rs` and `plain_game.rs` in `crates/build_snes/tests` and `crates/snes/tests/sprites_and_saves.rs` fail on the parent. `cartridge_stops.rs`, `cartridge_memory.rs`, `end_to_end_rom.rs` and `crates/star_knight/tests/first_picture.rs` do not compile there.
+
+Results: all 57 tests of `build_snes`, `snes` and `star_knight` pass. Star Knight, in the emulator of [SNES-1] and with 0x55 in all memory at power on:
+
+| | Before | After |
+|---|---|---|
+| Power on to the first picture | 25.8 s | 1.36 s |
+| A picture, flying | 201,000,000 clocks, 563 refreshes | 511,000 clocks in the median, shown every 2 refreshes |
+| A picture, fire held all the time | not measured | 622,000 clocks in the median, 2.17 refreshes on average |
+| Bytes that came too late, each picture | 877 of 5,920 | 0 |
+| ROM | 2 MB | 1 MB |
+
+30 pictures a second and not 60. The simulation keeps its 60 ticks. Of a picture, about half goes into turning items into sprites, a fifth into the ticks and a seventh into `draw`. A save stops the game for about 48 refreshes, and loading one for about 52. 12,000 random programs gave the same in the cartridge and in `wasmi`. They found three wrong translations on the way, which `cartridge_numbers.rs` has now.
+
+Gate flags: `--allow-large-step` (most of it is code that goes). `--allow-protected-edits` for `aot_and_emulator.rs`, `conformance_and_settings.rs` and `end_to_end_rom.rs` in `crates/build_snes/tests` and for `crates/snes/tests/runner_audio_sram.rs`, all new in this pull request, and for `crates/build_snes/Cargo.toml` (`wasmi`, in the version that `mods` has, checks the numbers).

@@ -436,6 +436,11 @@ impl SnesEmulator {
         std::mem::take(&mut self.bus.transfers)
     }
 
+    /// The buttons that both pads hold from now on.
+    pub fn set_pads(&mut self, pads: [u16; 2]) {
+        self.bus.pads = pads;
+    }
+
     /// Runs one instruction, or waits for VBlank after `WAI`. True when a VBlank started meanwhile.
     pub fn step_cpu(&mut self) -> Result<bool> {
         if self.cpu.stopped {

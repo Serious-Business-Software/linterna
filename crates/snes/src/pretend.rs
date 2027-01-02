@@ -17,7 +17,7 @@ pub struct Pretend {
     pub date: u64,
     /// Player 1 and Player 2 controllers (`pressed` is consumed on each read).
     pub pads: [Joypad; 2],
-    /// Battery-backed 8 KB SRAM image.
+    /// The cartridge RAM that the battery keeps.
     pub sram: Sram,
     /// Every SPC700 audio command emitted so far.
     pub audio: Vec<SpcCommand>,

@@ -11,16 +11,20 @@ extern crate alloc;
 pub use {fixed, game};
 
 pub mod audio;
+mod bg;
 pub mod device;
 mod font;
+mod obj;
 pub mod pace;
 pub mod pad;
 mod png;
 pub mod ppu;
 pub mod prelude;
 pub mod pretend;
+mod project;
 pub mod render;
 mod runner;
+mod shape;
 pub mod sram;
 
 pub use audio::{SoundTable, SpcCommand, SpcPatch, SpcWave};

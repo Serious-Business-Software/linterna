@@ -63,12 +63,9 @@ pub fn render_rgba(frame: &PpuFrame) -> Vec<u8> {
         obj_hit.fill(false);
         for sp in sprites.iter().rev() {
             let size: i32 = if sp.large { 16 } else { 8 };
-            let sy = i32::from(sp.y);
-            if sy >= 224 {
-                continue;
-            }
-            let dy = (y as i32) - sy;
-            if dy < 0 || dy >= size {
+            // A sprite near the bottom goes on at the top of the screen.
+            let dy = (y as i32 - i32::from(sp.y)) & 255;
+            if dy >= size {
                 continue;
             }
             let eff_y = (if sp.vflip { size - 1 - dy } else { dy }) as usize;

@@ -38,10 +38,15 @@ pub struct Settings {
     pub game_type: String,
     /// Optional Cargo features enabled alongside `--no-default-features` (`snes_features`).
     pub features: Vec<String>,
+    /// Rust path inside the game crate to a function that returns its `SoundTable` (`snes_sounds`, default none).
+    pub sounds: Option<String>,
+    /// How many bytes of memory the game has (`snes_memory`, 64 or 120 KiB). A game in 64 KiB is much faster.
+    pub memory: u32,
 }
 
 impl Settings {
-    /// Reads and validates `[package.metadata.linterna]` keys (`snes_title`, `snes_region`, `snes_game`, `snes_features`).
+    /// Reads and validates `[package.metadata.linterna]` keys (`snes_title`, `snes_region`, `snes_game`,
+    /// `snes_features`, `snes_sounds`, `snes_memory`).
     pub fn of(game: &GameInfo) -> Result<Settings> {
         let title = match single_line(game, "snes_title")? {
             Some(raw) => {
@@ -73,17 +78,24 @@ impl Settings {
             },
         };
 
-        let game_type = match single_line(game, "snes_game")? {
-            None => game.name(),
-            Some(path) => {
-                ensure!(
-                    valid_rust_path(&path),
-                    "snes_game must be a Rust type path inside {}, such as {}, not {path:?}",
-                    game.package,
-                    game.name()
+        let rust_path = |key: &str, kind: &str, example: &str| -> Result<Option<String>> {
+            let path = single_line(game, key)?;
+            if let Some(path) = path.as_ref().filter(|path| !valid_rust_path(path)) {
+                bail!(
+                    "{key} must be a Rust {kind} path inside {}, such as {example}, not {path:?}",
+                    game.package
                 );
-                path
             }
+            Ok(path)
+        };
+        let game_type = rust_path("snes_game", "type", &game.name())?.unwrap_or(game.name());
+        let sounds = rust_path("snes_sounds", "function", "sounds")?;
+        let memory = match game.setting("snes_memory") {
+            None => 64,
+            Some(value) => match value.as_u64() {
+                Some(kib @ (64 | 120)) => kib as u32,
+                _ => bail!("snes_memory must be 64 or 120 (KiB), not {value}"),
+            },
         };
 
         let features = parse_features(game)?;
@@ -93,6 +105,8 @@ impl Settings {
             region,
             game_type,
             features,
+            sounds,
+            memory: memory * 1024,
         })
     }
 

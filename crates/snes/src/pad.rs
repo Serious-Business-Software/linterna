@@ -237,11 +237,16 @@ impl Pad {
     /// Produces the [`Inputs`] for the next simulation tick, consuming latched short presses.
     pub fn take(&mut self) -> Inputs {
         let mut inputs = Inputs::default();
+        self.take_into(&mut inputs);
+        inputs
+    }
+
+    /// Like [`Pad::take`], for inputs that have nothing but what this wrote for the tick before.
+    pub(crate) fn take_into(&mut self, inputs: &mut Inputs) {
         for i in 0..2 {
             let active = self.held[i] | core::mem::take(&mut self.pressed[i]);
             inputs.players[i] = SnesPad::from_hardware_bits(active).to_player_input();
         }
-        inputs
     }
 
     /// Clears all held and latched button state.

@@ -11,8 +11,9 @@ const MAGIC: [u8; 4] = *b"LSRS";
 const FORMAT_VER: u8 = 1;
 const HEADER_LEN: usize = 8;
 
-/// Default 8 KB LoROM battery-backed SRAM capacity (`SRAM Size = $03` in SNES internal header).
-pub const DEFAULT_SRAM_BYTES: usize = 8192;
+/// How much of the 8 KiB of cartridge RAM is used. The game keeps a copy in its own memory, and to read a save of more
+/// than this takes more memory than it has.
+pub const DEFAULT_SRAM_BYTES: usize = 4096;
 
 /// Fixed-size battery-backed SRAM image storing checksummed named save slots.
 #[derive(Clone, Debug)]
@@ -191,11 +192,9 @@ impl Sram {
     }
 
     pub fn write_slot(&mut self, slot: &str, text: &str) -> Result<(), String> {
-        let mut list = if self.is_formatted() {
-            self.entries()?
-        } else {
-            Vec::new()
-        };
+        // A directory that cannot be read, such as one that lost power while it was written, must not stop the game from
+        // ever saving again.
+        let mut list = self.entries().unwrap_or_default();
         if let Some(existing) = list.iter_mut().find(|e| e.name == slot) {
             existing.data = text.to_string();
         } else {

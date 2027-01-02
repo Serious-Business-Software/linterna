@@ -23,4 +23,6 @@ snes = { path = "../snes" }
 wasmparser = { version = "=0.228.0", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+star_knight = { path = "../star_knight", default-features = false }
+wasmi = { version = "=2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch"] }
 wat = "1"

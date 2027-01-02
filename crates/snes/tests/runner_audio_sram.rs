@@ -140,7 +140,7 @@ fn runner_steps_game_projects_ppu_frame_emits_spc700_commands_and_persists_to_sr
     assert_eq!(runner.session().state().shots, 1);
 
     // Also verify raw C-ABI `step_vblank(pad1, pad2)` and `dma_block_ptr()` layout!
-    runner.step_vblank(u32::from(snes::keys::A | snes::keys::LEFT), 0);
+    runner.step_vblank(u32::from(snes::keys::A | snes::keys::LEFT), 0, 1);
     assert_eq!(runner.session().state().x, 68);
     assert_eq!(runner.session().state().shots, 2);
     assert_eq!(

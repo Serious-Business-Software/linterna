@@ -80,6 +80,33 @@ fn settings_parse_defaults_custom_metadata_and_reject_invalid_values() {
 }
 
 #[test]
+fn sounds_and_memory_are_settings_that_are_checked() {
+    let dir = temp_folder("sounds-and-memory");
+    let sample = conformance::sample_game(&dir).unwrap();
+    let manifest = sample.dir.join("Cargo.toml");
+    let base = std::fs::read_to_string(&manifest).unwrap();
+    let settings = |lines: &str| {
+        let text = format!("{base}\n[package.metadata.linterna]\n{lines}\n");
+        std::fs::write(&manifest, text).unwrap();
+        Settings::of(&GameInfo::load(&dir, "coin_rush").unwrap())
+    };
+    let plain = settings("").unwrap();
+    assert_eq!((plain.sounds, plain.memory), (None, 64 * 1024));
+    let both = settings("snes_sounds = \"audio::sounds\"\nsnes_memory = 120").unwrap();
+    assert_eq!(both.sounds.as_deref(), Some("audio::sounds"));
+    assert_eq!(both.memory, 120 * 1024);
+    for (line, key) in [
+        ("snes_sounds = \"sounds()\"", "snes_sounds"),
+        ("snes_memory = 128", "snes_memory"),
+        ("snes_memory = \"64\"", "snes_memory"),
+    ] {
+        let why = settings(line).unwrap_err().to_string();
+        assert!(why.contains(key), "{line}: {why}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn fit_check_accepts_no_std_star_knight_and_flags_std_pong() {
     let builder = Snes::default();
 

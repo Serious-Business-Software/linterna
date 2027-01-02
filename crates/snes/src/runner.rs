@@ -38,6 +38,9 @@ impl core::fmt::Display for StartError {
 
 impl core::error::Error for StartError {}
 
+/// The most ticks that one call of [`Runner::step_vblank`] runs. A game that needs more runs slower.
+pub const MOST_TICKS: u32 = 4;
+
 type Saver<G> = fn(&mut Session<G>, Event, &mut Sram, u64) -> Result<bool, String>;
 
 /// Drives one [`Game`] on either a [`Device`] or bare-metal 65C816 VBlank interrupts.
@@ -47,10 +50,14 @@ pub struct Runner<G: Game> {
     draw_list: DrawList,
     pace: Pace,
     pad: Pad,
+    /// What the pads say in the tick that runs, kept because it is large to make for each one.
+    inputs: Inputs,
     sounds: SoundTable,
     pending_audio: Vec<SpcCommand>,
     saves: Option<Saver<G>>,
     bare_sram: Sram,
+    /// The last step changed `bare_sram`.
+    saved: bool,
     fresh: bool,
     suspended: bool,
     resumed: bool,
@@ -77,15 +84,18 @@ impl<G: Game> Runner<G> {
             draw_list: DrawList::default(),
             pace,
             pad: Pad::default(),
+            inputs: Inputs::default(),
             sounds: SoundTable::new(),
             pending_audio: Vec::new(),
             saves: None,
             bare_sram: Sram::default(),
+            saved: false,
             fresh: true,
             suspended: false,
             resumed: false,
         };
         runner.project_current();
+        runner.projector.frame_mut().list_changes();
         Ok(runner)
     }
 
@@ -116,9 +126,9 @@ impl<G: Game> Runner<G> {
         self.projector.frame()
     }
 
-    /// Raw pointer to the contiguous `DMA_BLOCK_BYTES` hardware staging structure in linear memory.
-    pub fn dma_block_ptr(&self) -> *const u8 {
-        self.projector.frame().dma_block_ptr()
+    /// Where the block is that tells the cartridge what to send, as [`PpuFrame::show_block`] gives it.
+    pub fn show_block_ptr(&self) -> *const u8 {
+        self.projector.frame().show_block().as_ptr()
     }
 
     pub fn sram(&self) -> &Sram {
@@ -169,21 +179,24 @@ impl<G: Game> Runner<G> {
         drew
     }
 
-    /// Bare-metal C-ABI entry point invoked once per 60 Hz hardware VBlank interrupt with raw `$4218`/`$421A` words.
-    /// Returns the number of simulation ticks executed during this VBlank.
-    pub fn step_vblank(&mut self, pad1_raw: u32, pad2_raw: u32) -> u32 {
-        self.pad
-            .read_raw([(pad1_raw & 0xFFFF) as u16, (pad2_raw & 0xFFFF) as u16]);
-        let ticks = self.pace.vblank_ticks();
+    /// What a cartridge calls in its main loop, with the words of both pads and how many refreshes of the display have
+    /// passed since the last call. Runs the ticks that are due, at most [`MOST_TICKS`] of them, and draws once, so a
+    /// game whose picture takes longer than a refresh still runs at its speed. Returns how many ticks ran.
+    pub fn step_vblank(&mut self, pad1_raw: u32, pad2_raw: u32, refreshes: u32) -> u32 {
+        self.pad.read_raw([pad1_raw as u16, pad2_raw as u16]);
+        let mut due = 0;
+        for _ in 0..refreshes.clamp(1, MOST_TICKS) {
+            due += self.pace.vblank_ticks();
+        }
         self.pending_audio.clear();
+        self.saved = false;
         let mut ran = 0u32;
-
-        'ticks: for _ in 0..ticks {
+        'ticks: for _ in 0..due.min(MOST_TICKS) {
             let scale = G::tick_scale(self.session.state()).clamp(1, 8);
             for _ in 0..scale {
-                let inputs = self.pad.take();
+                self.pad.take_into(&mut self.inputs);
                 ran += 1;
-                if self.step_one_bare(&inputs) {
+                if self.step_one_bare() {
                     break 'ticks;
                 }
             }
@@ -192,9 +205,10 @@ impl<G: Game> Runner<G> {
         if ran > 0 || core::mem::take(&mut self.fresh) {
             self.project_current();
         }
-        self.projector
-            .frame_mut()
-            .set_spc_commands(&self.pending_audio);
+        let frame = self.projector.frame_mut();
+        frame.set_spc_commands(&self.pending_audio);
+        frame.set_save(self.saved);
+        frame.list_changes();
         ran
     }
 
@@ -246,8 +260,8 @@ impl<G: Game> Runner<G> {
         false
     }
 
-    fn step_one_bare(&mut self, inputs: &Inputs) -> bool {
-        self.session.step(inputs);
+    fn step_one_bare(&mut self) -> bool {
+        self.session.advance(&self.inputs);
         let mut at = 0;
         while let Some(&event) = self.session.events().get(at) {
             at += 1;
@@ -256,9 +270,13 @@ impl<G: Game> Runner<G> {
             }
             if let Some(saver) = self.saves
                 && [SAVE, LOAD, DELETE].contains(&event.kind)
-                && let Ok(true) = saver(&mut self.session, event, &mut self.bare_sram, 0)
             {
-                return true;
+                let loaded = saver(&mut self.session, event, &mut self.bare_sram, 0);
+                self.saved |= self.bare_sram.is_dirty();
+                self.bare_sram.clear_dirty();
+                if loaded == Ok(true) {
+                    return true;
+                }
             }
         }
         false

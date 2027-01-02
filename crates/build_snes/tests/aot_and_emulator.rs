@@ -6,14 +6,15 @@ use build_snes::{LoRomHeader, Region, compile_wasm_to_snes_rom};
 const WAT_HARNESS: &str = r#"
 (module
   (type $unary (func (param i32) (result i32)))
-  (memory (export "memory") 2)
+  (memory (export "memory") 1)
   (global $counter (mut i32) (i32.const 100))
   (table 2 funcref)
   (elem (i32.const 0) $double $triple)
 
-  ;; Data segment at offset 0x0100 (DMA block base for snes_ppu_ptr)
-  ;; Initializes CGRAM[0] = 0x1234, CGRAM[1] = 0x5678
-  (data (i32.const 256) "\34\12\78\56")
+  ;; The block of snes_ppu_ptr is at 256: one transfer, of the 8 bytes at 1024 to CGRAM[0..4].
+  (data (i32.const 256) "\01\00")
+  (data (i32.const 288) "\00\04\00\00\00\80\08\00")
+  (data (i32.const 1024) "\34\12\78\56")
 
   (func $double (type $unary) (param $x i32) (result i32)
     (i32.mul (local.get $x) (i32.const 2)))
@@ -86,31 +87,27 @@ const WAT_HARNESS: &str = r#"
         (local.set $acc (i32.add (local.get $acc) (i32.const 5)))))
     ;; acc should now equal 100!
 
-    ;; 7. Write acc (100) as BGR555 word into CGRAM[2] (offset 256 + 4 = 260) so PPU CGRAM[2] proves execution!
-    (i32.store16 (i32.const 260) (local.get $acc))
-
-    ;; Mark dirty_flags = 1 at 256 + 0x3C28 = 15656
-    (i32.store16 (i32.const 15656) (i32.const 1)))
+    ;; 7. Write acc (100) as BGR555 word into CGRAM[2] (at 1024 + 4) so PPU CGRAM[2] proves execution!
+    (i32.store16 (i32.const 1028) (local.get $acc)))
 
   (func (export "snes_step") (param $pad1 i32) (param $pad2 i32) (result i32)
-    ;; Increment global counter and store low 15 bits + pad1 bit check into CGRAM[3] (offset 262)
+    ;; Increment global counter and store low 15 bits + pad1 bit check into CGRAM[3] (at 1024 + 6)
     (global.set $counter (i32.add (global.get $counter) (i32.const 1)))
     (i32.store16
-      (i32.const 262)
+      (i32.const 1030)
       (i32.and
         (i32.add (global.get $counter) (i32.and (local.get $pad1) (i32.const 0x0080)))
         (i32.const 0x7FFF)))
     ;; Queue an SPC700 command when A (0x0080) is pressed!
     (if (i32.ne (i32.and (local.get $pad1) (i32.const 0x0080)) (i32.const 0))
       (then
-        ;; spc_count = 1 at 256 + 0x3C2E = 15662
-        (i32.store8 (i32.const 15662) (i32.const 1))
-        ;; spc_cmds[0] = [seq=7, 0x80 (voice 0 square), pitch=64, vol=100] at 256 + 0x3C30 = 15664
-        (i32.store8 (i32.const 15664) (i32.const 7))
-        (i32.store8 (i32.const 15665) (i32.const 0x80))
-        (i32.store8 (i32.const 15666) (i32.const 64))
-        (i32.store8 (i32.const 15667) (i32.const 100))))
-    (i32.store16 (i32.const 15656) (i32.const 1))
+        ;; The number of sounds at 256 + 10, and the first of them 2 further.
+        (i32.store16 (i32.const 266) (i32.const 1))
+        ;; spc_cmds[0] = [seq=7, 0x80 (voice 0 square), pitch=64, vol=100]
+        (i32.store8 (i32.const 268) (i32.const 7))
+        (i32.store8 (i32.const 269) (i32.const 0x80))
+        (i32.store8 (i32.const 270) (i32.const 64))
+        (i32.store8 (i32.const 271) (i32.const 100))))
     (i32.const 1))
 )
 "#;
@@ -127,7 +124,7 @@ fn wasm_aot_compiles_wat_into_valid_lorom_and_executes_on_65c816_ppu_dma_spc700(
     assert_eq!(&header.title, b"WAT TEST             ");
     assert_eq!(header.map_mode, 0x30);
     assert_eq!(header.cartridge_type, 0x02);
-    assert_eq!(header.sram_size_code, 0x09);
+    assert_eq!(header.sram_size_code, 3);
     assert_eq!(header.country_code, 0x01);
     assert_eq!(header.developer_id, 0x33);
     assert_eq!(header.mask_rom_version, 3);
@@ -145,6 +142,7 @@ fn wasm_aot_compiles_wat_into_valid_lorom_and_executes_on_65c816_ppu_dma_spc700(
         "65C816 starts in 6502 emulation mode"
     );
     emu.boot().expect("boot routine completes cleanly");
+    emu.step_frame(0, 0).unwrap();
 
     assert!(
         !emu.cpu().emulation_mode(),

@@ -1,49 +1,81 @@
 //! Pure-Rust `#![no_std]` PNG and `.bits` sprite atlas page decoder with zero external dependencies.
 
+use crate::obj::nearest;
+use crate::ppu::rgb_to_bgr555;
 use alloc::vec;
 use alloc::vec::Vec;
 use game::one_bit::BitPage;
 
-/// Decoded 8-bit straight-alpha RGBA image (`w * h * 4` bytes).
+/// An image as the console needs it: a number for each pixel, and the colour of the screen for each number. Number 0
+/// is clear.
 #[derive(Clone, Debug)]
-pub(crate) struct DecodedImage {
-    pub w: u16,
-    pub h: u16,
-    pub rgba: Vec<u8>,
+pub(crate) struct Page {
+    w: u16,
+    pixels: Vec<u8>,
+    pub colors: Vec<u16>,
+    /// The last pixel's RGBA and number. Images repeat.
+    last: ([u8; 4], u8),
 }
 
-impl DecodedImage {
-    pub fn sample(&self, x: u16, y: u16) -> [u8; 4] {
-        if x >= self.w || y >= self.h {
-            return [0, 0, 0, 0];
+impl Page {
+    fn new(w: u16, h: u16) -> Page {
+        Page {
+            w,
+            pixels: Vec::with_capacity(usize::from(w) * usize::from(h)),
+            colors: vec![0],
+            last: ([0; 4], 0),
         }
-        let i = (usize::from(y) * usize::from(self.w) + usize::from(x)) * 4;
-        [
-            self.rgba[i],
-            self.rgba[i + 1],
-            self.rgba[i + 2],
-            self.rgba[i + 3],
-        ]
+    }
+
+    /// The pixels of row `y`, or none when the image does not have it.
+    pub fn row(&self, y: u16) -> &[u8] {
+        let w = usize::from(self.w);
+        let at = usize::from(y) * w;
+        self.pixels.get(at..at + w).unwrap_or(&[])
+    }
+
+    /// Adds a pixel. After 255 colours it gets the nearest of those.
+    fn push(&mut self, rgba: [u8; 4]) {
+        if rgba != self.last.0 {
+            self.last = (rgba, self.number(rgba));
+        }
+        self.pixels.push(self.last.1);
+    }
+
+    fn number(&mut self, [r, g, b, a]: [u8; 4]) -> u8 {
+        if a < 64 {
+            return 0;
+        }
+        let color = rgb_to_bgr555(r, g, b);
+        let known = |colors: &[u16], color| colors[1..].iter().position(|c| *c == color);
+        let at = known(&self.colors, color).or_else(|| {
+            if self.colors.len() < 256 {
+                self.colors.push(color);
+                return Some(self.colors.len() - 2);
+            }
+            known(&self.colors, nearest(&self.colors[1..], color))
+        });
+        at.map_or(0, |at| at as u8 + 1)
     }
 }
 
-/// Decodes either a `game::one_bit::BitPage` (`.bits`) or a standard non-interlaced 8-bit PNG into RGBA.
-pub(crate) fn decode_atlas_page(bytes: &[u8]) -> Option<DecodedImage> {
+/// Decodes either a `game::one_bit::BitPage` (`.bits`) or a standard non-interlaced 8-bit PNG.
+pub(crate) fn decode_atlas_page(bytes: &[u8]) -> Option<Page> {
     if let Some(bits) = BitPage::read(bytes) {
         let [w, h] = bits.size();
         if w == 0 || h == 0 || w > 2048 || h > 2048 {
             return None;
         }
-        return Some(DecodedImage {
-            w: w as u16,
-            h: h as u16,
-            rgba: bits.rgba(),
-        });
+        let mut page = Page::new(w as u16, h as u16);
+        for px in bits.rgba().chunks_exact(4) {
+            page.push([px[0], px[1], px[2], px[3]]);
+        }
+        return Some(page);
     }
     decode_png(bytes)
 }
 
-fn decode_png(file: &[u8]) -> Option<DecodedImage> {
+fn decode_png(file: &[u8]) -> Option<Page> {
     let mut rest = file.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
     let (kind, ihdr) = next_chunk(&mut rest)?;
     if kind != b"IHDR" || ihdr.len() != 13 {
@@ -111,7 +143,7 @@ fn decode_png(file: &[u8]) -> Option<DecodedImage> {
     let row_bytes = usize::from(w) * bpp;
     let mut prev = vec![0u8; row_bytes];
     let mut curr = vec![0u8; row_bytes];
-    let mut rgba = Vec::with_capacity(usize::from(w) * usize::from(h) * 4);
+    let mut page = Page::new(w, h);
 
     for row_idx in 0..usize::from(h) {
         let src = &raw[row_idx * stride..(row_idx + 1) * stride];
@@ -120,12 +152,13 @@ fn decode_png(file: &[u8]) -> Option<DecodedImage> {
             return None;
         }
         curr.copy_from_slice(&src[1..]);
-        for i in 0..row_bytes {
+        // Without a filter, the row is as it is.
+        let filtered = if filter == 0 { 0 } else { row_bytes };
+        for i in 0..filtered {
             let left = if i >= bpp { curr[i - bpp] } else { 0 };
             let up = prev[i];
             let up_left = if i >= bpp { prev[i - bpp] } else { 0 };
             let pred = match filter {
-                0 => 0,
                 1 => left,
                 2 => up,
                 3 => ((u16::from(left) + u16::from(up)) >> 1) as u8,
@@ -159,12 +192,12 @@ fn decode_png(file: &[u8]) -> Option<DecodedImage> {
                     [curr[k], curr[k + 1], curr[k + 2], curr[k + 3]]
                 }
             };
-            rgba.extend_from_slice(&px);
+            page.push(px);
         }
         core::mem::swap(&mut prev, &mut curr);
     }
 
-    Some(DecodedImage { w, h, rgba })
+    Some(page)
 }
 
 fn next_chunk<'a>(rest: &mut &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
@@ -460,9 +493,11 @@ fn decode_huffman_block(
                 return None;
             }
             let start = out.len() - dist;
-            for i in 0..length {
-                let b = out[start + i];
-                out.push(b);
+            // The copy can be longer than what is there, and then goes on with its own start.
+            let end = out.len() + length;
+            while out.len() < end {
+                let part = (end - out.len()).min(out.len() - start);
+                out.extend_from_within(start..start + part);
             }
         }
     }
