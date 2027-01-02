@@ -21301,3 +21301,14 @@ First failing test: none (a refactor). `crates/world/tests/decor_one_cell_at_a_t
 Results: the new test and all 323 tests of `world` with all features pass. The new test fails when an empty pass makes a layer, when a layer gets another seed, and when the writes of one pass are kept for the next. The original measurement, on the machine it was made on, was 9.3 to 13.8% less time to decorate a room. It was not measured again here.
 
 Gate flags: `--refactor "a decoration pass finds its layer once; the new test compares it with a painter who looks for it at every cell"`.
+### [LYNX-s0-1] Atari Lynx port contract and speed estimate
+
+Mode: DIRECT
+
+Plan: write the Atari Lynx port contract (`docs/superpowers/specs/2027-01-01-lynx-port-contract.md`) with sourced hardware limits, controller mappings, 64-bit (`Fx`) and 32-bit 65SC02 cost table, compiled-Wasm code-size and speed measurements comparing resident AOT, cartridge overlays, compact bytecode, and a smaller zero-alloc game model, open owner decisions (RSA signing key and `LynxGame` model), and Stage 1 step breakdown.
+
+First failing test: none (documents only).
+
+Results: throwaway compiled-Wasm spikes (not committed, `opt-level = "z"`, LTO) measured with `wasmparser` and register-based `wasmi_ir` over 120 steady frames. Full `game::Game` + `DrawList` + `alloc` (`lynx_coin_wasm.wasm`) compiled to 7,930 non-meta Wasm ops (121.0 KB 65SC02 AOT, 5.15x over 23.5 KB code RAM) and 6,121 avg / 10,996 max fuel/frame (1,170 tick + 4,951 draw/runtime), running at 6.8 to 11.7 fps (overlays 5.9 to 9.6 fps; compact bytecode 19.4 KB at 3.7 to 6.5 fps). Smaller zero-alloc game model (`lynx_coin_small_wasm.wasm`, using `fixed::Fx` `i64` multiply + coalesced 3-address zero-page AOT + native 65SC02 host runtime) compiled to 383 non-meta Wasm ops (5,939 B uncoalesced upper bound + 3,800 B native runtime/helpers = 9.5 KB, fitting in 23.5 KB RAM with 14.0 KB free) and 364 avg / 757 max coalesced `wasmi_ir` ops/frame: 192,940 to 215,285 ticks avg (59.9 fps steady) and 308,185 to 354,720 / 534,240 ticks max (57.7% to 66.4% of 2-refresh 30 fps frame, VSync-locked 30 fps / 45.1 to 51.9 fps compute-equivalent). `port_check.py check lynx --stage 0` passes.
+
+Gate flags: --no-test-reason "docs only".
