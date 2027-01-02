@@ -21210,3 +21210,15 @@ First failing test: `crates/build_palmos/tests/cpu_lea_movem_vectors.rs`, where 
 Results: all 5 new tests in `crates/build_palmos/tests/cpu_lea_movem_vectors.rs` pass (19 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: none.
+
+### [PALMOS-s1a-6] Implement 68000 ADD and SUB instruction families
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ops_arith.rs` implementing `ADD`/`ADDA`/`ADDI`/`ADDQ`/`ADDX` and `SUB`/`SUBA`/`SUBI`/`SUBQ`/`SUBX` with exact Motorola 68000 CCR flags (`X, N, Z, V, C`) and cycle counts.
+
+First failing test: `crates/build_palmos/tests/cpu_arith_vectors.rs`, where all 3 tests fail on the parent because add/sub opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_arith_vectors.rs` pass (20 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
