@@ -21448,3 +21448,30 @@ Add eight Rust checks and a Cargo review pass in coverage.py. On 3723 Rust and s
 Elapsed ms 511.095146 468.954166 -8.245231896606587
 Peak RSS MiB 114.890625 115.3046875 0.3603971168230746
 Tool KiB 4043.953125 4063.796875 0.49070178082244453
+
+### PERF · Interior span writes
+
+Plan: mask boundary words only, write opaque interiors in bulk and verify every blend against the previous per-word loop.
+
+Follow the span-edge-mask finding. Verify all blend modes and clipped endpoints against the original loop. Drop Line median emulated instructions fell 23.3%, p99 fell 14.7%. PDX grew by 176 bytes. Chrome and iOS simulator median frame cost fell 26% and 25% under variable load. All build budgets, 118 targeted release tests, strict library Clippy and formatting passed. No hardware claims.
+playdate median_instructions 730000 560000 -23.29
+playdate p99_instructions 1430000 1220000 -14.69
+playdate max_instructions 5100000 4850000 -4.9
+playdate device_bytes 494800 494976 0.04
+playdate program_bytes 701484 701756 0.04
+playdate stack_bytes 16076 16076 0.0
+playdate heap_bytes 159083 159083 0.0
+web frame_median_ns 47500.0 35000.0 -26.32
+web frame_p99_ns 57500.0 52500.0 -8.7
+web bundle_bytes 1173225 1172418 -0.07
+web gzip_bytes 535611 535356 -0.05
+web linear_bytes 1769472 1769472 0.0
+web allocations 16800 16800 0.0
+web allocated_bytes 1224320 1224320 0.0
+ios_sim frame_median_ns 39187.5 29583.0 -24.51
+ios_sim frame_p99_ns 105604.5 97458.5 -7.71
+ios_sim allocations 16800 16800 0.0
+ios_sim allocated_bytes 1301120 1301120 0.0
+ios_sim sampled_live_max_bytes 135495 135495 0.0
+android executable_bytes 1414000 1413160 -0.06
+ios executable_bytes 1358224 1358224 0.0
