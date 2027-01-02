@@ -115,6 +115,19 @@ impl GeneratedCache3d {
         key
     }
 
+    /// Keeps a mesh, if it is there, for a frame in which the game draws it out of view.
+    pub fn keep(&mut self, made: &Made) {
+        let StateHash { a, b } = made.id();
+        let mut key = ([a, b], 0);
+        while let Some(entry) = self.entries.get_mut(&key) {
+            if entry.made == *made {
+                entry.unused = 0;
+                return;
+            }
+            key.1 += 1;
+        }
+    }
+
     /// The lines between the corners of a mesh, for the wireframe capture.
     pub fn ensure_edges(&mut self, gpu: &Gpu, key: GeneratedKey) {
         if let Some(entry) = self.entries.get_mut(&key) {

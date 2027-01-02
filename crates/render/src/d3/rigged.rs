@@ -5,16 +5,18 @@ use super::generated::{ball_around, part_of};
 use super::generated_corners::corners;
 use super::models::{CachedModel3d, ModelKey, mesh_uniform};
 use super::pipelines::{DrawUniform3d, Renderer3d};
-use super::poses::{PoseKey, SkinBatch};
+use super::poses::{PoseKey, SkinBatch, bones_of};
 use super::sight::{Jobs, Sight};
 use super::skin::{PartMoves, SkinnedJob};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_types::{L3dSkinnedVertex, VertexFormatId};
+use fixed::Fx;
 use game::d3::{
-    AlphaMode3d, DrawItem3d, DrawList3d, Mesh3dId, PackedTextures3d, RiggedMesh3d, SkinWeights3d,
+    AlphaMode3d, DrawItem3d, DrawList3d, GeneratedMesh3d, Mesh3dId, PackedTextures3d, RiggedMesh3d,
+    SkinWeights3d,
 };
-use render_core::frame3d::{DrawKind3d, Frame3d, Instance3d};
+use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d, Instance3d};
 use render_core::view3d::Box3;
 
 /// The weights as parts of 65,535, which they add up to: the shader does not divide by their sum.
@@ -100,6 +102,29 @@ impl Posed {
     }
 }
 
+/// Whether an actor is so far out of view that these bones cannot bring it back. Each of its points goes to a mix of where
+/// its bones put it. While no number of a matrix is over 2, none of those is farther from the origin of the mesh,
+/// on any axis, than twice 1 + |x| + |y| + |z|. The half percent more is for rounding.
+fn clearly_hidden(
+    sight: &Sight,
+    model: &[[f32; 4]; 4],
+    mesh: &GeneratedMesh3d,
+    bones: &[BoneMat3x4],
+) -> bool {
+    let Some([low, high]) = mesh.bounds().filter(|_| !mesh.data().indices.is_empty()) else {
+        return false;
+    };
+    let farthest = |a: Fx, b: Fx| (a.0 as f32).abs().max((b.0 as f32).abs()) / 65_536.0;
+    let [x, y, z] =
+        [(low.x, high.x), (low.y, high.y), (low.z, high.z)].map(|(a, b)| farthest(a, b));
+    let reach = Box3 {
+        middle: [0.0; 3],
+        half: [2.01 * (1.0 + x + y + z); 3],
+    };
+    // A number that is not one fails the comparison, and then the pose itself is looked at.
+    !sight.sees(&reach.placed(model)) && bones.iter().flatten().flatten().all(|n| n.abs() <= 2.0)
+}
+
 impl Renderer3d {
     /// Uploads the mesh of an item unless it is there, or gives `None` when it is another kind or has no triangles.
     pub(super) fn ensure_posed(
@@ -132,10 +157,14 @@ impl Renderer3d {
             }
         };
         let key = (model, 0, palette);
-        let part = &self.uploaded(model)?.submeshes[0];
+        let around = if let Some(around) = batch.known_box(f3d, key) {
+            around
+        } else {
+            batch.around(f3d, key, &self.uploaded(model)?.submeshes[0], &[])
+        };
         Some(Posed {
             key,
-            around: batch.around(f3d, key, part, &[]),
+            around,
             textures: *textures,
         })
     }
@@ -156,13 +185,33 @@ impl Renderer3d {
         (draws, blend_draws, (jobs, batch)): Lists<'_>,
         bounds: &mut Vec<([f32; 3], f32)>,
     ) {
+        let mut last_kept = None;
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
+            let DrawKind3d::RiggedMesh(palette) = inst.kind else {
+                continue;
+            };
+            let (model, normal) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
+            let blend = inst.material.alpha_mode == AlphaMode3d::Blend;
+            // Actors that share a pose look up its box, which is quicker still.
+            if !f3d.shared_skin_palettes
+                && !blend
+                && !inst.cast_shadows
+                && let DrawItem3d::RiggedMesh { mesh, .. } =
+                    &list.items()[inst.item_index as usize].2
+                && clearly_hidden(sight, &model, mesh.mesh(), bones_of(f3d, palette))
+            {
+                // Nothing else marks it as used in this frame.
+                if last_kept != Some(mesh) {
+                    self.generated.keep(&mesh.clone().into());
+                    last_kept = Some(mesh);
+                }
+                sight.stats.parts += 1;
+                sight.stats.hidden += 1;
+                continue;
+            }
             let Some(posed) = self.ensure_posed(gpu, list, f3d, inst, batch) else {
                 continue;
             };
-            let mat = posed.textures.and_then(|t| self.packed_textures(gpu, t));
-            let (model, normal) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
-            let blend = inst.material.alpha_mode == AlphaMode3d::Blend;
             if inst.cast_shadows {
                 bounds.push(ball_around(posed.around, &model, inst.scale));
             }
@@ -174,6 +223,7 @@ impl Renderer3d {
             if shown.nowhere() {
                 continue;
             }
+            let mat = posed.textures.and_then(|t| self.packed_textures(gpu, t));
             let cached = mat.and_then(|(id, i)| self.model_cache.get(id)?.materials.get(i));
             let (uniform, dbl, _) = mesh_uniform(model, normal, cached, Some(inst.material), false);
             let at = (draws.len() as u32, self.place_bones(f3d, &posed, batch));

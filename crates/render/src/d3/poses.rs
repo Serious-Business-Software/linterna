@@ -63,6 +63,12 @@ pub(super) fn bones_of(f3d: &Frame3d, palette: u32) -> &[BoneMat3x4] {
 }
 
 impl SkinBatch {
+    /// The box around a part without morphs, if another draw in this pose has asked for it.
+    pub fn known_box(&mut self, f3d: &Frame3d, key: PoseKey) -> Option<Box3> {
+        let shared = f3d.shared_skin_palettes;
+        shared.then(|| self.parts.of(key).around).flatten()
+    }
+
     fn lay_out(&mut self, f3d: &Frame3d, key: PoseKey, part: &CachedSubmesh3d) {
         if self.in_scratch != Some(key) {
             self.scratch = build_skin_uniform(bones_of(f3d, key.2), &part.bone_palette);

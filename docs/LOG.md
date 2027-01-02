@@ -22051,3 +22051,17 @@ First failing test: `crates/render/tests/d3_poses_shared.rs` (`bones_are_laid_ou
 Results: 24 characters in 3 poses lay bones out 3 times instead of 24. A part that is out of view first and seen later can count twice, because its box is found before. Its 6 tests and the other tests of `render` pass. Six faults that were put in on purpose fail them: poses, parts or meshes that are mixed up, in both kinds of places and in the last mesh, morphs that are shared, and bones that are not laid out again.
 
 Gate flags: none.
+
+### [CR-step-10] Actors out of view cost less, and their mesh stays
+
+Mode: DIRECT
+
+Plan: two things for rigged meshes out of view. An actor with a pose of its own is first looked at with a box that holds the mesh in every pose its bones could give, as long as no number of their matrices is over 2. When that box is out of view, its bones are not laid out at all. Actors that cast shadows, that are blended, or that have larger bones go the exact way, as before. And where actors share a pose, the box of a pose that is known is now found before the mesh is looked up. The quick look used to skip the one thing that marked a mesh as used, so the mesh was dropped after two hidden frames and uploaded again when it came back. `GeneratedCache3d::keep` marks it, and is part of this step, so no commit has the fault.
+
+Hypothesis: no pixel changes, no bones are laid out for an actor with its own pose that is far out of view, and its mesh is uploaded once however long it is hidden. A mesh that was never near the view is now uploaded when it first comes near, not when the game first lists it, and so are the textures that it takes from a pack.
+
+First failing test: `crates/render/tests/d3_rigged_mesh_hidden.rs` (`hidden_meshes_are_not_uploaded_again`). On the parent the bones of a hidden actor are laid out. The other tests hold that a mesh that is not drawn any more is given back, that bones which move or stretch an actor into view are not missed, and that the shadow of a hidden actor stays.
+
+Results: its 4 tests and the other tests of `render` pass. Six faults that were put in on purpose fail them: a box of 1.8 instead of 2.01, no limit on the bones, shadows left out, meshes that are not kept, only the first mesh kept, and the known box of another pose.
+
+Gate flags: none.
