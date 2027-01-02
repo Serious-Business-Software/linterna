@@ -34,6 +34,17 @@ pub trait Physics3dBackend: Clone + Serialize + DeserializeOwned {
         max_dist: Fx,
         filter: CollisionFilter,
     ) -> Option<WorldRayHit3>;
+    /// Cast a small bundle of parallel rays in origin order. Equivalent to
+    /// individual raycasts, including nearest-hit tie breaking.
+    fn raycast_parallel<const N: usize>(
+        &self,
+        origins: [WorldPos3; N],
+        dir: Vec3Fx,
+        max_dist: Fx,
+        filter: CollisionFilter,
+    ) -> [Option<WorldRayHit3>; N] {
+        origins.map(|o| self.raycast(o, dir, max_dist, filter))
+    }
     fn shape_cast(
         &self,
         shape: &Convex3,

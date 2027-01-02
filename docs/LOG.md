@@ -22121,3 +22121,199 @@ First failing test: `crates/render/tests/d3_diagnostic_shapes_in_one_draw.rs` (`
 Results: its 5 tests and the other tests of `render` pass on Metal. The new shader rounds some corners in another way than the old one: of 24,576 pixels in a depth picture of 300 boxes 26 differ, by at most 98 steps of a 16 millionth of the range, which is 0.6 millimetres here. All other kinds of picture are the same to the last bit. Eleven faults that were put in on purpose fail the tests: runs over gaps, over two kinds of shape or over two kinds of sides, edges that end a run where only the sides differ, the number from another field or from the first shape for all, a run that starts at the first draw, normals without one of their directions, cameras that are not added up, the width that is not checked, and a shape by itself after a run with the shader of the run.
 
 Gate flags: none.
+
+### [VEH-step-1] Wheel suspension
+
+Mode: DIRECT
+
+Plan: add four filtered rays and damped spring support to a dynamic chassis through Physics3dBackend. Limit speed and bottoming impulses.
+
+Hypothesis: damping and a bump stop can catch a falling chassis and let it settle without creep.
+
+First failing test: `vehicle_suspension::fall_settles_without_creep`.
+
+Results: parent E0433 for Vehicle3d. The new fall and rest test passes with suspension.
+
+Limits: rays can miss obstacles between wheels.
+
+Gate flags: none.
+
+### [VEH-step-2] Drive and draw
+
+Mode: DIRECT
+
+Plan: add steering, engine, service brake, rear handbrake, a shared friction circle and saved wheel spin.
+
+Hypothesis: limiting combined traction by normal load allows sliding while saved spin preserves wheel poses.
+
+First failing test: `vehicle_drive::controls_and_slip`.
+
+Results: parent E0422 for Driver3d. Both driving tests pass, including replay and save continuations. Clippy passed with warnings denied after clarifying the shift precedence.
+
+Limits: stationary roads and scalar chassis inertia.
+
+Gate flags: none.
+
+### [VEH-step-3] Headless road course
+
+Mode: DIRECT
+
+Plan: provide a standard filtered chassis constructor and a runnable sample with side view captures on a flat, a ramp and a rolling height field. Document setup, tick order, drawing and saves.
+
+Hypothesis: the public queries and wheel poses suffice to capture all three terrains without a window.
+
+First failing test: `vehicle_course::crosses_each_road`.
+
+Results: parent E0599 for add_chassis. The course test passes, including the drop onto the height field. Inspected the sample SVG against the queried road profile.
+
+Limits: the sample shows side projections.
+
+Gate flags: none.
+
+### [VEH-step-4] Keep downhill speed through the suspension
+
+Mode: DIRECT
+
+Plan: separate motion along the road from impact speed. Check fast descents over ordinary road sections and a saved hard landing.
+
+Hypothesis: limiting world Y takes speed out of downhill travel and lifts all four wheels off the road.
+
+First failing test: `crates/physics3d/tests/vehicle_descent.rs` (`fast_descents_keep_contact`).
+
+Results: the parent lost all contacts on the first descent. The new tests pass for all descents, including the fastest run over successive road sections. The landing gives identical hashes, poses and spin after restoring at first contact. The existing drop and course tests also pass.
+
+Limits: the contact normals are averaged across touching wheels. In flight the limiter uses world Y.
+
+Gate flags: none.
+
+### [VEH-step-5] Hold a slope within tyre grip
+
+Mode: DIRECT
+
+Plan: account for the next gravity increment in tyre slip and allocate holding effort to the wheels that can brake. Check parked poses, low grip and sliding past the handbrake limit.
+
+Hypothesis: ignoring the next increment leaves a downhill velocity after braking. The rest tolerance can also hide a small but real grip deficit.
+
+First failing test: `crates/physics3d/tests/vehicle_parking.rs` (`service_brake_holds`).
+
+Results: all parking tests failed on the parent. They pass with the service brake on inclines and banks, with the rear brake below its holding limit, and with sliding above that limit and at low grip. The sample reproduces the original SVG byte for byte.
+
+Limits: the documented handbrake threshold assumes equal axle loads, straight wheels and no throttle.
+
+Gate flags: none.
+
+### [VEH-step-6] Dampen rotation without adding energy
+
+Mode: DIRECT
+
+Plan: exercise wheel impulses with angular slip and a low inertia setting. Check that braking dissipates rotation under compression and that a saved landing settles.
+
+Hypothesis: each wheel corrects the same initial velocity. Adding all corrections can reverse and amplify a small spin on chassis with low inertia or long wheelbases.
+
+First failing test: `crates/physics3d/tests/vehicle_spin.rs` (`braking_cannot_amplify_spin`).
+
+Results: both tests failed on the parent. With angular feedback limited by the mount distance and inertia, a braking chassis sheds yaw and the spinning drop recovers to exact rest. Restoring in flight gives the same next step. The damper retains its response when its own gain is already low enough. The headless sample again matches the checked-in capture.
+
+Limits: the bound is for the angular feedback of each wheel. This is still a scalar inertia model.
+
+Gate flags: none.
+
+### [VEH-step-7] Measure vehicle cost and share wheel work
+
+Mode: DIRECT
+
+Plan: time a fixed workload in release on flat ground, ramps, height fields and in flight. Compare driving, casting, wheel poses and whole ticks. Reuse axle rotations and offer a pose path from the contacts of the same tick. Preserve the exact fixed point operations that affect the result.
+
+Hypothesis: repeated quaternion normalization and recasting for the same pose cost most of the draw preparation. Sharing work should cut same-pose drawing cost by at least a third and reduce drive cost by a tenth on boxes.
+
+First failing test: `crates/physics3d/tests/vehicle_pose_reuse.rs` (`poses_match_the_same_instant`).
+
+Results: the parent lacked poses_from_contacts (E0599). The pose test passes. The six release scenes finished with matching state hashes. A first comparison on this host follows. Times are nanoseconds per car, with the original binary first and the new binary second.
+
+```text
+flat   rays  1263 drive  2459 poses  2316 tick   7667 StateHash { a: 3882737443, b: 1123557166 }
+flat   rays  1267 drive  2509 poses  2816 reuse  1161 pairs   2277 tick   6365 StateHash { a: 3882737443, b: 1123557166 }
+```
+
+Limits: timings vary under load. The original drive and fresh pose timings overlap on some runs. Reuse applies to a single simulation instant. A full tick always samples new poses in this benchmark.
+
+Gate flags: none.
+
+### [VEH-step-8] Skip pairs of scenery colliders on a tiled road
+
+Mode: DIRECT
+
+Plan: walk pairs in collider ID order when a small set of dynamic colliders or sensors accounts for every possible overlap. Use the same ordered walk for continuous collision tests with few awake CCD bodies. Provide a visitor for callers needing no result allocation. Compare to the existing sorted pair contract, including static sensors and the first impact among tied candidates.
+
+Hypothesis: the grid builds buckets for every road tile and CCD checks every pair of tiles. Restricting both scans to pairs involving an eligible collider should more than halve full tick time for one car among 256 boxes.
+
+First failing test: `crates/physics3d/tests/vehicle_pairs.rs` (`ordered_pairs_match_exhaustive_scan`).
+
+Results: parent E0599 for visit_broadphase_pairs. The exhaustive comparison and tied impact tests pass. The tiled course on this host before and after the change follows, in nanoseconds per car. The pairs column measures the broad phase by itself.
+
+```text
+tiles  rays  2569 drive  2672 poses  2867 reuse  1049 pairs 1535517 tick 1359436 StateHash { a: 1782139627, b: 591746928 }
+tiles  rays  2155 drive  2768 poses  2896 reuse  1084 pairs   2569 tick  43248 StateHash { a: 1782139627, b: 591746928 }
+```
+
+Limits: above the small fixed selection buffer the existing grid or exhaustive CCD walk handles the scene. Benchmark times depend on load.
+
+Gate flags: none.
+
+### [VEH-step-9] Cast parallel wheel rays together
+
+Mode: DIRECT
+
+Plan: add a default backend operation for parallel rays and share direction and collider transforms in FixedPhysics3d. Exercise mixed hits, filters, ties, height fields, misses and both query index paths against separate raycasts.
+
+Hypothesis: repeating the world traversal, collider transform and direction normalization for each wheel accounts for about half the box query cost. Sharing them should cut box drive and fresh pose time by at least a fifth.
+
+First failing test: `crates/physics3d/tests/vehicle_rays.rs` (`batch_matches_single_casts`).
+
+Results: parent E0599 for raycast_parallel. All returned hit fields match the independent single queries. The release measurements below compare the PR before this scan (e5365703e) with all three optimizations. Each line reports the median of five runs alternating binary order on an Apple M4 Pro with rustc 1.95.0. Each run itself takes the median of nine samples. All world and wheel hashes after the measured sequences matched across binaries in every run.
+
+Run `CARGO_INCREMENTAL=0 cargo run --release -p physics3d --example vehicle_cost`. To repeat the original workload on e5365703e use the same example without the new batch and reuse columns and calls. Drive resets the input velocity before each call. Poses and reuse draw one fixed chassis pose. The full tick starts with a fresh clone per sample and measures driving, stepping and fresh wheel poses for a sequence of 48 ticks. The fleet uses eight cars. Tiles uses one moving chassis among 256 static road boxes. The last two timing columns compare four individual rays to one bundle on the final build. All times are ns per car.
+
+```text
+scene  drive0 drive1 poses0 poses1 reuse tick0 tick1 scalar bundle final state
+flat 2294 1411 2198 1484 890 7190 3386 1089 549 { a: 3882737443, b: 1123557166 }
+ramp 2351 1370 2239 1437 861 9074 4211 1153 592 { a: 1180010480, b: 1667775367 }
+field 2951 2097 2949 2150 888 7826 5054 1742 1265 { a: 4235121579, b: 406907869 }
+air 373 244 1349 676 574 3774 1226 211 106 { a: 3755500883, b: 2364750850 }
+fleet 2443 1576 2491 1673 896 8209 4049 1315 748 { a: 3034689327, b: 1673182426 }
+tiles 3039 1800 3025 1899 897 1083504 36864 1867 956 { a: 1782139627, b: 591746928 }
+```
+
+Limits: this is a local CPU measurement with warm queries for the individual operations. The large tiled gain depends on sparse collision pairs. Results exclude rendering, and other backends inherit a scalar fallback.
+
+Gate flags: none.
+
+### [VEH-step-10] Scale collision searches past the sparse fleet limit
+
+Mode: DIRECT
+
+Plan: benchmark identical fleets on a fixed tiled course around the selection cutoff and up to 128 vehicles. Compare broad phase, world step and full tick costs. Use a spatial sweep for larger selections, with per-collider swept bounds for CCD and a visitor to check candidates against an exhaustive oracle. Keep the exact collider ID tie order.
+
+Hypothesis: overflowing the small selection buffer rebuilds a grid for every tile and resumes an exhaustive CCD search. Bounding the work spatially should remove the jump at the seventeenth car and cut the largest fleet's tick time by at least a third.
+
+First failing test: `crates/physics3d/tests/vehicle_fleet.rs` (`swept_candidates_match_exhaustive_pairs`).
+
+Plan update: after bounding pair work, test the other cutoff at the same fleet size. The query index sees a bundle of four rays as one cast, so the first sixteen bundles scan every tile. Count the individual rays toward the existing index threshold and retain the change only if it lowers measured fleet costs.
+
+Results: parent E0599 for visit_ccd_pairs. The new tests match an exhaustive oracle on ordinary and swept bounds and reproduce the same tied impacts after save and restore. The jump from 16 to 17 cars fell from about 255% to 8%. The query change also cut time relative to the spatial sweep alone. All final world and wheel hashes matched on every run.
+
+Run `CARGO_INCREMENTAL=0 cargo run --release -p physics3d --example vehicle_cost -- fleets`. To reproduce the before column, use the same example on 055ebf0fe. On this Apple M4 Pro each entry below is the median of seven runs alternating binary order. A run takes the median of seven sequences of 32 ticks at 60 Hz with coasting cars starting at 36 m/s on a fixed 16 by 16 track of eight metre square tiles. Every wheel must stay in contact. Pairs times broadphase_pairs alone. Step includes both collision passes. Tick includes drive, step and fresh wheel poses. Timings are nanoseconds for the whole fleet except per_car1. Suffix 0 is the parent, 1 is the final implementation. The intermediate sweep_only column is full tick time before counting each parallel ray for index construction.
+
+```text
+cars   pairs0 pairs1    step0 step1    tick0 sweep_only tick1   per_car1   final_state
+15 11453 11468 130848 43713 350716 240324 160023 10668 StateHash { a: 3774530032, b: 2871093595 }
+16 12130 12067 143014 44621 351850 250005 168395 10524 StateHash { a: 4156367902, b: 470562234 }
+17 405317 15843 1020734 50804 1247591 252860 181794 10693 StateHash { a: 2668560604, b: 2423383942 }
+32 376546 16822 1191540 62882 1467669 317421 250690 7834 StateHash { a: 632873411, b: 2372689197 }
+64 421130 19208 1674438 78169 2092628 456096 404653 6322 StateHash { a: 2505790549, b: 1399121619 }
+128 463708 24036 3028175 108030 3723179 752121 665983 5202 StateHash { a: 1513740673, b: 3054244410 }
+```
+
+Limits: this measures separated cars crossing seams on a level road, with no rendering or pileups. The sweep can still examine quadratic numbers of pairs when many bounds overlap on the widest axis. Timings vary with host load.
+
+Gate flags: none.
