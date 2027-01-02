@@ -6,11 +6,14 @@ import re
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
+from manifests import scan
 
 OUT = Path("target/perf-coverage")
 OUT.mkdir(parents=True, exist_ok=True)
 DOC = Path("docs/performance")
 paths = sorted(subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")[:-1])
+with (OUT / "manifests.csv").open("w") as manifest_report:
+    scan(paths, manifest_report)
 native = [p for p in paths if p.endswith((".rs", ".wgsl"))]
 inventory = OUT / "inventory.jsonl"
 with (OUT / "findings.jsonl").open("wb") as dest:

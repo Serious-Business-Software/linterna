@@ -125,3 +125,21 @@ general solver still appears in the report.
 
 For a candidate shortcut, compare full snapshots, solver counters, and event
 edges for each tick. Exercise friction, extra candidates and contact loss.
+
+### Constrained targets
+
+The normal Rust scan includes eight platform checks. Run coverage.py with
+Python 3.11+ after a release build to also write target/perf-coverage/manifests.csv.
+
+- wide-math and frame-float flag explicit wide casts, typed literals or conversions in arithmetic on small target paths. Inferred types and optimizations are invisible.
+- frame-heap looks for formatting, collection and owned storage in frame code. Error messages are often cold. Check allocations before changing them.
+- stack-array estimates local primitive arrays of at least 2 KiB. Confirm actual stack usage with high-water measurements.
+- mono-size flags generic functions spanning at least 60 lines. Inspect release symbols for duplication before sharing code.
+- wasm-growth and js-boundary flag explicit growth and likely browser host calls. Also check the benchmark's linear memory growth for implicit allocation effects.
+- span-edge-mask flags repeated clipping of interior words in one-bit rendering.
+
+The manifest pass flags direct dependencies without a matching Rust token,
+default features pulling in multiple optional dependencies, and apparently
+external-only features. It follows local feature aliases and strong dependency
+features. It cannot resolve build scripts, generated code, cfg combinations,
+external users or macros. Check the target-specific Cargo tree and linked size.

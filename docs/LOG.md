@@ -21439,3 +21439,12 @@ Tool KiB 4043.46875 4043.953125 0.011979194843525498
 Plan: compare Drop Line on Playdate builds, WebAssembly and mobile, distinguish device evidence from simulator runs, enforce size and memory limits.
 
 Measure Drop Line in Chrome and the iOS 18.5 simulator with checksums over 1260 frames. Record ARM64 mobile build sizes, compressed web size, allocator pressure and the 4600-frame Playdate emulator replay. Baseline passed the build and emulator gate. The separate hardware gate correctly rejects missing device evidence. Physical performance, Android runtime and energy remain unmeasured. Three gate tests and Clippy passed.
+
+### PERF · Target diagnostics
+
+Plan: inspect constrained arithmetic, storage, generic code, frame allocations, Wasm boundaries and Cargo feature selection. Benchmark scan overhead and validate findings on the benchmark paths.
+
+Add eight Rust checks and a Cargo review pass in coverage.py. On 3723 Rust and shader files the new checks flagged 152 sites, plus 19 separate manifest leads. Eight alternating scans measured 511 vs 469 ms under variable load, RSS 114.89 to 115.30 MiB and scanner growth of 19.84 KiB. 33 Rust tests, two Python tests and strict Clippy passed. Findings need profiling and generated-code review.
+Elapsed ms 511.095146 468.954166 -8.245231896606587
+Peak RSS MiB 114.890625 115.3046875 0.3603971168230746
+Tool KiB 4043.953125 4063.796875 0.49070178082244453
