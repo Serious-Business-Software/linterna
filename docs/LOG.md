@@ -21305,3 +21305,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-16] Arithmetic that the CPU lacks: counts, memory and calls
+
+Mode: DIRECT
+
+Plan: bits are counted, memory is moved with the block moves of the CPU, and a call through the table checks the type of its function.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.

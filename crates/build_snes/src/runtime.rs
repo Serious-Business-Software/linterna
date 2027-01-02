@@ -325,3 +325,281 @@ end:
         mask = 16 * words - 1,
     )
 }
+
+const COUNT_LEADING: &str = "
+    stx $10
+    ldy #$0000
+    cpx #$0040
+    beq words
+    lda $02
+    sta $06
+    lda $00
+    sta $04
+words:
+    lda $06
+    bne bits
+    tya
+    clc
+    adc #$0010
+    tay
+    cpy $10
+    bcs all
+    lda $04
+    sta $06
+    lda $02
+    sta $04
+    lda $00
+    sta $02
+    bra words
+bits:
+    bmi all
+next:
+    iny
+    asl
+    bpl next
+all:
+    tya
+    rtl
+";
+
+const COUNT_TRAILING: &str = "
+    stx $10
+    ldy #$0000
+words:
+    lda $00
+    bne bits
+    tya
+    clc
+    adc #$0010
+    tay
+    cpy $10
+    bcs all
+    lda $02
+    sta $00
+    lda $04
+    sta $02
+    lda $06
+    sta $04
+    bra words
+bits:
+    lsr
+    bcs all
+    iny
+    bra bits
+all:
+    tya
+    rtl
+";
+
+const COUNT_ONES: &str = "
+    ldy #$0000
+    ldx #$0006
+words:
+    lda $00,x
+    beq none
+next:
+    asl
+    bcc zero
+    iny
+zero:
+    cmp #$0000
+    bne next
+none:
+    dex
+    dex
+    bpl words
+    tya
+    rtl
+";
+
+/// Copies and fills work on words with two pointers, and on a last byte. `LDA [$00],Y` goes on in the next bank.
+const MEMORY: &str = "
+    lda $08
+    ora $0A
+    beq end
+    lda $00         ; the pointers, for the start of the memory at $7E:2000
+    clc
+    adc #$2000
+    sta $10
+    lda $02
+    adc #$007E
+    sta $12
+";
+
+fn copy() -> String {
+    let trap = stop(Trap::Unreachable);
+    format!(
+        "{MEMORY}
+    lda $04
+    clc
+    adc #$2000
+    sta $14
+    lda $06
+    adc #$007E
+    sta $16
+    lda $0A
+    bne trap
+    lda $14         ; does the destination start inside the source?
+    cmp $10
+    lda $16
+    sbc $12
+    bcs up
+    lda $14
+    clc
+    adc $08
+    tax
+    lda $16
+    adc #$0000
+    cpx $10
+    sbc $12
+    bcc up
+    lda $08         ; from the end
+    tay
+    lsr
+    bcc even
+    dey
+    sep #$20
+    lda [$14],y
+    sta [$10],y
+    rep #$20
+    cpy #$0000
+    beq end
+even:
+    dey
+    dey
+    lda [$14],y
+    sta [$10],y
+    cpy #$0000
+    bne even
+end:
+    rtl
+up:
+    lda $12         ; MVN is fast, but it stays in its banks
+    cmp $16
+    bne slow
+    lda $08
+    dec
+    clc
+    adc $14
+    bcs slow
+    lda $08
+    dec
+    clc
+    adc $10
+    bcs slow
+    ldx $14
+    ldy $10
+    lda $16
+    cmp #$007E
+    beq first
+    lda $08
+    dec
+    mvn $7F,$7F
+    bra back
+first:
+    lda $08
+    dec
+    mvn $7E,$7E
+back:
+    pea #$7E7E
+    plb
+    plb
+    rtl
+slow:
+    ldy #$0000
+    lda $08
+    lsr
+    beq last
+    tax
+next:
+    lda [$14],y
+    sta [$10],y
+    iny
+    iny
+    dex
+    bne next
+last:
+    lda $08
+    lsr
+    bcc done
+    sep #$20
+    lda [$14],y
+    sta [$10],y
+    rep #$20
+done:
+    rtl
+{trap}"
+    )
+}
+
+fn fill() -> String {
+    let trap = stop(Trap::Unreachable);
+    format!(
+        "{MEMORY}
+    lda $0A
+    bne trap
+    sep #$20
+    lda $04
+    sta $05
+    rep #$20
+    ldy #$0000
+    lda $08
+    lsr
+    beq last
+    tax
+    lda $04
+next:
+    sta [$10],y
+    iny
+    iny
+    dex
+    bne next
+last:
+    lda $08
+    lsr
+    bcc end
+    sep #$20
+    lda $04
+    sta [$10],y
+    rep #$20
+end:
+    rtl
+{trap}"
+    )
+}
+
+/// The table has 8 bytes for each entry: the address of the code, a byte of nothing, and the type plus one, which is 0
+/// for an entry without a function.
+fn call_indirect(table: u32, entries: usize) -> String {
+    let trap = stop(Trap::Table);
+    format!(
+        "
+    lda $0A
+    bne trap
+    lda $08
+    cmp #${entries:04X}
+    bcs trap
+    asl
+    asl
+    asl
+    stx $0A
+    tax
+    lda ${types:06X},x
+    dec
+    cmp $0A
+    bne trap
+    lda ${table:06X},x
+    sta $0C
+    lda ${banks:06X},x
+    sta $0E
+    jml [$000C]
+{trap}",
+        types = table + 4,
+        banks = table + 2,
+    )
+}
+
+/// Runs `inner` with bank `$80` as the data bank, where the multiplier is.
+fn in_bank_80(inner: &str) -> String {
+    format!("phb\nphk\nplb\n{inner}\nplb\nrtl\n{PRODUCT}")
+}
