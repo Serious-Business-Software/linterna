@@ -29,7 +29,7 @@ impl Settings {
             !raw_title.trim().is_empty() && !raw_title.contains(['\n', '\r']),
             "gameboy_title must be a single non-empty line of text"
         );
-        let cgb = match opt_str(game, "gameboy_cgb")?.unwrap_or("compatible") {
+        let cgb = match opt_str(game, "gameboy_cgb")?.unwrap_or("dmg") {
             "compatible" => CgbMode::Compatible,
             "dmg" => CgbMode::DmgOnly,
             "only" | "cgb" => CgbMode::CgbOnly,

@@ -21323,3 +21323,15 @@ First failing test: `sample_speed.rs`; on the parent the sample took more than t
 Results: 1.76 million cycles a game frame, which is 25 LCD frames, or 2.4 game frames a second. It was 29.7 million at the review. The sample starts in 3.4 s, and took 255 s. This is not the 60 frames a second that the documentation promised. About 5,000 operations of the stack machine are left in a game frame, at 200 to 400 cycles each, and a frame at full speed has 70,224 cycles. That takes a translator that keeps values in registers and fixed addresses in place of a stack in memory, and a picture that is made from what changed. Neither is part of this step.
 
 Gate flags: none.
+
+### [GB-step-18] Say what Game Boy cartridges do and do not do
+
+Mode: DIRECT
+
+Plan: the page promised a playable game, battery saves that did not exist and verification of hardware, and the release pages had the wrong file name. They now have the measured speed, the limits, how saves work, what the tests cover, and that no cartridge has run on a real console or in a reference emulator. A cartridge also asked a Game Boy Color for color by default, and the kernel sets no color palettes, so the default is now `"dmg"`.
+
+First failing test: `crates/build_gameboy/tests/color_flag.rs`; on the parent the sample asked for color.
+
+Results: the new test passes. Color itself is not supported and the page says so.
+
+Gate flags: none.

@@ -4,6 +4,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+- Added, experimental: `cargo xtask release <game> --platform gameboy` makes a Game Boy cartridge image of a `no_std` game, with saves. Cartridges run far below full speed (the sample game reaches 2.4 frames a second in the test emulator) and have not run on a real console. `docs/site/platforms/game-boy.md` has the limits.
 - Added: light goes into skin, wax and leaves in 3D. A material in a `.glb` with both `KHR_materials_diffuse_transmission` and `KHR_materials_volume` gets a soft, warm edge of light, and thin parts such as ears glow with a light behind them that casts shadows. `cargo xtask assets` packs it. Models without both pack to the same bytes as before and are drawn as before.
 
 ## 0.21.0 (preview)
