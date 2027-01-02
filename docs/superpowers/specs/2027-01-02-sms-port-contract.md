@@ -144,11 +144,11 @@ Because `crates/sega8_hw` already implements and tests Z80A, Sega Mapper, Mode 4
 
 | Id | Status | Test | Measured |
 | --- | --- | --- | --- |
-| `cpu-reference` | later |  |  |
-| `timing` | later |  |  |
-| `video-timing` | later |  |  |
-| `dirty-memory` | later |  |  |
-| `trap-vector` | later |  |  |
+| `cpu-reference` | pass | `crates/sega8_hw/tests/cpu_reference_vectors.rs::zilog_um0080_worked_examples` | Zilog Z80 CPU User Manual (UM008011-0816) worked examples for ALU8 (ADD/ADC/SUB/SBC/AND/XOR/OR/CP/DAA add+sub), CB shifts (SRA/SRL/SLA), LDIR/CPIR/OTIR, RLD/RRD, NEG, IX/IY, DDCB match documented registers, checked flags, and T-states (14..23 T; full PV/H overflow flag coverage is in `z80_alu_and_stack.rs`) |
+| `timing` | pass | `crates/sega8_hw/tests/sms_stage1_evidence.rs::sms_timing_known_loop_and_ntsc_frame_budget` | Master System 256-iteration DJNZ loop + 4-byte LDIR transfer takes 3,443 T-states and 1 NTSC VDP frame takes 59,736 T-states (262 * 228) |
+| `video-timing` | pass | `crates/sega8_hw/tests/sms_stage1_evidence.rs::sms_video_timing_256x192_and_6bit_cram_drops_active_writes` | Z80 `OUT` active-display VRAM/6-bit CRAM writes (18 T < 29 T) and line-261 prefetch writes are dropped and counted (3 drops), while VBlank ISR 18-T writes succeed (0 drops) and render green `[0, 255, 0]` pixels across the full 256x192 framebuffer |
+| `dirty-memory` | pass | `crates/sega8_hw/tests/sms_stage1_evidence.rs::sms_dirty_memory_patterns_ff_55_and_seeded` | Master System Work RAM, 32 KiB SRAM, VRAM, and CRAM initialize to 0xFF (AllFf), 0x55 (Pattern55), and non-constant Seeded(0xDEAD_BEEF) bytes |
+| `trap-vector` | pass | `crates/sega8_hw/tests/sms_stage1_evidence.rs::sms_trap_rst30_coexists_with_im1_vblank_irq_and_pause_nmi` | Pause NMI (`0x0066`, count 2) and IM 1 VBlank IRQ (`0x0038`, count 1) both run, and `RST 0x30` pushes return PC `0x0118` (SP `0xDFF0 -> 0xDFEE`) to the program's `0x0030` looping trap handler (`0xC000 = 0xEE`, `DI`, `HALT; JR -3`) without emulator interception or fallthrough into `0x0038` |
 | `thin-slice` | later |  |  |
 | `speed` | later |  |  |
 | `boot-time` | later |  |  |

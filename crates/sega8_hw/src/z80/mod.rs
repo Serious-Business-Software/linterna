@@ -202,8 +202,10 @@ impl Z80 {
     /// Triggers a non-maskable interrupt (vector `0x0066`, 11 T-states).
     pub fn nmi(&mut self, bus: &mut impl Bus) -> u32 {
         self.halted = false;
-        self.iff2 = self.iff1;
+        // An `EI` just before has already turned interrupts on: only the maskable one waits.
+        self.iff2 = self.iff1 || self.ei_delay;
         self.iff1 = false;
+        self.ei_delay = false;
         self.inc_r();
         self.push16(bus, self.pc);
         self.pc = 0x0066;

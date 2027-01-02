@@ -143,7 +143,7 @@ impl Machine {
             frame_done |= self.vdp.tick(u64::from(nmi_t));
             self.psg.tick(u64::from(nmi_t));
             t += nmi_t;
-        } else if self.vdp.irq_pending() && self.cpu.iff1 {
+        } else if self.vdp.irq_pending() && self.cpu.iff1 && !self.cpu.ei_delay {
             let mut bus = MachineBus {
                 kind: self.kind,
                 mapper: &mut self.mapper,

@@ -21822,3 +21822,15 @@ First failing test: none (tests pass on existing `sega8_hw` hardware code).
 Results: 4 new Stage 1 evidence tests in `crates/sega8_hw/tests/sms_stage1_evidence.rs` and all 23 existing `sega8_hw` tests pass (27 total); `fmt` and `clippy -D warnings` are clean.
 
 Gate flags: --coverage-only "evidence for hardware code that is already there"
+
+### [SMS-s1-3] Delay only maskable IRQ after EI, clear ei_delay on NMI, and settle Stage 1 evidence
+
+Mode: DIRECT
+
+Plan: delay only the maskable IRQ in `Machine::step` via `!self.cpu.ei_delay`, update `Z80::nmi` to save `self.iff1 || self.ei_delay` into `iff2` and clear `ei_delay` so Pause NMI takes effect immediately after `EI` without re-enabling interrupts inside the handler, and settle all 5 Stage 1 evidence rows in `docs/superpowers/specs/2027-01-02-sms-port-contract.md`.
+
+First failing test: `crates/sega8_hw/tests/sms_ei_delay_interrupts.rs`, where both `the_pause_nmi_comes_right_after_ei_and_retn_turns_interrupts_on_again` and `ei_delays_im1_irq_by_one_instruction_even_when_iff1_already_enabled` fail on the parent.
+
+Results: 2 new tests in `crates/sega8_hw/tests/sms_ei_delay_interrupts.rs` and all 27 existing `sega8_hw` tests pass (29 total); `fmt`, `clippy -D warnings`, and `port_check.py check sms --stage 1 --base feat/sms-s0` pass.
+
+Gate flags: none.
