@@ -21312,3 +21312,15 @@ First failing test: none (documents only).
 Results: throwaway compiled-Wasm spikes (not committed, `opt-level = "z"`, LTO) measured with `wasmparser` and register-based `wasmi_ir` over 120 steady frames. Full `game::Game` + `DrawList` + `alloc` (`lynx_coin_wasm.wasm`) compiled to 7,930 non-meta Wasm ops (121.0 KB 65SC02 AOT, 5.15x over 23.5 KB code RAM) and 6,121 avg / 10,996 max fuel/frame (1,170 tick + 4,951 draw/runtime), running at 6.8 to 11.7 fps (overlays 5.9 to 9.6 fps; compact bytecode 19.4 KB at 3.7 to 6.5 fps). Smaller zero-alloc game model (`lynx_coin_small_wasm.wasm`, using `fixed::Fx` `i64` multiply + coalesced 3-address zero-page AOT + native 65SC02 host runtime) compiled to 383 non-meta Wasm ops (5,939 B uncoalesced upper bound + 3,800 B native runtime/helpers = 9.5 KB, fitting in 23.5 KB RAM with 14.0 KB free) and 364 avg / 757 max coalesced `wasmi_ir` ops/frame: 192,940 to 215,285 ticks avg (59.9 fps steady) and 308,185 to 354,720 / 534,240 ticks max (57.7% to 66.4% of 2-refresh 30 fps frame, VSync-locked 30 fps / 45.1 to 51.9 fps compute-equivalent). `port_check.py check lynx --stage 0` passes.
 
 Gate flags: --no-test-reason "docs only".
+
+### [LYNX-s0-2] Fix division costs, code cap, shared game interface, and RSA decision
+
+Mode: DIRECT
+
+Plan: address the second-round PR 124 review comments in `docs/superpowers/specs/2027-01-01-lynx-port-contract.md`: price 64-bit software restoring division (~8,640 cycles) and 32-bit-divisor division (~2,240 cycles), document the ~1,300 Wasm-op (~20,264 B) game code limit, replace `LynxGame` with the shared small-game interface (shared with NES #138), and record the 2027-01-02 owner approval of option (a) for the published RSA signing key constants.
+
+First failing test: none (documents only).
+
+Results: updated the port sheet with all four corrections; `port_check.py check lynx --stage 0` passes after rebasing onto `origin/develop`.
+
+Gate flags: --no-test-reason "docs only".
