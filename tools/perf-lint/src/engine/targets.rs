@@ -43,6 +43,17 @@ impl Engine<'_> {
                 ))
     }
     pub(super) fn target_function(&mut self, sig: &syn::Signature, b: &syn::Block) {
+        if self.path.ends_with("/session.rs") && has(&self.function, &["step", "tick"]) {
+            let code = tokens(b);
+            if code.contains(". ctx (")
+                && code.contains(". last =")
+                && code.contains(". into_parts (")
+                && !code.contains(". reuse_events (")
+            {
+                self.report(sig.ident.span(),"tick output","event-buffer-reset",9,
+                    "A fresh context replaces the previous tick's event list. Profile recurring sounds or inputs. Recycle small buffers only when no recorded history owns them.");
+            }
+        }
         if sig.generics.type_params().next().is_some()
             && b.brace_token
                 .span
@@ -140,6 +151,21 @@ impl Engine<'_> {
             "Wasm linear memory growth can stall frames and invalidate JS views. Measure page growth and reserve bounded scratch before play.");
     }
     pub(super) fn target_method(&mut self, e: &syn::ExprMethodCall, name: &str, rx: &str) {
+        if self.small_target() && matches!(name,"line"|"polyline"|"stroke") &&
+            e.args.iter().any(|arg| matches!(arg,Expr::Macro(m) if m.mac.path.is_ident("vec"))
+                || matches!(arg,Expr::MethodCall(m) if m.method=="collect" || m.method=="to_vec")){
+            self.report(e.method.span(),name,"stroke-buffer",9,
+                "A stroke receives a newly owned vertex array. Pass an iterator and reuse bounded ring and point buffers. Exercise lines leaving and returning to the view.");
+        }
+        if self.path.ends_with("/draw.rs")
+            && self.function == "clear"
+            && name == "clear"
+            && rx == "scratch . lines"
+        {
+            self.report(e.method.span(),name,"discarded-strokes",7,
+                "Dropping spare stroke buffers on every clear can allocate again when the camera reverses. Measure alternating visibility and cap retained capacity.");
+        }
+
         if matches!(
             name,
             "div_euclid" | "rem_euclid" | "wrapping_mul" | "saturating_mul"
@@ -221,4 +247,68 @@ fn constrained_checks() {
             !ty.is_empty()
         );
     }
+}
+
+#[test]
+fn allocation_patterns() {
+    for (file, rule, hit, control) in [
+        (
+            "session.rs",
+            "event-buffer-reset",
+            "let c=self.ctx(t);self.last=c.into_parts();",
+            "let c=self.ctx(t);c.reuse_events(&mut self.last);self.last=c.into_parts();",
+        ),
+        (
+            "draw.rs",
+            "discarded-strokes",
+            "scratch.lines.clear();",
+            "current.lines.clear();",
+        ),
+        (
+            "look.rs",
+            "stroke-buffer",
+            "pen.line(vec![a,b],2);",
+            "pen.line([a,b],2);",
+        ),
+        (
+            "look.rs",
+            "stroke-buffer",
+            "pen.line(w.map(f).collect(),2);",
+            "pen.line(w.map(f),2);",
+        ),
+    ] {
+        for (body, expected) in [(hit, true), (control, false)] {
+            let name = if file == "session.rs" {
+                "step_with"
+            } else {
+                "clear"
+            };
+            let source = syn::parse_file(&format!("fn {name}(){{{body}}}")).unwrap();
+            assert_eq!(
+                inspect(&format!("crates/dropline/src/{file}"), &source)
+                    .iter()
+                    .any(|f| f.rule == rule),
+                expected,
+                "{body}"
+            );
+        }
+    }
+}
+
+#[test]
+fn keep_diagnostic_and_test_leads_below_gameplay() {
+    let file = syn::parse_file(
+        r#"
+        fn draw() { let label=format!("{}",x); device.log(&format!("{}",x)); }
+        #[test] fn draw_check() { let label=format!("{}",x); }
+    "#,
+    )
+    .unwrap();
+    let scores: Vec<_> = inspect("crates/handheld/src/sample.rs", &file)
+        .into_iter()
+        .filter(|f| f.rule == "frame-heap")
+        .map(|f| f.score)
+        .collect();
+    assert_eq!(scores.len(), 3);
+    assert!(scores[0] > scores[1] && scores[0] > scores[2]);
 }

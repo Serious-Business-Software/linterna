@@ -143,3 +143,11 @@ default features pulling in multiple optional dependencies, and apparently
 external-only features. It follows local feature aliases and strong dependency
 features. It cannot resolve build scripts, generated code, cfg combinations,
 external users or macros. Check the target-specific Cargo tree and linked size.
+
+### Drop Line buffer checks
+
+- `stroke-buffer` flags inline `vec!`, `collect()` and `to_vec()` arguments to line, stroke and polyline calls in small-target code. Pass an iterator where the draw list can reuse storage.
+- `event-buffer-reset` looks for a session tick replacing its event list from a fresh context. Keep recorded events intact when recycling unrecorded storage.
+- `discarded-strokes` looks for draw-list clearing that also empties the spare line pool. Bound retained capacity and benchmark objects leaving and reentering view.
+
+These are syntax checks. They can miss aliases or renamed helpers and cannot prove a heap allocation. Inline test findings score six points lower and frame-heap findings in method arguments to `log` score five lower. Check the warmed title and fishing probes for measured allocation counts.
