@@ -662,14 +662,19 @@ impl FixedWorld {
                 if !solid_pair(view, target_view) {
                     continue;
                 }
-                let Some(target) = self.bodies.get(&target_def.body) else {
-                    continue;
-                };
-                let target_position = relative_vec(&self.config, target.pose.position)?;
                 let target_delta = deltas
                     .binary_search_by_key(&target_def.body, |entry| entry.0)
                     .map_or(Vec2Fx::ZERO, |index| deltas[index].1);
                 let relative_delta = delta.sub(target_delta);
+                // Recheck against this slide iteration's delta. An equal
+                // translation cannot produce a closing hit, even on an edge.
+                if relative_delta == Vec2Fx::ZERO {
+                    continue;
+                }
+                let Some(target) = self.bodies.get(&target_def.body) else {
+                    continue;
+                };
+                let target_position = relative_vec(&self.config, target.pose.position)?;
                 // Only a closing surface hit counts; edges and chains are thin solids whose
                 // segments are cast in ascending index, so the lower segment wins a tie.
                 let closing = |hit: crate::cast::CastHit| {
