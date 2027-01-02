@@ -21518,3 +21518,40 @@ ios_sim 8192
 512 17896.0 22063.0 78632 0 0
 2048 69979.0 83312.5 276776 0 0
 8192 277125.0 308583.5 1069352 0 0
+
+### PERF · Ordered draws
+
+Plan: confirm the sort finding with the scaling fixture, bypass order storage for monotone draw keys and preserve layer and space ties.
+
+The renderer draws monotone space and layer keys in place. Mixed lists retain the original sort. Saved 65536 bytes at 8192 draws in Chrome and iOS simulator. Chrome stress median rose from 315 to 327.5 µs and p99 from 347.5 to 422.5 µs, within budget. Drop Line Chrome median flat. PDX +261 bytes, heap -320 bytes. Frame checksums, 4600-step replay, 119 release tests, Clippy, formatting and both gates passed.
+playdate median_instructions 510000 510000 0.0
+playdate p99_instructions 1100000 1100000 0.0
+playdate max_instructions 4750000 4740000 -0.21
+playdate device_bytes 495910 496171 0.05
+playdate program_bytes 703404 703828 0.06
+playdate stack_bytes 16076 16076 0.0
+playdate heap_bytes 159083 158763 -0.2
+web frame_median_ns 35000.0 35000.0 0.0
+web frame_p99_ns 47500.0 47500.0 0.0
+web bundle_bytes 1172596 1173158 0.05
+web gzip_bytes 535474 535666 0.04
+web linear_bytes 1769472 1769472 0.0
+web allocations 16800 16800 0.0
+web allocated_bytes 1224320 1224000 -0.03
+ios_sim frame_median_ns 27896.0 24750.0 -11.28
+ios_sim frame_p99_ns 76749.5 33312.5 -56.6
+ios_sim allocations 16800 16800 0.0
+ios_sim allocated_bytes 1301120 1300800 -0.02
+ios_sim sampled_live_max_bytes 135495 134855 -0.47
+android executable_bytes 1413488 1413776 0.02
+ios executable_bytes 1358224 1358224 0.0
+web 8192
+128 10000.0 20000.0 22440 0 -1024
+512 20000.0 32500.0 52008 0 -4096
+2048 80000.0 95000.0 170280 0 -16384
+8192 327500.0 422500.0 643368 0 -65536
+ios_sim 8192
+128 5250.0 8708.0 28072 0 -1024
+512 17771.0 23229.5 74536 0 -4096
+2048 69375.0 82521.0 260392 0 -16384
+8192 273583.0 316583.0 1003816 0 -65536
