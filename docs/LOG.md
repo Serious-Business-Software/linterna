@@ -21246,3 +21246,15 @@ First failing test: `crates/build_palmos/tests/cpu_logic_shift_vectors.rs`, wher
 Results: all 4 new tests in `crates/build_palmos/tests/cpu_logic_shift_vectors.rs` pass (30 total in `build_palmos`), including `EOR.W`/`EOR.L` (4/8 cycles), `AND.L`/`OR.L` from `(A0)` (14 cycles), and `BTST #n, #imm` trapping to `VEC_ILLEGAL`; `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: none.
+
+### [PALMOS-s1a-9] Implement 68000 control flow, DBcc/Scc, LINK/UNLK, STOP wake, and TRAP/Line-A
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ops_flow.rs` implementing `Bcc`, `BRA`, `BSR`, `DBcc`, `Scc`, `JMP`, `JSR`, `RTS`, `RTE`, `LINK`, `UNLK`, `STOP` (with its own `stopped` state separate from double-fault `halted` so cycles advance and `request_interrupt` wakes it), `TRAP #n`, and Line-A (`0xAxxx` Palm OS SysTrap) / Line-F vector dispatch, and document all unimplemented instructions in `m68k/mod.rs`.
+
+First failing test: `crates/build_palmos/tests/cpu_flow_and_traps.rs`, where all 4 tests fail on the parent because flow, `STOP` interrupt wake, and trap opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 4 new tests in `crates/build_palmos/tests/cpu_flow_and_traps.rs` pass (34 total in `build_palmos`), including exact 266-cycle timing on a 10-iteration `DBF` + `BSR`/`LINK`/`UNLK`/`RTS` loop, `STOP` cycle advancement and level-4 interrupt wake, and full `TRAP #0` + Line-A `0xA123` SysTrap + `RTE` roundtrips; `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.

@@ -1,8 +1,15 @@
 //! Motorola 68000 (MC68EC000 / DragonBall EZ) CPU core, 24-bit big-endian memory bus,
 //! dirty-memory initialization, and exception vector dispatch.
+//!
+//! Unimplemented M68000 instructions trap via `VEC_ILLEGAL` (Vector 4) rather than executing
+//! silently: `CMPM`, `TAS`, `CHK`, `TRAPV`, `RTR`, `MOVEP`, `RESET`, BCD decimal instructions
+//! (`ABCD`, `SBCD`, `NBCD`), memory-operand shifts and rotates, and every move or logic operation
+//! targeting `CCR`, `SR`, or `USP` (`MOVE to/from SR`, `MOVE to CCR`, `MOVE USP`,
+//! `ORI`/`ANDI`/`EORI to CCR/SR`). Reference tests in Stage 1b name this skip list explicitly.
 
 pub mod ea;
 mod ops_arith;
+mod ops_flow;
 mod ops_logic;
 mod ops_move;
 mod ops_mul_div;
@@ -171,6 +178,7 @@ pub struct Cpu {
     pub pc: u32,
     pub sr: u16,
     pub cycles: u64,
+    pub stopped: bool,
     pub halted: bool,
 }
 
@@ -189,6 +197,7 @@ impl Cpu {
             pc,
             sr: SR_SUPERVISOR | 0x0700,
             cycles: 0,
+            stopped: false,
             halted: false,
         })
     }
@@ -277,10 +286,42 @@ impl Cpu {
         self.raise_exception(bus, vector, fault_pc, 50);
     }
 
+    /// Delivers a hardware interrupt at priority `level` (1..=7) through `vector`.
+    /// Returns `true` if accepted (waking the CPU from `STOP` if needed).
+    pub fn request_interrupt(&mut self, bus: &mut impl Bus, level: u8, vector: u8) -> bool {
+        if self.halted || level == 0 || level > 7 {
+            return false;
+        }
+        let mask = ((self.sr >> 8) & 7) as u8;
+        if level != 7 && level <= mask {
+            return false;
+        }
+        self.stopped = false;
+        let old_sr = self.sr;
+        let next_sr = ((old_sr | SR_SUPERVISOR) & !(SR_TRACE | 0x0700)) | (u16::from(level) << 8);
+        self.set_sr(next_sr);
+        let push_ok = self.push_u32(bus, self.pc).is_ok() && self.push_u16(bus, old_sr).is_ok();
+        match (push_ok, bus.read_u32(u32::from(vector) * 4)) {
+            (true, Ok(addr)) => {
+                self.pc = addr & ADDR_MASK;
+                self.cycles = self.cycles.wrapping_add(44);
+                true
+            }
+            _ => {
+                self.halted = true;
+                false
+            }
+        }
+    }
+
     /// Executes one instruction and returns the number of cycles elapsed.
     pub fn step(&mut self, bus: &mut impl Bus) -> u64 {
         if self.halted {
             return 0;
+        }
+        if self.stopped {
+            self.cycles = self.cycles.wrapping_add(4);
+            return 4;
         }
         let before = self.cycles;
         let op_pc = self.pc;
@@ -313,12 +354,15 @@ impl Cpu {
             4 if (opcode & 0xFB80) == 0x4880 && ((opcode >> 3) & 7) >= 2 => {
                 self.exec_movem(bus, opcode)
             }
-            4 if opcode == 0x4E71 => Ok(Some(4)),
-            5 if (opcode & 0x00C0) != 0x00C0 => self.exec_addq_subq(bus, opcode),
+            4 if (opcode & 0xFF00) == 0x4E00 => self.exec_4e(bus, opcode, op_pc),
+            5 if (opcode & 0x00C0) == 0x00C0 => self.exec_dbcc_or_scc(bus, opcode),
+            5 => self.exec_addq_subq(bus, opcode),
+            6 => self.exec_bcc(bus, opcode),
             7 => Ok(self.exec_moveq(opcode)),
             8 if (opcode & 0x00C0) == 0x00C0 => self.exec_mul_div(bus, opcode, op_pc, true),
             8 => self.exec_reg_logic(bus, opcode, 0),
             9 => self.exec_add_sub(bus, opcode, true),
+            0xA | 0xF => Ok(Some(self.exec_line_trap(bus, opcode, op_pc))),
             0xB if (opcode & 0x0100) != 0 && (opcode & 0x00C0) != 0x00C0 => {
                 self.exec_reg_logic(bus, opcode, 2)
             }
