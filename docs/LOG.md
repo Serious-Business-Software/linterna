@@ -21198,3 +21198,15 @@ First failing test: `crates/build_palmos/tests/cpu_move_vectors.rs`, where all 3
 Results: all 3 new tests in `crates/build_palmos/tests/cpu_move_vectors.rs` pass (14 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: none.
+
+### [PALMOS-s1a-5] Implement 68000 LEA, PEA, SWAP, and MOVEM instructions
+
+Mode: DIRECT
+
+Plan: add `LEA`, `PEA`, `SWAP`, and `MOVEM.W/L` (including predecrement and postincrement register-list masks) to `crates/build_palmos/src/m68k/ops_move.rs` and dispatch them in `Cpu::step`.
+
+First failing test: `crates/build_palmos/tests/cpu_lea_movem_vectors.rs`, where all 3 tests fail on the parent because `LEA`, `PEA`, `SWAP`, and `MOVEM` dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_lea_movem_vectors.rs` pass (17 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.

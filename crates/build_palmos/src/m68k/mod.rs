@@ -290,6 +290,11 @@ impl Cpu {
         };
         let res = match opcode >> 12 {
             1..=3 => self.exec_move(bus, opcode),
+            4 if (opcode & 0x01C0) == 0x01C0 => self.exec_lea(bus, opcode),
+            4 if (opcode & 0xFFC0) == 0x4840 => self.exec_swap_or_pea(bus, opcode),
+            4 if (opcode & 0xFB80) == 0x4880 && ((opcode >> 3) & 7) >= 2 => {
+                self.exec_movem(bus, opcode)
+            }
             4 if opcode == 0x4E71 => Ok(Some(4)),
             7 => Ok(self.exec_moveq(opcode)),
             _ => Ok(None),
