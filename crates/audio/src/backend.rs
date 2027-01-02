@@ -87,6 +87,12 @@ pub enum AudioCommand {
 }
 
 pub trait AudioBackend {
+    /// Return false to use ordinary crossfades.
+    fn start_score(&mut self, _score: crate::score::ScorePlayer) -> bool {
+        false
+    }
+    fn score_event(&mut self, _kind: &str, _intensity: Option<f32>) {}
+
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams);
     fn play_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32);
     fn stop_music(&mut self);
@@ -161,6 +167,13 @@ pub trait AudioBackend {
 }
 
 impl AudioBackend for Box<dyn AudioBackend> {
+    fn start_score(&mut self, score: crate::score::ScorePlayer) -> bool {
+        (**self).start_score(score)
+    }
+    fn score_event(&mut self, kind: &str, intensity: Option<f32>) {
+        (**self).score_event(kind, intensity)
+    }
+
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams) {
         (**self).play_one_shot(name, sound, params);
     }
@@ -390,5 +403,60 @@ impl AudioBackend for NullBackend {
             return;
         }
         self.command(AudioCommand::Directed { id, cmd });
+    }
+}
+
+/// Offline output for tools and tests. Only rendering advances playback.
+pub struct RenderBackend(crate::Mixer);
+
+impl RenderBackend {
+    pub fn new(rate: u32) -> Self {
+        Self(crate::Mixer::new(rate))
+    }
+    pub fn render_stereo(&mut self, out: &mut [f32]) {
+        self.0.render_stereo(out);
+    }
+}
+
+impl AudioBackend for RenderBackend {
+    fn start_score(&mut self, score: crate::score::ScorePlayer) -> bool {
+        self.0.start_score(score);
+        true
+    }
+    fn score_event(&mut self, kind: &str, intensity: Option<f32>) {
+        self.0.score_event(kind, intensity);
+    }
+    fn play_one_shot(&mut self, _: &str, sound: &Arc<SoundData>, params: PlayParams) {
+        self.0.play_one_shot(sound.clone(), params);
+    }
+    fn play_music(&mut self, _: &str, sound: &Arc<SoundData>, volume: f32) {
+        self.0.play_music(sound.clone(), volume);
+    }
+    fn stop_music(&mut self) {
+        self.0.stop_music();
+    }
+    fn set_volume(&mut self, bus: Bus, volume: f32) {
+        self.0.set_volume(bus, volume);
+    }
+    fn volume(&self, bus: Bus) -> f32 {
+        self.0.volume(bus)
+    }
+    fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
+        self.0.set_effects(bus, effects);
+    }
+    fn effects(&self, bus: Bus) -> &[Effect] {
+        self.0.effects(bus)
+    }
+    fn stop_sound(&mut self, _: &str, sound: &Arc<SoundData>) {
+        self.0.stop_sound(sound);
+    }
+    fn fade_sound(&mut self, _: &str, sound: &Arc<SoundData>, seconds: f32) {
+        self.0.fade_sound(sound, seconds);
+    }
+    fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        self.0.fade_bus(bus, seconds);
+    }
+    fn crossfade_music(&mut self, _: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
+        self.0.crossfade_music(sound.clone(), volume, seconds);
     }
 }

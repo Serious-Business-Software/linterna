@@ -46,6 +46,41 @@ Long sounds stream: an Ogg sound longer than 10 seconds keeps only its compresse
 
 `AudioPlayer::is_streamed` says which sounds stream. Short effects are better decoded at load, which is what happens to every other sound (and to WAV files always). Streaming changes only how a sound is decoded: what plays and when is still decided by your events. Stops, fades and crossfades work the same on streamed sounds.
 
+## Music that follows the game
+
+Use a `score` in place of the starting `music` track. Set `bpm` to a positive whole number of beats per minute. This example starts a bass loop, brings in a pulse as danger rises and plays a bridge into a chase. Load the named files with `Sounds::file` as above. To try it without any files or speakers, run `cargo run -p audio --example score -- target/patrol.wav` with a fresh output path. The example synthesizes every sound and writes twelve seconds of stereo audio.
+
+```json
+{
+  "sounds": { "bass": "bass.wav", "pulse": "pulse.wav", "rise": "rise.wav", "chase": "chase.wav", "hit": "hit.wav" },
+  "score": {
+    "bpm": 120, "beats_per_bar": 4, "start": "patrol",
+    "intensity": "danger", "fade_seconds": 0.5,
+    "sections": {
+      "patrol": { "bars": 1, "layers": [
+        { "sound": "bass" }, { "sound": "pulse", "gain": [0, 1] }
+      ] },
+      "turn": { "bars": 1, "layers": [{ "sound": "rise" }] },
+      "pursuit": { "bars": 1, "layers": [{ "sound": "chase" }, { "sound": "pulse" }] }
+    },
+    "cues": {
+      "spotted": { "section": "pursuit", "when": "bar", "bridge": "turn", "stinger": "hit" },
+      "safe": { "section": "patrol", "when": "end" }
+    }
+  }
+}
+```
+
+Emit `ctx.emit("danger", 0, 75)` to move three quarters of the way between each layer's two gains. Values clamp to 0 through 100. A layer defaults to full gain at both ends. The mix ramps from its current value over `fade_seconds` (default 0.25). Repeating the target leaves the ramp alone. Silent layers keep their place.
+
+Emit `ctx.emit("spotted", 0, 0)` to play the hit on the next beat. On the next bar the bridge plays once, then pursuit loops. In the demo the alarm arrives at 3.25 seconds, the hit at 3.5, the bridge at 4 and pursuit at 6. A `safe` event returns to patrol at the end of the current loop. On each switch, including both ends of a bridge, the incoming section starts on the boundary and blends with the outgoing section for six milliseconds. This short fade is independent of `fade_seconds` and does not change stinger timing. A section cue accepts `beat` (default), `bar` or `end` for `when`. The latest section request wins. Repeating a request for the current section or the destination of a running bridge keeps playback moving and cancels a pending switch elsewhere. A stinger can still play on each request. A cue can contain just a stinger. Up to eight stingers can overlap, with the oldest dropped first.
+
+Give each section 1 to 32 layers. Export each layer as a whole loop lasting `bars * beats_per_bar * 60 / bpm` seconds. The mixer fits the entire file to that duration, so a mismatched length changes pitch. Stingers play at their own rate. Score files, including long Ogg files, decode in full at load so the mixer can read every layer at the same musical position. Keep loops short to limit memory. Reloading a score file restarts the score.
+
+Desktop and browser players use the music bus and its effects. After startup, `AudioPlayer::score_mode()` returns `Some(ScoreMode::Synchronized)` or `Some(ScoreMode::Crossfade)`. If the backend cannot start a synchronized score, each change of destination immediately crossfades over `fade_seconds` to the first layer with a positive low-intensity gain. If all low gains are zero, it uses the first positive high gain. A section with all gains zero stays silent. Put a usable standalone loop first. If the browser cannot create the software mixer, native Web Audio can still crossfade without bus effects. This path skips bridges, intensity changes and stingers. Stopping music or switching to a regular track leaves score mode and cancels pending cues. Stopping an individual layer silences it until the next explicit section entry. Call `start_score()` to restart and get a loading error if any asset is missing.
+
+The audio clock counts rendered frames. Send events from the simulation and keep gameplay independent of playback, device availability and audio timing. For headless checks use `linterna::audio::RenderBackend::new(48000)` and pull interleaved stereo through `player.backend_mut().render_stereo(&mut samples)`.
+
 ## Audio effects
 
 Each bus (`Bus::Music`, `Bus::Sfx` and `Bus::Master`) holds an effect chain of up to `MAX_BUS_EFFECTS` (4) effects; entries past that passed to `set_effects` are ignored. The `Music` and `Sfx` chains process their own bus before the two mixes meet on `Master`, where `Master`'s chain runs last. An empty chain bypasses processing with bit-identical output. `set_effects` allocates any delay lines up front and resets that bus's effect state, so rendering never allocates. `effects(bus)` reads the chain back.

@@ -98,8 +98,10 @@ impl Playing {
     fn fade_out(&self, now: f64, seconds: f32) {
         let end = now + f64::from(finite_fade_seconds(seconds));
         let param = self.gain.gain();
+        // Cancelling a future ramp endpoint can reset the value to its start.
+        let level = param.value();
         let _ = param.cancel_scheduled_values(now);
-        let _ = param.set_value_at_time(param.value(), now);
+        let _ = param.set_value_at_time(level, now);
         let _ = param.linear_ramp_to_value_at_time(0.0, end);
         let sched: &AudioScheduledSourceNode = self.src.as_ref();
         let _ = sched.stop_with_when(end);
@@ -114,8 +116,10 @@ pub struct WebBackend {
     sfx: GainNode,
     volumes: BusVolumes,
     effects: BusEffectSpecs,
-    buffers: HashMap<String, AudioBuffer>,
+    buffers: HashMap<String, (std::sync::Weak<SoundData>, AudioBuffer)>,
     music_src: Option<Playing>,
+    // Web Audio keeps scheduled sources alive after Rust drops their handles.
+    outgoing: Vec<Playing>,
     /// One-shots that may still be playing, pruned as they end.
     playing: Vec<Playing>,
     streams: Option<Streams>,
@@ -141,6 +145,7 @@ impl WebBackend {
             effects: BusEffectSpecs::default(),
             buffers: HashMap::new(),
             music_src: None,
+            outgoing: Vec::new(),
             playing: Vec::new(),
             streams: None,
         })
@@ -151,8 +156,10 @@ impl WebBackend {
         &self.ctx
     }
 
-    fn buffer_for(&mut self, name: &str, sound: &SoundData) -> Option<AudioBuffer> {
-        if let Some(buf) = self.buffers.get(name) {
+    fn buffer_for(&mut self, name: &str, sound: &Arc<SoundData>) -> Option<AudioBuffer> {
+        if let Some((source, buf)) = self.buffers.get(name)
+            && source.ptr_eq(&Arc::downgrade(sound))
+        {
             return Some(buf.clone());
         }
         let frames = sound.frames();
@@ -172,7 +179,8 @@ impl WebBackend {
             }
             let _ = buf.copy_to_channel(&channel_data, c as i32);
         }
-        self.buffers.insert(name.to_string(), buf.clone());
+        self.buffers
+            .insert(name.to_string(), (Arc::downgrade(sound), buf.clone()));
         Some(buf)
     }
 
@@ -250,6 +258,34 @@ impl WebBackend {
         self.playing = keep;
     }
 
+    /// Keep fading tracks reachable for a later stop. A second fade may
+    /// shorten an existing ramp but should never extend its lifetime.
+    fn fade_tracks(&mut self, name: Option<&str>, seconds: f32) {
+        let now = self.ctx.current_time();
+        let end = now + f64::from(seconds);
+        let matches = |p: &Playing| name.is_none_or(|n| p.name == n);
+        self.outgoing.retain_mut(|p| {
+            if p.ends <= now {
+                return false;
+            }
+            if matches(p) && end < p.ends {
+                p.fade_out(now, seconds);
+                p.ends = end;
+            }
+            p.ends > now
+        });
+        if let Some(mut old) = self.music_src.take_if(|p| matches(p)) {
+            old.fade_out(now, seconds);
+            if seconds > 0. {
+                old.ends = end;
+                if self.outgoing.len() == crate::MAX_VOICES {
+                    self.outgoing.remove(0).fade_out(now, 0.);
+                }
+                self.outgoing.push(old);
+            }
+        }
+    }
+
     fn bus_node(&self, bus: Bus) -> &GainNode {
         match bus {
             Bus::Master => &self.master,
@@ -260,6 +296,20 @@ impl WebBackend {
 }
 
 impl AudioBackend for WebBackend {
+    fn start_score(&mut self, score: crate::score::ScorePlayer) -> bool {
+        let Some(m) = self.stream_mixer() else {
+            return false;
+        };
+        self.stop_music();
+        m.borrow_mut().start_score(score);
+        true
+    }
+    fn score_event(&mut self, kind: &str, intensity: Option<f32>) {
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().score_event(kind, intensity);
+        }
+    }
+
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams) {
         if !crate::backend::web_allows_one_shot(self.ctx.state() == AudioContextState::Running) {
             return;
@@ -316,9 +366,7 @@ impl AudioBackend for WebBackend {
     }
 
     fn stop_music(&mut self) {
-        if let Some(old) = self.music_src.take() {
-            old.fade_out(self.ctx.current_time(), 0.0);
-        }
+        self.fade_tracks(None, 0.);
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().stop_music();
         }
@@ -327,14 +375,14 @@ impl AudioBackend for WebBackend {
     fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
         let seconds = finite_fade_seconds(seconds);
         let now = self.ctx.current_time();
-        if let Some(old) = self.music_src.take() {
-            old.fade_out(now, seconds);
-        }
-        if self.effects.any_active_for(Bus::Music) {
-            if let Some(m) = self.stream_mixer() {
-                m.borrow_mut()
-                    .crossfade_music(Arc::clone(sound), volume, seconds);
-            }
+        self.fade_tracks(None, seconds);
+        // If the software mixer is unavailable, let native Web Audio
+        // crossfade the fallback track even when effects were requested.
+        if self.effects.any_active_for(Bus::Music)
+            && let Some(m) = self.stream_mixer()
+        {
+            m.borrow_mut()
+                .crossfade_music(Arc::clone(sound), volume, seconds);
             return;
         }
         if let Some(s) = &self.streams {
@@ -394,9 +442,7 @@ impl AudioBackend for WebBackend {
             }
             !stop && p.ends > now
         });
-        if let Some(m) = self.music_src.take_if(|m| m.name == name) {
-            m.fade_out(now, seconds);
-        }
+        self.fade_tracks(Some(name), seconds);
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().fade_sound(sound, seconds);
         }
@@ -412,10 +458,8 @@ impl AudioBackend for WebBackend {
             }
             !fade && p.ends > now
         });
-        if bus != Bus::Sfx
-            && let Some(old) = self.music_src.take()
-        {
-            old.fade_out(now, seconds);
+        if bus != Bus::Sfx {
+            self.fade_tracks(None, seconds);
         }
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().fade_bus(bus, seconds);
@@ -466,9 +510,7 @@ impl AudioBackend for WebBackend {
         seconds: f32,
     ) {
         let seconds = finite_fade_seconds(seconds);
-        if let Some(old) = self.music_src.take() {
-            old.fade_out(self.ctx.current_time(), seconds);
-        }
+        self.fade_tracks(None, seconds);
         if let (Ok(dec), Some(m)) = (sound.decoder(true), self.stream_mixer()) {
             m.borrow_mut().crossfade_music_stream(dec, volume, seconds);
         }

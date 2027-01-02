@@ -22,6 +22,7 @@ pub mod desktop;
 pub mod effects;
 pub mod events;
 pub mod mixer;
+pub mod score;
 pub mod session;
 pub mod sound;
 mod spatial;
@@ -31,15 +32,15 @@ pub mod stream;
 pub mod web;
 
 pub use backend::{
-    AudioBackend, AudioCommand, DirectedCmd, NullBackend, PlayedCommand, web_allows_one_shot,
-    web_migration_frame,
+    AudioBackend, AudioCommand, DirectedCmd, NullBackend, PlayedCommand, RenderBackend,
+    web_allows_one_shot, web_migration_frame,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::DesktopBackend;
 pub use effects::{Effect, MAX_BUS_EFFECTS};
 pub use events::{
-    AudioConfig, AudioPlayer, EventSound, MusicConfig, MusicEvent, StopEvent, StreamConfig,
-    VolumeConfig,
+    AudioConfig, AudioPlayer, EventSound, MusicConfig, MusicEvent, ScoreMode, StopEvent,
+    StreamConfig, VolumeConfig,
 };
 pub use mixer::{
     Bus, BusVolumes, MAX_STREAMS, MAX_VOICES, Mixer, PlayParams, pan_from_world_x, pan_gains,

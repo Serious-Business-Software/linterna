@@ -4,6 +4,8 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+- Audio supports synchronized layers, quantized section changes, bridges and stingers. Rust literals for `AudioConfig` need the new `score` field or a default update. Existing JSON works unchanged.
+
 - Added: `spatial_check` supports `reachability_with_profile` for custom step and slope limits. An exhaustive Rust match on `SpatialRule3d` needs an arm for `ReachabilityWithProfile`.
 - Added: A 3D level file can place a soft body using a `Blob` node. An exhaustive Rust match on `NodePayload` needs an arm for `Blob`.
 - Added: `Session::advance` runs a tick without the hash of the new state, for a machine on which the hash costs more than the tick. A recorded session still hashes each tick.

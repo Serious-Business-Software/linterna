@@ -22121,3 +22121,365 @@ First failing test: `crates/render/tests/d3_diagnostic_shapes_in_one_draw.rs` (`
 Results: its 5 tests and the other tests of `render` pass on Metal. The new shader rounds some corners in another way than the old one: of 24,576 pixels in a depth picture of 300 boxes 26 differ, by at most 98 steps of a 16 millionth of the range, which is 0.6 millimetres here. All other kinds of picture are the same to the last bit. Eleven faults that were put in on purpose fail the tests: runs over gaps, over two kinds of shape or over two kinds of sides, edges that end a run where only the sides differ, the number from another field or from the first shape for all, a run that starts at the first draw, normals without one of their directions, cameras that are not added up, the width that is not checked, and a shape by itself after a run with the shader of the run.
 
 Gate flags: none.
+
+### [MUS-step-1] Validate the score description
+
+Mode: DIRECT
+
+Plan: Validate the score grid, layer gains and cue references when reading audio JSON.
+
+Hypothesis: An invalid grid or missing asset should fail before playback.
+
+First failing test: `crates/audio/tests/score_data.rs`.
+
+Results: Parent failed with E0609. The new audio test passed after implementation.
+
+Limits: Tempo and meter are positive integers. Each section has up to 32 layers.
+
+Gate flags: none.
+
+### [MUS-step-2] Keep intensity layers in phase
+
+Mode: DIRECT
+
+Plan: Render stems against one integer beat clock and ramp intensity without restarting muted stems.
+
+Hypothesis: An inaudible stem should emerge at the same musical position as the bed.
+
+First failing test: `crates/audio/tests/score_layers.rs`.
+
+Results: Parent failed with E0432. The new audio test passed after implementation.
+
+Limits: The entire layer is fitted to its section, so a length mismatch affects pitch.
+
+Gate flags: none.
+
+### [MUS-step-3] Quantize cues and bridges
+
+Mode: DIRECT
+
+Plan: Schedule section changes, single-pass bridges and independent stingers on rendered boundaries.
+
+Hypothesis: An irregular callback size should leave every cue on its intended frame.
+
+First failing test: `crates/audio/tests/score_cues.rs`.
+
+Results: Parent failed with E0599. The new audio test passed after implementation.
+
+Limits: The latest section request wins. The stinger pool holds eight voices.
+
+Gate flags: none.
+
+### [MUS-step-4] Route scores to the music bus
+
+Mode: DIRECT
+
+Plan: Route synchronized scores through desktop and web music buses with fades and default backend opt-out.
+
+Hypothesis: The music bus should affect a score exactly once with or without effects.
+
+First failing test: `crates/audio/tests/score_bus.rs`.
+
+Results: Parent failed with E0599. The new audio test passed after implementation.
+
+Limits: Browser playback needs a running audio context.
+
+Gate flags: none.
+
+### [MUS-step-5] Dispatch score events and fallback
+
+Mode: DIRECT
+
+Plan: Drive scores from live and recorded event values and report crossfade fallback.
+
+Hypothesis: Backends that decline the prepared score should receive ordinary music commands.
+
+First failing test: `crates/audio/tests/score_events.rs`.
+
+Results: Parent failed with E0432. The new audio test passed after implementation.
+
+Limits: Fallback skips the bridge, intensity and stingers.
+
+Gate flags: none.
+
+### [MUS-step-6] Render a generated score offline
+
+Mode: DIRECT
+
+Plan: Render game and replay events through a device-free backend and demonstrate an original generated score.
+
+Hypothesis: The same live and replay inputs should produce identical samples.
+
+First failing test: `crates/audio/tests/score_render.rs`.
+
+Results: Parent failed with E0432. The new audio test passed after implementation.
+
+Limits: The demo writes a new WAV file without opening an output device.
+
+Gate flags: none.
+
+### [MUS-step-7] Keep phase on device changes
+
+Mode: DIRECT
+
+Plan: Preserve beat phase across output rate changes and end resampled stingers at their exact duration.
+
+Hypothesis: A shared integer time base should avoid rounding a downbeat or the end of a stinger to the wrong frame.
+
+First failing test: `crates/audio/tests/score_clock.rs`.
+
+Results: Parent failed with two sample assertions. The new audio test passed after implementation.
+
+Limits: Unusually large combinations of unrelated device rates can require rebasing the clock.
+
+Gate flags: none.
+
+### [MUS-step-8] Handle interrupted playback
+
+Mode: DIRECT
+
+Plan: Cancel queued changes on exit, preserve interrupted fade levels and restore stopped layers on re-entry.
+
+Hypothesis: Stopping a score should cancel queued notes. Re-entering a section should restore stopped layers.
+
+First failing test: `crates/audio/tests/score_interrupt.rs`.
+
+Results: Parent failed with three interruption assertions. The new audio test passed after implementation.
+
+Limits: A named stop lasts until explicit section entry.
+
+Gate flags: none.
+
+### [MUS-step-9] Select audible fallback tracks
+
+Mode: DIRECT
+
+Plan: Keep fallback music audible when the first layer is muted or browser mixer creation fails.
+
+Hypothesis: An audible stem should remain available when the first stem is silent.
+
+First failing test: `crates/audio/tests/score_fallback.rs`.
+
+Results: Parent failed with a fallback track assertion. The new audio test passed after implementation.
+
+Limits: A section with every gain zero stays silent.
+
+Gate flags: none.
+
+### [MUS-step-10] Stop outgoing tracks
+
+Mode: DIRECT
+
+Plan: Stop outgoing crossfade tracks on the browser and software mixer without silencing unrelated music-bus voices.
+
+Hypothesis: A stop during a crossfade should silence both tracks without affecting unrelated voices on the music bus.
+
+First failing test: `crates/audio/tests/music_tail_stop.rs`.
+
+Results: Parent failed with two assertions about active tracks. The new audio test passed after implementation.
+
+A local WebAssembly harness drove WebBackend in muted headless Chrome with a zero-gain destination. Separate stereo ramps exposed layer phase during the intensity fade. Captured output matched the expected stinger, bar, bridge exit and section end frames. For native fallback a separate tap sampled the graph before the mute. Making createScriptProcessor throw or removing it selected crossfade mode. Before the fix the old track remained in the captured mix after stop. Both fallback paths were silent after stop on the rerun.
+
+Browser probe summary from the local report:
+
+```jsonl
+{"rate":48000,"mode":"normal","effects":false,"actual":[21022,42044,84088,126132],"expected":[21022,42044,84088,126132]}
+{"rate":44100,"mode":"normal","effects":false,"actual":[19314,38628,77256,115884],"expected":[19314,38628,77256,115884]}
+{"rate":48000,"mode":"throw","effects":false,"stopped":0,"late":0}
+{"rate":48000,"mode":"throw","effects":true,"stopped":0,"late":0}
+{"rate":48000,"mode":"missing","effects":true,"stopped":0,"late":0}
+```
+
+Limits: The browser measurements use muted Chrome.
+
+Gate flags: none.
+
+### [MUS-step-11] Mix aligned layers in blocks
+
+Mode: DIRECT
+
+Plan: Mix steady layers in beat-bounded slices.
+
+Hypothesis: The release benchmark below suggests that repeated interpolation dominates even when a layer is silent. Expect at least a twofold reduction in median frame cost for aligned loops and sparse scores while preserving exact samples.
+
+First failing test: `crates/audio/tests/score_aligned.rs`.
+
+Results: Parent failed with an exact silence assertion at an aligned frame. The new audio test passed after implementation.
+
+Apple M4 Pro release benchmark, baseline followed by this step. The same example source ran against the parent and candidate libraries. Use cargo run --release -p audio --example score_bench. Timed regions exclude asset preparation. Each row gives the median per stereo frame and the 99th percentile per callback. Scheduling and concurrent machine load affect the latter.
+
+```text
+case layers frames median_ns/frame p99_us/block
+ordinary 1 512 4.96 2.67
+steady 1 512 6.92 43.04
+steady 4 512 14.08 90.54
+steady 32 512 120.44 2302.54
+sparse 32 512 118.00 1403.67
+muted 32 512 118.73 1184.12
+fractional 8 512 26.53 135.83
+ramp 8 512 27.34 204.38
+hits 4 512 50.70 235.62
+fade 8 512 29.21 330.58
+steady 8 4096 27.68 128.83
+case layers frames median_ns/frame p99_us/block
+ordinary 1 512 4.80 2.71
+steady 1 512 0.41 0.25
+steady 4 512 0.73 0.50
+steady 32 512 7.57 20.33
+sparse 32 512 0.41 0.33
+muted 32 512 0.33 0.25
+fractional 8 512 17.82 11.17
+ramp 8 512 19.69 12.71
+hits 4 512 1.38 1.00
+fade 8 512 19.61 12.42
+steady 8 4096 1.34 5.92
+```
+
+Limits: Device scheduling and asset loading are outside the timed region.
+
+Gate flags: none.
+
+### [MUS-step-12] Apply gain ramps to aligned frames
+
+Mode: DIRECT
+
+Plan: Read aligned samples directly during dynamic gain changes.
+
+Hypothesis: Step 11 still interpolates when the intensity or music fade changes. Expect at least a third less median render time for ramp and fade cases in score_bench.
+
+First failing test: `crates/audio/tests/score_ramp_exact.rs`.
+
+Results: Parent failed with two exact stereo sample assertions. The new audio test passed after implementation.
+
+The release benchmark ran on an Apple M4 Pro at 48 kHz. Each row below uses the median of five runs per build, alternating which build ran first. The baseline is e2f0fdb94 with the same benchmark source. Inputs are independent stereo buffers. Sparse leaves one layer audible. Fractional uses 137 BPM. Hits queues eight overlapping stingers. Ordinary is a single looping track as a control. The comparison includes mixer clearing and clamping but excludes setup, device I/O and event submission. The ordinary track median was stable. Callback tail timings vary with system load, so these measurements do not guarantee deadlines.
+
+```text
+case layers frames before_ns/frame after_ns/frame speedup before_p99_us after_p99_us
+ordinary 1 512 4.8 4.8 1.0 2.62 5.04
+steady 1 512 6.35 0.41 15.5 4.04 0.25
+steady 4 512 13.35 0.81 16.5 8.21 0.5
+steady 32 512 118.49 9.77 12.1 77.0 10.92
+sparse 32 512 116.29 0.41 283.6 79.71 0.29
+muted 32 512 113.36 0.33 343.5 78.0 0.21
+fractional 8 512 26.04 14.73 1.8 16.46 8.0
+ramp 8 512 26.29 4.96 5.3 17.67 2.75
+hits 4 512 40.69 1.38 29.5 42.29 1.0
+fade 8 512 28.97 5.13 5.6 20.33 2.79
+steady 8 4096 25.89 1.43 18.1 125.83 6.75
+```
+
+The local muted headless Chrome harness timed the release WebAssembly mixer in batches of 64 calls of 4096 frames, using the median of 11 batches after warmup. The following output is nanoseconds per stereo frame for the baseline followed by three candidate runs. This measures mixing in WebAssembly, excluding browser device scheduling. A separate Web Audio check passed both sample rates and native fallback. The generated demo had a peak difference of zero PCM units.
+
+```jsonl
+{"ordinary1":5.34,"steady4":17.93,"steady32":119.4,"sparse32":117.11,"fractional8":34.71,"muted32":114.82}
+{"ordinary1":5.34,"steady4":3.05,"steady32":22.89,"sparse32":1.53,"fractional8":23.27,"muted32":1.14}
+{"ordinary1":5.34,"steady4":3.05,"steady32":22.89,"sparse32":1.53,"fractional8":19.07,"muted32":0.76}
+{"ordinary1":4.96,"steady4":2.67,"steady32":21.74,"sparse32":1.53,"fractional8":19.84,"muted32":0.76}
+```
+
+Limits: These measurements describe the test machine and browser only.
+
+Gate flags: none.
+
+### [MUS-step-13] Share fractional positions across synchronized stems
+
+Mode: DIRECT
+
+Plan: Benchmark the existing renderer and reuse source positions for layers of equal duration. Keep linear interpolation, output order and the integer beat clock.
+
+Hypothesis: Computing interpolation positions once per run should cut median cost for eight equal-length fractional layers by at least a fifth. Check mixed lengths and isolated tracks separately.
+
+First failing test: `crates/audio/tests/fractional_positions.rs`.
+
+Apple M4 Pro, release, five alternating runs per build. Median ns per stereo frame, parent then candidate. The same extended score_bench source was compiled against both libraries. The fractional44 case changes output to 44100 Hz. The other cases use 48000 Hz.
+
+```text
+case layers frames before_ns/frame after_ns/frame speedup
+ordinary 1 512 5.7 5.29 1.08
+steady 1 512 0.49 0.49 1.0
+steady 4 512 0.89 0.98 0.91
+steady 32 512 12.37 13.84 0.89
+sparse 32 512 0.49 0.49 1.0
+muted 32 512 0.33 0.33 1.0
+fractional 1 512 2.28 1.46 1.56
+fractional 4 512 8.3 3.58 2.32
+fractional 8 512 16.44 6.51 2.53
+fractional 32 512 69.91 29.7 2.35
+fractional44 8 512 16.52 6.67 2.48
+fractional_mixed 8 512 16.28 9.85 1.65
+fractional_ramp 8 512 25.31 10.58 2.39
+ramp 8 512 9.03 5.45 1.66
+hits 4 512 1.71 1.63 1.05
+fade 8 512 6.75 6.02 1.12
+steady 8 4096 1.73 1.68 1.03
+```
+
+Results: The parent failed the exact half-rate test. Both tests now pass. The extended benchmarks above cover static and ramped gains. Desktop and muted Chrome rendered identical PCM to the parent for the fractional benchmark inputs.
+
+Limits: Position sharing uses a preallocated buffer only for equal-length stereo layers. Other stereo lengths compute positions independently. The mono path still uses scalar interpolation.
+
+Gate flags: none.
+
+### [MUS-step-14] Let repeated section requests play through
+
+Mode: DIRECT
+
+Plan: Suppress redundant section switches during playback and bridges, cancel a pending change when the current section is requested, and remember the fallback destination.
+
+Hypothesis: Repeated events should leave the musical position unchanged and should issue only one fallback crossfade per actual destination change.
+
+First failing test: `crates/audio/tests/score_repeat.rs`.
+
+Results: Repeated requests now preserve the current phase and the running bridge. All three new tests failed on the parent and pass with the change. The demo and guide call the stinger hit, and earlier music entries follow the step format.
+
+Limits: Repeated stingers are independent requests. Fallback still switches immediately without beat scheduling.
+
+Gate flags: none.
+
+### [MUS-step-15] Crossfade sections at musical boundaries
+
+Mode: DIRECT
+
+Plan: Start the incoming section on the requested frame and blend it with the continuing outgoing audio over six milliseconds. Keep stingers and the beat clock independent.
+
+Hypothesis: A transition between offset sine waves should have no step larger than the original waveform. A ramp in the incoming section should already have advanced by the end of the fade.
+
+First failing test: `crates/audio/tests/score_blend.rs`.
+
+Final performance check against e2279ec2e, using the same extended release benchmark on both sides. Desktop results are medians of five alternating runs on the Apple M4 Pro. Web results are medians of three muted headless Chrome runs per build with 4096-frame callbacks. Each browser run takes the median of eleven batches of 48 callbacks. PCM comparisons cover 262144 frames per fractional case per platform without section changes. These costs exclude device scheduling and score setup. The native stinger control was slower in this run. It does not exercise the new fractional stem path.
+
+```text
+case layers frames before_ns/frame after_ns/frame speedup
+ordinary 1 512 5.04 5.05 1.0
+steady 1 512 0.49 0.41 1.2
+steady 4 512 0.89 0.89 1.0
+steady 32 512 13.35 13.59 0.98
+sparse 32 512 0.49 0.49 1.0
+muted 32 512 0.33 0.33 1.0
+fractional 1 512 2.12 1.38 1.54
+fractional 4 512 7.81 3.42 2.28
+fractional 8 512 14.81 6.27 2.36
+fractional 32 512 66.08 27.99 2.36
+fractional44 8 512 15.46 6.27 2.47
+fractional_mixed 8 512 15.3 9.6 1.59
+fractional_ramp 8 512 23.76 9.6 2.48
+ramp 8 512 5.45 5.37 1.01
+hits 4 512 1.55 1.79 0.87
+fade 8 512 6.27 5.7 1.1
+steady 8 4096 1.63 1.6 1.02
+case before_ns/frame after_ns/frame speedup pcm_match
+steady-8 5.09 5.09 1.0 yes
+fractional-1 3.05 2.54 1.2 yes
+fractional-4 10.17 6.1 1.67 yes
+fractional-8 18.82 10.68 1.76 yes
+fractional-32 78.33 43.23 1.81 yes
+fractional44-8 22.38 10.68 2.1 yes
+fractional_mixed-8 19.33 16.28 1.19 yes
+fractional_ramp-8 31.53 15.77 2.0 yes
+```
+
+Results: The parent failed all three blend checks. The new sine and bridge tests pass, and the rendered demo changed only within the three overlap windows. Muted Chrome verified the transition envelopes and stinger timing at both sample rates. The fractional benchmarks matched the parent PCM exactly.
+
+Limits: The overlap is capped at one beat and omitted if six milliseconds rounds to zero frames at the output or all outgoing source rates. Music files should still loop cleanly.
+
+Gate flags: none.

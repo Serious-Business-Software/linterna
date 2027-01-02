@@ -22,6 +22,8 @@ mod directed_backends;
 mod directed_stream;
 #[path = "../events.rs"]
 mod events;
+#[path = "../fractional_positions.rs"]
+mod fractional_positions;
 #[path = "../mixer.rs"]
 mod mixer;
 #[path = "../mixer_effects_fade_safety.rs"]
@@ -48,6 +50,8 @@ mod mixer_realtime;
 mod mixer_voice_stealing;
 #[path = "../music_events.rs"]
 mod music_events;
+#[path = "../music_tail_stop.rs"]
+mod music_tail_stop;
 #[path = "../ogg_stream.rs"]
 mod ogg_stream;
 #[path = "../ogg_stream_hostile.rs"]
@@ -60,6 +64,32 @@ mod pcm_source;
 mod planar_render;
 #[path = "../positional_audio.rs"]
 mod positional_audio;
+#[path = "../score_aligned.rs"]
+mod score_aligned;
+#[path = "../score_blend.rs"]
+mod score_blend;
+#[path = "../score_bus.rs"]
+mod score_bus;
+#[path = "../score_clock.rs"]
+mod score_clock;
+#[path = "../score_cues.rs"]
+mod score_cues;
+#[path = "../score_data.rs"]
+mod score_data;
+#[path = "../score_events.rs"]
+mod score_events;
+#[path = "../score_fallback.rs"]
+mod score_fallback;
+#[path = "../score_interrupt.rs"]
+mod score_interrupt;
+#[path = "../score_layers.rs"]
+mod score_layers;
+#[path = "../score_ramp_exact.rs"]
+mod score_ramp_exact;
+#[path = "../score_render.rs"]
+mod score_render;
+#[path = "../score_repeat.rs"]
+mod score_repeat;
 #[path = "../sound_captions.rs"]
 mod sound_captions;
 #[path = "../sound_reload_keeps_the_last_good.rs"]
