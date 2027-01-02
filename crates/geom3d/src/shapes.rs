@@ -225,6 +225,8 @@ pub fn obb_vs_obb_sat(
     };
     let (ax_a, ax_b, ha, hb) = (axes(rot_a), axes(rot_b), abs3(half_a), abs3(half_b));
     let delta = pos_a.sub_sat(pos_b);
+    let local_d = |r: QuatFx| abs3(r.conjugate().rotate(delta)).map(|f| i128::from(f.0));
+    let (da, db) = (local_d(rot_a), local_d(rot_b));
     let mut best: Option<(usize, i128, Vec3Fx)> = None;
     let mut check = |idx: usize, axis: Vec3Fx| -> bool {
         let proj = |ax: [Vec3Fx; 3], h: [Fx; 3]| -> i128 {
@@ -232,7 +234,11 @@ pub fn obb_vs_obb_sat(
                 .map(|i| (i128::from(h[i].0) * (ax[i].dot_wide(axis) >> 16).abs()) >> 16)
                 .sum()
         };
-        let ov = proj(ax_a, ha) + proj(ax_b, hb) - (delta.dot_wide(axis) >> 16).abs();
+        let ov = match idx {
+            0..3 => i128::from(ha[idx].0) + proj(ax_b, hb) - da[idx],
+            3..6 => proj(ax_a, ha) + i128::from(hb[idx - 3].0) - db[idx - 3],
+            _ => proj(ax_a, ha) + proj(ax_b, hb) - (delta.dot_wide(axis) >> 16).abs(),
+        };
         if ov <= 0 {
             return false;
         }
