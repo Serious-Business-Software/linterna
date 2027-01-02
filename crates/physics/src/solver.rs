@@ -537,16 +537,9 @@ impl FixedWorld {
         } else {
             &multiple
         };
-        // Deltas are in body order. When collider IDs also group owners
-        // in that order, share one cursor for platform and tile casts. Otherwise
-        // retain the original full scan and collider tie order.
-        let ordered = (!tile_walls.is_empty() || !moving.is_empty())
-            && self
-                .topology
-                .colliders
-                .values()
-                .map(|def| def.body)
-                .is_sorted();
+        // Deltas are in body order. Check collider ordering only if a
+        // cast needs an owner lookup, then share the cursor across casts.
+        let mut ordered = None;
         let mut owners = self.topology.colliders.iter().peekable();
         for &(id, mut delta, ccd) in &deltas {
             let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
@@ -568,9 +561,23 @@ impl FixedWorld {
                     clamped.insert(id);
                 }
             }
-            if ordered {
-                while owners.next_if(|(_, def)| def.body < id).is_some() {}
-            }
+            let mut owner_shapes = || {
+                let sorted = *ordered.get_or_insert_with(|| {
+                    self.topology
+                        .colliders
+                        .values()
+                        .map(|def| def.body)
+                        .is_sorted()
+                });
+                if sorted {
+                    while owners.next_if(|(_, def)| def.body < id).is_some() {}
+                }
+                // A cloned cursor can be replayed for each slide or platform.
+                // With shuffled owners the caller filters the complete scan.
+                owners
+                    .clone()
+                    .take_while(move |(_, def)| !sorted || def.body == id)
+            };
             if sweep {
                 // A translation hit requires a strictly closing dot product.
                 // Check once, lazily, against the same intended deltas as the
@@ -602,6 +609,7 @@ impl FixedWorld {
                         &deltas,
                         &disabled,
                         targets.as_deref(),
+                        owner_shapes(),
                     )?;
                     if limited != delta {
                         clamped.insert(id);
@@ -682,9 +690,7 @@ impl FixedWorld {
                             })
                             .collect::<Vec<_>>()
                     });
-                    let candidates = owners
-                        .clone()
-                        .take_while(|(_, def)| !ordered || def.body == id);
+                    let candidates = owner_shapes();
                     let shoved = self.kinematic_shove(id, delta, &disabled, targets, candidates)?;
                     if shoved != delta {
                         clamped.insert(id);
@@ -693,9 +699,7 @@ impl FixedWorld {
                 }
             }
             if !tile_walls.is_empty() {
-                let candidates = owners
-                    .clone()
-                    .take_while(|(_, def)| !ordered || def.body == id);
+                let candidates = owner_shapes();
                 let (limited, tile_walls) =
                     self.clamp_tile_motion(id, delta, tile_walls, candidates)?;
                 if limited != delta {
@@ -729,13 +733,14 @@ impl FixedWorld {
     /// The target's own intended translation is subtracted from the relative motion, so two approaching
     /// bodies each keep the same time of impact. A body already touching a target and moving into it keeps
     /// only the sliding part and casts again, up to three times for a corner.
-    fn clamp_convex_motion(
+    fn clamp_convex_motion<'a>(
         &self,
         id: BodyId,
         delta: Vec2Fx,
         deltas: &[(BodyId, Vec2Fx, bool)],
         disabled: &BTreeSet<(BodyId, BodyId)>,
         targets: Option<&[(&ColliderId, &ColliderDef)]>,
+        candidates: impl Iterator<Item = (&'a ColliderId, &'a ColliderDef)> + Clone,
     ) -> Result<(Vec2Fx, Vec<(Vec2Fx, Fx)>), PhysicsError> {
         let initial = delta;
         let mut delta = delta;
@@ -747,9 +752,9 @@ impl FixedWorld {
             // Sliding changes relative motion, so subsequent casts must
             // consider the other movers again.
             let hit = if let Some(targets) = targets.filter(|_| delta == initial) {
-                self.convex_hit_in(id, delta, &[], disabled, Some(targets))?
+                self.convex_hit_in(id, delta, &[], disabled, Some(targets), candidates.clone())?
             } else {
-                self.first_convex_hit(id, delta, deltas, disabled)?
+                self.convex_hit_in(id, delta, deltas, disabled, None, candidates.clone())?
             };
             let Some((toi, normal, restitution, target_delta)) = hit else {
                 break;
@@ -772,6 +777,7 @@ impl FixedWorld {
     }
 
     /// The earliest convex hit over the relative motion, with its target's intended translation.
+    #[cfg(test)]
     fn first_convex_hit(
         &self,
         id: BodyId,
@@ -779,20 +785,28 @@ impl FixedWorld {
         deltas: &[(BodyId, Vec2Fx, bool)],
         disabled: &BTreeSet<(BodyId, BodyId)>,
     ) -> Result<Option<(Fx, Vec2Fx, Fx, Vec2Fx)>, PhysicsError> {
-        self.convex_hit_in(id, delta, deltas, disabled, None)
+        self.convex_hit_in(
+            id,
+            delta,
+            deltas,
+            disabled,
+            None,
+            self.topology.colliders.iter(),
+        )
     }
 
-    fn convex_hit_in(
+    fn convex_hit_in<'a>(
         &self,
         id: BodyId,
         delta: Vec2Fx,
         deltas: &[(BodyId, Vec2Fx, bool)],
         disabled: &BTreeSet<(BodyId, BodyId)>,
         targets: Option<&[(&ColliderId, &ColliderDef)]>,
+        candidates: impl Iterator<Item = (&'a ColliderId, &'a ColliderDef)>,
     ) -> Result<Option<(Fx, Vec2Fx, Fx, Vec2Fx)>, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
         let mut best: Option<(Fx, Vec2Fx, Fx, Vec2Fx)> = None;
-        for (&collider, def) in &self.topology.colliders {
+        for (&collider, def) in candidates {
             if def.body != id {
                 continue;
             }
