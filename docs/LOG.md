@@ -21575,5 +21575,14 @@ Plan: update `docs/superpowers/specs/2027-01-01-gamegear-port-contract.md` in re
 First failing test: none (documents only).
 
 Results: unchanged `Game::draw` + `LeanRunner` + narrow-width SSA Z80 estimates ~86,860 T-states steady (27.3% headroom vs 119,472 T) and ~102,080 T-states worst event frame (14.6% headroom), meeting 29.96 fps in ~80 to 95 KiB of Z80 code (6 Slot-1 banks). Updated `i32.mul` (750 T quarter-square / 1,100 T shift-add), `i32.div` (3,200 T), and `i64.div` (12,500 T), with constant folding to shifts. `port_check.py check gamegear --stage 0` passes after rebasing onto `origin/develop`.
+### [NES-s0-1] Write the NES / Family Computer port contract and speed estimate
+
+Mode: DIRECT
+
+Plan: write the Stage 0 port contract for NES / Family Computer (Famicom) (`docs/superpowers/specs/2027-01-01-nes-port-contract.md`) with sourced NTSC Ricoh 2A03/2C02/MMC3 limits, 2-player controller bindings, a compiled Wasm speed estimate from a throwaway `pocket_coin`-scale Linterna `Game` spike, shared-code plan, and Stage 1a/1b step breakdown.
+
+First failing test: none (documents only).
+
+Results: throwaway spike compiled three `pocket_coin`-scale variants against `fixed` and `game` (`--no-default-features --target wasm32-unknown-unknown`) and measured 120 frames via `wasm-encoder` basic-block instrumentation and eager-compiled `wasmi` fuel under an audited NMOS 6502 cost model (fixed-ROM A/X/Y `JSR` helpers for bounds-checked memory 94/98 cyc, quarter-square `i64.mul` 990 cyc, and both ZP-colored 48 cyc and conservative-spilling 160 cyc calls). Zero-alloc `NesGame` + direct host calls (`nes_step_direct`: 541 static ops, 68 B data, 0 heap alloc proven via trapping allocator, 298.5 avg / 645 max dynamic raw ops, 483.1 avg / 753 max fuel) totals 15,461 to 16,528 cycles avg (26.0% to 27.7% of 30.05 fps 59,561-cycle budget) and 28,844 to 31,532 cycles max (48.4% to 52.9% of budget; 47.1% to 51.6% peak headroom). `game::Game::tick` with a 512 B bump arena (`nes_step_game_direct`) leaves only 4.0% to 11.1% peak headroom (52,950 to 57,206 max cycles), and `DrawList` + `alloc` (`nes_step_drawlist`, 282,096 B data, 77,570 to 80,597 cycles avg) fails both 7 KiB PRG-RAM and 30.05 fps. `port_check.py check nes --stage 0` passes.
 
 Gate flags: --no-test-reason "docs only".
