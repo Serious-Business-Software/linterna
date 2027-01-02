@@ -21837,3 +21837,88 @@ First failing test: `crates/build_lynx/tests/cart_and_io.rs`, which fails to com
 Results: 2 new tests in `cart_and_io.rs` pass (21 total tests across 9 test files in `build_lynx`), verifying signed `.lnx` boot across all 3 dirty-RAM patterns, `JOYSTICK`/`SWITCHES`, Mikey audio registers, `RCART0`, and 93C46 EEPROM persistence across power cycle; `port_check.py check lynx --stage 1 --base feat/lynx-s0` passes.
 
 Gate flags: none.
+
+### [LYNX-s1-11] Stop one-shot Mikey timers after underflow until done bit is reset
+
+Mode: DIRECT
+
+Plan: stop non-reloading Mikey timers in `Timer::pulse` once `timer_done` (`ctrl_b` bit 3) is set until `ctrl_a` bit 6 resets it (matching Handy `CMikie::Update`, PR 152 fault #4).
+
+First failing test: `crates/build_lynx/tests/mikey_oneshot.rs`, which failed on the parent (`one_shot_timer_fires_once` fired 97 times instead of 1).
+
+Results: 2 new tests in `mikey_oneshot.rs` pass (25 total in `build_lynx`); `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-12] Fix Suzy low-byte high-clear, math busy/div timing, and wrapping_sub
+
+Mode: DIRECT
+
+Plan: clear high byte on low-byte writes to 16-bit Suzy registers (fault #2), use `wrapping_sub` for `hpos - hoff` / `vpos - voff` (fault #5), block/count reads of math results while `MATHWORKING` is set, and charge `176 + 14 * divisor.leading_zeros()` ticks for Suzy division (fault #7). Update `suzy_sprites.rs` divide wait from 200 to 400 ticks (needs reviewer `--allow-protected-edits crates/build_lynx/tests/suzy_sprites.rs` at merge gate).
+
+First failing test: `crates/build_lynx/tests/suzy_math_and_bounds.rs`, where all 4 tests failed on the parent.
+
+Results: all 4 new tests in `suzy_math_and_bounds.rs` pass (29 total in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-13] Track beam position during Suzy blits and count unsupported SCB features
+
+Mode: DIRECT
+
+Plan: track elapsed blit ticks against the VBlank window during `Suzy::blit_sprite` so blits starting in VBlank that spill into active display flag front-buffer tearing (fault #8); count unsupported SCB features (non-4bpp, flips, draw-up/left, unsupported sprite types, quadrant offset 1) in `unsupported_sprite_faults` and terminate the SCB chain when the high byte of `next_scb` is 0 (fault #10).
+
+First failing test: `crates/build_lynx/tests/suzy_tearing_and_scb.rs`, which failed on the parent.
+
+Results: 2 new tests in `suzy_tearing_and_scb.rs` pass (31 total in `build_lynx`), verifying mid-blit tearing past VBlank (7,632 ticks), unsupported SCB fault counting, and high-byte-zero chain termination; `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-14] Fix SPRGO/CPUSLEEP handshake, SPRGO-without-sleep fault, and DRAM refresh timing
+
+Mode: DIRECT
+
+Plan: wire `SUZYBUSEN` (`$FC90`, `false` on reset), `SPRINIT` (`$FC83`, count missing `$F3` in `missing_sprinit_faults`), and `SDONEACK` (`$FD90`, clearing Mikey's `sdone_pending` latch so an unacknowledged sprite run prevents subsequent `CPUSLEEP`); advance Suzy sprites only while the CPU sleeps and let timer IRQs wake `CPUSLEEP` early (fault #1); count executing past `SPRGO` without `SDONEACK`/`CPUSLEEP` in `sprgo_without_sleep_faults` without false-positives on IRQs between `SPRGO` and `CPUSLEEP` (fault #6); and advance Mikey timers by DRAM refresh ticks so `cpu.master_ticks == mikey.total_ticks` (fault #9).
+
+First failing test: `crates/build_lynx/tests/machine_sleep_and_timing.rs`, which failed on the parent.
+
+Results: all 3 tests in `machine_sleep_and_timing.rs` pass (34 total in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.
+
+
+### [LYNX-s1-15] Wire 93C46 EEPROM to cartridge ripple counter A7/A1 per cc65 eeprom46.s
+
+Mode: DIRECT
+
+Plan: connect 93C46 EEPROM `CS` to cartridge ripple counter A7 (`offset & 0x80`) and `CLK` to A1 (`offset & 0x02`), reset `offset` on `SYSCTL1` bit 0 high, and advance `offset` on both reads and writes to `RCART0` (`$FCB2`), matching cc65 `libsrc/lynx/eeprom46.s` (PR 152 fault #3). Update the existing `cart_and_io.rs` EEPROM test to drive the real cc65 lines (needs reviewer `--allow-protected-edits crates/build_lynx/tests/cart_and_io.rs` at merge gate).
+
+First failing test: `crates/build_lynx/tests/eeprom_cc65.rs`, which failed on the parent (`left: 65535, right: 51966`).
+
+Results: `eeprom_cc65.rs` and updated `cart_and_io.rs` pass (35 total tests in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.
+
+### [LYNX-s1-16] Update port sheet timing evidence and mark boot ROM post-decryption check unknown
+
+Mode: DIRECT
+
+Plan: re-run the `timing` and `video-timing` checks after the Stage 1b emulator fixes, update their measured results in `docs/superpowers/specs/2027-01-01-lynx-port-contract.md`, record the Stage 1b steps, and list whether the Mikey boot ROM checks more than the `$15` byte after RSA decryption as unknown until tested on the original boot ROM.
+
+First failing test: none (documents only).
+
+Results: `cart_and_io`, `machine_sleep_and_timing`, and `suzy_tearing_and_scb` all pass (9 tests); port sheet updated.
+
+Gate flags: --no-test-reason "docs only".
+
+### [LYNX-s1-17] Fix Stage 1b independent and PR 172 review findings
+
+Mode: DIRECT
+
+Plan: pass exact remaining VBlank ticks from Mikey into Suzy blits so late-VBlank blits flag tearing, clear high bytes on `MATHH`/`MATHF` low-byte writes, count stretch/tilt SCBs (`reload >= 2`) in `unsupported_sprite_faults`, support 4,096-byte cart pages while holding `offset == 0` when `SYSCTL1` bit 0 is high, tighten two port-sheet descriptions, and cover PR 172's five interrupt/SDONEACK/SUZYBUSEN/SPRINIT tests in `review_stage1b_fixes.rs`.
+
+First failing test: `crates/build_lynx/tests/review_stage1b_fixes.rs`, where the new tests failed before the fixes.
+
+Results: all 8 tests in `review_stage1b_fixes.rs` pass (43 total tests in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.

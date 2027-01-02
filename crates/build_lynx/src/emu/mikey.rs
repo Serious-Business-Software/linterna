@@ -50,7 +50,7 @@ impl Timer {
 
     /// Clocks this timer by one pulse, returning `true` on borrow-out (underflow).
     fn pulse(&mut self) -> bool {
-        if !self.enabled() {
+        if !self.enabled() || (!self.reload_enabled() && (self.ctrl_b & 0x08) != 0) {
             return false;
         }
         self.ctrl_b |= 0x01; // borrow in seen
@@ -72,6 +72,8 @@ pub struct Mikey {
     pub timers: [Timer; 8],
     pub int_status: u8,
     pub cpu_sleeping: bool,
+    pub sdoneack: u8,
+    pub sdone_pending: bool,
     pub total_ticks: u64,
     pub dram_refresh_ticks: u64,
     pub hblank_count: u64,
@@ -109,6 +111,22 @@ impl Mikey {
     /// Timer 2 reloads on underflow and asserts the VBlank IRQ).
     pub fn in_vblank(&self) -> bool {
         self.timers[2].count >= 102
+    }
+
+    /// Exact master ticks remaining until VBlank ends (scanline 0 begins), or `0` if outside VBlank.
+    pub fn remaining_vblank_ticks(&self) -> u64 {
+        if !self.in_vblank() {
+            return 0;
+        }
+        let t0 = &self.timers[0];
+        let period = if t0.source() < 7 {
+            SOURCE_PERIODS[usize::from(t0.source())]
+        } else {
+            16
+        };
+        let cur_line = (u64::from(t0.count) + 1) * period - t0.tick_accum.min(period);
+        let full_line = (u64::from(t0.backup) + 1) * period;
+        cur_line + u64::from(self.timers[2].count - 102) * full_line
     }
 
     /// Visible LCD scanline index (`0..102`) during active display, or `None` during VBlank.
@@ -153,7 +171,12 @@ impl Mikey {
             }
             0xFD80 => self.int_status &= !value, // INTRST: write 1 bits to clear
             0xFD81 => self.int_status |= value,  // INTSET: write 1 bits to set
-            0xFD91 => self.cpu_sleeping = true,  // CPUSLEEP: halt CPU until next IRQ/Suzy wakeup
+            0xFD90 => {
+                self.sdoneack = value;
+                self.sdone_pending = false; // SDONEACK: clear sprite-done latch
+            }
+            // CPUSLEEP: halt CPU until Suzy done or IRQ, unless SDONE latch is unacknowledged.
+            0xFD91 if !self.sdone_pending => self.cpu_sleeping = true,
             _ => {}
         }
     }
@@ -161,7 +184,6 @@ impl Mikey {
     /// Advances Mikey timers and DRAM refresh accounting by `ticks` 16 MHz master ticks.
     /// Returns the number of DRAM refresh ticks incurred during this interval.
     pub fn advance(&mut self, ticks: u64) -> u64 {
-        self.total_ticks += ticks;
         self.refresh_accum += ticks;
         let mut refresh_now = 0u64;
         while self.refresh_accum >= DRAM_REFRESH_PERIOD {
@@ -169,6 +191,13 @@ impl Mikey {
             refresh_now += DRAM_REFRESH_COST;
         }
         self.dram_refresh_ticks += refresh_now;
+        self.advance_timers(ticks);
+        refresh_now
+    }
+
+    /// Advances `total_ticks` and Mikey timers by `ticks` without generating additional refresh overhead.
+    pub fn advance_timers(&mut self, ticks: u64) {
+        self.total_ticks += ticks;
         let mut borrows = [0u64; 8];
         for (i, timer) in self.timers.iter_mut().enumerate() {
             let src = timer.source();
@@ -183,7 +212,6 @@ impl Mikey {
                 }
             }
         }
-        // Propagate linked timer borrows in hardware chain order.
         for &(up, down) in &LINK_PAIRS {
             if borrows[up] > 0 && self.timers[down].source() == 7 {
                 for _ in 0..borrows[up] {
@@ -201,6 +229,5 @@ impl Mikey {
                 self.cpu_sleeping = false;
             }
         }
-        refresh_now
     }
 }

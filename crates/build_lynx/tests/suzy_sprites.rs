@@ -37,7 +37,7 @@ fn suzy_unsigned_multiply_divide_and_hardware_quirks() {
     for (i, &b) in dividend.iter().enumerate() {
         suzy.write_reg(0xFC60 + i as u16, b);
     }
-    suzy.advance(200);
+    suzy.advance(400);
     let quot = u32::from_le_bytes([
         suzy.read_reg(0xFC52),
         suzy.read_reg(0xFC53),
@@ -55,7 +55,7 @@ fn suzy_unsigned_multiply_divide_and_hardware_quirks() {
     for i in 0..4u16 {
         suzy.write_reg(0xFC60 + i, 1);
     }
-    suzy.advance(200);
+    suzy.advance(400);
     assert_eq!(suzy.math_d, 0xFFFF);
     assert_eq!(suzy.math_b, 0xFFFF);
     assert_ne!(
@@ -95,6 +95,7 @@ fn suzy_blits_literal_sprite_to_back_buffer_and_rejects_busy_writes() {
         mem.write_dram(0x0400 + i as u16, b);
     }
 
+    suzy.write_reg(0xFC90, 0x01); // SUZYBUSEN
     assert!(suzy.write_reg(0xFC91, 0x01)); // SPRGO
     let ticks = suzy.run_sprite_engine(&mut mem, &mut disp, false);
     assert!(

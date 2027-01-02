@@ -4,10 +4,11 @@ use super::display::{BYTES_PER_LINE, Display, SCREEN_H, SCREEN_W};
 use super::memory::Memory;
 
 fn set_u16_byte(reg: &mut u16, hi: bool, value: u8) {
+    // On Suzy, writing the low byte of a 16-bit register clears the high byte (Epyx manual / Handy).
     *reg = if hi {
         (*reg & 0x00FF) | (u16::from(value) << 8)
     } else {
-        (*reg & 0xFF00) | u16::from(value)
+        u16::from(value)
     };
 }
 
@@ -35,8 +36,13 @@ pub struct Suzy {
     pub total_blit_ticks: u64,
     pub sprites_drawn: u64,
     pub busy_write_faults: u64,
-    pub joystick: u8, // $FCB0 (active high)
-    pub switches: u8, // $FCB1 (bit 0 = Pause, active high)
+    pub busy_read_faults: u64,
+    pub unsupported_sprite_faults: u64,
+    pub missing_sprinit_faults: u64,
+    pub sprinit: u8,       // SPRINIT ($FC83; $F3 required before first sprite)
+    pub bus_enabled: bool, // SUZYBUSEN ($FC90 bit 0; false on reset)
+    pub joystick: u8,      // $FCB0 (active high)
+    pub switches: u8,      // $FCB1 (bit 0 = Pause, active high)
 }
 
 impl Suzy {
@@ -48,11 +54,22 @@ impl Suzy {
         (self.sprite_busy_ticks | self.math_busy_ticks) != 0
     }
     pub fn advance(&mut self, ticks: u64) {
+        self.advance_sprites(ticks);
+        self.advance_math(ticks);
+    }
+    pub fn advance_sprites(&mut self, ticks: u64) {
         self.sprite_busy_ticks = self.sprite_busy_ticks.saturating_sub(ticks);
+    }
+    pub fn advance_math(&mut self, ticks: u64) {
         self.math_busy_ticks = self.math_busy_ticks.saturating_sub(ticks);
     }
 
     pub fn read_reg(&self, addr: u16) -> u8 {
+        if self.math_busy_ticks > 0
+            && matches!(addr, 0xFC52..=0xFC55 | 0xFC60..=0xFC63 | 0xFC6C..=0xFC6D)
+        {
+            return 0xFF;
+        }
         let hi = (addr & 1) != 0;
         let get16 = |r: u16| if hi { (r >> 8) as u8 } else { r as u8 };
         match addr {
@@ -73,6 +90,17 @@ impl Suzy {
             0xFCB1 => self.switches,
             _ => 0xFF,
         }
+    }
+
+    /// Reads a Suzy register on the CPU bus, counting reads of math results while `MATHWORKING` is set.
+    pub fn read_reg_bus(&mut self, addr: u16) -> u8 {
+        if self.math_busy_ticks > 0
+            && matches!(addr, 0xFC52..=0xFC55 | 0xFC60..=0xFC63 | 0xFC6C..=0xFC6D)
+        {
+            self.busy_read_faults += 1;
+            return 0xFF;
+        }
+        self.read_reg(addr)
     }
 
     /// Writes a Suzy register (`$FC00-$FCFF`). Returns `true` if `SPRGO` (`$FC91`) triggered blitting.
@@ -97,13 +125,24 @@ impl Suzy {
             0xFC56..=0xFC57 => set_u16_byte(&mut self.math_m, hi, value),
             0xFC60..=0xFC63 => {
                 let mut b = self.math_e_h.to_le_bytes();
-                b[usize::from(addr - 0xFC60)] = value;
+                let idx = usize::from(addr - 0xFC60);
+                b[idx] = value;
+                if !hi {
+                    b[idx + 1] = 0;
+                }
                 self.math_e_h = u32::from_le_bytes(b);
                 if addr == 0xFC63 {
                     self.run_divide();
                 }
             }
-            0xFC91 => return (value & 0x01) != 0,
+            0xFC83 => self.sprinit = value,
+            0xFC90 => self.bus_enabled = (value & 0x01) != 0,
+            0xFC91 if (value & 0x01) != 0 && self.bus_enabled => {
+                if self.sprinit != 0xF3 {
+                    self.missing_sprinit_faults += 1;
+                }
+                return true;
+            }
             0xFC92 => self.sprsys_ctrl = value,
             _ => {}
         }
@@ -146,34 +185,52 @@ impl Suzy {
             self.math_rem = (self.math_e_h % u32::from(self.math_m)) as u16;
             (self.math_warning, self.math_carry) = (false, false);
         }
-        self.math_busy_ticks += 176;
+        let leading_zeros = u64::from(self.math_m.leading_zeros());
+        self.math_busy_ticks += 176 + 14 * leading_zeros;
     }
 
     /// Walks the linked SCB chain from `scbnext`, blitting 4bpp literal or packed sprites into DRAM.
+    /// Ends when the high byte of `next_scb` is 0 (matching real Suzy hardware).
+    /// Tracks elapsed blit ticks against the VBlank window (`3 * 2544` ticks when `in_vblank` is true).
     pub fn run_sprite_engine(
         &mut self,
         mem: &mut Memory,
         disp: &mut Display,
         in_vblank: bool,
     ) -> u64 {
+        let vblank_limit = if in_vblank { 3 * 2_544 } else { 0 };
+        self.run_sprite_engine_with_vblank(mem, disp, vblank_limit)
+    }
+
+    /// Walks the linked SCB chain using the exact remaining VBlank master ticks from Mikey
+    /// so blits starting partway through VBlank flag tearing as soon as they spill into active display.
+    pub fn run_sprite_engine_with_vblank(
+        &mut self,
+        mem: &mut Memory,
+        disp: &mut Display,
+        vblank_limit: u64,
+    ) -> u64 {
         let (mut ticks, mut ptr) = (0u64, self.scbnext);
         let (mut hsize, mut vsize, mut pen) = (0x0100u16, 0x0100u16, [0u8; 16]);
         for _ in 0..1024 {
-            if ptr == 0 {
+            if (ptr & 0xFF00) == 0 {
                 break;
             }
             ticks += 200;
             let (ctl0, ctl1) = (mem.read_dram(ptr), mem.read_dram(ptr.wrapping_add(1)));
             let next = mem.read_dram_u16(ptr.wrapping_add(3));
             let data = mem.read_dram_u16(ptr.wrapping_add(5));
-            let hpos = mem.read_dram_u16(ptr.wrapping_add(7)) as i16 - self.hoff;
-            let vpos = mem.read_dram_u16(ptr.wrapping_add(9)) as i16 - self.voff;
+            let hpos = (mem.read_dram_u16(ptr.wrapping_add(7)) as i16).wrapping_sub(self.hoff);
+            let vpos = (mem.read_dram_u16(ptr.wrapping_add(9)) as i16).wrapping_sub(self.voff);
             let reload = (ctl1 >> 4) & 0x03;
             let mut off = 11u16;
             if reload >= 1 {
                 hsize = mem.read_dram_u16(ptr.wrapping_add(off));
                 vsize = mem.read_dram_u16(ptr.wrapping_add(off + 2));
                 off += 4;
+            }
+            if reload >= 2 {
+                self.unsupported_sprite_faults += 1;
             }
             off += match reload {
                 2 => 4,
@@ -188,15 +245,28 @@ impl Suzy {
                 }
             }
             if (ctl1 & 0x04) == 0 && data != 0 {
-                let (opaque, literal) = ((ctl0 & 0x07) <= 1, (ctl1 & 0x80) != 0);
-                ticks += self.blit_sprite(
+                let stype = ctl0 & 0x07;
+                if (ctl0 >> 6) != 3
+                    || (ctl0 & 0x30) != 0
+                    || (ctl1 & 0x03) != 0
+                    || !matches!(stype, 0 | 1 | 4)
+                {
+                    self.unsupported_sprite_faults += 1;
+                }
+                let (opaque, literal) = (stype <= 1, (ctl1 & 0x80) != 0);
+                let (blit, quad_fault) = self.blit_sprite(
                     mem,
                     disp,
-                    in_vblank,
+                    ticks,
+                    vblank_limit,
                     (data, hpos, vpos, hsize, vsize),
                     &pen,
                     (opaque, literal),
                 );
+                ticks += blit;
+                if quad_fault {
+                    self.unsupported_sprite_faults += 1;
+                }
                 self.sprites_drawn += 1;
             }
             ptr = next;
@@ -207,24 +277,31 @@ impl Suzy {
         ticks
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn blit_sprite(
         &self,
         mem: &mut Memory,
         disp: &mut Display,
-        in_vblank: bool,
+        base_ticks: u64,
+        vblank_limit: u64,
         geom: (u16, i16, i16, u16, u16),
         pen: &[u8; 16],
         flags: (bool, bool),
-    ) -> u64 {
+    ) -> (u64, bool) {
         let (mut data, hpos, vpos, hsize, vsize) = geom;
         let (opaque, literal) = flags;
         let (mut ticks, mut y_acc) = (0u64, i32::from(vpos) << 8);
         let (vstep, hstep) = (i32::from(vsize.max(1)), i32::from(hsize.max(1)));
         let cost_per_px: u64 = if opaque { 4 } else { 6 };
         let mut row = Vec::with_capacity(SCREEN_W);
+        let mut quad_fault = false;
         for _ in 0..SCREEN_H * 2 {
             let len = mem.read_dram(data);
-            if len <= 1 {
+            if len == 0 {
+                break;
+            }
+            if len == 1 {
+                quad_fault = true;
                 break;
             }
             row.clear();
@@ -244,7 +321,8 @@ impl Suzy {
                             if (0..SCREEN_W as i32).contains(&px) {
                                 let off = py as usize * BYTES_PER_LINE + (px as usize / 2);
                                 let addr = self.vidbas.wrapping_add(off as u16);
-                                disp.check_dram_write(addr, in_vblank);
+                                let cur_vb = base_ticks + ticks < vblank_limit;
+                                disp.check_dram_write(addr, cur_vb);
                                 let old = mem.read_dram(addr);
                                 let new = if (px & 1) == 0 {
                                     (old & 0x0F) | (color << 4)
@@ -262,7 +340,7 @@ impl Suzy {
             y_acc += vstep;
             data = end;
         }
-        ticks
+        (ticks, quad_fault)
     }
 }
 
