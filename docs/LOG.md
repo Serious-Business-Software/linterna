@@ -21220,3 +21220,9 @@ The reference lighting test passed before and after for four seeds, including mo
 The draw loop checks the same adjoining cells once for light and again for memory. Merge both properties in one byte per cell and reuse the horizontal result for adjacent tiles. Expect at least 15% less CPU time on new maps. First compare row_visibility_matches_neighbor_scans against the two original scans including exterior corners and narrow layouts. Preserve draw order, identifiers and exact output.
 
 The visibility test failed with E0425 then passed. All 51 Lantern tests, the lighting reference and release Clippy passed. Six complete draw lists matched the preceding lighting build. The [eight-pair benchmark](performance/visibility-runs.csv) measured 32.4–87.5% lower CPU draw-list time. Run tile_cost with the same options as the previous step.
+
+## Video caption updates
+
+The audio module clones video lines on each host tick, checks every earlier line for duplicates and repeatedly removes the front when the block exceeds three lines. Reuse visible string storage and retain only the last three first occurrences. Target 30% lower repeated-cue time. Start with caption_replacement_reuses_storage and compare sound timers, duplicate overflow and cue ordering against the original behavior.
+
+The storage test initially failed when a short cue replaced a long one. It now passes along with 150 audio tests, overflow ordering checks and Clippy. Run `cargo run --release -p audio --example caption_cost`. Across [eight pairs](performance/captions-runs.csv), ordinary one- and three-line replacements improved 60.5–77.5%. The 256-line stress case improved 83.0%. This measures video caption handling only.

@@ -223,19 +223,53 @@ impl Captions {
     /// and the remaining lines follow the sound block. Video lines have `side: None` and `left_ns: u64::MAX`,
     /// which `advance` skips so they never decay. `set_video(&[])` clears only the video lines.
     pub fn set_video(&mut self, lines: &[String]) {
-        self.shown.retain(|c| !c.video);
-        for line in lines {
-            if line.is_empty() || self.shown.iter().any(|c| c.video && c.text == *line) {
+        let sounds = self.shown.partition_point(|c| !c.video);
+        if lines.is_empty() {
+            self.shown.truncate(sounds);
+            return;
+        }
+        // Keep the last visible first occurrences. Only an overflowing cue
+        // needs to remember lines that have already scrolled off screen.
+        let mut block = [""; MAX_CAPTIONS];
+        let mut len = 0;
+        let mut overflow = None;
+        for text in lines {
+            let line = text.as_str();
+            if line.is_empty() {
                 continue;
             }
-            self.shown.push(Caption {
-                text: line.clone(),
-                side: None,
-                left_ns: u64::MAX,
-                video: true,
-            });
+            if len < MAX_CAPTIONS {
+                if !block[..len].contains(&line) {
+                    block[len] = line;
+                    len += 1;
+                }
+            } else {
+                let seen = overflow.get_or_insert_with(|| std::collections::HashSet::from(block));
+                if seen.insert(line) {
+                    block.rotate_left(1);
+                    block[MAX_CAPTIONS - 1] = line;
+                }
+            }
         }
-        self.trim();
+
+        let keep = sounds.min(MAX_CAPTIONS - len);
+        self.shown.drain(..sounds - keep);
+        self.shown.truncate(keep + len);
+        for (i, &line) in block[..len].iter().enumerate() {
+            if let Some(caption) = self.shown.get_mut(keep + i) {
+                if caption.text != line {
+                    caption.text.clear();
+                    caption.text.push_str(line);
+                }
+            } else {
+                self.shown.push(Caption {
+                    text: line.to_owned(),
+                    side: None,
+                    left_ns: u64::MAX,
+                    video: true,
+                });
+            }
+        }
     }
 
     /// While more than `MAX_CAPTIONS` show, drops the oldest sound caption first, then the oldest video line.
