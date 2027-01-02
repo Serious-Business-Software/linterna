@@ -225,6 +225,11 @@ impl FixedWorld {
     /// previous tick, so an unloaded chunk or a cut drops a sleeping stack. Other removals keep
     /// today's behavior.
     fn wake_on_keyed_removal(&mut self, before: &CommandState, commands: &[PhysicsCommand]) {
+        // Only a prior contact can seed the wake traversal. Without one,
+        // even a removed keyed collider cannot wake a joint neighbour.
+        if self.contact_warm.is_empty() || commands.is_empty() {
+            return;
+        }
         let mut removed = BTreeSet::new();
         for command in commands {
             match command {

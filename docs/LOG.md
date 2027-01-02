@@ -21375,3 +21375,10 @@ Avoid reconciling two full body maps when a command list gives the exact inserti
 
 Use the staged topology and commands to update membership without repeated lookups of unchanged rows. Churn 647.48 → 597.76 µs vs Godot 132.00 µs. RSS 5.19 → 5.07 MiB. Probe −1,056 bytes. All 273 tests, Clippy, formatting and motion checks passed. The 150-step snapshot and event stream matched.
 churn 8adc24cdde14407f73da60600359312533e03b88ee751c4e382ed737f02e2f1d
+
+## Avoid empty wake propagation
+
+Removal only wakes neighbours through a previously touching pair. No warm contacts means no seed for the graph walk. Check streaming, keyed removal and churn.
+
+Skip removal scans without prior contact edges. Churn median 555.07 → 520.46 µs vs Godot 117 µs. RSS 5.03 → 4.97 MiB. Unchanged executable size. All 273 tests, formatting and Clippy passed. All snapshots and events matched.
+churn 8adc24cdde14407f73da60600359312533e03b88ee751c4e382ed737f02e2f1d
