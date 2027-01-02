@@ -21115,3 +21115,48 @@ First failing test: none (documents only).
 Results: `cargo xtask docs check` has no problems.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+## Performance investigations — analyzer and crowd profiling (working tree)
+
+Plan: extend the standalone checker in stages with engine syntax rules, cross-file repeated calls, Naga shader checks, and measured regression budgets. Start with tests for cross-file loops, shader samples and budget violations. Measure scanner wall time on the same tree. Instrument the crowd example and test that pose work scales with unique poses and that image output and draw counts are preserved. Hypothesis: repeated shared pose work and pre-visibility detail selection cost CPU time for offscreen actors. Target a 10% capture reduction in that workload. Keep full-detail and all-visible controls.
+
+The shared_hidden_pose_work_is_bounded test initially reported 100 evaluations instead of eight. It now passes. The hidden-to-visible test compares against drawing every actor. See [paired runs](performance/scaling-runs.csv), [chart](performance/crowd.md), [scanner timings](performance/lint-timing.csv) and [review](performance/lint.md). Local release checks follow. No integration gate or merge was performed.
+
+```text
+/tmp/lint-final-tests:test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+/tmp/fullperf-tests:test result: ok. 856 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.66s
+/tmp/fullperf-tests:test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+hidden-100-100: regression p95_us 3090.875 -> 3697.75
+hidden-100-100: regression p99_us 3559.583 -> 4411.292
+hidden-100-100: regression wait_us 627.625 -> 738.167
+hidden-100-8: regression wait_us 796.292 -> 1021.792
+hidden-10000-10000: regression wait_us 950.375 -> 1049.875
+hidden-10000-8: regression wait_us 1119.792 -> 1336.583
+```
+
+## Capture and draw submission investigation
+
+Recheck the six timing alerts with unchanged limits. Hypotheses for this working tree are that retaining the last capture target and staging buffer will remove two recurring allocations, that accumulating posed box endpoints will reduce packing time by 10% on independent poses, and that avoiding repeated primitive bindings will improve large homogeneous runs. Start with capture_reuses_target_and_handles_resize, check each output against a fresh capturer and compare color, ID and wireframe checksums. Use interleaved release runs, including unchanged controls.
+
+The target reuse test first failed with E0609 before the counter existed, then passed. Follow-up measurements and open alerts appear in [the chart](performance/crowd.md) and [dashboard](performance/summary.html). The original six thresholds passed without changes. The fresh control returned the following alerts. These are local release checks, with no integration gate or merge.
+
+```text
+/tmp/perf3/tests:test result: ok. 856 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.81s
+/tmp/perf3/tests:test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+/tmp/perf3/bounds:test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+hidden-1000-1000: regression p95_us 4716.645 -> 5414.375
+hidden-1000-1000: regression p99_us 5468.188 -> 6433.938
+hidden-10000-8: regression p99_us 9567.396 -> 10839.541
+```
+
+## Longer tail measurements and early rejection
+
+Use a --tail profile with 401 samples per scene after 24 warmups. Compare the same binaries and digest controls in alternating order. Hypothesis: for poses far outside the camera, checking a conservative envelope before uniform preparation will save at least 20% of CPU packing time. Also test sorted draw ID matching and retaining the fallback for duplicates. Start with far_independent_rigs_skip_skin_preparation and verify an extreme bone motion still enters the view.
+
+For the diagnostic batch-break findings, try an instance vertex stream over the existing draw uniforms. Require matching consecutive primitive, culling and uniform slots. Hypothesis: 4,096 identical boxes can use one solid diagnostic draw instead of 4,096 with unchanged ID colors. Start with diagnostic_ids_are_distinct_in_one_run and compare all six primitive checksums.
+
+Test combining the final camera and tone mapping in a single submission. Earlier cameras still submit before reusing uniforms. Compare all three long scenes with fresh controls, keeping the first round visible.
+
+The second long comparison still shows a visible p95 alert. Try caching shared pose bounds and orthographic stretch by compact palette index with full key checks and a map for collisions. Expect lower CPU packing times in shared crowds. Keep the eight evaluations test, partial visibility pixel test and all 15 scene checksums.
+
+Three eight-pair comparisons recorded in docs/performance/tail-runs.csv. The first two rounds had transient visible p99 and p95 misses. The final build passed the original 10% budget for all three long scenes. Independent hidden packing fell 86.3%, shared hidden packing fell 16.3% and visible packing fell 20.6%. Diagnostic runs retained six hashes. The 15-scene scan matched sampled images, draw counts, triangles and uploads. All 128 quality rows matched. Verified 856 renderer integration tests, one palette cache unit test, 11 crowd tests, 13 targeted core tests, 24 linter tests, release example Clippy and the dashboard on two viewport sizes. See docs/performance/summary.html for timings, controls and remaining advisories.

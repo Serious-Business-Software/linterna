@@ -1,0 +1,11 @@
+run,version,seconds,findings
+1,original,2.4964,11598
+1,extended,0.6724,13353
+2,extended,0.5609,13353
+2,original,2.1142,11598
+3,original,2.0753,11598
+3,extended,0.6108,13353
+4,extended,0.578,13353
+4,original,2.0365,11598
+5,original,2.1787,11598
+5,extended,0.5138,13353
