@@ -422,11 +422,17 @@ fn build_one(
     let camera_view_proj =
         [0, 1, 2, 3].map(|c| [0, 1, 2, 3].map(|r| (0..4).map(|k| proj[k][r] * view[c][k]).sum()));
     let cz = |p: [f32; 3]| view[0][2] * p[0] + view[1][2] * p[1] + view[2][2] * p[2];
-    let mut pmap: HashMap<(u32, Discriminant<DrawItem3d>), usize> =
-        HashMap::with_capacity(pl.items().len());
-    // Keep the first match per kind. Clouds need the index again when generating instances.
-    for (i, (id, _, it)) in pl.items().iter().enumerate() {
-        pmap.entry((*id, discriminant(it))).or_insert(i);
+    // Two lists whose numbers only grow are walked side by side. In any other, the first item of the same kind with the
+    // same number is the one before, also when the picture stands still.
+    let ordered = |list: &DrawList3d| list.items().windows(2).all(|pair| pair[0].0 < pair[1].0);
+    let merge = ordered(pl) && (std::ptr::eq(pl, cl) || ordered(cl));
+    let mut cursor = 0;
+    let mut pmap: HashMap<(u32, Discriminant<DrawItem3d>), usize> = HashMap::new();
+    if !merge {
+        pmap.reserve(pl.items().len());
+        for (i, (id, _, it)) in pl.items().iter().enumerate() {
+            pmap.entry((*id, discriminant(it))).or_insert(i);
+        }
     }
     let (
         mut opaque_draws,
@@ -450,9 +456,22 @@ fn build_one(
     let mut places = vec![None; cl.lamp_shadows().map_or(0, |_| cl.items().len())];
     for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
         let item_index = idx as u32;
-        let prev_index = (!snap)
-            .then(|| pmap.get(&(*id, discriminant(item))).copied())
-            .flatten();
+        // Clouds need the index again when generating instances.
+        let prev_index = if *snap {
+            None
+        } else if !merge {
+            pmap.get(&(*id, discriminant(item))).copied()
+        } else if std::ptr::eq(pl, cl) {
+            Some(idx)
+        } else {
+            while pl.items().get(cursor).is_some_and(|v| v.0 < *id) {
+                cursor += 1;
+            }
+            pl.items()
+                .get(cursor)
+                .filter(|v| v.0 == *id && discriminant(&v.2) == discriminant(item))
+                .map(|_| cursor)
+        };
         let p_it = prev_index.map(|i| &pl.items()[i].2);
         let p_it = p_it.filter(|before| !other_parts(before, item));
         if let Some((mut kind, pose, sc, material, cast_shadows)) = geom(item) {

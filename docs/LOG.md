@@ -21943,3 +21943,17 @@ First failing test: none, as nothing may change. `crates/skel3d/tests/crowd_tran
 Results: its 4 tests pass on the parent and here, and so do the other tests of `skel3d`. Each of four faults that were put in on purpose fails at least one of them: bones joined the other way round, no way out for the broken save, the morphs left out, and the inverse bind on the wrong side.
 
 Gate flags: `--refactor "poses are written straight into the draw list with the same numbers"`.
+
+### [CR-step-2] The item before is found by walking both lists
+
+Mode: DIRECT
+
+Plan: for each item of a frame `render_core` looks up the item of the last tick with the same number and kind, and fills a hash map with the whole last list for it. Most games push items with numbers that only grow. Two such lists are now walked side by side without a map, and a list that is drawn with itself needs no search. Any other list keeps the map, where the first item of a kind with a number counts.
+
+Hypothesis: each item moves on from the same one as before. Nothing here measures time.
+
+First failing test: none, as nothing may change. `crates/render_core/tests/crowd_matching.rs` keeps the behaviour and passes on the parent too. It compares where each item is halfway between two ticks with the rule, written as a search through the whole list: numbers with gaps, other kinds with the same number, items that appear at once, numbers that repeat or jump back in either list, and a list with itself.
+
+Results: its 4 tests pass on the parent and here, and so do the other tests of `render_core`. Three faults that were put in on purpose each fail at least one of them: walking although the new list jumps back, walking although the old one does, and not comparing the kind.
+
+Gate flags: `--refactor "the item before is found without a map and is the same one"`.
