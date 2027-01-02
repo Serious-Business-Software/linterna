@@ -1,7 +1,7 @@
 //! The bones of one camera's draws. Characters that share a pose and a part of a model have them laid out once, and share
 //! their place in the buffer too.
 
-use super::models::{CachedSubmesh3d, ModelKey};
+use super::models::{CachedSubmesh3d, LodView, ModelKey};
 use super::skin::{SkinUniform3d, build_skin_uniform};
 use game::d3::RiggedMesh3d;
 use render_core::frame3d::{BoneMat3x4, Frame3d};
@@ -18,6 +18,8 @@ struct PosedPart {
     skin: Option<u32>,
     /// A box around it without morphs.
     around: Option<Box3>,
+    /// The size of its largest bone.
+    stretch: Option<f32>,
 }
 
 /// Palettes are numbered from 0 on. The first part of each of the first few has a fixed place, and the others are looked up.
@@ -113,5 +115,21 @@ impl SkinBatch {
             self.parts.of(key).skin = Some(place);
         }
         place
+    }
+    /// The level of detail to draw the part with.
+    pub fn level(
+        &mut self,
+        view: &LodView,
+        f3d: &Frame3d,
+        key: PoseKey,
+        part: &CachedSubmesh3d,
+        model: &[[f32; 4]; 4],
+    ) -> usize {
+        let bones = bones_of(f3d, key.2);
+        if f3d.shared_skin_palettes && part.lods.len() > 1 {
+            let stretch = &mut self.parts.of(key).stretch;
+            return view.pick_with_stretch(part, model, bones, stretch);
+        }
+        view.pick(part, model, bones)
     }
 }

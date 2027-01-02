@@ -22065,3 +22065,17 @@ First failing test: `crates/render/tests/d3_rigged_mesh_hidden.rs` (`hidden_mesh
 Results: its 4 tests and the other tests of `render` pass. Six faults that were put in on purpose fail them: a box of 1.8 instead of 2.01, no limit on the bones, shadows left out, meshes that are not kept, only the first mesh kept, and the known box of another pose.
 
 Gate flags: none.
+
+### [CR-step-11] Levels of detail for rigged meshes
+
+Mode: DIRECT
+
+Plan: a rigged mesh that a game makes can have levels of detail. `Renderer3d::set_rigged_lods` takes lists of triangles between the positions of the mesh, each with the distance from which it is shown, as the levels of a packed model have. They go into the same index buffer after the triangles of the mesh, and everything that draws a part with bones already knows how to draw a level. The lists are kept by mesh, so they are there again when the mesh was dropped and comes back. All of them are checked before anything changes. The size of the largest bone, which the choice of a level needs, is now found once for a pose that actors share, also for packed models. A frame of reduced quality shows coarser levels earlier, as it does for packed models.
+
+Hypothesis: an actor shows the level that follows from its size in the picture, without a change to meshes that have no levels.
+
+First failing test: `crates/render/tests/d3_rigged_mesh_levels.rs` (`an_actor_shows_the_level_for_its_size`). On the parent it does not compile, as there is no `set_rigged_lods`. The tests work out the level by themselves for seven sizes in both kinds of quality, and compare each level with a mesh that has only its triangles, actors in shared poses with the same poses put in once for each of them, and bones that enlarge. Eleven bad lists each leave what was there, also after the mesh was dropped and uploaded again.
+
+Results: its 7 tests and the other tests of `render` pass. Six faults that were put in on purpose fail them: quality that is ignored, levels that all start at the same triangle, the largest bone of another pose, a wireframe with levels, a bad list that is kept, and a mesh that is not uploaded again with its new levels.
+
+Gate flags: none.

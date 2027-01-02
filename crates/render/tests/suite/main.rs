@@ -228,6 +228,8 @@ mod d3_qtangent_shaders;
 mod d3_rigged_mesh_diagnostic;
 #[path = "../d3_rigged_mesh_hidden.rs"]
 mod d3_rigged_mesh_hidden;
+#[path = "../d3_rigged_mesh_levels.rs"]
+mod d3_rigged_mesh_levels;
 #[path = "../d3_rigged_meshes.rs"]
 mod d3_rigged_meshes;
 #[path = "../d3_shadow_filter.rs"]

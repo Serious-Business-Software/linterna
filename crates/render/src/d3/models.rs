@@ -926,6 +926,17 @@ impl LodView {
         model: &[[f32; 4]; 4],
         palette: &[BoneMat3x4],
     ) -> usize {
+        self.pick_with_stretch(sm, model, palette, &mut None)
+    }
+
+    /// `pick`, where `stretch` keeps the size of the largest bone for others of this part in this pose.
+    pub(super) fn pick_with_stretch(
+        &self,
+        sm: &CachedSubmesh3d,
+        model: &[[f32; 4]; 4],
+        palette: &[BoneMat3x4],
+        stretch: &mut Option<f32>,
+    ) -> usize {
         if sm.lods.len() <= 1 {
             return 0;
         }
@@ -942,9 +953,11 @@ impl LodView {
         let used = all
             .iter()
             .chain(named.filter_map(|&b| palette.get(usize::from(b))));
-        let sizes = used.clone();
-        let sizes = sizes.map(|b| longest(&|c| [0, 1, 2].map(|r| b[r][c])));
-        scale *= sizes.reduce(f32::max).unwrap_or(1.0);
+        scale *= *stretch.get_or_insert_with(|| {
+            let sizes = used.clone();
+            let sizes = sizes.map(|b| longest(&|c| [0, 1, 2].map(|r| b[r][c])));
+            sizes.reduce(f32::max).unwrap_or(1.0)
+        });
         let count = used.clone().count();
         // The pose moves the part too, which makes no difference to an orthographic camera: use the average of its bones.
         if count > 0 && self.fixed_dist.is_none() {

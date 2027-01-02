@@ -3,13 +3,14 @@
 
 use super::generated::{ball_around, part_of};
 use super::generated_corners::corners;
-use super::models::{CachedModel3d, ModelKey, mesh_uniform};
+use super::models::{CachedModel3d, LodView, ModelKey, mesh_uniform};
 use super::pipelines::{DrawUniform3d, Renderer3d};
 use super::poses::{PoseKey, SkinBatch, bones_of};
 use super::sight::{Jobs, Sight};
 use super::skin::{PartMoves, SkinnedJob};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
+use assets3d::l3d2_meta::LodRange3d;
 use assets3d::l3d2_types::{L3dSkinnedVertex, VertexFormatId};
 use fixed::Fx;
 use game::d3::{
@@ -18,6 +19,7 @@ use game::d3::{
 };
 use render_core::frame3d::{BoneMat3x4, DrawKind3d, Frame3d, Instance3d};
 use render_core::view3d::Box3;
+use std::borrow::Cow;
 
 /// The weights as parts of 65,535, which they add up to: the shader does not divide by their sum.
 fn shares(skin: &SkinWeights3d) -> [u16; 4] {
@@ -57,10 +59,31 @@ pub fn skinned_corners(mesh: &RiggedMesh3d) -> Vec<L3dSkinnedVertex> {
 }
 
 /// The mesh as a model with one part and no material, and how many bytes it takes.
-pub(super) fn upload_rigged(gpu: &Gpu, mesh: &RiggedMesh3d) -> (CachedModel3d, u64) {
+pub(super) fn upload_rigged(
+    gpu: &Gpu,
+    mesh: &RiggedMesh3d,
+    levels: &[(Fx, Vec<u32>)],
+) -> (CachedModel3d, u64) {
     let vertices = skinned_corners(mesh);
     let (bytes, format) = (bytemuck::cast_slice(&vertices), VertexFormatId::Skinned44);
-    let mut part = part_of(gpu, mesh.mesh().data(), bytes, format);
+    let data = mesh.mesh().data();
+    let mut indices = Cow::Borrowed(&data.indices);
+    for (_, level) in levels {
+        indices.to_mut().extend_from_slice(level);
+    }
+    let mut part = part_of(gpu, data, &indices, bytes, format);
+    let mut start = part.index_count;
+    for (distance, level) in levels {
+        let index_count = level.len() as u32;
+        part.lods.push(LodRange3d {
+            index_offset: start,
+            index_count,
+            max_screen_error_px: 0,
+            min_distance_fx: *distance,
+        });
+        start += index_count;
+    }
+    part.center = part.around.middle;
     part.bone_palette = mesh.joints().collect();
     part.moves = PartMoves::new(bytes, format, &[]);
     CachedModel3d::of_part(part)
@@ -88,6 +111,7 @@ impl Posed {
         (draw_idx, skin_idx): (u32, u32),
         mat: Option<(Mesh3dId, usize)>,
         dbl: bool,
+        lod_idx: usize,
     ) -> SkinnedJob {
         SkinnedJob {
             draw_idx,
@@ -95,7 +119,7 @@ impl Posed {
             morph_key: None,
             mesh: self.key.0,
             submesh: 0,
-            lod_idx: 0,
+            lod_idx,
             mat,
             dbl,
         }
@@ -169,10 +193,18 @@ impl Renderer3d {
         })
     }
 
-    /// Where the bones of a mesh that is drawn are in the buffer.
-    pub(super) fn place_bones(&self, f3d: &Frame3d, posed: &Posed, batch: &mut SkinBatch) -> u32 {
-        let model = self.uploaded(posed.key.0).expect("it was made for this");
-        batch.place(f3d, posed.key, &model.submeshes[0])
+    /// Where the bones of a mesh that is drawn are in the buffer, and its level of detail.
+    pub(super) fn place_bones(
+        &self,
+        f3d: &Frame3d,
+        posed: &Posed,
+        batch: &mut SkinBatch,
+        (view, model): (&LodView, &[[f32; 4]; 4]),
+    ) -> (u32, usize) {
+        let mesh = self.uploaded(posed.key.0).expect("it was made for this");
+        let (key, part) = (posed.key, &mesh.submeshes[0]);
+        let level = batch.level(view, f3d, key, part, model);
+        (batch.place(f3d, key, part), level)
     }
 
     /// Lists the draws of the rigged meshes of a camera's picture, and the balls that cast shadows.
@@ -180,11 +212,12 @@ impl Renderer3d {
         &mut self,
         gpu: &Gpu,
         list: &DrawList3d,
-        f3d: &Frame3d,
+        (f3d, reduced_quality): (&Frame3d, bool),
         sight: &mut Sight,
         (draws, blend_draws, (jobs, batch)): Lists<'_>,
         bounds: &mut Vec<([f32; 3], f32)>,
     ) {
+        let view = LodView::new(f3d, reduced_quality);
         let mut last_kept = None;
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             let DrawKind3d::RiggedMesh(palette) = inst.kind else {
@@ -226,8 +259,8 @@ impl Renderer3d {
             let mat = posed.textures.and_then(|t| self.packed_textures(gpu, t));
             let cached = mat.and_then(|(id, i)| self.model_cache.get(id)?.materials.get(i));
             let (uniform, dbl, _) = mesh_uniform(model, normal, cached, Some(inst.material), false);
-            let at = (draws.len() as u32, self.place_bones(f3d, &posed, batch));
-            let job = posed.job(at, mat, dbl);
+            let (bones, level) = self.place_bones(f3d, &posed, batch, (&view, &model));
+            let job = posed.job((draws.len() as u32, bones), mat, dbl, level);
             draws.push(uniform);
             if blend {
                 blend_draws.push((inst.cam_space_z, BlendDraw::Skinned(job)));

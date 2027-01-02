@@ -417,11 +417,11 @@ impl Renderer3d {
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =
                             (model, normal_cols, [r, g, b, 1.0]);
-                        let at = (
-                            draws.len() as u32,
-                            self.place_bones(&f3d, &posed, &mut batch),
-                        );
-                        s_jobs.push(posed.job(at, None, inst.material.double_sided));
+                        let (bones, level) =
+                            self.place_bones(&f3d, &posed, &mut batch, (&lod_view, &model));
+                        let at = (draws.len() as u32, bones);
+                        let level = if force_lod0 { 0 } else { level };
+                        s_jobs.push(posed.job(at, None, inst.material.double_sided, level));
                         draws.push(du);
                     }
                     DrawKind3d::SkinnedMesh { .. } => {

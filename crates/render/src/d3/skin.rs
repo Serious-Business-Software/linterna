@@ -6,7 +6,7 @@ use super::models::{
 };
 use super::pieces::{PartJob, is_blended};
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
-use super::poses::{SkinBatch, bones_of};
+use super::poses::SkinBatch;
 use super::sight::{Jobs, Sight};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
@@ -623,7 +623,7 @@ impl super::Renderer3d {
                     morph_key,
                     mesh: ModelKey::Packed(mesh),
                     submesh: si,
-                    lod_idx: lod_view.pick(sm, &mm, bones_of(f3d, palette_index)),
+                    lod_idx: batch.level(&lod_view, f3d, key, sm, &mm),
                     mat: mi.map(|i| (mesh, i)),
                     dbl,
                 };
@@ -731,7 +731,7 @@ impl super::Renderer3d {
                 lod_idx: if force_lod0 {
                     0
                 } else {
-                    lod_view.pick(sm, &mm, bones_of(f3d, palette_index))
+                    batch.level(&lod_view, f3d, key, sm, &mm)
                 },
                 mat: sm.material.map(|i| (mesh, usize::from(i))),
                 dbl,

@@ -470,7 +470,8 @@ impl Renderer3d {
         self.pack_generated(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
         let posed = (&mut skin_jobs, &mut batch);
         let out = (&mut draws, &mut blend_draws, posed);
-        self.pack_rigged(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
+        let view = (f3d, reduced_quality);
+        self.pack_rigged(gpu, curr_3d, view, &mut sight, out, &mut t_bounds);
         sight.stats.poses += batch.laid_out;
         let out = (&mut draws, &mut mesh_jobs);
         self.pack_fields(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
