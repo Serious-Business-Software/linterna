@@ -21425,3 +21425,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-26] Sprites keep their tiles
+
+Mode: DIRECT
+
+Plan: `obj` turns an image into tiles once and keeps it while there is room. The item that is drawn last is in front, as on a computer: the hardware has sprite 0 in front.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
