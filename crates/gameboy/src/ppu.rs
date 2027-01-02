@@ -214,6 +214,10 @@ pub struct PpuState {
     pub apu: ApuState,
     tiles: Vec<Tile2bpp>,
     font_bg: Option<Shade>,
+    /// Which of the slots for a game's own tiles this frame uses.
+    used: [bool; MAX_VRAM_TILES - TILE_DYNAMIC_BASE],
+    /// Whether a tile of this frame found no slot.
+    missed: bool,
 }
 
 impl Default for PpuState {
@@ -244,6 +248,8 @@ impl PpuState {
             apu: ApuState::default(),
             tiles: Vec::with_capacity(MAX_VRAM_TILES),
             font_bg: None,
+            used: [false; MAX_VRAM_TILES - TILE_DYNAMIC_BASE],
+            missed: false,
         };
         state.ensure_base_tiles(Shade::Lightest);
         state
@@ -253,12 +259,16 @@ impl PpuState {
         &self.tiles
     }
 
+    /// Starts a frame: makes the font and the plain tiles for a background of `bg_shade`. The game's own tiles stay,
+    /// unless the last frame found no room and there are tiles that it did not use.
     pub fn ensure_base_tiles(&mut self, bg_shade: Shade) {
         if self.tiles.len() < TILE_DYNAMIC_BASE {
             self.tiles.resize(TILE_DYNAMIC_BASE, Tile2bpp::default());
-        } else {
+        } else if core::mem::take(&mut self.missed) && self.used.contains(&false) {
             self.tiles.truncate(TILE_DYNAMIC_BASE);
+            self.tiles_generation = self.tiles_generation.wrapping_add(1).max(1);
         }
+        self.used.fill(false);
         if self.font_bg == Some(bg_shade) {
             return;
         }
@@ -281,20 +291,23 @@ impl PpuState {
         self.tiles_generation = self.tiles_generation.wrapping_add(1).max(1);
     }
 
-    /// Allocates or deduplicates a custom 2bpp tile in slots `128..256`.
+    /// Allocates or deduplicates a custom 2bpp tile in slots `128..256`. A new tile goes behind the others, which does
+    /// not change `tiles_generation`.
     pub fn intern_tile(&mut self, tile: Tile2bpp) -> Option<u8> {
         if let Some(pos) = self.tiles[TILE_DYNAMIC_BASE..]
             .iter()
             .position(|existing| *existing == tile)
         {
+            self.used[pos] = true;
             return Some((TILE_DYNAMIC_BASE + pos) as u8);
         }
         if self.tiles.len() >= MAX_VRAM_TILES {
+            self.missed = true;
             return None;
         }
         let idx = self.tiles.len() as u8;
+        self.used[self.tiles.len() - TILE_DYNAMIC_BASE] = true;
         self.tiles.push(tile);
-        self.tiles_generation = self.tiles_generation.wrapping_add(1).max(1);
         Some(idx)
     }
 
@@ -304,8 +317,9 @@ impl PpuState {
         self.write_abi_delta(&mut force_tiles, out);
     }
 
-    /// Serializes header, APU, BG map, and OAM every frame, and writes the 4 KiB tile table
-    /// only when `self.tiles_generation != *prev_tiles_gen`.
+    /// Serializes header, APU, BG map, and OAM every frame. Writes the 4 KiB tile table only when
+    /// `self.tiles_generation != *prev_tiles_gen`, and else the tiles that are new since the last call, which `out`
+    /// has to be from.
     pub fn write_abi_delta(&self, prev_tiles_gen: &mut u8, out: &mut [u8]) {
         assert!(
             out.len() >= ABI_BYTES,
@@ -322,6 +336,7 @@ impl PpuState {
         out[9] = self.scy;
         out[10] = self.wx;
         out[11] = self.wy;
+        let sent = usize::from(u16::from_le_bytes([out[12], out[13]]));
         let count = (self.tiles.len().min(MAX_VRAM_TILES)) as u16;
         out[12..14].copy_from_slice(&count.to_le_bytes());
         out[14] = self.bg_generation;
@@ -336,13 +351,16 @@ impl PpuState {
             out[base + 2] = sp.tile;
             out[base + 3] = sp.flags;
         }
-        if *prev_tiles_gen != self.tiles_generation {
+        let first = if *prev_tiles_gen == self.tiles_generation {
+            sent
+        } else {
             out[ABI_OFFSET_TILES..ABI_BYTES].fill(0);
-            for (i, tile) in self.tiles.iter().take(MAX_VRAM_TILES).enumerate() {
-                let base = ABI_OFFSET_TILES + i * TILE_BYTES;
-                out[base..base + TILE_BYTES].copy_from_slice(tile.as_bytes());
-            }
             *prev_tiles_gen = self.tiles_generation;
+            0
+        };
+        let slots = out[ABI_OFFSET_TILES..ABI_BYTES].chunks_exact_mut(TILE_BYTES);
+        for (slot, tile) in slots.zip(&self.tiles).skip(first) {
+            slot.copy_from_slice(tile.as_bytes());
         }
     }
 
@@ -392,6 +410,8 @@ impl PpuState {
             apu,
             tiles,
             font_bg: None,
+            used: [false; MAX_VRAM_TILES - TILE_DYNAMIC_BASE],
+            missed: false,
         })
     }
 }

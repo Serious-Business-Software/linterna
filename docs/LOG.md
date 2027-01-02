@@ -21287,3 +21287,15 @@ First failing test: none, as nothing was wrong. `tests/operators.rs` compares th
 Results: 2.4 million cycles a game frame instead of 4.0 million.
 
 Gate flags: `--no-test-reason "speed only; operators.rs pins the results"`. More than 300 source lines change.
+
+### [GB-step-15] A game's own tiles stay in video memory
+
+Mode: DIRECT
+
+Plan: every frame dropped the tiles of a game's sprites and made them again, and each one counted as a change of all tiles. The kernel then sent everything again, which takes 32 VBlanks. Tiles now stay, and a new one goes behind them without a new generation, which is what the kernel of step 5 sends by itself. They make room only when a tile found none and some were not used.
+
+First failing test: `crates/gameboy/tests/tiles_stay.rs`; on the parent the generation went from 4 to 6 in one frame, and a tile changed its slot.
+
+Results: the 3 new tests pass. pocket_coin has no such sprites, so its numbers are the same.
+
+Gate flags: none.
