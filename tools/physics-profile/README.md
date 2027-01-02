@@ -1,0 +1,21 @@
+# Solver comparison
+
+This standalone probe runs the fixed solver on 128 stationary CCD bodies and
+512 moving boxes without CCD. Both use a zero impulse on body 1 to exercise
+the command path and bypass cached flight. Drifters allow sleep, so they use
+the general solver instead of the separate-batch shortcut.
+
+On macOS with the Android NDK LLVM bin directory in NDK_BIN, a booted iOS
+simulator, Rust targets from build.sh, wasm-bindgen 0.2.130 and Chrome,
+keep the same probe in both checkouts and run from this directory.
+
+    sh build.sh /tmp/before
+    # Apply the solver change, then rebuild.
+    sh build.sh /tmp/after
+    python3 compare.py /tmp/before /tmp/after --sim "$UDID" > runs.json
+
+Eight pairs alternate build order. Chrome also runs the whole workload once before timing, to warm Wasm code. Each run warms 10 steps, then times 100.
+Allocation totals cover the timed window. The checksum folds the final
+snapshot outside the timer. The report compares that value within each
+target. Mobile executable sizes exclude packaging. Playdate does not build
+this std-based backend.

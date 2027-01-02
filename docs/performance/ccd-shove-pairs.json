@@ -1,0 +1,1026 @@
+[
+  {
+    "before": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 195000,
+          "p99_ns": 210000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 120000,
+          "p99_ns": 200000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254697,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 153750,
+          "p99_ns": 271458,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 92541,
+          "p99_ns": 133750,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 177667,
+          "p99_ns": 194833,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 85667,
+          "p99_ns": 116041,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899688,
+      "aarch64-apple-ios_bytes": 855232
+    },
+    "after": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 210000,
+          "p99_ns": 230000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 40000,
+          "p99_ns": 55000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254716,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 170708,
+          "p99_ns": 265291,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 37875,
+          "p99_ns": 39917,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 165875,
+          "p99_ns": 280542,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 36833,
+          "p99_ns": 66208,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899864,
+      "aarch64-apple-ios_bytes": 855232
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 185000,
+          "p99_ns": 200000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 40000,
+          "p99_ns": 50000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254716,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 162417,
+          "p99_ns": 254417,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 33500,
+          "p99_ns": 59708,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 163333,
+          "p99_ns": 316958,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 33000,
+          "p99_ns": 66792,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899864,
+      "aarch64-apple-ios_bytes": 855232
+    },
+    "before": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 190000,
+          "p99_ns": 200000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 115000,
+          "p99_ns": 130000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254697,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 167000,
+          "p99_ns": 303750,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 95416,
+          "p99_ns": 136042,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 177292,
+          "p99_ns": 437167,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 89041,
+          "p99_ns": 131000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899688,
+      "aarch64-apple-ios_bytes": 855232
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 200000,
+          "p99_ns": 320000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 120000,
+          "p99_ns": 185000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254697,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 189167,
+          "p99_ns": 438916,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 104333,
+          "p99_ns": 176083,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 496250,
+          "p99_ns": 1456667,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 107375,
+          "p99_ns": 1065875,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899688,
+      "aarch64-apple-ios_bytes": 855232
+    },
+    "after": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 230000,
+          "p99_ns": 390000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 50000,
+          "p99_ns": 70000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254716,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 449417,
+          "p99_ns": 725708,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 49625,
+          "p99_ns": 183750,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 401458,
+          "p99_ns": 989750,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 83875,
+          "p99_ns": 229750,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899864,
+      "aarch64-apple-ios_bytes": 855232
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 225000,
+          "p99_ns": 385000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 50000,
+          "p99_ns": 100000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254716,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 181583,
+          "p99_ns": 361208,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 42250,
+          "p99_ns": 82167,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 352625,
+          "p99_ns": 731792,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 38667,
+          "p99_ns": 41500,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899864,
+      "aarch64-apple-ios_bytes": 855232
+    },
+    "before": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 225000,
+          "p99_ns": 380000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 135000,
+          "p99_ns": 225000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254697,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 194250,
+          "p99_ns": 455042,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 127292,
+          "p99_ns": 328209,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 199292,
+          "p99_ns": 218291,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 108917,
+          "p99_ns": 323625,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899688,
+      "aarch64-apple-ios_bytes": 855232
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 255000,
+          "p99_ns": 415000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 140000,
+          "p99_ns": 215000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254697,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 207333,
+          "p99_ns": 212875,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 112250,
+          "p99_ns": 115625,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 220583,
+          "p99_ns": 629792,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 106125,
+          "p99_ns": 346000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899688,
+      "aarch64-apple-ios_bytes": 855232
+    },
+    "after": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 230000,
+          "p99_ns": 385000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 50000,
+          "p99_ns": 65000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254716,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 203959,
+          "p99_ns": 207958,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 50416,
+          "p99_ns": 172583,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 237000,
+          "p99_ns": 650167,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 85292,
+          "p99_ns": 201500,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899864,
+      "aarch64-apple-ios_bytes": 855232
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 220000,
+          "p99_ns": 245000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 45000,
+          "p99_ns": 60000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254716,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 205583,
+          "p99_ns": 213875,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 44333,
+          "p99_ns": 176500,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 250959,
+          "p99_ns": 585625,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 52042,
+          "p99_ns": 198959,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899864,
+      "aarch64-apple-ios_bytes": 855232
+    },
+    "before": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 220000,
+          "p99_ns": 240000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 135000,
+          "p99_ns": 190000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254697,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 208459,
+          "p99_ns": 212917,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 136458,
+          "p99_ns": 337458,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 345000,
+          "p99_ns": 691917,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 108584,
+          "p99_ns": 182209,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899688,
+      "aarch64-apple-ios_bytes": 855232
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 220000,
+          "p99_ns": 230000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 130000,
+          "p99_ns": 155000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254697,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 192500,
+          "p99_ns": 211625,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 112834,
+          "p99_ns": 121917,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 216709,
+          "p99_ns": 416417,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 113250,
+          "p99_ns": 182917,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899688,
+      "aarch64-apple-ios_bytes": 855232
+    },
+    "after": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 225000,
+          "p99_ns": 385000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 50000,
+          "p99_ns": 60000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254716,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 180958,
+          "p99_ns": 604500,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 37666,
+          "p99_ns": 80958,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 171334,
+          "p99_ns": 332500,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 35708,
+          "p99_ns": 36375,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899864,
+      "aarch64-apple-ios_bytes": 855232
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 200000,
+          "p99_ns": 300000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 40000,
+          "p99_ns": 50000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254716,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 161000,
+          "p99_ns": 309250,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 34417,
+          "p99_ns": 36625,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 167125,
+          "p99_ns": 341334,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 35417,
+          "p99_ns": 85708,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899864,
+      "aarch64-apple-ios_bytes": 855232
+    },
+    "before": {
+      "web": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 40372500,
+          "median_ns": 200000,
+          "p99_ns": 355000,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 10108500,
+          "median_ns": 120000,
+          "p99_ns": 135000,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        },
+        "linear_bytes": 1769472,
+        "growth_bytes": 0
+      },
+      "gzip": 254697,
+      "mac_bytes": 879168,
+      "mac": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 180792,
+          "p99_ns": 336458,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 101125,
+          "p99_ns": 104583,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 862000,
+      "sim": {
+        "drift": {
+          "allocations": 255800,
+          "bytes": 45460500,
+          "median_ns": 184000,
+          "p99_ns": 329792,
+          "reallocations": 700,
+          "state": "16509383494138611715"
+        },
+        "idle_ccd": {
+          "allocations": 64400,
+          "bytes": 11387700,
+          "median_ns": 94792,
+          "p99_ns": 178042,
+          "reallocations": 500,
+          "state": "2018394768105417710"
+        }
+      },
+      "aarch64-linux-android_bytes": 899688,
+      "aarch64-apple-ios_bytes": 855232
+    }
+  }
+]

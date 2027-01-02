@@ -20,7 +20,7 @@ from footprint import package, emulator, within
 TARGET = HERE / "target"
 
 
-def web(chrome, runs, scale=False):
+def web(chrome, runs, scale=False, *, warmup=False):
     bundle = TARGET / ("scale" if scale else "web")
     js = (bundle / "target_profile.js").read_bytes()
     wasm = (bundle / "target_profile_bg.wasm").read_bytes()
@@ -35,6 +35,9 @@ result.growth_bytes = result.linear_bytes - initial;
 document.body.textContent = JSON.stringify(result);
 </script>"""
 
+    if warmup:
+        # Give Wasm tiering a full workload before measuring either case.
+        page = page.replace(b"const initial =", b"measure(); const initial =")
     if scale:
         page = page.replace(b"JSON.parse(measure())", b"JSON.parse(scaling())")
 
