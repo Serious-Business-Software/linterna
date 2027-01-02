@@ -2532,8 +2532,19 @@ impl FixedWorld {
         let point = &mut manifold.points[index];
         let velocity =
             self.relative_velocity(manifold.a, manifold.b, point.point, manifold.normal)?;
-        let mass = self.effective_mass(manifold.a, manifold.b, point.point, manifold.normal)?;
-        let lambda = point.bias.sub(velocity).mul(mass);
+        // relative_velocity already validated both centers. A zero residual
+        // cannot contribute, but the accumulated impulse still needs clamping.
+        let residual = point.bias.sub(velocity);
+        let lambda = if residual == Fx::ZERO {
+            Fx::ZERO
+        } else {
+            residual.mul(self.effective_mass(
+                manifold.a,
+                manifold.b,
+                point.point,
+                manifold.normal,
+            )?)
+        };
         let previous = point.normal_impulse;
         point.normal_impulse = previous.add(lambda).max(Fx::ZERO);
         let change = point.normal_impulse.sub(previous);
@@ -2557,9 +2568,16 @@ impl FixedWorld {
         let point = &mut manifold.points[index];
         let tangent = Vec2Fx::new(manifold.normal.y.neg(), manifold.normal.x);
         let velocity = self.relative_velocity(manifold.a, manifold.b, point.point, tangent)?;
-        let mass = self.effective_mass(manifold.a, manifold.b, point.point, tangent)?;
-        let lambda = velocity.neg().mul(mass);
         let limit = manifold.friction.mul(point.normal_impulse);
+        // A collapsed friction interval forces zero even with slip. Keep the
+        // clamp and delta below to undo any previous nonzero warm impulse.
+        let lambda = if limit == Fx::ZERO || velocity == Fx::ZERO {
+            Fx::ZERO
+        } else {
+            velocity
+                .neg()
+                .mul(self.effective_mass(manifold.a, manifold.b, point.point, tangent)?)
+        };
         let previous = point.tangent_impulse;
         point.tangent_impulse = previous.add(lambda).max(limit.neg()).min(limit);
         let change = point.tangent_impulse.sub(previous);

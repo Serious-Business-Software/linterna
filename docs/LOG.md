@@ -21408,3 +21408,11 @@ Seven diagnostics with positive and negative fixtures. All matched the pre-optim
 Elapsed ms 368.408875 366.40175 -0.5448090793144011
 Peak RSS MiB 116.7734375 116.546875 -0.19401886666220447
 Tool KiB 4043.1875 4043.46875 0.006956145367986721
+
+### PERF · Zero contribution contact rows
+
+Plan: follow contact-mass findings, retain velocity validation and re-clamp prior impulses.
+
+Follow the contact-mass diagnostics by skipping calculations when the residual or friction interval guarantees zero contribution. Preserve velocity errors and clamp warm impulses. Sliding median improved in all eight pairs from 3946.99 to 3558.75 µs overall vs Godot 874.00. p99 fell from 4668.92 to 4096.25 µs. Probe size unchanged, sliding peak RSS 6.36 to 6.54 MiB. Both 150-tick state comparisons, release physics and geometry tests, strict Clippy and formatting passed.
+slide 8971adc453f3f868dc2ed964e829bb9b170ae53e34788d9698229de3f2ff8a4d
+contacts 040169055b71980ad35a0eee4efb3be397f83d7bfb9f7244e0d1aabe268e5d14
