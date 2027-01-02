@@ -22193,3 +22193,38 @@ Browser probe summary from the local report:
 ```
 
 Parent failed with two assertions about active tracks. The new audio test passed after implementation.
+
+## MUS-step-11 Mix steady layers in beat-bounded slices. The release benchmark below suggests that repeated interpolation dominates even when a layer is silent. Expect at least a twofold reduction in median frame cost for aligned loops and sparse scores while preserving exact samples.
+
+First failing test in `score_aligned.rs`.
+
+Apple M4 Pro release benchmark, baseline followed by this step. The same example source ran against the parent and candidate libraries. Use cargo run --release -p audio --example score_bench. Timed regions exclude asset preparation. Each row gives the median per stereo frame and the 99th percentile per callback. Scheduling and concurrent machine load affect the latter.
+
+```text
+case layers frames median_ns/frame p99_us/block
+ordinary 1 512 4.96 2.67
+steady 1 512 6.92 43.04
+steady 4 512 14.08 90.54
+steady 32 512 120.44 2302.54
+sparse 32 512 118.00 1403.67
+muted 32 512 118.73 1184.12
+fractional 8 512 26.53 135.83
+ramp 8 512 27.34 204.38
+hits 4 512 50.70 235.62
+fade 8 512 29.21 330.58
+steady 8 4096 27.68 128.83
+case layers frames median_ns/frame p99_us/block
+ordinary 1 512 4.80 2.71
+steady 1 512 0.41 0.25
+steady 4 512 0.73 0.50
+steady 32 512 7.57 20.33
+sparse 32 512 0.41 0.33
+muted 32 512 0.33 0.25
+fractional 8 512 17.82 11.17
+ramp 8 512 19.69 12.71
+hits 4 512 1.38 1.00
+fade 8 512 19.61 12.42
+steady 8 4096 1.34 5.92
+```
+
+Parent failed with an exact silence assertion at an aligned frame. The new audio test passed after implementation.

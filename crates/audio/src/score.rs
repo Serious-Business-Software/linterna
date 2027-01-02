@@ -372,74 +372,187 @@ impl ScorePlayer {
 
     /// Add interleaved stereo. Each stem spans exactly its section, including silent stems.
     pub fn mix(&mut self, out: &mut [f32], rate: u32, volume: f32) {
+        self.mix_fading(out, rate, volume, &mut None);
+    }
+
+    pub(crate) fn mix_fading(
+        &mut self,
+        mut out: &mut [f32],
+        rate: u32,
+        volume: f32,
+        fade: &mut Option<Fade>,
+    ) -> bool {
         self.change_rate(rate.max(1));
         let unit = 60 * self.clock;
         let step = self.clock / u64::from(self.rate);
+        let delta = u64::from(self.bpm) * step;
         let volume = clamp_unit(volume);
-        for frame in out.chunks_exact_mut(2) {
+        // No section change or stinger start can occur inside a run.
+        while out.len() >= 2 {
+            let until_beat = (unit - self.phase).div_ceil(delta);
+            let mut n = (out.len() / 2).min(until_beat.min(512) as usize);
+            let mut gains = Gains {
+                volume,
+                intensity: self.intensity,
+                ramp: None,
+            };
+            let mut alive = true;
+            let mut values;
+            if self.remaining != 0 || fade.is_some() {
+                values = [[0.; 2]; 512];
+                for (i, v) in values[..n].iter_mut().enumerate() {
+                    let (level, keep) = Fade::advance(fade);
+                    *v = [self.intensity, volume * level];
+                    if !keep {
+                        n = i + 1;
+                        alive = false;
+                        break;
+                    }
+                    if self.remaining > 0 {
+                        let ticks = step.min(self.remaining);
+                        self.intensity +=
+                            (self.target - self.intensity) * (ticks as f32 / self.remaining as f32);
+                        self.remaining -= ticks;
+                    }
+                }
+                gains.ramp = Some(&values[..n]);
+            }
+            let (block, rest) = out.split_at_mut(n * 2);
             let section = &mut self.loops[self.current];
-            let position =
-                (self.beat as f64 + self.phase as f64 / unit as f64) / section.beats as f64;
+            let elapsed = u128::from(self.beat) * u128::from(unit) + u128::from(self.phase);
+            let duration = u128::from(section.beats) * u128::from(unit);
+            let stride = u128::from(delta);
+            let direct = duration.is_multiple_of(stride) && elapsed.is_multiple_of(stride);
             for stem in &mut section.stems {
                 if stem.stopped {
                     continue;
                 }
-                let (level, alive) = Fade::advance(&mut stem.fade);
                 let [low, high] = stem.gain;
-                let gain = low + (high - low) * self.intensity;
+                let gain = (low + (high - low) * gains.intensity) * volume;
+                let fixed = gains.ramp.is_none() && stem.fade.is_none();
+                if fixed && gain == 0. {
+                    continue;
+                }
                 let data = &stem.data;
-                let index = position * data.frames() as f64;
-                add_sample(frame, data, index, gain * volume * level, true);
-                stem.stopped = !alive;
+                let frames = data.frames();
+                let aligned = direct && frames as u128 * stride == duration;
+                if aligned && fixed {
+                    add_run(block, data, (elapsed / stride) as usize, gain);
+                    continue;
+                }
+                let scale = frames as f64 / duration as f64;
+                let base = elapsed as f64;
+                let increment = delta as f64;
+                for (i, frame) in block.chunks_exact_mut(2).enumerate() {
+                    let (level, keep) = Fade::advance(&mut stem.fade);
+                    let [intensity, vol] = gains.at(i);
+                    let gain = (low + (high - low) * intensity) * vol * level;
+                    if gain != 0. {
+                        let index = (base + i as f64 * increment) * scale;
+                        add_sample(frame, data, index, gain, true);
+                    }
+                    if !keep {
+                        stem.stopped = true;
+                        break;
+                    }
+                }
             }
             self.hits.retain_mut(|hit| {
-                let Some(elapsed) = &mut hit.elapsed else {
+                let Some(time) = &mut hit.elapsed else {
                     return true;
                 };
-                let (level, alive) = Fade::advance(&mut hit.fade);
                 let hz = u128::from(hit.data.sample_rate);
                 let end = hit.data.frames() as u128 * u128::from(self.clock);
-                let pos = *elapsed * hz;
+                let clock = u128::from(self.clock);
+                let pos = *time * hz;
                 if pos >= end {
                     return false;
                 }
-                add_sample(
-                    frame,
-                    &hit.data,
-                    pos as f64 / self.clock as f64,
-                    volume * level,
-                    false,
-                );
-                *elapsed += u128::from(step);
-                alive && *elapsed * hz < end
+                if hit.data.sample_rate == rate
+                    && pos.is_multiple_of(clock)
+                    && hit.fade.is_none()
+                    && gains.ramp.is_none()
+                {
+                    let start = (pos / clock) as usize;
+                    let len = n.min(hit.data.frames() - start);
+                    if volume != 0. {
+                        add_run(&mut block[..2 * len], &hit.data, start, volume);
+                    }
+                    *time += u128::from(step) * len as u128;
+                    return start + len < hit.data.frames();
+                }
+                for (i, frame) in block.chunks_exact_mut(2).enumerate() {
+                    let (level, keep) = Fade::advance(&mut hit.fade);
+                    add_sample(
+                        frame,
+                        &hit.data,
+                        (*time * hz) as f64 / self.clock as f64,
+                        gains.at(i)[1] * level,
+                        false,
+                    );
+                    *time += u128::from(step);
+                    if !keep || *time * hz >= end {
+                        return false;
+                    }
+                }
+                true
             });
-            if self.remaining > 0 {
-                let ticks = step.min(self.remaining);
-                self.intensity +=
-                    (self.target - self.intensity) * (ticks as f32 / self.remaining as f32);
-                self.remaining -= ticks;
+            if !alive {
+                return false;
             }
-            self.phase += u64::from(self.bpm) * step;
+            self.phase += delta * n as u64;
             while self.phase >= unit {
                 self.phase -= unit;
                 self.next_beat();
             }
+            out = rest;
         }
+        true
     }
 }
 
+struct Gains<'a> {
+    volume: f32,
+    intensity: f32,
+    ramp: Option<&'a [[f32; 2]]>,
+}
+impl Gains<'_> {
+    fn at(&self, i: usize) -> [f32; 2] {
+        self.ramp.map_or([self.intensity, self.volume], |r| r[i])
+    }
+}
+
+fn add_run(out: &mut [f32], data: &SoundData, start: usize, gain: f32) {
+    if data.channels == 2 {
+        let input = &data.samples[start * 2..start * 2 + out.len()];
+        for (dst, &src) in out.iter_mut().zip(input) {
+            *dst += src * gain;
+        }
+    } else {
+        for (frame, &src) in out.chunks_exact_mut(2).zip(&data.samples[start..]) {
+            let value = src * gain;
+            frame[0] += value;
+            frame[1] += value;
+        }
+    }
+}
 fn add_sample(frame: &mut [f32], data: &SoundData, index: f64, gain: f32, looping: bool) {
     let stride = usize::from(data.channels);
-    let a = index as usize % data.frames();
-    let b = if looping {
-        (a + 1) % data.frames()
+    let a = (index as usize).min(data.frames() - 1);
+    let b = if a + 1 < data.frames() {
+        a + 1
+    } else if looping {
+        0
     } else {
-        (a + 1).min(data.frames() - 1)
+        a
     };
-    for (channel, dst) in frame.iter_mut().enumerate() {
-        let c = channel.min(stride - 1);
+    let frac = index.fract() as f32;
+    let sample = |c: usize| {
         let first = data.samples[a * stride + c];
         let next = data.samples[b * stride + c];
-        *dst += (first + (next - first) * index.fract() as f32) * gain;
-    }
+        (first + (next - first) * frac) * gain
+    };
+    let left = sample(0);
+    frame[0] += left;
+    frame[1] += if stride == 1 { left } else { sample(1) };
 }

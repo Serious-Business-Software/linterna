@@ -593,18 +593,9 @@ impl Mixer {
         let Some(score) = &mut self.score else {
             return;
         };
-        if self.score_fade.is_none() {
-            score.mix(out, self.sample_rate, volume);
-            return;
-        }
-        for frame in out.chunks_exact_mut(2) {
-            let (gain, alive) = Fade::advance(&mut self.score_fade);
-            score.mix(frame, self.sample_rate, volume * gain);
-            if !alive {
-                self.score = None;
-                self.score_fade = None;
-                break;
-            }
+        if !score.mix_fading(out, self.sample_rate, volume, &mut self.score_fade) {
+            self.score = None;
+            self.score_fade = None;
         }
     }
 
