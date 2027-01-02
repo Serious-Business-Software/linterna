@@ -22228,3 +22228,35 @@ steady 8 4096 1.34 5.92
 ```
 
 Parent failed with an exact silence assertion at an aligned frame. The new audio test passed after implementation.
+
+## MUS-step-12 Read aligned samples directly during dynamic gain changes. Step 11 still interpolates when the intensity or music fade changes. Expect at least a third less median render time for ramp and fade cases in score_bench.
+
+First failing test in `score_ramp_exact.rs`.
+
+The release benchmark ran on an Apple M4 Pro at 48 kHz. Each row below uses the median of five runs per build, alternating which build ran first. The baseline is e2f0fdb94 with the same benchmark source. Inputs are independent stereo buffers. Sparse leaves one layer audible. Fractional uses 137 BPM. Hits queues eight overlapping stingers. Ordinary is a single looping track as a control. The comparison includes mixer clearing and clamping but excludes setup, device I/O and event submission. The ordinary track median was stable. Callback tail timings vary with system load, so these measurements do not guarantee deadlines.
+
+```text
+case layers frames before_ns/frame after_ns/frame speedup before_p99_us after_p99_us
+ordinary 1 512 4.8 4.8 1.0 2.62 5.04
+steady 1 512 6.35 0.41 15.5 4.04 0.25
+steady 4 512 13.35 0.81 16.5 8.21 0.5
+steady 32 512 118.49 9.77 12.1 77.0 10.92
+sparse 32 512 116.29 0.41 283.6 79.71 0.29
+muted 32 512 113.36 0.33 343.5 78.0 0.21
+fractional 8 512 26.04 14.73 1.8 16.46 8.0
+ramp 8 512 26.29 4.96 5.3 17.67 2.75
+hits 4 512 40.69 1.38 29.5 42.29 1.0
+fade 8 512 28.97 5.13 5.6 20.33 2.79
+steady 8 4096 25.89 1.43 18.1 125.83 6.75
+```
+
+The local muted headless Chrome harness timed the release WebAssembly mixer in batches of 64 calls of 4096 frames, using the median of 11 batches after warmup. The following output is nanoseconds per stereo frame for the baseline followed by three candidate runs. This measures mixing in WebAssembly, excluding browser device scheduling. A separate Web Audio check passed both sample rates and native fallback. The generated demo had a peak difference of zero PCM units.
+
+```jsonl
+{"ordinary1":5.34,"steady4":17.93,"steady32":119.4,"sparse32":117.11,"fractional8":34.71,"muted32":114.82}
+{"ordinary1":5.34,"steady4":3.05,"steady32":22.89,"sparse32":1.53,"fractional8":23.27,"muted32":1.14}
+{"ordinary1":5.34,"steady4":3.05,"steady32":22.89,"sparse32":1.53,"fractional8":19.07,"muted32":0.76}
+{"ordinary1":4.96,"steady4":2.67,"steady32":21.74,"sparse32":1.53,"fractional8":19.84,"muted32":0.76}
+```
+
+Parent failed with two exact stereo sample assertions. The new audio test passed after implementation.

@@ -80,6 +80,8 @@ mod score_fallback;
 mod score_interrupt;
 #[path = "../score_layers.rs"]
 mod score_layers;
+#[path = "../score_ramp_exact.rs"]
+mod score_ramp_exact;
 #[path = "../score_render.rs"]
 mod score_render;
 #[path = "../sound_captions.rs"]

@@ -436,19 +436,35 @@ impl ScorePlayer {
                 let data = &stem.data;
                 let frames = data.frames();
                 let aligned = direct && frames as u128 * stride == duration;
-                if aligned && fixed {
-                    add_run(block, data, (elapsed / stride) as usize, gain);
+                if aligned && stem.fade.is_none() {
+                    let start = (elapsed / stride) as usize;
+                    if let Some(ramp) = gains.ramp {
+                        add_ramp(block, data, start, ramp, stem.gain);
+                    } else {
+                        add_run(block, data, start, gain);
+                    }
                     continue;
                 }
                 let scale = frames as f64 / duration as f64;
                 let base = elapsed as f64;
                 let increment = delta as f64;
+                if fixed {
+                    for (i, frame) in block.chunks_exact_mut(2).enumerate() {
+                        let index = (base + i as f64 * increment) * scale;
+                        add_sample(frame, data, index, gain, true);
+                    }
+                    continue;
+                }
                 for (i, frame) in block.chunks_exact_mut(2).enumerate() {
                     let (level, keep) = Fade::advance(&mut stem.fade);
                     let [intensity, vol] = gains.at(i);
                     let gain = (low + (high - low) * intensity) * vol * level;
                     if gain != 0. {
-                        let index = (base + i as f64 * increment) * scale;
+                        let index = if aligned {
+                            (elapsed / stride) as f64 + i as f64
+                        } else {
+                            (base + i as f64 * increment) * scale
+                        };
                         add_sample(frame, data, index, gain, true);
                     }
                     if !keep {
@@ -468,14 +484,18 @@ impl ScorePlayer {
                 if pos >= end {
                     return false;
                 }
-                if hit.data.sample_rate == rate
-                    && pos.is_multiple_of(clock)
-                    && hit.fade.is_none()
-                    && gains.ramp.is_none()
-                {
+                if hit.data.sample_rate == rate && pos.is_multiple_of(clock) && hit.fade.is_none() {
                     let start = (pos / clock) as usize;
                     let len = n.min(hit.data.frames() - start);
-                    if volume != 0. {
+                    if let Some(ramp) = gains.ramp {
+                        add_ramp(
+                            &mut block[..2 * len],
+                            &hit.data,
+                            start,
+                            &ramp[..len],
+                            [1.; 2],
+                        );
+                    } else if volume != 0. {
                         add_run(&mut block[..2 * len], &hit.data, start, volume);
                     }
                     *time += u128::from(step) * len as u128;
@@ -522,6 +542,32 @@ impl Gains<'_> {
     }
 }
 
+// All aligned stems use the same sample clock and precomputed controls.
+fn add_ramp(
+    out: &mut [f32],
+    data: &SoundData,
+    start: usize,
+    ramp: &[[f32; 2]],
+    [low, high]: [f32; 2],
+) {
+    let level = |[intensity, volume]: [f32; 2]| (low + (high - low) * intensity) * volume;
+    let dst = out.chunks_exact_mut(2);
+    if data.channels == 2 {
+        let input = data.samples[2 * start..].chunks_exact(2);
+        for ((frame, src), &control) in dst.zip(input).zip(ramp) {
+            let gain = level(control);
+            frame[0] += src[0] * gain;
+            frame[1] += src[1] * gain;
+        }
+    } else {
+        for ((frame, &src), &control) in dst.zip(&data.samples[start..]).zip(ramp) {
+            let value = src * level(control);
+            frame[0] += value;
+            frame[1] += value;
+        }
+    }
+}
+
 fn add_run(out: &mut [f32], data: &SoundData, start: usize, gain: f32) {
     if data.channels == 2 {
         let input = &data.samples[start * 2..start * 2 + out.len()];
@@ -536,6 +582,8 @@ fn add_run(out: &mut [f32], data: &SoundData, start: usize, gain: f32) {
         }
     }
 }
+
+#[inline]
 fn add_sample(frame: &mut [f32], data: &SoundData, index: f64, gain: f32, looping: bool) {
     let stride = usize::from(data.channels);
     let a = (index as usize).min(data.frames() - 1);
