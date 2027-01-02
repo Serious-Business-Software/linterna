@@ -1,0 +1,1410 @@
+[
+  {
+    "before": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 440000,
+          "p99_ns": 475000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 105000,
+          "p99_ns": 125000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 55000,
+          "p99_ns": 60000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 197811,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 144959,
+          "p99_ns": 153000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 66000,
+          "p99_ns": 70208,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16250,
+          "p99_ns": 16458,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 147667,
+          "p99_ns": 155083,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 66667,
+          "p99_ns": 70666,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16000,
+          "p99_ns": 16125,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 703920,
+      "aarch64-apple-ios_bytes": 672968
+    },
+    "after": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 70000,
+          "p99_ns": 80000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 60000,
+          "p99_ns": 70000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 198173,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 43417,
+          "p99_ns": 46958,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 52167,
+          "p99_ns": 54709,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4500,
+          "p99_ns": 4542,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 44084,
+          "p99_ns": 48459,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 54542,
+          "p99_ns": 56667,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4541,
+          "p99_ns": 4666,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 704256,
+      "aarch64-apple-ios_bytes": 672968
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 75000,
+          "p99_ns": 80000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 65000,
+          "p99_ns": 70000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 198173,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 42584,
+          "p99_ns": 49834,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 55459,
+          "p99_ns": 58583,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4584,
+          "p99_ns": 4709,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 42875,
+          "p99_ns": 60709,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 52917,
+          "p99_ns": 62458,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4500,
+          "p99_ns": 4625,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 704256,
+      "aarch64-apple-ios_bytes": 672968
+    },
+    "before": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 420000,
+          "p99_ns": 440000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 105000,
+          "p99_ns": 125000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 50000,
+          "p99_ns": 60000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 197811,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 146792,
+          "p99_ns": 186750,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 63375,
+          "p99_ns": 97875,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16458,
+          "p99_ns": 19000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 148042,
+          "p99_ns": 196709,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 66833,
+          "p99_ns": 76542,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16333,
+          "p99_ns": 21625,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 703920,
+      "aarch64-apple-ios_bytes": 672968
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 430000,
+          "p99_ns": 465000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 105000,
+          "p99_ns": 115000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 55000,
+          "p99_ns": 60000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 197811,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 148500,
+          "p99_ns": 191958,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 65292,
+          "p99_ns": 97167,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16125,
+          "p99_ns": 16334,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 148916,
+          "p99_ns": 154416,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 67208,
+          "p99_ns": 71792,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16083,
+          "p99_ns": 16167,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 703920,
+      "aarch64-apple-ios_bytes": 672968
+    },
+    "after": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 75000,
+          "p99_ns": 100000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 65000,
+          "p99_ns": 80000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 198173,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 43375,
+          "p99_ns": 49833,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 54459,
+          "p99_ns": 74375,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4500,
+          "p99_ns": 4584,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 44166,
+          "p99_ns": 80917,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 56584,
+          "p99_ns": 125000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4459,
+          "p99_ns": 4584,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 704256,
+      "aarch64-apple-ios_bytes": 672968
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 70000,
+          "p99_ns": 80000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 60000,
+          "p99_ns": 75000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 198173,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 43208,
+          "p99_ns": 48166,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 52834,
+          "p99_ns": 56750,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4500,
+          "p99_ns": 4542,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 44000,
+          "p99_ns": 48542,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 54208,
+          "p99_ns": 60125,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4542,
+          "p99_ns": 5667,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 704256,
+      "aarch64-apple-ios_bytes": 672968
+    },
+    "before": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 425000,
+          "p99_ns": 455000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 110000,
+          "p99_ns": 130000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 55000,
+          "p99_ns": 60000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 197811,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 159458,
+          "p99_ns": 188958,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 68791,
+          "p99_ns": 106917,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16708,
+          "p99_ns": 17625,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 146167,
+          "p99_ns": 176834,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 68541,
+          "p99_ns": 105875,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16000,
+          "p99_ns": 16667,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 703920,
+      "aarch64-apple-ios_bytes": 672968
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 435000,
+          "p99_ns": 465000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 105000,
+          "p99_ns": 125000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 50000,
+          "p99_ns": 55000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 197811,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 145667,
+          "p99_ns": 150916,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 64250,
+          "p99_ns": 68167,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 15958,
+          "p99_ns": 16834,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 143750,
+          "p99_ns": 156625,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 66083,
+          "p99_ns": 71666,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 15875,
+          "p99_ns": 16166,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 703920,
+      "aarch64-apple-ios_bytes": 672968
+    },
+    "after": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 70000,
+          "p99_ns": 80000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 65000,
+          "p99_ns": 70000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 10000,
+          "p99_ns": 10000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 198173,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 44167,
+          "p99_ns": 49375,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 52500,
+          "p99_ns": 59292,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4541,
+          "p99_ns": 4625,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 44583,
+          "p99_ns": 61000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 53667,
+          "p99_ns": 61583,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4375,
+          "p99_ns": 4458,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 704256,
+      "aarch64-apple-ios_bytes": 672968
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 70000,
+          "p99_ns": 80000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 65000,
+          "p99_ns": 70000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 10000,
+          "p99_ns": 10000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 198173,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 43042,
+          "p99_ns": 51625,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 52750,
+          "p99_ns": 74208,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4458,
+          "p99_ns": 4542,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 42917,
+          "p99_ns": 48750,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 53500,
+          "p99_ns": 57250,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4459,
+          "p99_ns": 4708,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 704256,
+      "aarch64-apple-ios_bytes": 672968
+    },
+    "before": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 435000,
+          "p99_ns": 440000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 110000,
+          "p99_ns": 115000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 55000,
+          "p99_ns": 60000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 197811,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 163792,
+          "p99_ns": 426084,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 69167,
+          "p99_ns": 72541,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16417,
+          "p99_ns": 16583,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 157167,
+          "p99_ns": 482708,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 72958,
+          "p99_ns": 76292,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 17334,
+          "p99_ns": 17458,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 703920,
+      "aarch64-apple-ios_bytes": 672968
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 455000,
+          "p99_ns": 465000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 110000,
+          "p99_ns": 115000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 55000,
+          "p99_ns": 60000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 197811,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 157917,
+          "p99_ns": 540209,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 66291,
+          "p99_ns": 72291,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 46250,
+          "p99_ns": 78042,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 146291,
+          "p99_ns": 147125,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 67916,
+          "p99_ns": 71541,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 17292,
+          "p99_ns": 17458,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 703920,
+      "aarch64-apple-ios_bytes": 672968
+    },
+    "after": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 75000,
+          "p99_ns": 115000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 65000,
+          "p99_ns": 75000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 198173,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 45917,
+          "p99_ns": 150042,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 55834,
+          "p99_ns": 58000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4917,
+          "p99_ns": 5041,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 131416,
+          "p99_ns": 138125,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 62041,
+          "p99_ns": 64917,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4875,
+          "p99_ns": 4917,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 704256,
+      "aarch64-apple-ios_bytes": 672968
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 80000,
+          "p99_ns": 85000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 65000,
+          "p99_ns": 75000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 10000,
+          "p99_ns": 15000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 198173,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 45083,
+          "p99_ns": 52625,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 61750,
+          "p99_ns": 64542,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4875,
+          "p99_ns": 5167,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 47417,
+          "p99_ns": 54125,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 56875,
+          "p99_ns": 66125,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 4708,
+          "p99_ns": 4833,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 704256,
+      "aarch64-apple-ios_bytes": 672968
+    },
+    "before": {
+      "web": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 460000,
+          "p99_ns": 480000,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 5913920,
+          "median_ns": 110000,
+          "p99_ns": 125000,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 55000,
+          "p99_ns": 60000,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        },
+        "linear_bytes": 1835008,
+        "growth_bytes": 0
+      },
+      "gzip": 197811,
+      "mac_bytes": 695472,
+      "mac": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 158709,
+          "p99_ns": 169792,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 68250,
+          "p99_ns": 71292,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16916,
+          "p99_ns": 18417,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 678368,
+      "sim": {
+        "ordered": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 417458,
+          "p99_ns": 1014208,
+          "reallocations": 0,
+          "state": "StateHash { a: 4078267441, b: 1383286342 }"
+        },
+        "scattered": {
+          "allocations": 93310,
+          "bytes": 7604112,
+          "median_ns": 71792,
+          "p99_ns": 76625,
+          "reallocations": 0,
+          "state": "StateHash { a: 1907468070, b: 1341301551 }"
+        },
+        "small": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 16292,
+          "p99_ns": 16417,
+          "reallocations": 0,
+          "state": "StateHash { a: 366229389, b: 274074793 }"
+        }
+      },
+      "aarch64-linux-android_bytes": 703920,
+      "aarch64-apple-ios_bytes": 672968
+    }
+  }
+]

@@ -449,5 +449,17 @@ pub(crate) fn shape_bounds(s: &ColliderShape3d, pos: Vec3Fx, rot: QuatFx) -> Aab
         ColliderShape3d::HeightField(h) => h.bounds(),
         ColliderShape3d::Field(f) => f.bounds(),
     };
+    if rot == QuatFx::IDENTITY
+        && local.min.x <= local.max.x
+        && local.min.y <= local.max.y
+        && local.min.z <= local.max.z
+    {
+        // Identity columns have one unit coefficient each. Preserve the
+        // affine path's endpoint ordering and final saturating translation.
+        return Aabb3 {
+            min: local.min.add_sat(pos),
+            max: local.max.add_sat(pos),
+        };
+    }
     local.transformed_bounds(Affine3::from_trs(pos, rot, Vec3Fx::ONE))
 }
