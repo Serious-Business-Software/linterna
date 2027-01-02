@@ -146,11 +146,11 @@ Stage 1 (Honest machine) puts all shared Sega 8-bit hardware in `crates/sega8_hw
 
 | Id | Status | Test | Measured |
 | --- | --- | --- | --- |
-| `cpu-reference` | later |  |  |
-| `timing` | later |  |  |
-| `video-timing` | later |  |  |
-| `dirty-memory` | later |  |  |
-| `trap-vector` | later |  |  |
+| `cpu-reference` | pass | `crates/sega8_hw/tests/cpu_reference_vectors.rs::zilog_um0080_worked_examples` | Zilog Z80 CPU User Manual (UM008011-0816) worked examples for ALU8 (ADD/ADC/SUB/SBC/AND/XOR/OR/CP/DAA add+sub), CB shifts (SRA/SRL/SLA), LDIR/CPIR/OTIR, RLD/RRD, NEG, IX/IY, DDCB match exact registers, flags, and T-states (14..23 T) |
+| `timing` | pass | `crates/sega8_hw/tests/stage1_evidence.rs::known_loop_takes_documented_tstates_and_frame_budget` | 256-iteration DJNZ loop + 4-byte LDIR transfer takes exactly 3,443 T-states and 1 full VDP frame takes exactly 59,736 T-states (262 * 228) |
+| `video-timing` | pass | `crates/sega8_hw/tests/stage1_evidence.rs::late_active_display_vram_write_is_dropped_and_counted` | Active-display VRAM/CRAM writes (18 T < 29 T) and line-261 prefetch writes are dropped and counted, while VBlank 16-T writes succeed (0 drops) |
+| `dirty-memory` | pass | `crates/sega8_hw/tests/stage1_evidence.rs::dirty_memory_patterns_power_on_ff_55_and_seeded` | Work RAM, SRAM, VRAM, and CRAM initialize to 0xFF (AllFf), 0x55 (Pattern55), and non-constant Seeded(0xCAFE_BABE) bytes across GG and SMS |
+| `trap-vector` | pass | `crates/sega8_hw/tests/stage1_evidence.rs::trap_follows_program_rst_vector_and_never_halts_emulator` | RST 0x38 pushes return PC 0x0006 onto stack (SP 0xDFF0 -> 0xDFEE) and jumps to ROM handler at 0x0038 without emulator interception; handler writes 0xEE to 0xC000 and halts |
 | `thin-slice` | later |  |  |
 | `speed` | later |  |  |
 | `boot-time` | later |  |  |

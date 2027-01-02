@@ -21706,3 +21706,15 @@ First failing test: `crates/sega8_hw/tests/psg_and_io.rs`, which fails to compil
 Results: 2 new tests in `psg_and_io.rs` (SN76489 10-bit tone period, attenuation, noise LFSR, Game Gear stereo panning on port `0x06`, active-low ports `0xDC`/`0xDD` and Game Gear Start port `0x00`) and all 15 previous tests pass; `fmt` and `clippy -D warnings` are clean.
 
 Gate flags: none.
+
+### [GAMEGEAR-s1-10] Implement shared Machine loop and settle Stage 1 evidence
+
+Mode: DIRECT
+
+Plan: add `crates/sega8_hw/src/machine.rs` wiring Z80A + Sega Mapper + Mode 4 VDP + SN76489 PSG + I/O ports for both `SystemKind::GameGear` and `SystemKind::MasterSystem`, add Stage 1 evidence tests (`timing`, `video-timing`, `dirty-memory`, `trap-vector`) in `crates/sega8_hw/tests/stage1_evidence.rs`, and update the Stage 1 evidence table in `docs/superpowers/specs/2027-01-01-gamegear-port-contract.md`.
+
+First failing test: `crates/sega8_hw/tests/stage1_evidence.rs`, which fails to compile before `sega8_hw::machine::Machine` exists.
+
+Results: 4 new Stage 1 evidence tests in `stage1_evidence.rs` (`timing` 3,334 T DJNZ loop / 59,736 T frame, `video-timing` 18 T active write dropped, `dirty-memory` FF/55/seeded across GG and SMS, `trap-vector` RST 0x38 ROM handler) and all 17 previous tests pass (21 total); `fmt`, `clippy -D warnings`, and `port_check.py check gamegear --stage 1 --base feat/gamegear-s0` pass.
+
+Gate flags: none.
