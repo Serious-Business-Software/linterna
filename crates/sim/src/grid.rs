@@ -121,6 +121,66 @@ impl CountingGrid {
         grid.width = w.params.arena.size_chunks[0] << CELLS_PER_CHUNK_SHIFT;
         grid.height = w.params.arena.size_chunks[1] << CELLS_PER_CHUNK_SHIFT;
         let (width, height) = (grid.width as usize, grid.height as usize);
+        self.cells.resize(n, 0);
+        grid.keys.resize(n, 0);
+        grid.cell_start.resize(width * height, 0);
+        grid.cell_end.resize(width * height, 0);
+        self.rank.resize_with(n, AtomicU32::default);
+        if !par {
+            // A single writer can scatter directly into cells. Slot order
+            // breaks ties and dead slots follow the live prefix in ID order.
+            // Record occupied 64-cell blocks so sparse worlds can skip
+            // whole runs of empty cells in the serial prefix sum.
+            grid.cell_start.fill(0);
+            grid.cell_end.fill(0);
+            self.offsets.resize(grid.cell_end.len().div_ceil(64), 0);
+            self.offsets.fill(0);
+            for (i, cell) in self.cells.iter_mut().enumerate() {
+                *cell = if h.alive(i) {
+                    let c = cell_of(&w.params, h.pos(i));
+                    self.offsets[c as usize / 64] = 1;
+                    grid.cell_end[c as usize] += 1;
+                    c
+                } else {
+                    DEAD_CELL
+                };
+            }
+            let mut live = 0;
+            for ((starts, ends), &occupied) in grid
+                .cell_start
+                .chunks_mut(64)
+                .zip(grid.cell_end.chunks_mut(64))
+                .zip(&self.offsets)
+            {
+                if occupied == 0 {
+                    continue;
+                }
+                for (start, end) in starts.iter_mut().zip(ends) {
+                    let count = *end;
+                    *start = if count == 0 { 0 } else { live };
+                    *end = *start;
+                    live += count;
+                }
+            }
+            self.positions.resize(live as usize, WorldPos::default());
+            self.velocities.resize(live as usize, Vec2Fx::ZERO);
+            for (i, &cell) in self.cells.iter().enumerate() {
+                let key = u64::from(cell) << 32 | i as u64;
+                if cell == DEAD_CELL {
+                    grid.keys[live as usize] = key;
+                    live += 1;
+                    continue;
+                }
+                let cursor = &mut grid.cell_end[cell as usize];
+                let k = *cursor as usize;
+                grid.keys[k] = key;
+                self.positions[k] = h.pos(i);
+                self.velocities[k] = Vec2Fx::new(Fx(h.vel_x[i]), Fx(h.vel_y[i]));
+                *self.rank[i].get_mut() = *cursor;
+                *cursor += 1;
+            }
+            return grid;
+        }
         let buckets = height + 1;
         let bucket = |cell| {
             if cell == DEAD_CELL {
@@ -129,7 +189,6 @@ impl CountingGrid {
                 cell as usize / width
             }
         };
-        self.cells.resize(n, 0);
         self.offsets.resize(n.div_ceil(SLOT_CHUNK) * buckets, 0);
         let count = |chunk: usize, cells: &mut [u32], counts: &mut [u32]| {
             counts.fill(0);
@@ -143,22 +202,11 @@ impl CountingGrid {
                 counts[bucket(*cell)] += 1;
             }
         };
-        if par {
-            self.cells
-                .par_chunks_mut(SLOT_CHUNK)
-                .zip(self.offsets.par_chunks_mut(buckets))
-                .enumerate()
-                .for_each(|(chunk, (cells, counts))| count(chunk, cells, counts));
-        } else {
-            for (chunk, (cells, counts)) in self
-                .cells
-                .chunks_mut(SLOT_CHUNK)
-                .zip(self.offsets.chunks_mut(buckets))
-                .enumerate()
-            {
-                count(chunk, cells, counts);
-            }
-        }
+        self.cells
+            .par_chunks_mut(SLOT_CHUNK)
+            .zip(self.offsets.par_chunks_mut(buckets))
+            .enumerate()
+            .for_each(|(chunk, (cells, counts))| count(chunk, cells, counts));
 
         // Prefix in row, then chunk order. Each chunk owns a disjoint part of every row.
         self.row_starts.resize(buckets, 0);
@@ -183,30 +231,15 @@ impl CountingGrid {
                 *dest += 1;
             }
         };
-        if par {
-            self.cells
-                .par_chunks(SLOT_CHUNK)
-                .zip(self.offsets.par_chunks_mut(buckets))
-                .enumerate()
-                .for_each(|(chunk, (cells, offsets))| scatter(chunk, cells, offsets));
-        } else {
-            for (chunk, (cells, offsets)) in self
-                .cells
-                .chunks(SLOT_CHUNK)
-                .zip(self.offsets.chunks_mut(buckets))
-                .enumerate()
-            {
-                scatter(chunk, cells, offsets);
-            }
-        }
+        self.cells
+            .par_chunks(SLOT_CHUNK)
+            .zip(self.offsets.par_chunks_mut(buckets))
+            .enumerate()
+            .for_each(|(chunk, (cells, offsets))| scatter(chunk, cells, offsets));
 
         let live = self.row_starts[height];
-        grid.keys.resize(n, 0);
-        grid.cell_start.resize(width * height, 0);
-        grid.cell_end.resize(width * height, 0);
         self.positions.resize(live, WorldPos::default());
         self.velocities.resize(live, Vec2Fx::ZERO);
-        self.rank.resize_with(n, AtomicU32::default);
         let rank = &self.rank;
         let (keys, dead) = grid.keys.split_at_mut(live);
         let starts = &self.row_starts;
@@ -258,13 +291,9 @@ impl CountingGrid {
                     }
                 }
             });
-        if par {
-            rows.collect::<Vec<_>>()
-                .into_par_iter()
-                .for_each(|row| row());
-        } else {
-            rows.for_each(|row| row());
-        }
+        rows.collect::<Vec<_>>()
+            .into_par_iter()
+            .for_each(|row| row());
         dead.iter_mut()
             .zip(&row_keys[live..])
             .for_each(|(key, source)| *key = source.load(Relaxed));
