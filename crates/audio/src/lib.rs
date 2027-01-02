@@ -22,6 +22,7 @@ pub mod desktop;
 pub mod effects;
 pub mod events;
 pub mod mixer;
+pub mod score;
 pub mod session;
 pub mod sound;
 mod spatial;

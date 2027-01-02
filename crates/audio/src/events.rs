@@ -224,6 +224,8 @@ pub struct AudioConfig {
     pub volumes: VolumeConfig,
     pub sounds: BTreeMap<String, String>,
     pub music: Option<MusicConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score: Option<crate::score::Score>,
     pub events: BTreeMap<String, EventSound>,
     /// Events that switch the music track, so a game changes it from `tick` like any other sound.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -303,6 +305,12 @@ impl AudioConfig {
                         "{kind}: a stop event names one of sound and bus"
                     )));
                 }
+            }
+        }
+        if let Some(score) = &cfg.score {
+            score.validate(|name| cfg.sounds.contains_key(name))?;
+            if cfg.music.is_some() {
+                return Err(AudioError::Config("choose either music or score".into()));
             }
         }
         Ok(cfg)

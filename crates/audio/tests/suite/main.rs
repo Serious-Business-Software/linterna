@@ -60,6 +60,8 @@ mod pcm_source;
 mod planar_render;
 #[path = "../positional_audio.rs"]
 mod positional_audio;
+#[path = "../score_data.rs"]
+mod score_data;
 #[path = "../sound_captions.rs"]
 mod sound_captions;
 #[path = "../sound_reload_keeps_the_last_good.rs"]
