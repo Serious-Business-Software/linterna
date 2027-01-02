@@ -1,0 +1,62 @@
+# Linterna performance lint
+
+Run from the repository root. Static analysis uses syn and Naga in parallel. It needs neither a GPU nor an engine build. Rebuild the checker after changing shared WGSL fragments because its template linker embeds dependencies. Paths default to crates and xtask, including tests, examples and inactive Rust feature branches. Findings are advisory. Unreadable files, Rust parse failures, unresolved WGSL and failed baseline checks cause a nonzero exit.
+
+```sh
+cargo build --release --locked --manifest-path tools/perf-lint/Cargo.toml
+lint=tools/perf-lint/target/release/perf-lint
+"$lint" --min=13 crates/render/src
+"$lint" --rule=cross-function-n+1 crates/render/src crates/render_core/src
+"$lint" --rule=shader-skin crates/render/src/d3
+mkdir -p target
+"$lint" --profile=docs/performance/scaling-post.jsonl --jsonl > target/perf-findings.jsonl
+cargo test --locked --manifest-path tools/perf-lint/Cargo.toml
+```
+
+[Reviewed findings](../../docs/performance/lint.md) · [Benchmark chart](../../docs/performance/crowd.md)
+
+## Rule catalog
+
+| Area | Values for --rule |
+|---|---|
+| Repeated traversal | rescan, query, nested, shift, sort, cross-function-n+1 |
+| Frame data | allocate, capacity, copy, pose, math, large-value-copy, temporary-collection, cache-thrashing, missing-dirty-check |
+| Animation | redundant-skinning, duplicate-palette, hierarchy-rewalk, multipass-duplication |
+| Rendering | late-culling, missing-lod, batch-break, gpu-roundtrip, oversized-upload |
+| GPU commands | gpu-compile, gpu-resource, gpu-transfer, gpu-sync, gpu-state, draw |
+| CPU execution | invariant-work, data-locality, unnecessary-precision, simd-opportunity, parallel-overhead, false-sharing |
+| Scheduling and I/O | sync, nested-tasks, io, log, codec |
+| WGSL | shader-inverse, shader-math, shader-fragment, shader-uniform, shader-branch, shader-index, shader-sample, shader-vertex, shader-skin, shader-layout, shader-depth |
+
+## Runtime profiling and regression checks
+
+The optional crowd-profile feature adds counters and a counting allocator for the crowd example. Build once, compare repeated runs on the same machine with the same build settings and keep both the original and candidate data. Run without competing workloads when possible. Profiling changes timing. The ordinary renderer builds without these counters.
+
+```sh
+cargo build --release -p render --features crowd-profile --example crowd
+for n in 1 2 3 4 5; do
+  target/release/examples/crowd --profile > "target/crowd-$n.jsonl"
+done
+python3 tools/perf-lint/median.py target/crowd-[1-5].jsonl > target/crowd.jsonl
+"$lint" --profile=target/crowd.jsonl --baseline=docs/performance/scaling-post.jsonl --profile-only
+target/release/examples/crowd --quality > target/quality.csv
+"$lint" --profile=target/quality.csv --baseline=docs/performance/rigged-quality.csv --profile-only
+```
+
+Without --profile-only the scanner also ranks matching source rules. The JSON Lines file has one object per unique scene. See [sample rows](../../docs/performance/scaling-post.jsonl). The median helper requires identical scene sets and deterministic fields. The checker also accepts the exact numeric CSV header emitted by --quality. Quality rows compare each matched camera, tick, pose count and grid width. A missing baseline scene, changed scene identity, changed image checksum or increased deterministic cost fails the comparison. Capture p50/p95/p99, packing and readback medians, and allocations allow 10% growth. A 25% increase in packing time per actor between consecutive sizes or a p99 above 1.5 times the median triggers an advisory. Investigate failures before accepting a new baseline.
+
+The benchmark alternates two poses in time. Capture includes readback. The two image checksums sample the first two warmups. Counters reflect the last frame except for median CPU packing time, CPU blocking on readback, and process-wide allocation plus reallocation calls. Other counters cover pose-bound evaluations, remapped bone slots, pose cache hits and misses, generated mesh evictions, draw and skin upload payloads, and the number of actors rejected after pose lookup. The changed actor denominator assumes every actor animates. Triangles per pixel uses the full viewport. Batch reasons count adjacent opaque job boundaries by their first blocker, including fallback, subsurface, morph, draw gap, part, LOD or material. They cannot count every possible reorder.
+
+## Interpreting results
+
+Each entry gives a location, function, operation, excerpt, suggestion and nearest repetition line. A missing repetition line can indicate a hot function or shader. Rust scores weight operation cost, loop context, frame-sensitive names and source paths. The graph reports one shortest witness per repeated caller and target, up to five call edges, with the root file and repetition line in the operation. A name must have one definition in the scanned set. Narrowing the files can change resolution. Common standard-library names are excluded. Method dispatch, aliases, conditions, macro expansions and actual trip counts remain uncertain.
+
+Runtime warnings add four or six points to matching rules within the generated rig, skin, crowd or readback paths. JSON includes profile_bonus. These are workload-level correlations. A high score does not prove that one line consumed the measured time. Readback waits are intentional in synchronous captures.
+
+Engine rules use loop order, identifiers and expression structure. They cannot prove dominance, mutation, actual type sizes, memory locality, thread contention or numerical tolerance. A cache guard can be inside a helper. Verify with measurements and preserve fixed-point determinism, blend order and conservative bounds.
+
+Shader analysis inspects parsed WGSL expressions and control flow. The linker appends engine dependencies to keep locations local. Runtime-generated variants and inline Rust strings are outside the scan. Repeated syntax may execute on mutually exclusive paths. Varying branches may be coherent and drivers may fold redundant expressions. Compare image error and GPU measurements before changing shaders.
+
+### Long tail checks
+
+Use the same release example with `--tail` in place of `--profile` on both revisions. This runs the visible 1,000-actor control and two hidden crowds (1,000 independent poses and 10,000 actors sharing eight poses). Redirect stdout to JSONL and stderr to a separate CSV per run. The headerless CSV columns are actors, poses, sample index, capture µs, packing µs, readback wait µs and allocation count. Each scene warms up for 24 frames before measuring 401 frames. Alternate executable order across pairs and aggregate each revision separately with median.py. Compare like sample counts. The 401-frame p99 is the fifth slowest observation, while the 41-frame p99 is the maximum.
