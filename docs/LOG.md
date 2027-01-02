@@ -21972,3 +21972,25 @@ macOS bytes 879,168 879,152 -0.0%
 Web gzip bytes 254,716 253,722 -0.4%
 iOS arm64 bytes 855,232 855,224 -0.0%
 Android arm64 bytes 899,864 896,896 -0.3%
+
+### PERF · Reuse the stalled-peer list
+
+Check the netplay rescan finding using two peers after one stops delivering inputs. Keep sorted, distinct owners and link flags and verify the waiting threshold.
+
+Sort and deduplicate slot owners in the existing status buffer. Saved two allocations per stalled update across macOS, Chrome and the iOS simulator. Median batch times fell 7.9%, 16.7% and 0.8%. Android grew 32 bytes and iOS 8 bytes. Ran 147 netplay tests, Clippy and eight alternating pairs.
+Stalled peer · macOS median µs 16.56 15.25 -7.9%
+Stalled peer · macOS p99 µs 18.65 16.88 -9.5%
+Stalled peer · macOS allocations calls 49,948 43,548 -12.8%
+Stalled peer · macOS requested bytes 890,432 756,032 -15.1%
+Stalled peer · Chrome median µs 30.00 25.00 -16.7%
+Stalled peer · Chrome p99 µs 45.00 40.00 -11.1%
+Stalled peer · Chrome allocations calls 49,948 43,548 -12.8%
+Stalled peer · Chrome requested bytes 827,712 718,912 -13.1%
+Stalled peer · iOS simulator median µs 14.77 14.65 -0.8%
+Stalled peer · iOS simulator p99 µs 16.00 15.23 -4.8%
+Stalled peer · iOS simulator allocations calls 49,948 43,548 -12.8%
+Stalled peer · iOS simulator requested bytes 890,432 756,032 -15.1%
+macOS bytes 1,105,776 1,105,776 +0.0%
+Web gzip bytes 285,229 284,852 -0.1%
+iOS arm64 bytes 1,096,488 1,096,496 +0.0%
+Android arm64 bytes 1,153,208 1,153,240 +0.0%
