@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "handheld-profile"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+dropline = { path = "../../crates/dropline", default-features = false }
+handheld = { path = "../../crates/handheld", default-features = false }
+stats_alloc = "0.1.10"
+serde_json = "1"
