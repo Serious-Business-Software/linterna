@@ -21413,3 +21413,20 @@ First failing test: none (a refactor). `crates/physics/tests/fixed_tile_guard.rs
 Results: the new test and the other tests of `physics` pass. The new test fails when the search is always skipped. The original measurement, on the machine it was made on, was 4,501 to 438 microseconds for a step with 1,024 moving boxes, and 81 to 34 with 128. It was not measured again here. This is the code of pull request 139. Its comparison tool and its dashboard are not part of this step.
 
 Gate flags: `--refactor "a world without solid tiles skips the search for tile walls; the new test compares it with worlds that make the search"`.
+## [PR] Dense crowd
+
+How 22 dense characters are drawn, what it costs, and a first improvement. Steps 5 and 6 belong in the same release.
+
+### [DC-step-1] Dense bodies to measure with
+
+Mode: DIRECT
+
+Plan: the `dense_crowd` example of the `render` crate makes a body with a skeleton of 150,000 and of 300,000 triangles, and packs it with the full mesh alone and with simpler versions. Nothing in the engine changes.
+
+Hypothesis: none (a measurement).
+
+First failing test: none (an example only).
+
+Results: it packs both.
+
+Gate flags: `--no-test-reason "example only"`.
