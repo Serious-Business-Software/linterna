@@ -22149,3 +22149,17 @@ First failing test: `crates/skel3d/tests/blend_space_2d.rs` (`blend_2d_triangula
 Results: `blend_space_2d` (2 tests) and `blend_space_1d` (3 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
 
 Gate flags: none.
+
+### [BLD-step-3] Add phase synchronization and marker warping for clips of different lengths
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/sync.rs` with Q0.32 `SyncPhase3d`, `SyncClock3d`, `SyncEventMode3d`, `SyncClipStep3d` and `SyncStep3d`. A shared cycle phase advances at the weighted effective duration of active clips, maps onto each clip uniformly or piecewise-linearly between ordered event markers (handling out-of-phase clip starts and asymmetric strides), tracks exact per-clip wrap counts for root motion, and fires events in leader-only or all-clip mode.
+
+Hypothesis: blending a 1.0 s walk and a 0.6 s run over 3 cycles keeps legs in step at full blended stride amplitude (~40 degrees) without cancelling out, fires 3 left and 3 right footstep events without duplicates in leader mode, and aligns an out-of-phase clip when `[left_foot, right_foot]` markers are supplied.
+
+First failing test: `crates/skel3d/tests/blend_sync.rs` (`sync_keeps_different_length_clips_in_step_without_stride_cancellation`). On the parent it does not compile (`E0432`) because `SyncClock3d`, `SyncEventMode3d` and `SyncPhase3d` do not exist.
+
+Results: `blend_sync` (2 tests), `blend_space_2d` (2 tests) and `blend_space_1d` (3 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.

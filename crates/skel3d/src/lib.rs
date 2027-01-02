@@ -19,6 +19,7 @@ mod q30;
 mod rules;
 pub mod springs;
 mod straight;
+pub mod sync;
 pub mod timeline;
 pub mod wind;
 
@@ -33,6 +34,7 @@ pub use ik::{LookAtIk3d, TwoBoneIk3d};
 pub use instance::{Skeleton3d, select_top_8_morphs};
 pub use limits::{JointLimit3d, JointLimits3d};
 pub use springs::{SpringBone3d, SpringRig3d, SpringState3d, SpringWorld3d};
+pub use sync::{SyncClipStep3d, SyncClock3d, SyncEventMode3d, SyncPhase3d, SyncStep3d};
 pub use timeline::{
     BoneTrs3d, ClipData3d, Event3dId, EventKey3d, Interp3d, Tangents3d, Track3d, TrackValues3d,
 };
