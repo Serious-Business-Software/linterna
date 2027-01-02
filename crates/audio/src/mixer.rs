@@ -571,6 +571,9 @@ impl Mixer {
     }
 
     pub fn score_event(&mut self, kind: &str, intensity: Option<f32>) {
+        if self.score_fade.is_some() {
+            return;
+        }
         if let Some(score) = &mut self.score {
             if let Some(value) = intensity {
                 score.set_intensity(value);
@@ -616,8 +619,9 @@ impl Mixer {
     /// Fades the music out over `seconds` (stopping it at once for zero), then drops it. Streamed music fades
     /// among the streamed voices, so it counts against `MAX_STREAMS` while it fades.
     pub fn fade_music(&mut self, seconds: f32) {
-        if self.score.is_some() {
+        if let Some(score) = &mut self.score {
             if seconds > 0. {
+                score.cancel_pending();
                 self.score_fade = Some(Fade::down_from(self.score_fade, seconds, self.sample_rate));
             } else {
                 self.score = None;
@@ -627,7 +631,7 @@ impl Mixer {
         if let Some(mut old) = self.music.take()
             && seconds > 0.0
         {
-            old.fade = Some(Fade::over(seconds, self.sample_rate, false));
+            old.fade = Some(Fade::down_from(old.fade, seconds, self.sample_rate));
             self.push_voice(old);
         }
         if let Some(mut old) = self.music_stream.take()

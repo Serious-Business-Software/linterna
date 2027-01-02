@@ -119,6 +119,7 @@ use crate::{SoundData, mixer::clamp_unit};
 use std::sync::Arc;
 
 struct Stem {
+    stopped: bool,
     fade: Option<Fade>,
     data: Arc<SoundData>,
     gain: [f32; 2],
@@ -187,6 +188,7 @@ impl ScorePlayer {
             let mut stems = Vec::new();
             for layer in &section.layers {
                 stems.push(Stem {
+                    stopped: false,
                     fade: None,
                     data: resolve(bank, &layer.sound)?,
                     gain: layer.gain,
@@ -252,6 +254,13 @@ impl ScorePlayer {
         }
     }
 
+    /// Leave already sounding notes alone while the music bus fades out.
+    pub(crate) fn cancel_pending(&mut self) {
+        self.pending = None;
+        self.after_bridge = None;
+        self.hits.retain(|hit| hit.elapsed.is_some());
+    }
+
     pub(crate) fn fade_sound(&mut self, data: &Arc<SoundData>, seconds: f32, rate: u32) {
         let fade = |slot: &mut Option<Fade>| {
             if seconds > 0. {
@@ -261,11 +270,22 @@ impl ScorePlayer {
                 false
             }
         };
-        self.loops[self.current]
-            .stems
-            .retain_mut(|s| !Arc::ptr_eq(&s.data, data) || fade(&mut s.fade));
+        for stem in &mut self.loops[self.current].stems {
+            if Arc::ptr_eq(&stem.data, data) && !fade(&mut stem.fade) {
+                stem.stopped = true;
+            }
+        }
         self.hits
             .retain_mut(|h| !Arc::ptr_eq(&h.data, data) || fade(&mut h.fade));
+    }
+
+    fn enter(&mut self, section: usize) {
+        self.current = section;
+        self.beat = 0;
+        for stem in &mut self.loops[section].stems {
+            stem.stopped = false;
+            stem.fade = None;
+        }
     }
 
     fn next_beat(&mut self) {
@@ -279,13 +299,12 @@ impl ScorePlayer {
             Boundary::Bar => self.beat.is_multiple_of(self.meter),
             Boundary::End => end,
         }) {
-            self.current = change.bridge.unwrap_or(change.destination);
+            self.enter(change.bridge.unwrap_or(change.destination));
             self.after_bridge = change.bridge.map(|_| change.destination);
-            self.beat = 0;
         } else if end {
             self.beat = 0;
             if let Some(destination) = self.after_bridge.take() {
-                self.current = destination;
+                self.enter(destination);
             }
         }
     }
@@ -349,15 +368,18 @@ impl ScorePlayer {
             let section = &mut self.loops[self.current];
             let position =
                 (self.beat as f64 + self.phase as f64 / unit as f64) / section.beats as f64;
-            section.stems.retain_mut(|stem| {
+            for stem in &mut section.stems {
+                if stem.stopped {
+                    continue;
+                }
                 let (level, alive) = Fade::advance(&mut stem.fade);
                 let [low, high] = stem.gain;
                 let gain = low + (high - low) * self.intensity;
                 let data = &stem.data;
                 let index = position * data.frames() as f64;
                 add_sample(frame, data, index, gain * volume * level, true);
-                alive
-            });
+                stem.stopped = !alive;
+            }
             self.hits.retain_mut(|hit| {
                 let Some(elapsed) = &mut hit.elapsed else {
                     return true;

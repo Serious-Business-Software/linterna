@@ -98,8 +98,10 @@ impl Playing {
     fn fade_out(&self, now: f64, seconds: f32) {
         let end = now + f64::from(finite_fade_seconds(seconds));
         let param = self.gain.gain();
+        // Cancelling a future ramp endpoint can reset the value to its start.
+        let level = param.value();
         let _ = param.cancel_scheduled_values(now);
-        let _ = param.set_value_at_time(param.value(), now);
+        let _ = param.set_value_at_time(level, now);
         let _ = param.linear_ramp_to_value_at_time(0.0, end);
         let sched: &AudioScheduledSourceNode = self.src.as_ref();
         let _ = sched.stop_with_when(end);

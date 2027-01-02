@@ -22163,3 +22163,9 @@ Parent failed with E0432. The new audio test passed after implementation.
 First failing test in `score_clock.rs`.
 
 Parent failed with two sample assertions. The new audio test passed after implementation.
+
+## MUS-step-8 Cancel queued changes on exit, preserve interrupted fade levels and restore stopped layers on re-entry.
+
+First failing test in `score_interrupt.rs`.
+
+Parent failed with three interruption assertions. The new audio test passed after implementation.
