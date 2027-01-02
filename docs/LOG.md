@@ -21246,3 +21246,15 @@ First failing test: `crates/build_palmos/tests/cpu_logic_shift_vectors.rs`, wher
 Results: all 3 new tests in `crates/build_palmos/tests/cpu_logic_shift_vectors.rs` pass (26 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: none.
+
+### [PALMOS-s1a-9] Implement 68000 control flow, DBcc/Scc, LINK/UNLK, and TRAP/Line-A
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ops_flow.rs` implementing `Bcc`, `BRA`, `BSR`, `DBcc`, `Scc`, `JMP`, `JSR`, `RTS`, `RTE`, `LINK`, `UNLK`, `STOP`, `TRAP #n`, and Line-A (`0xAxxx` Palm OS SysTrap) / Line-F vector dispatch.
+
+First failing test: `crates/build_palmos/tests/cpu_flow_and_traps.rs`, where all 3 tests fail on the parent because flow and trap opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_flow_and_traps.rs` pass (29 total in `build_palmos`), including exact 266-cycle timing on a 10-iteration `DBF` + `BSR`/`LINK`/`UNLK`/`RTS` loop and full `TRAP #0` + Line-A `0xA123` SysTrap + `RTE` roundtrips; `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.

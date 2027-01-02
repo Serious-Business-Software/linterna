@@ -3,6 +3,7 @@
 
 pub mod ea;
 mod ops_arith;
+mod ops_flow;
 mod ops_logic;
 mod ops_move;
 mod ops_mul_div;
@@ -311,12 +312,15 @@ impl Cpu {
             4 if (opcode & 0xFB80) == 0x4880 && ((opcode >> 3) & 7) >= 2 => {
                 self.exec_movem(bus, opcode)
             }
-            4 if opcode == 0x4E71 => Ok(Some(4)),
-            5 if (opcode & 0x00C0) != 0x00C0 => self.exec_addq_subq(bus, opcode),
+            4 if (opcode & 0xFF00) == 0x4E00 => self.exec_4e(bus, opcode, op_pc),
+            5 if (opcode & 0x00C0) == 0x00C0 => self.exec_dbcc_or_scc(bus, opcode),
+            5 => self.exec_addq_subq(bus, opcode),
+            6 => self.exec_bcc(bus, opcode),
             7 => Ok(self.exec_moveq(opcode)),
             8 if (opcode & 0x00C0) == 0x00C0 => self.exec_mul_div(bus, opcode, op_pc, true),
             8 => self.exec_reg_logic(bus, opcode, 0),
             9 => self.exec_add_sub(bus, opcode, true),
+            0xA | 0xF => Ok(Some(self.exec_line_trap(bus, opcode, op_pc))),
             0xB if (opcode & 0x0100) != 0 && (opcode & 0x00C0) != 0x00C0 => {
                 self.exec_reg_logic(bus, opcode, 2)
             }
