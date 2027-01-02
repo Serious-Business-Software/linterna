@@ -18,6 +18,8 @@ pub struct Settings {
     pub cgb: CgbMode,
     /// Deterministic initial session seed baked into the cartridge boot sequence.
     pub seed: u32,
+    /// Whether the cartridge acts on `save_to`, `load_from` and `delete_save`. The game has to implement `SaveGame`.
+    pub saves: bool,
 }
 
 impl Settings {
@@ -64,12 +66,20 @@ impl Settings {
                 })?,
         };
 
+        let saves = match game.setting("gameboy_saves") {
+            None => false,
+            Some(v) => v
+                .as_bool()
+                .with_context(|| format!("gameboy_saves must be true or false, not {v}"))?,
+        };
+
         Ok(Settings {
             title,
             game_type,
             features,
             cgb,
             seed,
+            saves,
         })
     }
 }

@@ -10,6 +10,7 @@ default-run = "pocket_coin"
 
 [package.metadata.linterna]
 gameboy_title = "POCKET COIN"
+gameboy_saves = true
 web_player = "saves"
 
 [lints]

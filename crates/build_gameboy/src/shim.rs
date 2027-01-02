@@ -8,6 +8,25 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const STEP: &str = "rt.runner.vblank_step((buttons & 0xFF) as u8, &mut *rt.abi);";
+const SAVING_STEP: &str = "let mut bank = SAVES.lock().unwrap_or_else(|e| e.into_inner());
+    rt.runner.vblank_step_saving((buttons & 0xFF) as u8, &mut *rt.abi, &mut bank);";
+/// What the kernel needs for the saves (see `sm83_runtime::SaveFns`).
+const SAVE_EXPORTS: &str = r#"
+static SAVES: Mutex<gameboy::SaveBank> = Mutex::new(gameboy::SaveBank::new());
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gb_saves() -> u32 {
+    let bank = SAVES.lock().unwrap_or_else(|e| e.into_inner());
+    bank.bytes().as_ptr() as usize as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gb_saves_changed() -> u32 {
+    SAVES.lock().unwrap_or_else(|e| e.into_inner()).take_changed()
+}
+"#;
+
 pub const WASM_TARGET: &str = "wasm32-unknown-unknown";
 
 /// Compiles `game` into a self-contained, zero-import `.wasm` binary ready for SM83 AOT compilation.
@@ -60,6 +79,11 @@ strip = "symbols"
 
     let seed = settings.seed;
     let game_ty = format!("{pkg_ident}::{}", settings.game_type);
+    let (with_saves, step, save_exports) = if settings.saves {
+        (".with_saves()", SAVING_STEP, SAVE_EXPORTS)
+    } else {
+        ("", STEP, "")
+    };
     let lib_rs = format!(
         r#"//! Generated Game Boy cartridge Wasm entry shim for `{pkg}`.
 use gameboy::ppu::ABI_BYTES;
@@ -79,7 +103,7 @@ fn ensure_init() {{
         let cfg = <<{game_ty} as gameboy::game::Game>::Config as Default>::default();
         if let Ok(runner) = CartridgeRunner::<{game_ty}>::new(cfg, {seed}) {{
             *guard = Some(Runtime {{
-                runner,
+                runner: runner{with_saves},
                 abi: Box::new([0u8; ABI_BYTES]),
             }});
         }}
@@ -98,10 +122,10 @@ pub extern "C" fn gb_step(buttons: u32) -> u32 {{
     let Some(rt) = guard.as_mut() else {{
         return 0;
     }};
-    rt.runner.vblank_step((buttons & 0xFF) as u8, &mut *rt.abi);
+    {step}
     rt.abi.as_ptr() as usize as u32
 }}
-"#,
+{save_exports}"#,
         pkg = game.package,
     );
 
@@ -120,7 +144,8 @@ pub extern "C" fn gb_step(buttons: u32) -> u32 {{
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env(
             "RUSTFLAGS",
-            "-C target-cpu=mvp -C link-arg=-zstack-size=8192 --cfg linterna_no_default_font",
+            "-C target-cpu=mvp -C link-arg=-zstack-size=8192 -C link-arg=--export=__heap_base \
+             --cfg linterna_no_default_font",
         )
         .args(["build", "--release", "--offline", "--target", WASM_TARGET]);
     let output = cmd

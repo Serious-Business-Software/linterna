@@ -46,6 +46,8 @@ pub struct State {
     pub ticks_left: u32,
     pub speed: i32,
     pub round_ticks: u32,
+    /// START or SELECT was down in the last tick, so that holding one saves or loads once.
+    pub menu_held: bool,
 }
 
 pub struct PocketCoin;
@@ -107,6 +109,7 @@ impl Game for PocketCoin {
             ticks_left: config.round_ticks,
             speed: config.speed,
             round_ticks: config.round_ticks,
+            menu_held: false,
         })
     }
 
@@ -117,6 +120,12 @@ impl Game for PocketCoin {
             return;
         }
         let gb = GameboyPad::of(inputs);
+        let menu_held = core::mem::replace(&mut state.menu_held, gb.start || gb.select);
+        if !menu_held && gb.select {
+            ctx.load_from(0);
+        } else if !menu_held && gb.start && state.ticks_left > 0 {
+            ctx.save_to(0);
+        }
         if state.ticks_left == 0 {
             if gb.a || gb.start {
                 state.player_x = 0;
@@ -202,6 +211,7 @@ impl Game for PocketCoin {
         ] {
             h.write_u32(v);
         }
+        h.write_u32(u32::from(state.menu_held));
     }
 
     fn view(_state: &State) -> View {

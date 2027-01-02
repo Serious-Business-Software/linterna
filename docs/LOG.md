@@ -21227,3 +21227,15 @@ First failing test: `crates/build_gameboy/tests/cartridge_saves.rs`, which does 
 Results: the 3 new tests pass.
 
 Gate flags: none.
+
+### [GB-step-10] The sample saves on a cartridge
+
+Mode: DIRECT
+
+Plan: `gameboy_saves = true` in a game's manifest makes the cartridge act on `save_to`, `load_from` and `delete_save`. The generated crate holds the copy of the save bank, and exports the two functions that the kernel calls. Pocket Coin sets it. It only ever saved when the window went to the background, which a Game Boy never does, and it never loaded, so START during a round now saves and SELECT loads.
+
+First failing test: `crates/build_gameboy/tests/sample_saves.rs`; on the parent "nothing was saved". It builds the sample, saves, switches the console off and on, and loads. It also checks that the game's own memory stays out of the save bank.
+
+Results: the sample is back where it was saved. Saving takes about as long as another game frame.
+
+Gate flags: `--allow-protected-edits crates/pocket_coin/tests/gameplay.rs` (new in this pull request; one test added).
