@@ -16,6 +16,7 @@ pub mod models;
 pub mod phone;
 pub mod platformer;
 pub mod portrait;
+pub mod ragdoll_demo;
 pub mod skel_demo;
 pub mod skeletons;
 pub mod slime;

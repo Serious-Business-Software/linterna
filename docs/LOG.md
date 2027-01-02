@@ -22121,3 +22121,87 @@ First failing test: `crates/render/tests/d3_diagnostic_shapes_in_one_draw.rs` (`
 Results: its 5 tests and the other tests of `render` pass on Metal. The new shader rounds some corners in another way than the old one: of 24,576 pixels in a depth picture of 300 boxes 26 differ, by at most 98 steps of a 16 millionth of the range, which is 0.6 millimetres here. All other kinds of picture are the same to the last bit. Eleven faults that were put in on purpose fail the tests: runs over gaps, over two kinds of shape or over two kinds of sides, edges that end a run where only the sides differ, the number from another field or from the first shape for all, a run that starts at the first draw, normals without one of their directions, cameras that are not added up, the width that is not checked, and a shape by itself after a run with the shader of the run.
 
 Gate flags: none.
+
+### [RAG-step-1] Add plain data ragdoll description and validation
+
+Mode: DIRECT
+
+Plan: add a new `physics3d::ragdoll` module depending on `skel3d` (which causes no dependency cycle because `skel3d` depends only on `assets3d`, `fixed` and `game`) defining plain fixed-point data types `RagdollDef`, `RagdollBodyDef`, `RagdollShape`, `RagdollJoint`, `RagdollError` and `RAGDOLL_DEFAULT_FILTER`, along with validation, deterministic state hashing and ancestor body lookup across unbodied bones.
+
+Hypothesis: ragdoll setups can be described, serialized, hashed and validated against any `SkeletonData3d` without floats, `HashMap`, or solver changes.
+
+First failing test: `crates/physics3d/tests/ragdoll_def.rs` (`plain_data_roundtrips_json_hashes_and_converts_shapes`). On the parent `9db76bd92410` it fails to compile with `E0432` because `physics3d::ragdoll` does not exist.
+
+Results: both tests in `crates/physics3d/tests/ragdoll_def.rs` pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 271 (limit 300).
+
+Gate flags: none.
+
+### [RAG-step-2] Add ragdoll rig proposal helper
+
+Mode: DIRECT
+
+Plan: add `propose_ragdoll` and `propose_ragdoll_with` in `crates/physics3d/src/ragdoll/propose.rs` to inspect a `SkeletonData3d`'s rest geometry (and optional `JointLimits3d`) and propose a validated `RagdollDef` with aligned capsules, leaf spheres, proportional masses, and limited hinge joints while `physics3d` ball joints lack swing limits.
+
+Hypothesis: proposing a ragdoll from a single-bone rig, oriented chain, or branching humanoid rig always yields a valid `RagdollDef` that aligns capsules with bone directions, skips zero-length leaf helpers, and maps hinge, cone and oval limits onto limited hinges.
+
+First failing test: `crates/physics3d/tests/ragdoll_propose.rs` (`propose_builds_valid_ragdoll_for_humanoid_single_and_oriented_chains`). On the parent `54a779b0e` it fails to compile with `E0432` because `propose_ragdoll` and `propose_ragdoll_with` do not exist.
+
+Results: both tests in `crates/physics3d/tests/ragdoll_propose.rs` and the tests in `crates/physics3d/tests/ragdoll_def.rs` pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 200 (limit 300).
+
+Gate flags: none.
+
+### [RAG-step-3] Start ragdolls from animated pose and tick velocity
+
+Mode: DIRECT
+
+Plan: add `RagdollState` and `RagdollBodyEntry` in `crates/physics3d/src/ragdoll/runtime.rs` to spawn dynamic bodies and joints from `(prev_root, prev_pose)` and `(curr_root, curr_pose)` at the tick a ragdoll starts, deriving exact fixed-point linear and angular velocities for each body, shifting hinge limits relative to the skeleton rest pose when a limb starts bent, and removing spawned bodies and joints cleanly.
+
+Hypothesis: a started ragdoll carries forward the animation's linear and angular motion under zero gravity, falls and settles on an ordinary-sized floor without breaking joints, and keeps bent-at-spawn hinge limits anchored to rest pose.
+
+First failing test: `crates/physics3d/tests/ragdoll_start.rs` (`start_transfers_linear_and_angular_velocity_from_animation_tick`). On the parent `9489a829e` it fails to compile with `E0432` because `RagdollState` does not exist.
+
+Results: all 3 tests in `crates/physics3d/tests/ragdoll_start.rs` pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 291 (limit 300).
+
+Gate flags: none.
+
+### [RAG-step-4] Read skeleton poses back from ragdoll bodies and add ball swing-limit example
+
+Mode: DIRECT
+
+Plan: add `RagdollState::read_pose` and `RagdollState::root_pose` in `crates/physics3d/src/ragdoll/pose.rs` to convert active dynamic body transforms back into local bone TRS relative to a character root, preserving fallback local poses for unbodied root, intermediate and leaf bones so they ride along naturally, and add the failing example `crates/physics3d/examples/ball_swing_limit.rs` showing that `JointKind3d::Ball` lacks swing limits while a limited hinge holds.
+
+Hypothesis: starting a ragdoll from an arbitrary posed and rotated character and reading its pose back reproduces every bone's world transform, fallen bodies drive their bones and unbodied descendants accurately, and `ball_swing_limit` fails on `JointKind3d::Ball` after passing on limited `JointKind3d::Hinge`.
+
+First failing test: `crates/physics3d/tests/ragdoll_pose.rs` (`read_pose_roundtrips_posed_rotated_character_with_unbodied_root_mid_and_leaf`). On the parent `29ed9577e` it fails to compile with `E0599` because `read_pose` and `root_pose` do not exist.
+
+Results: both tests in `crates/physics3d/tests/ragdoll_pose.rs` and all prior ragdoll tests pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, `cargo run -p physics3d --example ball_swing_limit` fails as expected on `JointKind3d::Ball` (`dot Fx(38088) < cos 45 deg`), and changed engine source lines are 197 (limit 300).
+
+Gate flags: none.
+
+### [RAG-step-5] Blend ragdolls back to animation and support partial ragdolls
+
+Mode: DIRECT
+
+Plan: add `blend_poses`, `subtree_bones`, snapshot and live recovery blending (`begin_blend_back`, `begin_blend_from_snapshot`, `step_blend`, `blend_alpha`, `is_blending`, `evaluate_pose`) and partial ragdoll lifecycle (`start_partial`, `sync_kinematic`) in `crates/physics3d/src/ragdoll/blend.rs`, updating `RagdollState` serialization and hashing.
+
+Hypothesis: a fallen ragdoll blends monotonically back to its target animation pose and cleans up its physics bodies on completion, while a partial ragdoll on an arm subtree drives the arm dynamically from a moving kinematic torso anchor without disturbing animated torso and leg bones.
+
+First failing test: `crates/physics3d/tests/ragdoll_blend_partial.rs` (`blend_back_moves_smoothly_from_fallen_ragdoll_to_animation_and_cleans_up`). On the parent `fa6237eeb` it fails to compile with `E0432` and `E0599`.
+
+Results: both tests in `crates/physics3d/tests/ragdoll_blend_partial.rs` and all 9 prior ragdoll tests pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 268 (limit 300).
+
+Gate flags: none.
+
+### [RAG-step-6] Add headless ragdoll sample with multi-angle captures and 3D guide section
+
+Mode: DIRECT
+
+Plan: add `samples::ragdoll_demo::RagdollDemo` in `crates/samples/src/ragdoll_demo.rs` using an in-code articulated humanoid `RiggedMesh3d` on an ordinary 12 by 12 metre floor that strides forward, starts full ragdoll physics with inherited tick velocity, falls onto the floor, and blends smoothly back to standing animation (plus a partial-ragdoll right-arm mode and 4 camera angles), register headless multi-angle tests in `crates/samples/tests/ragdoll_demo.rs` and `crates/samples/tests/suite/main.rs`, update `Cargo.lock`, and document ragdolls with a compiling code block in `docs/site/3d/physics.md`.
+
+Hypothesis: the sample replays deterministically, drops head height during ragdoll fall without passing through the floor, recovers smoothly during blend-back, renders visible character pixels from 4 distinct angles with lower fallen centroids and raised recovered centroids, and `cargo xtask docs check` compiles the new guide block with 0 problems.
+
+First failing test: `crates/samples/tests/ragdoll_demo.rs` (`ragdoll_sample_animates_falls_recovers_and_replays_deterministically`). On the parent `b80959359` it fails to compile with `E0432` because `samples::ragdoll_demo` does not exist.
+
+Results: all 3 tests in `crates/samples/tests/ragdoll_demo.rs` pass both with default features and with `--features d3`, all tests in `physics3d` pass, `cargo clippy -p physics3d -p samples --all-targets -- -D warnings` and `--features d3` are clean, minimal-feature checks on `linterna` and `samples` pass, and changed engine source lines are 0 (game source lines: 458, limit 600).
+
+Gate flags: none.
