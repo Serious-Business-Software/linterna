@@ -21222,3 +21222,15 @@ First failing test: `crates/build_palmos/tests/cpu_arith_vectors.rs`, where all 
 Results: all 3 new tests in `crates/build_palmos/tests/cpu_arith_vectors.rs` pass (20 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: none.
+
+### [PALMOS-s1a-7] Implement 68000 CMP, NEG, EXT, MULU/MULS, and DIVU/DIVS
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ops_mul_div.rs` implementing `CMP`/`CMPA`/`CMPI`, `NEG`, `EXT.W`/`EXT.L`, `MULU.W`/`MULS.W`, and `DIVU.W`/`DIVS.W` (including overflow preservation and Vector 5 divide-by-zero exception dispatch).
+
+First failing test: `crates/build_palmos/tests/cpu_mul_div_cmp_vectors.rs`, where all 3 tests fail on the parent because these opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 3 new tests in `crates/build_palmos/tests/cpu_mul_div_cmp_vectors.rs` pass (23 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
