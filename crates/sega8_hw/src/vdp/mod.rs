@@ -1,5 +1,8 @@
 //! Shared Sega Mode 4 VDP supporting Master System (256x192, 6-bit CRAM) and Game Gear (160x144, 12-bit CRAM).
 
+mod render;
+pub use render::{GG_HEIGHT, GG_OFFSET_X, GG_OFFSET_Y, GG_WIDTH, SMS_HEIGHT, SMS_WIDTH};
+
 use crate::mapper::RamInit;
 
 pub const CYCLES_PER_LINE: u64 = 228;
@@ -39,6 +42,7 @@ pub struct Vdp {
     last_vram_write_cycle: Option<u64>,
     dropped_vram_writes: u64,
     sprite_overflow_count: u64,
+    canvas: Vec<[u8; 3]>,
 }
 
 impl Vdp {
@@ -67,6 +71,7 @@ impl Vdp {
             last_vram_write_cycle: None,
             dropped_vram_writes: 0,
             sprite_overflow_count: 0,
+            canvas: vec![[0, 0, 0]; SMS_WIDTH * SMS_HEIGHT],
         }
     }
 
@@ -157,10 +162,24 @@ impl Vdp {
         }
     }
 
-    pub fn read_data(&mut self) -> u8 {
+    fn check_active_access(&mut self, cpu_cycle: u64) -> bool {
+        let too_fast = self.in_active_display()
+            && self
+                .last_vram_write_cycle
+                .is_some_and(|prev| cpu_cycle.saturating_sub(prev) < ACTIVE_VRAM_MIN_TSTATES);
+        self.last_vram_write_cycle = Some(cpu_cycle);
+        if too_fast {
+            self.dropped_vram_writes += 1;
+        }
+        too_fast
+    }
+
+    pub fn read_data(&mut self, cpu_cycle: u64) -> u8 {
         self.ctrl_latch = false;
         let out = self.read_buf;
-        self.read_buf = self.vram[usize::from(self.addr & 0x3FFF)];
+        if !self.check_active_access(cpu_cycle) {
+            self.read_buf = self.vram[usize::from(self.addr & 0x3FFF)];
+        }
         self.addr = self.addr.wrapping_add(1) & 0x3FFF;
         out
     }
@@ -168,30 +187,24 @@ impl Vdp {
     pub fn write_data(&mut self, val: u8, cpu_cycle: u64) {
         self.ctrl_latch = false;
         self.read_buf = val;
-        if self.code == 3 {
-            match self.kind {
-                SystemKind::MasterSystem => {
-                    let idx = usize::from(self.addr & 0x1F);
-                    self.cram[idx] = val & 0x3F;
-                }
-                SystemKind::GameGear => {
-                    let idx = usize::from(self.addr & 0x3F);
-                    if (idx & 1) == 0 {
-                        self.cram_latch = val;
-                    } else {
-                        self.cram[idx - 1] = self.cram_latch;
-                        self.cram[idx] = val & 0x0F;
+        let dropped = self.check_active_access(cpu_cycle);
+        if !dropped {
+            if self.code == 3 {
+                match self.kind {
+                    SystemKind::MasterSystem => {
+                        let idx = usize::from(self.addr & 0x1F);
+                        self.cram[idx] = val & 0x3F;
+                    }
+                    SystemKind::GameGear => {
+                        let idx = usize::from(self.addr & 0x3F);
+                        if (idx & 1) == 0 {
+                            self.cram_latch = val;
+                        } else {
+                            self.cram[idx - 1] = self.cram_latch;
+                            self.cram[idx] = val & 0x0F;
+                        }
                     }
                 }
-            }
-        } else {
-            let too_fast = self.in_active_display()
-                && self
-                    .last_vram_write_cycle
-                    .is_some_and(|prev| cpu_cycle.saturating_sub(prev) < ACTIVE_VRAM_MIN_TSTATES);
-            self.last_vram_write_cycle = Some(cpu_cycle);
-            if too_fast {
-                self.dropped_vram_writes += 1;
             } else {
                 self.vram[usize::from(self.addr & 0x3FFF)] = val;
             }
@@ -223,6 +236,9 @@ impl Vdp {
         let mut frame_done = false;
         while self.line_cycle >= CYCLES_PER_LINE {
             self.line_cycle -= CYCLES_PER_LINE;
+            if self.line < ACTIVE_LINES {
+                self.render_scanline(usize::from(self.line));
+            }
             if self.line <= ACTIVE_LINES {
                 if self.line_counter == 0 {
                     self.line_counter = self.regs[10];
