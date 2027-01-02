@@ -4,6 +4,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+- Added: `FixedPhysics3d::visit_ccd_pairs` lists candidate pairs for continuous collision detection. Larger fleets now search nearby bounds in both collision passes.
 - Added: `physics3d::vehicle` provides `Vehicle3d`, `Driver3d`, `Wheel3d` and `Vehicle3dState` for four-wheel driving, braking, suspension, wheel poses and replay.
 - Added: `FixedPhysics3d::visit_broadphase_pairs` visits overlaps in ID order and `Vehicle3d::poses_from_contacts` reuses suspension contacts for drawing.
 - Added: `Physics3dBackend::raycast_parallel` casts a bundle of rays with one direction. The fixed backend shares the search and collider transforms across the wheels.

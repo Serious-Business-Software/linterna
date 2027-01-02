@@ -83,7 +83,7 @@ impl Physics3dBackend for FixedPhysics3d {
         let ray = Ray3::new(orig_rel, dir, max_dist)?;
         let mut direction = None;
         let mut best: Option<WorldRayHit3> = None;
-        for (&cid, c) in self.candidates(|bounds| ray.aabb_entry(bounds).is_some()) {
+        for (&cid, c) in self.candidates(1, |bounds| ray.aabb_entry(bounds).is_some()) {
             if c.def.is_sensor || !filter.allows(c.def.filter) {
                 continue;
             }
@@ -134,9 +134,9 @@ impl Physics3dBackend for FixedPhysics3d {
             ..template
         });
         let mut direction = None;
-        for (&cid, c) in
-            self.candidates(|bounds| rays.iter().any(|r| r.aabb_entry(bounds).is_some()))
-        {
+        for (&cid, c) in self.candidates(N, |bounds| {
+            rays.iter().any(|r| r.aabb_entry(bounds).is_some())
+        }) {
             if c.def.is_sensor || !filter.allows(c.def.filter) {
                 continue;
             }
@@ -234,7 +234,7 @@ impl FixedPhysics3d {
         };
         let swept = box_at(start_rel).union(box_at(start_rel.add_sat(delta)));
         let mut best: Option<WorldCastHit3> = None;
-        for (&cid, c) in self.candidates(|bounds| swept.overlaps(bounds)) {
+        for (&cid, c) in self.candidates(1, |bounds| swept.overlaps(bounds)) {
             if c.def.is_sensor
                 || !filter.allows(c.def.filter)
                 || !swept.overlaps(c.world_aabb)

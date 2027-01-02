@@ -86,14 +86,18 @@ impl Node {
 impl FixedPhysics3d {
     pub(crate) fn candidates(
         &self,
+        casts: usize,
         intersects: impl Fn(Aabb3) -> bool,
     ) -> impl Iterator<Item = (&Collider3dId, &ColliderRecord)> {
         let mut ids = Vec::new();
         // Avoid building a tree for occasional casts in rapidly moving worlds.
+        // Parallel bundles test each ray against bounds on a miss. Count
+        // that work so fleets do not scan all scenery for sixteen bundles.
         // This counter only selects equivalent traversal strategies.
         let cache = &self.query_index;
         let mut scan = self.colliders.len() <= 32
-            || (cache.tree.get().is_none() && cache.queries.fetch_add(1, Ordering::Relaxed) < 16);
+            || (cache.tree.get().is_none()
+                && cache.queries.fetch_add(casts, Ordering::Relaxed) < 16);
         if !scan {
             let root = cache.tree.get_or_init(|| {
                 let mut entries = self

@@ -1,4 +1,5 @@
 //! Run with cargo run --release -p physics3d --example vehicle_cost.
+//! Append -- fleets for tiled track scaling, including the sparse cutoff.
 //! Timing stays in this headless harness, outside the simulated ticks.
 use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use geom3d::{Convex3, HeightField3};
@@ -19,16 +20,26 @@ fn median(n: usize, mut sample: impl FnMut()) -> u128 {
     times[4]
 }
 
-fn scene(name: &str) -> (FixedPhysics3d, Vec<Body3dId>) {
+fn scene(name: &str, fleet: i32) -> (FixedPhysics3d, Vec<Body3dId>) {
     let mut w = FixedPhysics3d::new_world(Physics3dConfig::standard(60, WorldPos3::ORIGIN));
     let rotation = QuatFx::from_axis_angle(
         Vec3Fx::X,
         Angle::from_degrees(if name == "ramp" { 12 } else { 0 }),
     );
     let mut ids = Vec::new();
-    let count = if name == "fleet" { 8 } else { 1 };
+    let count = if fleet > 0 {
+        fleet
+    } else if name == "fleet" {
+        8
+    } else {
+        1
+    };
     for i in 0..if name == "tiles" { 256 } else { count } {
-        let at = WorldPos3::ORIGIN.offset(Vec3Fx::X.scale(Fx::from_int(i * 8)));
+        let at = if fleet > 0 {
+            WorldPos3::from_units(Fx::from_int(i % 16 * 8), Fx::ZERO, Fx::from_int(i / 16 * 8))
+        } else {
+            WorldPos3::ORIGIN.offset(Vec3Fx::X.scale(Fx::from_int(i * 8)))
+        };
         let (shape, offset) = if name == "field" {
             let heights = (0..25)
                 .flat_map(|z| [Fx::ratio((z % 6 - 3_i32).abs(), 16); 9])
@@ -42,7 +53,11 @@ fn scene(name: &str) -> (FixedPhysics3d, Vec<Body3dId>) {
         } else {
             (
                 ColliderShape3d::Convex(Convex3::Box3 {
-                    half_extents: Vec3Fx::new(Fx::from_int(4), Fx::ONE, Fx::from_int(12)),
+                    half_extents: Vec3Fx::new(
+                        Fx::from_int(4),
+                        Fx::ONE,
+                        Fx::from_int(if fleet > 0 { 4 } else { 12 }),
+                    ),
                 }),
                 rotation.rotate(-Vec3Fx::Y),
             )
@@ -75,7 +90,11 @@ fn scene(name: &str) -> (FixedPhysics3d, Vec<Body3dId>) {
             let id = Vehicle3d::add_chassis(
                 &mut w,
                 Pose3 {
-                    position: at.offset(rotation.rotate(Vec3Fx::new(Fx::ZERO, y, Fx::from_int(5)))),
+                    position: at.offset(rotation.rotate(Vec3Fx::new(
+                        Fx::ZERO,
+                        y,
+                        Fx::from_int(if fleet > 0 { 40 } else { 5 }),
+                    ))),
                     rotation,
                 },
             )
@@ -83,7 +102,11 @@ fn scene(name: &str) -> (FixedPhysics3d, Vec<Body3dId>) {
             w.set_body_velocity(
                 id,
                 Velocity3 {
-                    linear: rotation.rotate(Vec3Fx::NEG_Z.scale(Fx::from_int(12))),
+                    linear: rotation.rotate(Vec3Fx::NEG_Z.scale(Fx::from_int(if fleet > 0 {
+                        36
+                    } else {
+                        12
+                    }))),
                     ..Default::default()
                 },
             );
@@ -94,11 +117,14 @@ fn scene(name: &str) -> (FixedPhysics3d, Vec<Body3dId>) {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("fleets") {
+        return fleets();
+    }
     println!(
         "Median ns per car. Microbenchmarks use a warm world. Tick includes drive, step and fresh poses."
     );
     for name in ["flat", "ramp", "field", "air", "fleet", "tiles"] {
-        let (base, ids) = scene(name);
+        let (base, ids) = scene(name, 0);
         let mut w = base.clone();
         let car = Vehicle3d::default();
         let id = ids[0];
@@ -172,6 +198,53 @@ fn main() {
         println!(
             "{name:6} rays {rays:5} batch {batch:5} drive {drive:5} poses {draw:5} reuse {reuse:5} pairs {pairs:6} tick {:6} {:?}",
             times[4],
+            hash.finish()
+        );
+    }
+}
+
+// Fixed 16 by 16 track. Each row starts five tiles from the end of the track.
+fn fleets() {
+    println!("cars   pairs_ns   step_ns   tick_ns   ns/car   hash");
+    for count in [15, 16, 17, 32, 64, 128] {
+        let (base, ids) = scene("tiles", count);
+        let pairs = median(8, || {
+            black_box(base.broadphase_pairs());
+        });
+        let mut ticks = [0; 7];
+        let mut steps = [0; 7];
+        let mut hash = game::StateHasher::new();
+        let car = Vehicle3d::default();
+        for (tick, step) in ticks.iter_mut().zip(&mut steps) {
+            let mut w = base.clone();
+            let mut states = vec![Vehicle3dState::default(); ids.len()];
+            let start = Instant::now();
+            for _ in 0..32 {
+                for (&id, state) in ids.iter().zip(&mut states) {
+                    let wheels = car.drive(&mut w, id, state, Driver3d::default()).unwrap();
+                    assert!(wheels.iter().all(|s| s.ground.is_some()));
+                }
+                let before = Instant::now();
+                black_box(w.step());
+                *step += before.elapsed().as_nanos();
+                for (&id, state) in ids.iter().zip(&states) {
+                    black_box(car.wheel_poses(&w, id, state, Fx::ZERO).unwrap());
+                }
+            }
+            *tick = start.elapsed().as_nanos() / 32;
+            *step /= 32;
+            w.hash_into(&mut hash);
+            for s in states {
+                s.hash_into(&mut hash);
+            }
+        }
+        ticks.sort_unstable();
+        steps.sort_unstable();
+        println!(
+            "{count:4} {pairs:10} {:9} {:9} {:8} {:?}",
+            steps[3],
+            ticks[3],
+            ticks[3] / count as u128,
             hash.finish()
         );
     }

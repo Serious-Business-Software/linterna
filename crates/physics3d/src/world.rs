@@ -350,7 +350,7 @@ impl FixedPhysics3d {
             return;
         }
 
-        if self.visit_sparse_pairs(
+        if self.visit_sparse_pairs::<16>(
             |c| {
                 c.def.is_sensor
                     || matches!(self.bodies[&c.def.body].kind, BodyKind3d::Dynamic { .. })
@@ -366,62 +366,67 @@ impl FixedPhysics3d {
         ) {
             return;
         }
-        let cell_raw = i64::from(Fx::from_int(4).0);
-        let mut grid: BTreeMap<[i32; 3], Vec<Collider3dId>> = BTreeMap::new();
-        let mut large: Vec<Collider3dId> = Vec::new();
-        for (&cid, cr) in &self.colliders {
-            let b = cr.world_aabb;
-            let min_c =
-                [b.min.x, b.min.y, b.min.z].map(|v| i64::from(v.0).div_euclid(cell_raw) as i32);
-            let max_c =
-                [b.max.x, b.max.y, b.max.z].map(|v| i64::from(v.0).div_euclid(cell_raw) as i32);
-            let span: i64 = (0..3)
-                .map(|i| i64::from(max_c[i]) - i64::from(min_c[i]) + 1)
-                .product();
-            if span > 64 {
-                large.push(cid);
-                continue;
-            }
-            for cx in min_c[0]..=max_c[0] {
-                for cy in min_c[1]..=max_c[1] {
-                    for cz in min_c[2]..=max_c[2] {
-                        grid.entry([cx, cy, cz]).or_default().push(cid);
-                    }
-                }
-            }
-        }
-        let mut pairs: BTreeSet<(Collider3dId, Collider3dId)> = BTreeSet::new();
-        let mut try_pair = |x: Collider3dId, y: Collider3dId| {
-            let (a, b) = if x < y { (x, y) } else { (y, x) };
-            if a == b {
-                return;
-            }
-            let (ca, cb) = (&self.colliders[&a], &self.colliders[&b]);
-            if ca.def.body == cb.def.body
-                || !ca.def.filter.allows(cb.def.filter)
-                || !ca.world_aabb.overlaps(cb.world_aabb)
-            {
-                return;
-            }
-            let (ba, bb) = (&self.bodies[&ca.def.body], &self.bodies[&cb.def.body]);
-            let any_dyn = matches!(ba.kind, BodyKind3d::Dynamic { .. })
-                || matches!(bb.kind, BodyKind3d::Dynamic { .. });
-            if any_dyn || ca.def.is_sensor || cb.def.is_sensor {
-                pairs.insert((a, b));
+        self.visit_spatial_pairs(
+            |c| {
+                (
+                    c.world_aabb,
+                    c.def.is_sensor
+                        || matches!(self.bodies[&c.def.body].kind, BodyKind3d::Dynamic { .. }),
+                )
+            },
+            |_, _| true,
+            visit,
+        );
+    }
+
+    /// Sweep the widest axis. Each pair occurs once. Restore collider order
+    /// before visiting so equal times of impact break ties as before.
+    pub(crate) fn visit_spatial_pairs(
+        &self,
+        bounds: impl Fn(&ColliderRecord) -> (Aabb3, bool),
+        admit: impl Fn(&ColliderRecord, &ColliderRecord) -> bool,
+        mut visit: impl FnMut(Collider3dId, Collider3dId),
+    ) {
+        let mut items: Vec<_> = self
+            .colliders
+            .iter()
+            .map(|(&id, c)| {
+                let (b, active) = bounds(c);
+                (id, c, b, active)
+            })
+            .collect();
+        let Some(extent) = items.iter().map(|i| i.2).reduce(Aabb3::union) else {
+            return;
+        };
+        let h = extent.half_extents();
+        let axis = |v: Vec3Fx| {
+            if h.x >= h.y && h.x >= h.z {
+                v.x
+            } else if h.y >= h.z {
+                v.y
+            } else {
+                v.z
             }
         };
-        for bucket in grid.values() {
-            for i in 0..bucket.len() {
-                for j in (i + 1)..bucket.len() {
-                    try_pair(bucket[i], bucket[j]);
+        items.sort_unstable_by_key(|i| axis(i.2.min));
+        let mut pairs = Vec::new();
+        for (i, &(a, ca, ba, active)) in items.iter().enumerate() {
+            let end = axis(ba.max);
+            for &(b, cb, bb, other) in &items[i + 1..] {
+                if axis(bb.min) > end {
+                    break;
+                }
+                if (active || other)
+                    && ba.overlaps(bb)
+                    && ca.def.body != cb.def.body
+                    && ca.def.filter.allows(cb.def.filter)
+                    && admit(ca, cb)
+                {
+                    pairs.push((a.min(b), a.max(b)));
                 }
             }
         }
-        for &lc in &large {
-            for &cid in self.colliders.keys() {
-                try_pair(lc, cid);
-            }
-        }
+        pairs.sort_unstable();
         for (a, b) in pairs {
             visit(a, b);
         }
@@ -429,13 +434,13 @@ impl FixedPhysics3d {
 
     /// For every possible pair at least one endpoint must qualify. If too
     /// many qualify, let the caller fall back before reporting any pairs.
-    pub(crate) fn visit_sparse_pairs(
+    pub(crate) fn visit_sparse_pairs<const N: usize>(
         &self,
         qualifies: impl Fn(&ColliderRecord) -> bool,
         mut visit: impl FnMut(Collider3dId, &ColliderRecord, Collider3dId, &ColliderRecord),
     ) -> bool {
         use std::ops::Bound::{Excluded, Unbounded};
-        let mut selected = [None; 16];
+        let mut selected = [None; N];
         let mut count = 0;
         for (&id, c) in &self.colliders {
             if qualifies(c) {

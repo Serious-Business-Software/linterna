@@ -164,6 +164,8 @@ Each mount casts down by `travel + radius`. Increasing `spring` reduces sag, and
 
 From the repository root, run `cargo run -p physics3d --example vehicle > vehicle.svg` for side views on a flat box, a tilted box and a height field. Compare the tick labels and wheel angles with the captures in `crates/physics3d/vehicle.svg`.
 
+To measure fleet costs on the tiled course, run `cargo run --release -p physics3d --example vehicle_cost -- fleets`. The pairs column times the broad phase alone. The step column includes collision detection, and the full tick includes driving, stepping the world and sampling fresh wheel poses. The last timing column divides the full tick by the number of cars.
+
 ## Show it to agents
 
 `world.describe_spatial(out)` in your `Game::spatial_3d` lists the colliders, so the [collider picture and the floating and overlap checks](checking.md) see what the physics sees.

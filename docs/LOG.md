@@ -22287,3 +22287,33 @@ tiles 3039 1800 3025 1899 897 1083504 36864 1867 956 { a: 1782139627, b: 5917469
 Limits: this is a local CPU measurement with warm queries for the individual operations. The large tiled gain depends on sparse collision pairs. Results exclude rendering, and other backends inherit a scalar fallback.
 
 Gate flags: none.
+
+### [VEH-step-10] Scale collision searches past the sparse fleet limit
+
+Mode: DIRECT
+
+Plan: benchmark identical fleets on a fixed tiled course around the selection cutoff and up to 128 vehicles. Compare broad phase, world step and full tick costs. Use a spatial sweep for larger selections, with per-collider swept bounds for CCD and a visitor to check candidates against an exhaustive oracle. Keep the exact collider ID tie order.
+
+Hypothesis: overflowing the small selection buffer rebuilds a grid for every tile and resumes an exhaustive CCD search. Bounding the work spatially should remove the jump at the seventeenth car and cut the largest fleet's tick time by at least a third.
+
+First failing test: `crates/physics3d/tests/vehicle_fleet.rs` (`swept_candidates_match_exhaustive_pairs`).
+
+Plan update: after bounding pair work, test the other cutoff at the same fleet size. The query index sees a bundle of four rays as one cast, so the first sixteen bundles scan every tile. Count the individual rays toward the existing index threshold and retain the change only if it lowers measured fleet costs.
+
+Results: parent E0599 for visit_ccd_pairs. The new tests match an exhaustive oracle on ordinary and swept bounds and reproduce the same tied impacts after save and restore. The jump from 16 to 17 cars fell from about 255% to 8%. The query change also cut time relative to the spatial sweep alone. All final world and wheel hashes matched on every run.
+
+Run `CARGO_INCREMENTAL=0 cargo run --release -p physics3d --example vehicle_cost -- fleets`. To reproduce the before column, use the same example on 055ebf0fe. On this Apple M4 Pro each entry below is the median of seven runs alternating binary order. A run takes the median of seven sequences of 32 ticks at 60 Hz with coasting cars starting at 36 m/s on a fixed 16 by 16 track of eight metre square tiles. Every wheel must stay in contact. Pairs times broadphase_pairs alone. Step includes both collision passes. Tick includes drive, step and fresh wheel poses. Timings are nanoseconds for the whole fleet except per_car1. Suffix 0 is the parent, 1 is the final implementation. The intermediate sweep_only column is full tick time before counting each parallel ray for index construction.
+
+```text
+cars   pairs0 pairs1    step0 step1    tick0 sweep_only tick1   per_car1   final_state
+15 11453 11468 130848 43713 350716 240324 160023 10668 StateHash { a: 3774530032, b: 2871093595 }
+16 12130 12067 143014 44621 351850 250005 168395 10524 StateHash { a: 4156367902, b: 470562234 }
+17 405317 15843 1020734 50804 1247591 252860 181794 10693 StateHash { a: 2668560604, b: 2423383942 }
+32 376546 16822 1191540 62882 1467669 317421 250690 7834 StateHash { a: 632873411, b: 2372689197 }
+64 421130 19208 1674438 78169 2092628 456096 404653 6322 StateHash { a: 2505790549, b: 1399121619 }
+128 463708 24036 3028175 108030 3723179 752121 665983 5202 StateHash { a: 1513740673, b: 3054244410 }
+```
+
+Limits: this measures separated cars crossing seams on a level road, with no rendering or pileups. The sweep can still examine quadratic numbers of pairs when many bounds overlap on the widest axis. Timings vary with host load.
+
+Gate flags: none.
