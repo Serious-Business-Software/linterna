@@ -87,3 +87,7 @@ surface waves leave and reenter the view. The game has a separate state and
 pixel checksum from the animated title. Keep the same Playdate recording.
 Rebuild with plain sh build.sh to restore the title probe before measuring
 the default budgets or deploying the Android probe.
+
+The same zero-allocation ceiling now applies to the 1,200 measured fishing
+frames. Both fixtures use limits.json. Passing the allocation checks alone
+is insufficient because each fixture must also match its own checksums.

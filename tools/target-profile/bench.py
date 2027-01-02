@@ -156,8 +156,6 @@ if __name__ == "__main__":
         if args.pdx and args.measure:
             data["playdate"] = playdate(args.pdx, args.measure)
         print(json.dumps(data, indent=2, sort_keys=True))
-    if args.fishing and args.limits == HERE / "limits.json":
-        args.limits = HERE / "fishing.json"
     limits = json.loads(args.limits.read_text())
     failures = check(data, limits, fishing=args.fishing)
     if failures:
