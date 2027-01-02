@@ -22133,3 +22133,9 @@ Parent failed with E0609. The new audio test passed after implementation.
 First failing test in `score_layers.rs`.
 
 Parent failed with E0432. The new audio test passed after implementation.
+
+## MUS-step-3 Schedule section changes, single-pass bridges and independent stingers on rendered boundaries.
+
+First failing test in `score_cues.rs`.
+
+Parent failed with E0599. The new audio test passed after implementation.

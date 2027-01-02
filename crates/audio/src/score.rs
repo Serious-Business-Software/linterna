@@ -123,6 +123,23 @@ struct Stem {
     gain: [f32; 2],
 }
 
+#[derive(Clone, Copy)]
+struct Change {
+    when: Boundary,
+    destination: usize,
+    bridge: Option<usize>,
+}
+
+struct Trigger {
+    change: Option<Change>,
+    hit: Option<Arc<SoundData>>,
+}
+
+struct Hit {
+    data: Arc<SoundData>,
+    position: Option<f64>,
+}
+
 struct Loop {
     beats: u32,
     stems: Vec<Stem>,
@@ -132,6 +149,11 @@ struct Loop {
 pub struct ScorePlayer {
     loops: Vec<Loop>,
     current: usize,
+    meter: u32,
+    cues: BTreeMap<String, Trigger>,
+    pending: Option<Change>,
+    after_bridge: Option<usize>,
+    hits: Vec<Hit>,
     beat: u32,
     // One frame adds bpm units. One beat costs 60 * output rate units.
     phase: u64,
@@ -170,13 +192,29 @@ impl ScorePlayer {
                 stems,
             });
         }
+        let ids: BTreeMap<_, _> = score.sections.keys().zip(0..).collect();
+        let mut cues = BTreeMap::new();
+        for (kind, cue) in &score.cues {
+            let change = cue.section.as_ref().map(|name| Change {
+                when: cue.when,
+                destination: ids[name],
+                bridge: cue.bridge.as_ref().map(|b| ids[b]),
+            });
+            let hit = cue
+                .stinger
+                .as_ref()
+                .map(|name| resolve(bank, name))
+                .transpose()?;
+            cues.insert(kind.clone(), Trigger { change, hit });
+        }
         Ok(Self {
             loops,
-            current: score
-                .sections
-                .keys()
-                .position(|n| n == &score.start)
-                .unwrap(),
+            current: ids[&score.start],
+            meter: u32::from(score.beats_per_bar),
+            cues,
+            pending: None,
+            after_bridge: None,
+            hits: Vec::with_capacity(8),
             beat: 0,
             phase: 0,
             rate: 0,
@@ -186,6 +224,47 @@ impl ScorePlayer {
             target: 0.,
             remaining: 0,
         })
+    }
+
+    /// Latest section request wins. Up to eight stingers can overlap.
+    pub fn cue(&mut self, kind: &str) {
+        let Some(trigger) = self.cues.get(kind) else {
+            return;
+        };
+        if trigger.change.is_some() {
+            self.pending = trigger.change;
+        }
+        if let Some(data) = &trigger.hit {
+            if self.hits.len() == 8 {
+                self.hits.remove(0);
+            }
+            self.hits.push(Hit {
+                data: data.clone(),
+                position: None,
+            });
+        }
+    }
+
+    fn next_beat(&mut self) {
+        for hit in &mut self.hits {
+            hit.position.get_or_insert(0.);
+        }
+        self.beat += 1;
+        let end = self.beat == self.loops[self.current].beats;
+        if let Some(change) = self.pending.take_if(|change| match change.when {
+            Boundary::Beat => true,
+            Boundary::Bar => self.beat.is_multiple_of(self.meter),
+            Boundary::End => end,
+        }) {
+            self.current = change.bridge.unwrap_or(change.destination);
+            self.after_bridge = change.bridge.map(|_| change.destination);
+            self.beat = 0;
+        } else if end {
+            self.beat = 0;
+            if let Some(destination) = self.after_bridge.take() {
+                self.current = destination;
+            }
+        }
     }
 
     /// Ramp to a normalized game value. Repeated events do not reset a ramp.
@@ -231,8 +310,16 @@ impl ScorePlayer {
                 let gain = low + (high - low) * self.intensity;
                 let data = &stem.data;
                 let index = position * data.frames() as f64;
-                add_sample(frame, data, index, gain * volume);
+                add_sample(frame, data, index, gain * volume, true);
             }
+            self.hits.retain_mut(|hit| {
+                let Some(pos) = &mut hit.position else {
+                    return true;
+                };
+                add_sample(frame, &hit.data, *pos, volume, false);
+                *pos += hit.data.sample_rate as f64 / self.rate as f64;
+                *pos < hit.data.frames() as f64
+            });
             if self.remaining > 0 {
                 self.intensity += (self.target - self.intensity) / self.remaining as f32;
                 self.remaining -= 1;
@@ -240,16 +327,20 @@ impl ScorePlayer {
             self.phase += u64::from(self.bpm);
             while self.phase >= unit {
                 self.phase -= unit;
-                self.beat = (self.beat + 1) % section.beats;
+                self.next_beat();
             }
         }
     }
 }
 
-fn add_sample(frame: &mut [f32], data: &SoundData, index: f64, gain: f32) {
+fn add_sample(frame: &mut [f32], data: &SoundData, index: f64, gain: f32, looping: bool) {
     let stride = usize::from(data.channels);
     let a = index as usize % data.frames();
-    let b = (a + 1) % data.frames();
+    let b = if looping {
+        (a + 1) % data.frames()
+    } else {
+        (a + 1).min(data.frames() - 1)
+    };
     for (channel, dst) in frame.iter_mut().enumerate() {
         let c = channel.min(stride - 1);
         let first = data.samples[a * stride + c];
