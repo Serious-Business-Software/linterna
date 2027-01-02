@@ -259,10 +259,13 @@ impl FixedWorld {
     }
 }
 
-#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[allow(
+        dead_code,
+        reason = "shared fixture for the two private solver tests below"
+    )]
     fn scene(id: BackendId, friction: Fx) -> FixedWorld {
         let mut w = FixedWorld::new(
             id,

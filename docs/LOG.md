@@ -21898,3 +21898,9 @@ title ios_sim frame_p99_ns 25396.0 30187.0
 title ios_sim sampled_live_max_bytes 134707 134707
 title ios executable_bytes 1341928 1341928
 title android executable_bytes 1383792 1383760
+
+### PERF · Physics support gate
+
+The full gate rejected a module-level test guard in solver/support.rs. Keep both private-state tests discoverable and every assertion intact. Check the focused tests, Clippy and the full tier again.
+
+Both support tests and strict physics Clippy passed. The gate will run on this commit in a clean worktree.
