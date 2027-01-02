@@ -271,8 +271,12 @@ impl ScorePlayer {
         let Some(trigger) = self.cues.get(kind) else {
             return;
         };
-        if trigger.change.is_some() {
-            self.pending = trigger.change;
+        if let Some(change) = trigger.change {
+            // Reaffirming the current route cancels an intervening request.
+            // Stingers remain independent of section scheduling.
+            self.pending = (change.destination != self.current
+                && self.after_bridge != Some(change.destination))
+            .then_some(change);
         }
         if let Some(data) = &trigger.hit {
             if self.hits.len() == 8 {

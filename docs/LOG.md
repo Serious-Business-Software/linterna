@@ -22122,63 +22122,161 @@ Results: its 5 tests and the other tests of `render` pass on Metal. The new shad
 
 Gate flags: none.
 
-## MUS-step-1 Validate the score grid, layer gains and cue references when reading audio JSON.
+### [MUS-step-1] Validate the score description
 
-First failing test in `score_data.rs`.
+Mode: DIRECT
 
-Parent failed with E0609. The new audio test passed after implementation.
+Plan: Validate the score grid, layer gains and cue references when reading audio JSON.
 
-## MUS-step-2 Render stems against one integer beat clock and ramp intensity without restarting muted stems.
+Hypothesis: An invalid grid or missing asset should fail before playback.
 
-First failing test in `score_layers.rs`.
+First failing test: `crates/audio/tests/score_data.rs`.
 
-Parent failed with E0432. The new audio test passed after implementation.
+Results: Parent failed with E0609. The new audio test passed after implementation.
 
-## MUS-step-3 Schedule section changes, single-pass bridges and independent stingers on rendered boundaries.
+Limits: Tempo and meter are positive integers. Each section has up to 32 layers.
 
-First failing test in `score_cues.rs`.
+Gate flags: none.
 
-Parent failed with E0599. The new audio test passed after implementation.
+### [MUS-step-2] Keep intensity layers in phase
 
-## MUS-step-4 Route synchronized scores through desktop and web music buses with fades and default backend opt-out.
+Mode: DIRECT
 
-First failing test in `score_bus.rs`.
+Plan: Render stems against one integer beat clock and ramp intensity without restarting muted stems.
 
-Parent failed with E0599. The new audio test passed after implementation.
+Hypothesis: An inaudible stem should emerge at the same musical position as the bed.
 
-## MUS-step-5 Drive scores from live and recorded event values and report crossfade fallback.
+First failing test: `crates/audio/tests/score_layers.rs`.
 
-First failing test in `score_events.rs`.
+Results: Parent failed with E0432. The new audio test passed after implementation.
 
-Parent failed with E0432. The new audio test passed after implementation.
+Limits: The entire layer is fitted to its section, so a length mismatch affects pitch.
 
-## MUS-step-6 Render game and replay events through a device-free backend and demonstrate an original generated score.
+Gate flags: none.
 
-First failing test in `score_render.rs`.
+### [MUS-step-3] Quantize cues and bridges
 
-Parent failed with E0432. The new audio test passed after implementation.
+Mode: DIRECT
 
-## MUS-step-7 Preserve beat phase across output rate changes and end resampled stingers at their exact duration.
+Plan: Schedule section changes, single-pass bridges and independent stingers on rendered boundaries.
 
-First failing test in `score_clock.rs`.
+Hypothesis: An irregular callback size should leave every cue on its intended frame.
 
-Parent failed with two sample assertions. The new audio test passed after implementation.
+First failing test: `crates/audio/tests/score_cues.rs`.
 
-## MUS-step-8 Cancel queued changes on exit, preserve interrupted fade levels and restore stopped layers on re-entry.
+Results: Parent failed with E0599. The new audio test passed after implementation.
 
-First failing test in `score_interrupt.rs`.
+Limits: The latest section request wins. The stinger pool holds eight voices.
 
-Parent failed with three interruption assertions. The new audio test passed after implementation.
+Gate flags: none.
 
-## MUS-step-9 Keep fallback music audible when the first layer is muted or browser mixer creation fails.
+### [MUS-step-4] Route scores to the music bus
 
-First failing test in `score_fallback.rs`.
+Mode: DIRECT
 
-Parent failed with a fallback track assertion. The new audio test passed after implementation.
+Plan: Route synchronized scores through desktop and web music buses with fades and default backend opt-out.
 
-## MUS-step-10 Stop outgoing crossfade tracks on the browser and software mixer without silencing unrelated music-bus voices.
+Hypothesis: The music bus should affect a score exactly once with or without effects.
 
-First failing test in `music_tail_stop.rs`.
+First failing test: `crates/audio/tests/score_bus.rs`.
+
+Results: Parent failed with E0599. The new audio test passed after implementation.
+
+Limits: Browser playback needs a running audio context.
+
+Gate flags: none.
+
+### [MUS-step-5] Dispatch score events and fallback
+
+Mode: DIRECT
+
+Plan: Drive scores from live and recorded event values and report crossfade fallback.
+
+Hypothesis: Backends that decline the prepared score should receive ordinary music commands.
+
+First failing test: `crates/audio/tests/score_events.rs`.
+
+Results: Parent failed with E0432. The new audio test passed after implementation.
+
+Limits: Fallback skips the bridge, intensity and stingers.
+
+Gate flags: none.
+
+### [MUS-step-6] Render a generated score offline
+
+Mode: DIRECT
+
+Plan: Render game and replay events through a device-free backend and demonstrate an original generated score.
+
+Hypothesis: The same live and replay inputs should produce identical samples.
+
+First failing test: `crates/audio/tests/score_render.rs`.
+
+Results: Parent failed with E0432. The new audio test passed after implementation.
+
+Limits: The demo writes a new WAV file without opening an output device.
+
+Gate flags: none.
+
+### [MUS-step-7] Keep phase on device changes
+
+Mode: DIRECT
+
+Plan: Preserve beat phase across output rate changes and end resampled stingers at their exact duration.
+
+Hypothesis: A shared integer time base should avoid rounding a downbeat or the end of a stinger to the wrong frame.
+
+First failing test: `crates/audio/tests/score_clock.rs`.
+
+Results: Parent failed with two sample assertions. The new audio test passed after implementation.
+
+Limits: Unusually large combinations of unrelated device rates can require rebasing the clock.
+
+Gate flags: none.
+
+### [MUS-step-8] Handle interrupted playback
+
+Mode: DIRECT
+
+Plan: Cancel queued changes on exit, preserve interrupted fade levels and restore stopped layers on re-entry.
+
+Hypothesis: Stopping a score should cancel queued notes. Re-entering a section should restore stopped layers.
+
+First failing test: `crates/audio/tests/score_interrupt.rs`.
+
+Results: Parent failed with three interruption assertions. The new audio test passed after implementation.
+
+Limits: A named stop lasts until explicit section entry.
+
+Gate flags: none.
+
+### [MUS-step-9] Select audible fallback tracks
+
+Mode: DIRECT
+
+Plan: Keep fallback music audible when the first layer is muted or browser mixer creation fails.
+
+Hypothesis: An audible stem should remain available when the first stem is silent.
+
+First failing test: `crates/audio/tests/score_fallback.rs`.
+
+Results: Parent failed with a fallback track assertion. The new audio test passed after implementation.
+
+Limits: A section with every gain zero stays silent.
+
+Gate flags: none.
+
+### [MUS-step-10] Stop outgoing tracks
+
+Mode: DIRECT
+
+Plan: Stop outgoing crossfade tracks on the browser and software mixer without silencing unrelated music-bus voices.
+
+Hypothesis: A stop during a crossfade should silence both tracks without affecting unrelated voices on the music bus.
+
+First failing test: `crates/audio/tests/music_tail_stop.rs`.
+
+Results: Parent failed with two assertions about active tracks. The new audio test passed after implementation.
 
 A local WebAssembly harness drove WebBackend in muted headless Chrome with a zero-gain destination. Separate stereo ramps exposed layer phase during the intensity fade. Captured output matched the expected stinger, bar, bridge exit and section end frames. For native fallback a separate tap sampled the graph before the mute. Making createScriptProcessor throw or removing it selected crossfade mode. Before the fix the old track remained in the captured mix after stop. Both fallback paths were silent after stop on the rerun.
 
@@ -22192,11 +22290,21 @@ Browser probe summary from the local report:
 {"rate":48000,"mode":"missing","effects":true,"stopped":0,"late":0}
 ```
 
-Parent failed with two assertions about active tracks. The new audio test passed after implementation.
+Limits: The browser measurements use muted Chrome.
 
-## MUS-step-11 Mix steady layers in beat-bounded slices. The release benchmark below suggests that repeated interpolation dominates even when a layer is silent. Expect at least a twofold reduction in median frame cost for aligned loops and sparse scores while preserving exact samples.
+Gate flags: none.
 
-First failing test in `score_aligned.rs`.
+### [MUS-step-11] Mix aligned layers in blocks
+
+Mode: DIRECT
+
+Plan: Mix steady layers in beat-bounded slices.
+
+Hypothesis: The release benchmark below suggests that repeated interpolation dominates even when a layer is silent. Expect at least a twofold reduction in median frame cost for aligned loops and sparse scores while preserving exact samples.
+
+First failing test: `crates/audio/tests/score_aligned.rs`.
+
+Results: Parent failed with an exact silence assertion at an aligned frame. The new audio test passed after implementation.
 
 Apple M4 Pro release benchmark, baseline followed by this step. The same example source ran against the parent and candidate libraries. Use cargo run --release -p audio --example score_bench. Timed regions exclude asset preparation. Each row gives the median per stereo frame and the 99th percentile per callback. Scheduling and concurrent machine load affect the latter.
 
@@ -22227,11 +22335,21 @@ fade 8 512 19.61 12.42
 steady 8 4096 1.34 5.92
 ```
 
-Parent failed with an exact silence assertion at an aligned frame. The new audio test passed after implementation.
+Limits: Device scheduling and asset loading are outside the timed region.
 
-## MUS-step-12 Read aligned samples directly during dynamic gain changes. Step 11 still interpolates when the intensity or music fade changes. Expect at least a third less median render time for ramp and fade cases in score_bench.
+Gate flags: none.
 
-First failing test in `score_ramp_exact.rs`.
+### [MUS-step-12] Apply gain ramps to aligned frames
+
+Mode: DIRECT
+
+Plan: Read aligned samples directly during dynamic gain changes.
+
+Hypothesis: Step 11 still interpolates when the intensity or music fade changes. Expect at least a third less median render time for ramp and fade cases in score_bench.
+
+First failing test: `crates/audio/tests/score_ramp_exact.rs`.
+
+Results: Parent failed with two exact stereo sample assertions. The new audio test passed after implementation.
 
 The release benchmark ran on an Apple M4 Pro at 48 kHz. Each row below uses the median of five runs per build, alternating which build ran first. The baseline is e2f0fdb94 with the same benchmark source. Inputs are independent stereo buffers. Sparse leaves one layer audible. Fractional uses 137 BPM. Hits queues eight overlapping stingers. Ordinary is a single looping track as a control. The comparison includes mixer clearing and clamping but excludes setup, device I/O and event submission. The ordinary track median was stable. Callback tail timings vary with system load, so these measurements do not guarantee deadlines.
 
@@ -22259,7 +22377,9 @@ The local muted headless Chrome harness timed the release WebAssembly mixer in b
 {"ordinary1":4.96,"steady4":2.67,"steady32":21.74,"sparse32":1.53,"fractional8":19.84,"muted32":0.76}
 ```
 
-Parent failed with two exact stereo sample assertions. The new audio test passed after implementation.
+Limits: These measurements describe the test machine and browser only.
+
+Gate flags: none.
 
 ### [MUS-step-13] Share fractional positions across synchronized stems
 
@@ -22297,5 +22417,21 @@ steady 8 4096 1.73 1.68 1.03
 Results: The parent failed the exact half-rate test. Both tests now pass. The extended benchmarks above cover static and ramped gains. Desktop and muted Chrome rendered identical PCM to the parent for the fractional benchmark inputs.
 
 Limits: Position sharing uses a preallocated buffer only for equal-length stereo layers. Other stereo lengths compute positions independently. The mono path still uses scalar interpolation.
+
+Gate flags: none.
+
+### [MUS-step-14] Let repeated section requests play through
+
+Mode: DIRECT
+
+Plan: Suppress redundant section switches during playback and bridges, cancel a pending change when the current section is requested, and remember the fallback destination.
+
+Hypothesis: Repeated events should leave the musical position unchanged and should issue only one fallback crossfade per actual destination change.
+
+First failing test: `crates/audio/tests/score_repeat.rs`.
+
+Results: Repeated requests now preserve the current phase and the running bridge. All three new tests failed on the parent and pass with the change. The demo and guide call the stinger hit, and earlier music entries follow the step format.
+
+Limits: Repeated stingers are independent requests. Fallback still switches immediately without beat scheduling.
 
 Gate flags: none.

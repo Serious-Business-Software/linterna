@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         player.load_sound_bytes(name, &synth(notes, RATE * 2)?)?;
     }
-    player.load_sound_bytes("bell", &synth(&[34, 39], RATE / 3)?)?;
+    player.load_sound_bytes("hit", &synth(&[34, 39], RATE / 3)?)?;
     player.start_score()?;
     let path = std::env::args_os().nth(1).ok_or("supply a new WAV path")?;
     let file = std::fs::File::create_new(path)?;

@@ -86,6 +86,8 @@ mod score_layers;
 mod score_ramp_exact;
 #[path = "../score_render.rs"]
 mod score_render;
+#[path = "../score_repeat.rs"]
+mod score_repeat;
 #[path = "../sound_captions.rs"]
 mod sound_captions;
 #[path = "../sound_reload_keeps_the_last_good.rs"]

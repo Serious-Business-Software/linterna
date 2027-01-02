@@ -1,5 +1,5 @@
 {
-  "sounds": { "bass": "bass.wav", "pulse": "pulse.wav", "rise": "rise.wav", "chase": "chase.wav", "bell": "bell.wav" },
+  "sounds": { "bass": "bass.wav", "pulse": "pulse.wav", "rise": "rise.wav", "chase": "chase.wav", "hit": "hit.wav" },
   "score": {
     "bpm": 120, "beats_per_bar": 4, "start": "patrol",
     "intensity": "danger", "fade_seconds": 0.5,
@@ -11,7 +11,7 @@
       "pursuit": { "bars": 1, "layers": [{ "sound": "chase" }, { "sound": "pulse" }] }
     },
     "cues": {
-      "spotted": { "section": "pursuit", "when": "bar", "bridge": "turn", "stinger": "bell" },
+      "spotted": { "section": "pursuit", "when": "bar", "bridge": "turn", "stinger": "hit" },
       "safe": { "section": "patrol", "when": "end" }
     }
   }

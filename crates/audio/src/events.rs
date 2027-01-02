@@ -329,6 +329,7 @@ pub enum ScoreMode {
 
 pub struct AudioPlayer<B: AudioBackend> {
     score_mode: Option<ScoreMode>,
+    fallback_section: Option<String>,
     backend: B,
     config: AudioConfig,
     sounds: BTreeMap<String, Arc<SoundData>>,
@@ -350,6 +351,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
             streams,
             silenced_music: None,
             score_mode: None,
+            fallback_section: None,
         }
     }
     /// Loads WAV or Ogg Vorbis bytes. An Ogg sound the config's `stream` section picks keeps only its compressed
@@ -425,6 +427,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
             self.backend.play_music(sound, &self.sounds[sound], gain);
             ScoreMode::Crossfade
         };
+        self.fallback_section = (mode == ScoreMode::Crossfade).then(|| score.start.clone());
         self.score_mode = Some(mode);
         Ok(mode)
     }
@@ -443,6 +446,10 @@ impl<B: AudioBackend> AudioPlayer<B> {
             ScoreMode::Synchronized => self.backend.score_event(kind, intensity),
             ScoreMode::Crossfade => {
                 if let Some(name) = cue.and_then(|c| c.section.as_ref()) {
+                    if self.fallback_section.as_ref() == Some(name) {
+                        return;
+                    }
+                    self.fallback_section = Some(name.clone());
                     let (sound, gain) = score.sections[name].fallback();
                     self.backend.crossfade_music(
                         sound,
@@ -484,8 +491,17 @@ impl<B: AudioBackend> AudioPlayer<B> {
                 .crossfade_music_stream(name, sound, volume, seconds);
         }
     }
+    fn forget_fallback(&mut self, name: &str) {
+        if self.score_mode == Some(ScoreMode::Crossfade)
+            && let (Some(section), Some(score)) = (&self.fallback_section, &self.config.score)
+            && score.sections[section].fallback().0 == name
+        {
+            self.fallback_section = None;
+        }
+    }
     /// Stops every playing instance of the loaded sound `name`, streamed or not.
     pub fn stop_sound(&mut self, name: &str) {
+        self.forget_fallback(name);
         if let Some(data) = self.sounds.get(name) {
             self.backend.stop_sound(name, data);
         } else if let Some(sound) = self.streams.get(name) {
@@ -495,6 +511,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
     /// Fades every playing instance of the loaded sound `name`, streamed or not and the music included when it is
     /// that track, to silence over `seconds` (at once for 0), leaving every other sound alone.
     pub fn fade_sound(&mut self, name: &str, seconds: f32) {
+        self.forget_fallback(name);
         if let Some(data) = self.sounds.get(name) {
             self.backend.fade_sound(name, data, seconds);
         } else if let Some(sound) = self.streams.get(name) {
