@@ -21969,3 +21969,17 @@ First failing test: `crates/render_core/tests/crowd_palettes.rs`, which does not
 Results: its 2 tests and the other 105 of `render_core` pass. With only the new pose as the key, which was tried on purpose, the first test finds one palette instead of three.
 
 Gate flags: none.
+
+### [CR-step-4] The box around a posed part is found in one pass
+
+Mode: DIRECT
+
+Plan: `PosedBounds::posed` joined the boxes of the bones two at a time, and worked out a middle and a half size after each of them only to take them apart again. Now the ends of all the boxes go into one smallest and largest place, and the middle is worked out once. The rounding of a middle no longer adds up from bone to bone, so a box can differ from before in its last digits. The room that each bone's box has for the rounding of the graphics card stays.
+
+Hypothesis: the box still holds everything and stays as tight, and a bone without a place still makes it endless, so that nothing is left out by mistake.
+
+First failing test: none, as nothing may change beyond the last digits. `crates/render_core/tests/crowd_bounds.rs` keeps the behaviour and passes on the parent too. The box of 24 bones ends at most 0.01 past the places that the bones move, and never before them, and a number that is not finite in the first, a middle or the last bone gives `Box3::EVERYWHERE`.
+
+Results: its 2 tests pass on the parent and here, and so do the other tests of `render_core`, where `a_posed_part_stays_in_its_box` tries 400 random poses. Two faults that were put in on purpose each fail one of the new tests: one end of each box left out, and a number that is not finite taken as a place.
+
+Gate flags: `--refactor "the box around a posed part is found in one pass"`.
