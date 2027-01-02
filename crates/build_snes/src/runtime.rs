@@ -603,3 +603,272 @@ fn call_indirect(table: u32, entries: usize) -> String {
 fn in_bank_80(inner: &str) -> String {
     format!("phb\nphk\nplb\n{inner}\nplb\nrtl\n{PRODUCT}")
 }
+
+const MULTIPLY_LOW: &str = "
+    phb
+    phk
+    plb
+    sep #$20
+    lda $00
+    sta $4202
+    lda $08
+    sta $4203
+    lda $09
+    nop
+    nop
+    ldx $4216
+    sta $4203
+    stx $10
+    nop
+    nop
+    ldx $4216
+    lda $01
+    sta $4202
+    lda $08
+    sta $4203
+    txa
+    clc
+    adc $11
+    clc
+    adc $4216
+    sta $11
+    rep #$20
+    plb
+    lda $10
+    rtl
+";
+
+/// The signs of `a` and `b` count 2^32 too much of the other number each.
+const MULTIPLY_SIGNED: &str = "
+    jsr wide
+    lda $1E
+    bpl first
+    lda $04
+    sec
+    sbc $0C
+    sta $04
+    lda $06
+    sbc $0E
+    sta $06
+first:
+    lda $0E
+    bpl second
+    lda $04
+    sec
+    sbc $1C
+    sta $04
+    lda $06
+    sbc $1E
+    sta $06
+second:
+";
+
+/// Multiplies the 32-bit numbers at `$00` and `$08` to 64 bits at `$00`, and leaves them at `$1C` and `$0C`.
+const WIDE: &str = "
+wide:
+    lda $00
+    sta $1C
+    lda $02
+    sta $1E
+    lda $08
+    sta $0C
+    lda $0A
+    sta $0E
+    jsr product     ; the low words
+    lda $18
+    pha
+    lda $1A
+    pha
+    lda $1E
+    sta $00
+    jsr product     ; the upper word of a
+    pla
+    clc
+    adc $18
+    sta $02
+    lda $1A
+    adc #$0000
+    sta $04
+    lda $0E
+    sta $08
+    jsr product     ; the upper words
+    lda $04
+    clc
+    adc $18
+    sta $04
+    lda $1A
+    adc #$0000
+    sta $06
+    lda $1C
+    sta $00
+    jsr product     ; the upper word of b
+    lda $02
+    clc
+    adc $18
+    sta $02
+    lda $04
+    adc $1A
+    sta $04
+    bcc small
+    inc $06
+small:
+    pla
+    sta $00
+    rts
+";
+
+/// The low 32 bits.
+const MULTIPLY_32: &str = "
+    jsr product
+    lda $18
+    pha
+    lda $1A
+    pha
+    lda $0A
+    beq first
+    ldx $08
+    stx $0E
+    sta $08
+    jsr product
+    pla
+    clc
+    adc $18
+    pha
+    lda $0E
+    sta $08
+first:
+    lda $02
+    beq second
+    sta $00
+    jsr product
+    pla
+    clc
+    adc $18
+    pha
+second:
+    pla
+    sta $02
+    pla
+    sta $00
+";
+
+/// The low 64 bits, as the 128-bit product of 32-bit halves without what is above them.
+const MULTIPLY_64: &str = "
+    lda $04
+    ora $06
+    pha
+    lda $0C
+    ora $0E
+    pha
+    ldx #$000E
+save:
+    lda $00,x
+    pha
+    dex
+    dex
+    bpl save
+    jsr wide
+    lda $00         ; $00..$07 is the product of the lower halves
+    sta $1E40
+    lda $02
+    sta $1E42
+    lda $04
+    sta $1E44
+    lda $06
+    sta $1E46
+    ldx #$0000
+load:
+    pla
+    sta $1E50,x
+    inx
+    inx
+    cpx #$0010
+    bcc load
+    pla
+    beq first
+    lda $1E50       ; the lower half of a and the upper of b
+    sta $00
+    lda $1E52
+    sta $02
+    lda $1E5C
+    sta $08
+    lda $1E5E
+    sta $0A
+    jsr wide
+    lda $00
+    clc
+    adc $1E44
+    sta $1E44
+    lda $02
+    adc $1E46
+    sta $1E46
+first:
+    pla
+    beq second
+    lda $1E54
+    sta $00
+    lda $1E56
+    sta $02
+    lda $1E58
+    sta $08
+    lda $1E5A
+    sta $0A
+    jsr wide
+    lda $00
+    clc
+    adc $1E44
+    sta $1E44
+    lda $02
+    adc $1E46
+    sta $1E46
+second:
+    ldx #$0006
+give:
+    lda $1E40,x
+    sta $00,x
+    dex
+    dex
+    bpl give
+";
+
+impl Runtime {
+    /// Puts the runtime into `rom`. `table` is the address of the table for indirect calls.
+    pub fn place(rom: &mut Rom, table: u32, entries: usize) -> Result<Runtime> {
+        let mut put = |source: &str| -> Result<u32> {
+            let mut code = Code::default();
+            code.asm(source);
+            Ok(rom.place(&code)?.0)
+        };
+        let divide_32 = put(&divide(2))?;
+        let divide_64 = put(&divide(4))?;
+        let low = "jsr product\nlda $18\nsta $00\nlda $1A\nsta $02";
+        Ok(Runtime {
+            multiply_low: put(MULTIPLY_LOW)?,
+            multiply_16: put(&in_bank_80(low))?,
+            multiply_32: put(&in_bank_80(MULTIPLY_32))?,
+            multiply_signed: put(&(in_bank_80(MULTIPLY_SIGNED) + WIDE))?,
+            multiply_64: put(&(in_bank_80(MULTIPLY_64) + WIDE))?,
+            divide_16: put(&divide_16())?,
+            divide_32,
+            divide_signed_32: put(&divide_signed(2, divide_32))?,
+            divide_64,
+            divide_signed_64: put(&divide_signed(4, divide_64))?,
+            shift_left_32: put(&shift(2, true, "zero"))?,
+            shift_left_64: put(&shift(4, true, "zero"))?,
+            shift_right_32: put(&shift(2, false, "zero"))?,
+            shift_right_64: put(&shift(4, false, "zero"))?,
+            shift_signed_32: put(&shift(2, false, "sign"))?,
+            shift_signed_64: put(&shift(4, false, "sign"))?,
+            rotate_left_32: put(&shift(2, true, "around"))?,
+            rotate_left_64: put(&shift(4, true, "around"))?,
+            rotate_right_32: put(&shift(2, false, "around"))?,
+            rotate_right_64: put(&shift(4, false, "around"))?,
+            clz: put(COUNT_LEADING)?,
+            ctz: put(COUNT_TRAILING)?,
+            popcnt: put(COUNT_ONES)?,
+            copy: put(&copy())?,
+            fill: put(&fill())?,
+            call_indirect: put(&call_indirect(table, entries))?,
+        })
+    }
+}

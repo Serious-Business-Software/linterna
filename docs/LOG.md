@@ -21317,3 +21317,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-17] Arithmetic that the CPU lacks: multiplication
+
+Mode: DIRECT
+
+Plan: products of 16, 32 and 64 bits from the 8-bit multiplier of the console.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
