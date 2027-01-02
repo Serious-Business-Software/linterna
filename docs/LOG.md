@@ -21313,3 +21313,9 @@ All 267 release physics tests with all features passed, including snapshot and t
 For command-free steps with constant velocities, test whether swept convex bounds stay separated in a translating frame. Compare every TickResult and snapshot against the full solver with scratch cleared. Include different velocities, crossing a chunk, command invalidation, approaching contact, restore and rejected motion.
 
 All 268 release physics tests passed including differential snapshots, raycasts, contact, restore and rollback. Clippy, minimal features, rustfmt and dashboard validation passed. Eight rotated groups on two motion patterns × two sizes (96 processes). Uniform 1,024 median 558.97 → 1.96 µs against Godot 81.50 µs. Varied 1,024 median 522.36 → 1.96 µs against 80.00 µs, but refreshes cost 773.10 µs p99 against 422.00 µs. Probe +1,552 bytes. See flight-runs.csv. The host also ran background builds and determinism.
+
+## Predict the next possible bound crossing
+
+The variable-speed benchmark exposed p99 spikes from arbitrarily rebuilding every 64 ticks. Keep each existing strict axis separation until an endpoint can change order. Test coincident endpoints, exact touching and opposing velocities against the ordinary solver.
+
+Two focused tests, 267 physics integration tests, Clippy and dashboard checks passed. After the test build finished, repeated the comparison with 96 rotated processes. Varied 1,024 p99 1,005.85 → 2.00 µs vs Godot 293.50 µs. Uniform median 1.85 vs 80.75 µs. The uniform path is a control, so its between-build shift likely reflects scheduling. Peak RSS 4.37 MiB uniform, 4.42 MiB varied. Rust probe grew 16,672 bytes. No endpoint crossing occurred within the timed sample. See crossing-runs.csv.
