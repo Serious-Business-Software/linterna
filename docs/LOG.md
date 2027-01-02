@@ -22177,3 +22177,17 @@ First failing test: `crates/skel3d/tests/root_motion_and_foot_slide.rs` (`foot_s
 Results: `root_motion_and_foot_slide` (2 tests), `blend_sync` (2 tests), `blend_space_2d` (2 tests) and `blend_space_1d` (3 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
 
 Gate flags: none.
+
+### [BLD-step-5] Add plain-data animation graph schema and ai state-machine compiler
+
+Mode: DIRECT
+
+Plan: add `ai` as a dependency of `skel3d` and add `crates/skel3d/src/graph.rs` with plain-data `AnimGraph3d`, `AnimStateDef3d`, `AnimSource3d` (clip, 1D blend space, 2D blend space), `AnimTransition3d`, `AnimCondition3d`, `AnimParams3d` and `AnimController3d`. `AnimGraph3d::compile` validates every clip, state, parameter and trigger reference against a `SkeletonData3d` and compiles the transitions into an `ai::StateMachine`.
+
+Hypothesis: an `AnimGraph3d` tying clips, 1D/2D blend spaces and guarded transitions survives JSON round-trip identically, compiles cleanly against a valid rig, and rejects out-of-range clip and parameter references.
+
+First failing test: `crates/skel3d/tests/anim_graph_data.rs` (`anim_graph_plain_data_round_trips_and_compiles_with_ai_machine`). On the parent it does not compile (`E0432`) because the animation graph types do not exist.
+
+Results: `anim_graph_data` (2 tests) passes; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.

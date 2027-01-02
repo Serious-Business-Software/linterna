@@ -10,6 +10,7 @@ pub mod cloth_state;
 mod cloth_ties;
 pub mod collide;
 pub mod data;
+pub mod graph;
 pub mod ik;
 mod ik_within;
 pub mod instance;
@@ -31,6 +32,10 @@ pub use cloth::{ClothFeel3d, ClothRig3d, ClothRow3d, ClothSheet3d};
 pub use cloth_state::{ClothCollider3d, ClothState3d, ClothWorld3d};
 pub use collide::{SpringCollider3d, SpringFeel3d, WorldCollider3d};
 pub use data::{Bone3dId, BoneData3d, Clip3dId, MAX_BONES_3D, Skel3dError, SkeletonData3d};
+pub use graph::{
+    AnimCondition3d, AnimController3d, AnimGraph3d, AnimNodeId, AnimParams3d, AnimSource3d,
+    AnimStateDef3d, AnimStepEvent, AnimTransition3d, Param3dId, Trigger3dId,
+};
 pub use ik::{LookAtIk3d, TwoBoneIk3d};
 pub use instance::{Skeleton3d, select_top_8_morphs};
 pub use limits::{JointLimit3d, JointLimits3d};
