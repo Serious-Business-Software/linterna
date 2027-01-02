@@ -527,6 +527,17 @@ impl FixedWorld {
         } else {
             &multiple
         };
+        // Deltas are in body order. When collider IDs also group owners
+        // in that order, advance one cursor across all tile casts. Otherwise
+        // retain the original full scan and collider tie order.
+        let ordered = !tile_walls.is_empty()
+            && self
+                .topology
+                .colliders
+                .values()
+                .map(|def| def.body)
+                .is_sorted();
+        let mut owners = self.topology.colliders.iter().peekable();
         for &(id, mut delta, ccd) in &deltas {
             let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
             let (pose, velocity) = (body.pose, body.velocity);
@@ -618,7 +629,14 @@ impl FixedWorld {
                 }
             }
             if !tile_walls.is_empty() {
-                let (limited, tile_walls) = self.clamp_tile_motion(id, delta, tile_walls)?;
+                if ordered {
+                    while owners.next_if(|(_, def)| def.body < id).is_some() {}
+                }
+                let candidates = owners
+                    .clone()
+                    .take_while(|(_, def)| !ordered || def.body == id);
+                let (limited, tile_walls) =
+                    self.clamp_tile_motion(id, delta, tile_walls, candidates)?;
                 if limited != delta {
                     clamped.insert(id);
                 }
@@ -1113,11 +1131,12 @@ impl FixedWorld {
     /// part of its motion along the wall, then the cast runs again, up to three times for a corner. Returns the
     /// motion and the walls whose closing speed must be removed (or reflected, for a hit ahead) with their
     /// restitution.
-    fn clamp_tile_motion(
+    fn clamp_tile_motion<'a>(
         &self,
         id: BodyId,
         delta: Vec2Fx,
         tile_walls: &[(ColliderId, &ColliderDef)],
+        candidates: impl Iterator<Item = (&'a ColliderId, &'a ColliderDef)> + Clone,
     ) -> Result<(Vec2Fx, Vec<(Vec2Fx, Fx)>), PhysicsError> {
         let mut delta = delta;
         let mut walls = Vec::new();
@@ -1125,7 +1144,8 @@ impl FixedWorld {
             if delta == Vec2Fx::ZERO {
                 break;
             }
-            let Some((toi, normal, restitution)) = self.first_tile_hit(id, delta, tile_walls)?
+            let Some((toi, normal, restitution)) =
+                self.first_tile_hit(id, delta, tile_walls, candidates.clone())?
             else {
                 break;
             };
@@ -1142,15 +1162,16 @@ impl FixedWorld {
 
     /// The earliest closing, non-internal hit of the body's solid colliders against static tile maps over
     /// `delta`: its time of impact, normal and mixed restitution. Touching hits (time zero) are included.
-    fn first_tile_hit(
+    fn first_tile_hit<'a>(
         &self,
         id: BodyId,
         delta: Vec2Fx,
         tile_walls: &[(ColliderId, &ColliderDef)],
+        candidates: impl Iterator<Item = (&'a ColliderId, &'a ColliderDef)>,
     ) -> Result<Option<(Fx, Vec2Fx, Fx)>, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
         let mut best: Option<(Fx, Vec2Fx, Fx)> = None;
-        for (&collider, def) in &self.topology.colliders {
+        for (&collider, def) in candidates {
             if def.body != id {
                 continue;
             }
