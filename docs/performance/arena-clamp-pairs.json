@@ -1,0 +1,930 @@
+[
+  {
+    "before": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2200000,
+          "p99_ns": 2340000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2090000,
+          "p99_ns": 2155000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120293,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1535542,
+          "p99_ns": 1832917,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1487167,
+          "p99_ns": 1777625,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1443959,
+          "p99_ns": 1619875,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1351417,
+          "p99_ns": 1454625,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633200,
+      "aarch64-apple-ios_bytes": 615624
+    },
+    "after": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2085000,
+          "p99_ns": 2420000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1985000,
+          "p99_ns": 2145000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120335,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1481875,
+          "p99_ns": 1629125,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1377500,
+          "p99_ns": 1496125,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1399250,
+          "p99_ns": 1520958,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1323458,
+          "p99_ns": 1435250,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633264,
+      "aarch64-apple-ios_bytes": 615624
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2015000,
+          "p99_ns": 2320000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1910000,
+          "p99_ns": 2105000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120335,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1398500,
+          "p99_ns": 1498000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1354792,
+          "p99_ns": 1426875,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1390750,
+          "p99_ns": 1528917,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1328625,
+          "p99_ns": 1394500,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633264,
+      "aarch64-apple-ios_bytes": 615624
+    },
+    "before": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2055000,
+          "p99_ns": 2155000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1925000,
+          "p99_ns": 2035000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120293,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1429000,
+          "p99_ns": 1662542,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1384500,
+          "p99_ns": 1495375,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1410875,
+          "p99_ns": 1998792,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1325541,
+          "p99_ns": 1395417,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633200,
+      "aarch64-apple-ios_bytes": 615624
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2085000,
+          "p99_ns": 2160000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1905000,
+          "p99_ns": 2005000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120293,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1456958,
+          "p99_ns": 1538750,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1351375,
+          "p99_ns": 1445541,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1410375,
+          "p99_ns": 1486958,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1332750,
+          "p99_ns": 1404875,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633200,
+      "aarch64-apple-ios_bytes": 615624
+    },
+    "after": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1970000,
+          "p99_ns": 2075000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1865000,
+          "p99_ns": 1925000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120335,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1375125,
+          "p99_ns": 1526125,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1344750,
+          "p99_ns": 1432292,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1406792,
+          "p99_ns": 1606042,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1365875,
+          "p99_ns": 1457041,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633264,
+      "aarch64-apple-ios_bytes": 615624
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2005000,
+          "p99_ns": 2085000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1835000,
+          "p99_ns": 1935000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120335,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1420875,
+          "p99_ns": 1539125,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1376834,
+          "p99_ns": 1459000,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1368209,
+          "p99_ns": 1420459,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1337333,
+          "p99_ns": 1430917,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633264,
+      "aarch64-apple-ios_bytes": 615624
+    },
+    "before": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2055000,
+          "p99_ns": 2130000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1960000,
+          "p99_ns": 2040000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120293,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1475417,
+          "p99_ns": 1557834,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1323666,
+          "p99_ns": 1394375,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1427458,
+          "p99_ns": 1510375,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1363042,
+          "p99_ns": 2745667,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633200,
+      "aarch64-apple-ios_bytes": 615624
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2060000,
+          "p99_ns": 2170000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1905000,
+          "p99_ns": 1970000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120293,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1442375,
+          "p99_ns": 4020916,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1364209,
+          "p99_ns": 1419417,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1398625,
+          "p99_ns": 1461209,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1338500,
+          "p99_ns": 1410042,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633200,
+      "aarch64-apple-ios_bytes": 615624
+    },
+    "after": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2070000,
+          "p99_ns": 2130000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1940000,
+          "p99_ns": 2045000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120335,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1389791,
+          "p99_ns": 1477291,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1335792,
+          "p99_ns": 1392583,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1388834,
+          "p99_ns": 1446500,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1306167,
+          "p99_ns": 1374500,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633264,
+      "aarch64-apple-ios_bytes": 615624
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2060000,
+          "p99_ns": 2145000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1875000,
+          "p99_ns": 1970000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120335,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1403125,
+          "p99_ns": 1454542,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1349958,
+          "p99_ns": 1475375,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1393083,
+          "p99_ns": 1454459,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1312708,
+          "p99_ns": 1377042,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633264,
+      "aarch64-apple-ios_bytes": 615624
+    },
+    "before": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2035000,
+          "p99_ns": 2150000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1910000,
+          "p99_ns": 2120000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120293,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1432125,
+          "p99_ns": 1595333,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1368791,
+          "p99_ns": 1402417,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1439416,
+          "p99_ns": 1609833,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1356375,
+          "p99_ns": 1406958,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633200,
+      "aarch64-apple-ios_bytes": 615624
+    }
+  },
+  {
+    "before": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2060000,
+          "p99_ns": 2725000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1900000,
+          "p99_ns": 1980000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120293,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1451291,
+          "p99_ns": 1523958,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1379875,
+          "p99_ns": 1476333,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1405917,
+          "p99_ns": 1510750,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1324667,
+          "p99_ns": 1366000,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633200,
+      "aarch64-apple-ios_bytes": 615624
+    },
+    "after": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2010000,
+          "p99_ns": 2120000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1875000,
+          "p99_ns": 1960000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120335,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1439375,
+          "p99_ns": 1514166,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1381084,
+          "p99_ns": 1470500,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1367000,
+          "p99_ns": 1431667,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1319291,
+          "p99_ns": 1383042,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633264,
+      "aarch64-apple-ios_bytes": 615624
+    }
+  },
+  {
+    "after": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2010000,
+          "p99_ns": 2080000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1865000,
+          "p99_ns": 1955000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120335,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1380250,
+          "p99_ns": 1448458,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1338083,
+          "p99_ns": 1675167,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1366042,
+          "p99_ns": 1609708,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1344084,
+          "p99_ns": 1394333,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633264,
+      "aarch64-apple-ios_bytes": 615624
+    },
+    "before": {
+      "web": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 2050000,
+          "p99_ns": 2170000,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1910000,
+          "p99_ns": 2020000,
+          "state": "3787281417682064529"
+        },
+        "linear_bytes": 11993088,
+        "growth_bytes": 0
+      },
+      "gzip": 120293,
+      "mac_bytes": 604560,
+      "mac": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1429833,
+          "p99_ns": 1468667,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1361833,
+          "p99_ns": 1412417,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-apple-ios-sim_bytes": 587504,
+      "sim": {
+        "dense": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1414333,
+          "p99_ns": 1474916,
+          "state": "13265880946264372621"
+        },
+        "sparse": {
+          "allocations": 0,
+          "bytes": 0,
+          "median_ns": 1355416,
+          "p99_ns": 1432125,
+          "state": "3787281417682064529"
+        }
+      },
+      "aarch64-linux-android_bytes": 633200,
+      "aarch64-apple-ios_bytes": 615624
+    }
+  }
+]
