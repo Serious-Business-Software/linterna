@@ -19,5 +19,6 @@ field3d = { path = "../field3d" }
 fixed = { path = "../fixed" }
 geom3d = { path = "../geom3d" }
 game = { path = "../game" }
+skel3d = { path = "../skel3d" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

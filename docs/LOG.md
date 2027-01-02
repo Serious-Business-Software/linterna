@@ -22121,3 +22121,17 @@ First failing test: `crates/render/tests/d3_diagnostic_shapes_in_one_draw.rs` (`
 Results: its 5 tests and the other tests of `render` pass on Metal. The new shader rounds some corners in another way than the old one: of 24,576 pixels in a depth picture of 300 boxes 26 differ, by at most 98 steps of a 16 millionth of the range, which is 0.6 millimetres here. All other kinds of picture are the same to the last bit. Eleven faults that were put in on purpose fail the tests: runs over gaps, over two kinds of shape or over two kinds of sides, edges that end a run where only the sides differ, the number from another field or from the first shape for all, a run that starts at the first draw, normals without one of their directions, cameras that are not added up, the width that is not checked, and a shape by itself after a run with the shader of the run.
 
 Gate flags: none.
+
+### [RAG-step-1] Add plain data ragdoll description and validation
+
+Mode: DIRECT
+
+Plan: add a new `physics3d::ragdoll` module depending on `skel3d` (which causes no dependency cycle because `skel3d` depends only on `assets3d`, `fixed` and `game`) defining plain fixed-point data types `RagdollDef`, `RagdollBodyDef`, `RagdollShape`, `RagdollJoint`, `RagdollError` and `RAGDOLL_DEFAULT_FILTER`, along with validation, deterministic state hashing and ancestor body lookup across unbodied bones.
+
+Hypothesis: ragdoll setups can be described, serialized, hashed and validated against any `SkeletonData3d` without floats, `HashMap`, or solver changes.
+
+First failing test: `crates/physics3d/tests/ragdoll_def.rs` (`plain_data_roundtrips_json_hashes_and_converts_shapes`). On the parent `9db76bd92410` it fails to compile with `E0432` because `physics3d::ragdoll` does not exist.
+
+Results: both tests in `crates/physics3d/tests/ragdoll_def.rs` pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 271 (limit 300).
+
+Gate flags: none.
