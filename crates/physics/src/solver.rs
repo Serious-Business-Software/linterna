@@ -466,7 +466,10 @@ impl FixedWorld {
         Ok(())
     }
 
-    fn advance_positions(&mut self) -> Result<Vec<BodyId>, PhysicsError> {
+    fn advance_positions(
+        &mut self,
+        moving: &BTreeSet<BodyId>,
+    ) -> Result<Vec<BodyId>, PhysicsError> {
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
         let advancing: Vec<BodyId> = self
             .bodies
@@ -535,11 +538,15 @@ impl FixedWorld {
                     }
                     rotation = limited;
                 }
-                let shoved = self.kinematic_shove(id, delta, &disabled)?;
-                if shoved != delta {
-                    clamped.insert(id);
+                // integrate_velocities zeros every kinematic velocity except
+                // this tick's targets. A stationary platform cannot shove.
+                if !moving.is_empty() {
+                    let shoved = self.kinematic_shove(id, delta, &disabled)?;
+                    if shoved != delta {
+                        clamped.insert(id);
+                    }
+                    delta = shoved;
                 }
-                delta = shoved;
             }
             if tile_walls_present {
                 let (limited, tile_walls) = self.clamp_tile_motion(id, delta)?;
@@ -3183,7 +3190,7 @@ impl FixedWorld {
             next.flight = next.flight_window().unwrap_or(0);
         }
         let stats = next.stats;
-        let ccd_clamped = next.advance_positions()?;
+        let ccd_clamped = next.advance_positions(&moving)?;
         let joints = next.joint_list();
         next.position_correct_joints(&joints)?;
         next.stats = stats;

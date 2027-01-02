@@ -21904,3 +21904,37 @@ title android executable_bytes 1383792 1383760
 The full gate rejected a module-level test guard in solver/support.rs. Keep both private-state tests discoverable and every assertion intact. Check the focused tests, Clippy and the full tier again.
 
 Both support tests and strict physics Clippy passed. The gate will run on this commit in a clean worktree.
+
+### PERF · Skip empty kinematic searches
+
+Compare stationary CCD bodies and a normal motion control across macOS, Chrome, iOS simulator and mobile executable sizes. Retain the existing moving platform replay and tests.
+
+Reuse the validated target set after integration. For 128 stationary CCD bodies, median step time dropped 63% on macOS, 62% in Chrome and 65% on the iOS simulator. The non-CCD Chrome control p99 rose 22%. Both initial and warmed pairs are recorded. Final snapshot checksums matched. All 276 physics tests, Clippy and eight Python tests passed.
+Stationary CCD · macOS median µs 108.29 40.06 -63.0%
+Stationary CCD · macOS p99 µs 134.90 81.56 -39.5%
+Stationary CCD · macOS allocations calls 64,400 64,400 +0.0%
+Stationary CCD · macOS requested bytes 11,387,700 11,387,700 +0.0%
+Stationary CCD · Chrome median µs 125.00 47.50 -62.0%
+Stationary CCD · Chrome p99 µs 187.50 60.00 -68.0%
+Stationary CCD · Chrome allocations calls 64,400 64,400 +0.0%
+Stationary CCD · Chrome requested bytes 10,108,500 10,108,500 +0.0%
+Stationary CCD · iOS simulator median µs 106.75 37.75 -64.6%
+Stationary CCD · iOS simulator p99 µs 182.56 76.25 -58.2%
+Stationary CCD · iOS simulator allocations calls 64,400 64,400 +0.0%
+Stationary CCD · iOS simulator requested bytes 11,387,700 11,387,700 +0.0%
+Moving boxes · macOS median µs 190.83 181.27 -5.0%
+Moving boxes · macOS p99 µs 287.60 287.27 -0.1%
+Moving boxes · macOS allocations calls 255,800 255,800 +0.0%
+Moving boxes · macOS requested bytes 45,460,500 45,460,500 +0.0%
+Moving boxes · Chrome median µs 210.00 222.50 +6.0%
+Moving boxes · Chrome p99 µs 280.00 342.50 +22.3%
+Moving boxes · Chrome allocations calls 255,800 255,800 +0.0%
+Moving boxes · Chrome requested bytes 40,372,500 40,372,500 +0.0%
+Moving boxes · iOS simulator median µs 208.00 204.17 -1.8%
+Moving boxes · iOS simulator p99 µs 426.79 463.48 +8.6%
+Moving boxes · iOS simulator allocations calls 255,800 255,800 +0.0%
+Moving boxes · iOS simulator requested bytes 45,460,500 45,460,500 +0.0%
+macOS bytes 879,168 879,168 +0.0%
+Web gzip bytes 254,697 254,716 +0.0%
+iOS arm64 bytes 855,232 855,232 +0.0%
+Android arm64 bytes 899,688 899,864 +0.0%
