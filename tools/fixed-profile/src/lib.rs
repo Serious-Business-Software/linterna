@@ -46,6 +46,7 @@ fn sample<T>(cases: &[T], mut operation: impl FnMut(&T) -> i32) -> serde_json::V
 pub fn measure() -> String {
     let mut rays = Vec::new();
     let mut joints = Vec::new();
+    let mut nearby = Vec::new();
     let mut seed = 73u32;
     let mut next = || {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -66,15 +67,24 @@ pub fn measure() -> String {
         let mut rot = || QuatFx::from_yaw_pitch_roll(Angle(next()), Angle(next()), Angle(next()));
         joints.push((rot(), rot(), Fx((next() >> 16) as i32)));
     }
+    // Neighbouring keys of a slowly turning joint, spanning a full turn.
+    for i in 0..2048u32 {
+        let angle = Angle(i << 21);
+        let a = QuatFx::from_axis_angle(Vec3Fx::Y, angle);
+        let b = QuatFx::from_axis_angle(Vec3Fx::Y, angle.wrapping_add(Angle(1 << 21)));
+        nearby.push((a, b, Fx((i << 5) as i32)));
+    }
     let hits = sample(&rays, |ray| {
         ray.intersect_aabb(bounds)
             .map_or(-1, |h| h.toi.raw() ^ h.point.y.raw() ^ h.point.z.raw())
     });
-    let blend = sample(&joints, |&(a, b, t)| {
+    let interpolate = |&(a, b, t): &(QuatFx, QuatFx, Fx)| {
         a.slerp(b, t)
             .components_q30()
             .into_iter()
             .fold(0, |x, y| x ^ y)
-    });
-    serde_json::json!({"rays":hits,"joints":blend}).to_string()
+    };
+    let blend = sample(&joints, interpolate);
+    let close = sample(&nearby, interpolate);
+    serde_json::json!({"rays":hits,"joints":blend,"nearby":close}).to_string()
 }

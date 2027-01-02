@@ -22028,3 +22028,49 @@ macOS bytes 409,728 409,520 -0.1%
 Web gzip bytes 48,484 47,008 -3.0%
 iOS arm64 bytes 389,456 389,264 -0.0%
 Android arm64 bytes 399,744 396,720 -0.8%
+
+### PERF · Quaternion half angles
+
+Use the bounded Q60 dot after clamping to reduce square-root width and compare rounding at threshold values.
+
+Bound the dot product and half-angle square using unit quaternion invariants. Select the existing linear path before computing atan2. Across the three runtimes nearby key medians fell 44–49%, random key medians fell 3.6–16.8% and macOS random p99 rose 8.3%. Output folds matched. Passed 107 fixed tests including doctests and strict Clippy.
+Ray intersections · macOS median µs 25.08 24.73 -1.4%
+Ray intersections · macOS p99 µs 26.92 28.85 +7.2%
+Ray intersections · macOS allocations calls 0 0 —
+Ray intersections · macOS requested bytes 0 0 —
+Ray intersections · Chrome median µs 45.00 40.00 -11.1%
+Ray intersections · Chrome p99 µs 50.00 50.00 +0.0%
+Ray intersections · Chrome allocations calls 0 0 —
+Ray intersections · Chrome requested bytes 0 0 —
+Ray intersections · iOS simulator median µs 24.92 25.48 +2.3%
+Ray intersections · iOS simulator p99 µs 28.77 29.10 +1.2%
+Ray intersections · iOS simulator allocations calls 0 0 —
+Ray intersections · iOS simulator requested bytes 0 0 —
+Random rotations · macOS median µs 265.54 256.02 -3.6%
+Random rotations · macOS p99 µs 320.54 347.08 +8.3%
+Random rotations · macOS allocations calls 0 0 —
+Random rotations · macOS requested bytes 0 0 —
+Random rotations · Chrome median µs 505.00 420.00 -16.8%
+Random rotations · Chrome p99 µs 560.00 535.00 -4.5%
+Random rotations · Chrome allocations calls 0 0 —
+Random rotations · Chrome requested bytes 0 0 —
+Random rotations · iOS simulator median µs 266.71 256.15 -4.0%
+Random rotations · iOS simulator p99 µs 314.83 297.65 -5.5%
+Random rotations · iOS simulator allocations calls 0 0 —
+Random rotations · iOS simulator requested bytes 0 0 —
+Nearby rotations · macOS median µs 233.96 119.46 -48.9%
+Nearby rotations · macOS p99 µs 255.79 134.77 -47.3%
+Nearby rotations · macOS allocations calls 0 0 —
+Nearby rotations · macOS requested bytes 0 0 —
+Nearby rotations · Chrome median µs 447.50 250.00 -44.1%
+Nearby rotations · Chrome p99 µs 467.50 265.00 -43.3%
+Nearby rotations · Chrome allocations calls 0 0 —
+Nearby rotations · Chrome requested bytes 0 0 —
+Nearby rotations · iOS simulator median µs 228.44 122.73 -46.3%
+Nearby rotations · iOS simulator p99 µs 244.69 131.48 -46.3%
+Nearby rotations · iOS simulator allocations calls 0 0 —
+Nearby rotations · iOS simulator requested bytes 0 0 —
+macOS bytes 409,584 409,584 +0.0%
+Web gzip bytes 47,907 47,717 -0.4%
+iOS arm64 bytes 389,320 389,312 -0.0%
+Android arm64 bytes 398,752 398,432 -0.1%

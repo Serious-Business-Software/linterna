@@ -12,3 +12,5 @@ deterministically generated ray intersections or spherical quaternion
 blends. Fixture generation is outside the timer. Compare the folded
 output within each target. The fixed library uses no default features,
 but the timing harness itself needs std. Mobile sizes are probe sizes.
+
+The nearby-key case interpolates adjacent yaw keys separated by 1/2048 of a turn. The random case uses independent orientations. Both use the same interpolation API.
