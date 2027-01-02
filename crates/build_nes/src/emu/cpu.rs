@@ -122,6 +122,8 @@ impl Cpu {
             2
         } else if let Some(c) = super::ops_data::exec(self, bus, op) {
             c
+        } else if let Some(c) = super::ops_alu::exec(self, bus, op) {
+            c
         } else {
             self.jammed = true;
             0
