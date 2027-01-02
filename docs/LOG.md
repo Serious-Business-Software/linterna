@@ -21131,3 +21131,15 @@ First failing test: `crates/build_gameboy/tests/emulator_screen.rs`, which does 
 Results: the 3 new tests pass, and the rest of the crate. The sample still passes, because nothing is lost yet, only counted. One test program of `sm83_and_header.rs` switched the screen off in the middle of a picture, which can damage a console. It now waits for VBlank.
 
 Gate flags: `--allow-protected-edits` for `crates/build_gameboy/tests/gameboy_builder.rs` and `sm83_and_header.rs`, both new in this pull request (the sample's test now says how long it may take: 16,000 pictures to start and 450 for each pass, which is what it needs today).
+
+### [GB-step-2] A cartridge does not carry the desktop font
+
+Mode: DIRECT
+
+Plan: every text item names `FontId::DEFAULT`, and that links its 62 KB table and 221 KB atlas, which a Game Boy never reads. They were most of the 6 pages of memory of the sample. A build with `--cfg linterna_no_default_font` leaves them empty, and the cartridge build sets it. A game that measures text with that font could not be translated before either ("supports integer Wasm types only, found F64").
+
+First failing test: `crates/build_gameboy/tests/cartridge_memory.rs` (`a_game_that_draws_text_does_not_carry_the_desktop_font`); it found 285,976 bytes of data on the parent.
+
+Results: 4,248 bytes of data, and the sample starts with 1 page of memory (64 KiB), not 6.
+
+Gate flags: none.

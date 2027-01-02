@@ -120,7 +120,8 @@ pub extern "C" fn gb_step(buttons: u32) -> u32 {{
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env(
             "RUSTFLAGS",
-            "-C target-cpu=mvp -C link-arg=-zstack-size=8192 -C link-arg=--max-memory=524288",
+            "-C target-cpu=mvp -C link-arg=-zstack-size=8192 -C link-arg=--max-memory=524288 \
+             --cfg linterna_no_default_font",
         )
         .args(["build", "--release", "--offline", "--target", WASM_TARGET]);
     let output = cmd
