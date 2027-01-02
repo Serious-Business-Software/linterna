@@ -22145,3 +22145,9 @@ Parent failed with E0599. The new audio test passed after implementation.
 First failing test in `score_bus.rs`.
 
 Parent failed with E0599. The new audio test passed after implementation.
+
+## MUS-step-5 Drive scores from live and recorded event values and report crossfade fallback.
+
+First failing test in `score_events.rs`.
+
+Parent failed with E0432. The new audio test passed after implementation.

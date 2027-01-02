@@ -66,6 +66,8 @@ mod score_bus;
 mod score_cues;
 #[path = "../score_data.rs"]
 mod score_data;
+#[path = "../score_events.rs"]
+mod score_events;
 #[path = "../score_layers.rs"]
 mod score_layers;
 #[path = "../sound_captions.rs"]

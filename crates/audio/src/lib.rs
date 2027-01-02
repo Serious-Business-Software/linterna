@@ -39,8 +39,8 @@ pub use backend::{
 pub use desktop::DesktopBackend;
 pub use effects::{Effect, MAX_BUS_EFFECTS};
 pub use events::{
-    AudioConfig, AudioPlayer, EventSound, MusicConfig, MusicEvent, StopEvent, StreamConfig,
-    VolumeConfig,
+    AudioConfig, AudioPlayer, EventSound, MusicConfig, MusicEvent, ScoreMode, StopEvent,
+    StreamConfig, VolumeConfig,
 };
 pub use mixer::{
     Bus, BusVolumes, MAX_STREAMS, MAX_VOICES, Mixer, PlayParams, pan_from_world_x, pan_gains,

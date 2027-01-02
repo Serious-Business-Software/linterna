@@ -320,7 +320,15 @@ impl AudioConfig {
     }
 }
 
+/// Playback path selected at score startup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScoreMode {
+    Synchronized,
+    Crossfade,
+}
+
 pub struct AudioPlayer<B: AudioBackend> {
+    score_mode: Option<ScoreMode>,
     backend: B,
     config: AudioConfig,
     sounds: BTreeMap<String, Arc<SoundData>>,
@@ -341,6 +349,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
             sounds,
             streams,
             silenced_music: None,
+            score_mode: None,
         }
     }
     /// Loads WAV or Ogg Vorbis bytes. An Ogg sound the config's `stream` section picks keeps only its compressed
@@ -349,10 +358,17 @@ impl<B: AudioBackend> AudioPlayer<B> {
     /// loaded sound stops its playing copies, the music included when it is that sound; the next play uses the new
     /// data.
     pub fn load_sound_bytes(&mut self, name: &str, bytes: &[u8]) -> Result<(), AudioError> {
+        let score_asset = self.config.score.as_ref().is_some_and(|s| {
+            s.sections
+                .values()
+                .flat_map(|section| &section.layers)
+                .any(|l| l.sound == name)
+                || s.cues.values().any(|c| c.stinger.as_deref() == Some(name))
+        });
         let mut streamed = None;
         let decoded = if bytes.starts_with(b"OggS") {
             let sound = Arc::new(StreamedSound::from_ogg(bytes)?);
-            if self.config.stream.streams(name, sound.seconds()) {
+            if !score_asset && self.config.stream.streams(name, sound.seconds()) {
                 streamed = Some(sound);
                 None
             } else {
@@ -375,6 +391,9 @@ impl<B: AudioBackend> AudioPlayer<B> {
         if let Some(data) = decoded {
             self.sounds.insert(name.into(), data.into());
         }
+        if score_asset && self.score_mode.is_some() {
+            self.start_configured_music();
+        }
         Ok(())
     }
     pub fn load_sounds_from_dir(&mut self, dir: &Path) -> Result<(), AudioError> {
@@ -387,7 +406,63 @@ impl<B: AudioBackend> AudioPlayer<B> {
     pub fn is_streamed(&self, name: &str) -> bool {
         self.streams.contains_key(name)
     }
+    pub fn score_mode(&self) -> Option<ScoreMode> {
+        self.score_mode
+    }
+
+    /// Resolve the complete score before replacing any currently playing music.
+    pub fn start_score(&mut self) -> Result<ScoreMode, AudioError> {
+        let score = self
+            .config
+            .score
+            .as_ref()
+            .ok_or_else(|| AudioError::Config("no score configured".into()))?;
+        let player = crate::score::ScorePlayer::new(score, &self.sounds)?;
+        let mode = if self.backend.start_score(player) {
+            ScoreMode::Synchronized
+        } else {
+            let layer = &score.sections[&score.start].layers[0];
+            self.backend
+                .play_music(&layer.sound, &self.sounds[&layer.sound], layer.gain[0]);
+            ScoreMode::Crossfade
+        };
+        self.score_mode = Some(mode);
+        Ok(mode)
+    }
+
+    fn score_event(&mut self, kind: &str, value: i32) {
+        let (Some(mode), Some(score)) = (self.score_mode, &self.config.score) else {
+            return;
+        };
+        let cue = score.cues.get(kind);
+        let intensity =
+            (score.intensity.as_deref() == Some(kind)).then_some(value.clamp(0, 100) as f32 / 100.);
+        if cue.is_none() && intensity.is_none() {
+            return;
+        }
+        match mode {
+            ScoreMode::Synchronized => self.backend.score_event(kind, intensity),
+            ScoreMode::Crossfade => {
+                if let Some(name) = cue.and_then(|c| c.section.as_ref()) {
+                    let layer = &score.sections[name].layers[0];
+                    self.backend.crossfade_music(
+                        &layer.sound,
+                        &self.sounds[&layer.sound],
+                        layer.gain[0],
+                        score.fade_seconds,
+                    );
+                }
+            }
+        }
+    }
+
     pub fn start_configured_music(&mut self) {
+        if self.config.score.is_some() {
+            if let Err(e) = self.start_score() {
+                eprintln!("cannot start score: {e}");
+            }
+            return;
+        }
         let Some(m) = &self.config.music else { return };
         if let Some(data) = self.sounds.get(&m.sound) {
             self.backend.play_music(&m.sound, data, m.volume);
@@ -396,13 +471,16 @@ impl<B: AudioBackend> AudioPlayer<B> {
         }
     }
     pub fn stop_music(&mut self) {
+        self.score_mode = None;
         self.backend.stop_music();
     }
     /// Makes the loaded sound `name` the music, crossfading over `seconds` (at once for 0).
     pub fn crossfade_music(&mut self, name: &str, volume: f32, seconds: f32) {
         if let Some(data) = self.sounds.get(name) {
+            self.score_mode = None;
             self.backend.crossfade_music(name, data, volume, seconds);
         } else if let Some(sound) = self.streams.get(name) {
+            self.score_mode = None;
             self.backend
                 .crossfade_music_stream(name, sound, volume, seconds);
         }
@@ -426,6 +504,9 @@ impl<B: AudioBackend> AudioPlayer<B> {
     }
     /// Fades everything on `bus` to silence over `seconds` (at once for 0).
     pub fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        if bus != Bus::Sfx {
+            self.score_mode = None;
+        }
         self.backend.fade_bus(bus, seconds);
     }
     fn commands(&mut self, kind: &str) {
@@ -447,8 +528,14 @@ impl<B: AudioBackend> AudioPlayer<B> {
             self.crossfade_music(&music.sound, music.volume, music.fade);
         }
     }
-    fn trigger(&mut self, kind: &str, gain_pan: impl FnOnce(&EventSound) -> Option<(f32, f32)>) {
+    fn trigger(
+        &mut self,
+        kind: &str,
+        value: i32,
+        gain_pan: impl FnOnce(&EventSound) -> Option<(f32, f32)>,
+    ) {
         self.commands(kind);
+        self.score_event(kind, value);
         let Some(ev) = self.config.events.get(kind) else {
             return;
         };
@@ -483,7 +570,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
     ) {
         for ev in evs {
             let pos_x = f(ev);
-            self.trigger(ev.kind, |sound| {
+            self.trigger(ev.kind, ev.value, |sound| {
                 let pan = match pos_x {
                     Some(x) => pan_from_world_x(x, lx, hw),
                     None => sound.legacy_pan(ev.id, hw),
@@ -494,7 +581,9 @@ impl<B: AudioBackend> AudioPlayer<B> {
     }
     pub fn handle_event_records(&mut self, events: &[EventRecord], _lx: f32, hw: f32) {
         for ev in events {
-            self.trigger(&ev.kind, |sound| Some((1.0, sound.legacy_pan(ev.id, hw))));
+            self.trigger(&ev.kind, ev.value, |sound| {
+                Some((1.0, sound.legacy_pan(ev.id, hw)))
+            });
         }
     }
 
@@ -507,7 +596,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
         half_width: f32,
     ) {
         for (i, ev) in events.iter().enumerate() {
-            self.trigger(ev.kind, |sound| {
+            self.trigger(ev.kind, ev.value, |sound| {
                 sound.spatial_gain_pan(ev.id, positions.get(&i), listener, half_width)
             });
         }
@@ -522,7 +611,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
         half_width: f32,
     ) {
         for (i, ev) in events.iter().enumerate() {
-            self.trigger(&ev.kind, |sound| {
+            self.trigger(&ev.kind, ev.value, |sound| {
                 sound.spatial_gain_pan(ev.id, positions.get(&i), listener, half_width)
             });
         }
@@ -538,7 +627,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
         half_width: f32,
         listener3: Option<(WorldPos3, QuatFx)>,
     ) {
-        let items = events.iter().map(|e| (e.kind, e.id));
+        let items = events.iter().map(|e| (e.kind, e.id, e.value));
         self.trigger_list_3d(items, pos2, pos3, listener2, half_width, listener3);
     }
 
@@ -552,21 +641,21 @@ impl<B: AudioBackend> AudioPlayer<B> {
         half_width: f32,
         listener3: Option<(WorldPos3, QuatFx)>,
     ) {
-        let items = events.iter().map(|e| (e.kind.as_str(), e.id));
+        let items = events.iter().map(|e| (e.kind.as_str(), e.id, e.value));
         self.trigger_list_3d(items, pos2, pos3, listener2, half_width, listener3);
     }
 
     fn trigger_list_3d<'a>(
         &mut self,
-        items: impl Iterator<Item = (&'a str, u32)>,
+        items: impl Iterator<Item = (&'a str, u32, i32)>,
         pos2: &EventPositions,
         pos3: &EventPositions3d,
         l2: WorldPos,
         hw: f32,
         l3: Option<(WorldPos3, QuatFx)>,
     ) {
-        for (i, (kind, id)) in items.enumerate() {
-            self.trigger(kind, |s| {
+        for (i, (kind, id, value)) in items.enumerate() {
+            self.trigger(kind, value, |s| {
                 s.spatial_gain_pan_3d(id, pos2.get(&i), pos3.get(&i), l2, hw, l3)
             });
         }
