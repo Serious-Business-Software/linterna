@@ -64,7 +64,8 @@ pub struct DrawUniform3d {
     pub uv_mat: [f32; 4],
     pub uv_off: [f32; 4],
     pub tex_flags: [f32; 4],
-    /// Free, but for a material that light goes into, which has its first two (`subsurface.rs`).
+    /// Free, but for a material that light goes into, which has its first two (`subsurface.rs`), and for the place of the
+    /// bones of a part that is drawn with others, a whole number in the third (`crowd.rs`).
     pub _pad: [[f32; 4]; 3],
 }
 pub struct GpuMesh3d {
@@ -194,7 +195,12 @@ impl Renderer3d {
         };
         let camera_buf = ubo("d3_camera", size_of::<CameraUniform3d>() as u64);
         let lights_buf = ubo("d3_lights", size_of::<LightsEnvUniform3d>() as u64);
-        let draw_buf = ubo("d3_draws", INITIAL_DRAWS as u64 * DRAW_STRIDE);
+        let draw_buf = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d3_draws"),
+            size: INITIAL_DRAWS as u64 * DRAW_STRIDE,
+            usage: super::crowd::usage(gpu),
+            mapped_at_creation: false,
+        });
         let vf = Stages::VERTEX_FRAGMENT;
         let ent = |binding, visibility, has_dynamic_offset| {
             let ty = wgpu::BindingType::Buffer {
@@ -420,7 +426,7 @@ impl Renderer3d {
         self.draw_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d3_draws"),
             size: self.draw_capacity as u64 * DRAW_STRIDE,
-            usage: Usages::UNIFORM | Usages::COPY_DST,
+            usage: super::crowd::usage(gpu),
             mapped_at_creation: false,
         });
         let b = wgpu::BufferBinding {

@@ -80,6 +80,8 @@ mod d3_cameras_in_one_frame;
 mod d3_clusters;
 #[path = "../d3_clusters_in_view.rs"]
 mod d3_clusters_in_view;
+#[path = "../d3_crowd_in_one_draw.rs"]
+mod d3_crowd_in_one_draw;
 #[path = "../d3_debug_lines.rs"]
 mod d3_debug_lines;
 #[path = "../d3_detail_levels.rs"]

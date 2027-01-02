@@ -22093,3 +22093,17 @@ First failing test: `crates/devtools/tests/models3d_rigged_levels.rs` (`versions
 Results: its 4 tests and the other tests of `devtools` pass. Six faults that were put in on purpose fail them: weights that are not compared, borders that are held, no wait for the error, distances that do not double, and colours or texture coordinates that are left out.
 
 Gate flags: none.
+
+### [CR-step-13] Actors of one mesh that come after each other take one draw
+
+Mode: DIRECT
+
+Plan: solid parts with bones that come right after each other, and have the same triangles and the same look, go to the graphics card in one call. Their order does not change, so the same one is in front where two are as far away. The vertex shader takes the place and the bones of each from the buffers that the ordinary draws already fill, read as storage. The fragment shader reads the numbers of the first, so everything that it reads is compared before two parts join. Morphs, light that goes into a material, blended parts, shadow maps, the search for near light and diagnostic pictures keep a draw for each part. So does a device whose vertex shaders have no storage, as in WebGL2, and a buffer larger than the device can read as storage. `Renderer3d::set_skin_instancing` turns this off, which changes no pixel.
+
+Hypothesis: 40 actors of one mesh in three poses take one draw rather than 40, and the picture stays the same to the last bit.
+
+First failing test: `crates/render/tests/d3_crowd_in_one_draw.rs` (`a_crowd_of_one_mesh_takes_one_draw`). On the parent it does not compile, as there is no `set_skin_instancing`. Every test draws one list in both ways and compares the pixels, the triangles and the number of draws: with and without lamps in one renderer, buffers that are replaced, nine changes of the material, other meshes and levels, blended actors, morphs, packed models with and without light in them, two cameras, and three devices with lower limits.
+
+Results: its 12 tests and the other tests of `render` pass on Metal. Twelve faults that were put in on purpose fail them: a material, a level, a side, a morph or light inside that does not end a run, parts that are not neighbours in the buffer, normals of the first actor for all, the shaders without lamps for all, bindings of a buffer that was replaced, a run that starts one too late, and each of the two limits left out.
+
+Gate flags: none.

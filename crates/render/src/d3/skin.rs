@@ -245,6 +245,7 @@ pub struct MorphVbufEntry {
 pub type MorphVbufCache = HashMap<MorphKey, MorphVbufEntry>;
 
 pub struct SkinnedPipelines {
+    pub(super) crowd: super::crowd::Crowd,
     pub skin_draw_layout: BindGroupLayout,
     pub skin_buf: Buffer,
     pub skin_cap: usize,
@@ -385,7 +386,7 @@ impl SkinnedPipelines {
         let skin_buf = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d3_skins"),
             size: skin_cap as u64 * SKIN_STRIDE,
-            usage: Usages::UNIFORM | Usages::COPY_DST,
+            usage: super::crowd::usage(gpu),
             mapped_at_creation: false,
         });
         let skin_draw_group = make_skin_draw_group(dev, &skin_draw_layout, &r.draw_buf, &skin_buf);
@@ -454,6 +455,7 @@ impl SkinnedPipelines {
         };
         use {wgpu::CompareFunction as Cf, wgpu::Face, wgpu::PrimitiveTopology as Pt};
         Self {
+            crowd: Default::default(),
             skin_draw_layout,
             skin_buf,
             skin_cap,
@@ -504,11 +506,12 @@ impl super::Renderer3d {
             sp.skin_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("d3_skins"),
                 size: sp.skin_cap as u64 * SKIN_STRIDE,
-                usage: Usages::UNIFORM | Usages::COPY_DST,
+                usage: super::crowd::usage(gpu),
                 mapped_at_creation: false,
             });
         }
         if resized || sp.bound_draw_cap != self.draw_capacity {
+            sp.crowd.group = None;
             sp.skin_draw_group = make_skin_draw_group(
                 &gpu.device,
                 &sp.skin_draw_layout,
@@ -858,7 +861,7 @@ pub(super) fn draw_skinned_pass(
     pipes: [&[wgpu::RenderPipeline; 2]; 2],
     with_mat: bool,
 ) {
-    draw_skinned_geom(r, pass, job, pipes, with_mat, false);
+    draw_skinned_geom(r, pass, job, pipes, with_mat, false, 1);
 }
 
 pub(super) fn draw_skinned_wire(
@@ -867,16 +870,18 @@ pub(super) fn draw_skinned_wire(
     job: SkinnedJob,
     pipe: &[wgpu::RenderPipeline; 2],
 ) {
-    draw_skinned_geom(r, pass, job, [pipe, pipe], false, true);
+    draw_skinned_geom(r, pass, job, [pipe, pipe], false, true, 1);
 }
 
-fn draw_skinned_geom(
+/// `count` is over 1 for the first part of a run, which `prepare_crowd` found.
+pub(super) fn draw_skinned_geom(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: SkinnedJob,
     pipes: [&[wgpu::RenderPipeline; 2]; 2],
     with_mat: bool,
     wire: bool,
+    count: u32,
 ) {
     let (Some(cm), Some(mp), Some(sp)) = (
         r.uploaded(job.mesh),
@@ -897,15 +902,16 @@ fn draw_skinned_geom(
         .morph_key
         .and_then(|k| sp.morph_vbufs.get(&k))
         .map_or(&sm.vertex_buffer, |e| &e.buf);
-    pass.set_pipeline(&pipes[usize::from(job.dbl)][fi]);
-    pass.set_bind_group(
-        1,
-        &sp.skin_draw_group,
-        &[
-            job.draw_idx * DRAW_STRIDE as u32,
-            job.skin_idx * SKIN_STRIDE as u32,
-        ],
-    );
+    let instances = if count > 1 {
+        r.set_crowd(pass, &job, fi);
+        job.draw_idx..job.draw_idx + count
+    } else {
+        let at = job.draw_idx * DRAW_STRIDE as u32;
+        let bones = job.skin_idx * SKIN_STRIDE as u32;
+        pass.set_pipeline(&pipes[usize::from(job.dbl)][fi]);
+        pass.set_bind_group(1, &sp.skin_draw_group, &[at, bones]);
+        0..1
+    };
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
@@ -925,5 +931,5 @@ fn draw_skinned_geom(
     };
     pass.set_vertex_buffer(0, vb.slice(..));
     pass.set_index_buffer(ib.slice(..), ifmt);
-    pass.draw_indexed(range, 0, 0..1);
+    pass.draw_indexed(range, 0, instances);
 }

@@ -10,7 +10,7 @@ use super::models::{
 use super::near::{self, Near, NearPipes, near_cost, surveys_run};
 use super::particles::lit_pipeline;
 use super::pipelines::make_bb_pipe;
-use super::skin::{SKIN_VERTEX_FORMATS, SkinnedJob, draw_skinned_pass};
+use super::skin::{SKIN_VERTEX_FORMATS, SkinnedJob, draw_skinned_geom};
 use super::splat_live_gpu::LiveSplatGpu;
 use super::{BlendDraw, Renderer3d, make_surface_pipeline, vertex_layout_3d};
 use crate::gpu::Gpu;
@@ -517,9 +517,15 @@ impl Renderer3d {
         }
         if let Some(pipes) = pipes.skins {
             let inside = self.subsurface_skins().filter(|_| look == Look::Solid);
-            for &job in solids.skins {
+            let crowd = self.skin_pipes.as_ref().map(|s| &s.crowd);
+            let crowd = crowd.filter(|_| look == Look::Solid);
+            let mut at = 0;
+            while let Some(&job) = solids.skins.get(at) {
+                let count = crowd.map_or(1, |c| c.run(at));
                 let inside = inside.filter(|_| self.subsurface.has(job.draw_idx));
-                draw_skinned_pass(self, pass, job, inside.unwrap_or(pipes), true);
+                let pipes = inside.unwrap_or(pipes);
+                draw_skinned_geom(self, pass, job, pipes, true, false, count);
+                at += count as usize;
             }
         }
     }

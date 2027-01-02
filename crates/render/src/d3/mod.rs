@@ -2,6 +2,7 @@
 
 pub mod aov;
 pub mod blobs;
+mod crowd;
 mod cuts;
 pub mod detail;
 pub mod fields;
@@ -620,6 +621,7 @@ impl Renderer3d {
         self.upload_lamps(gpu, &lamps);
         self.prepare_lighting(gpu, f3d, curr_3d, lamps.cells.take());
         self.prepare_subsurface(gpu, &mut draws, &solids, reduced_quality);
+        self.prepare_crowd(gpu, solids.skins, &mut draws);
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
         wr(&self.lights_buf, bytemuck::bytes_of(&lights_ubo));
