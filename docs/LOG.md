@@ -21289,3 +21289,9 @@ Release world tests with all features, library and probe Clippy, dashboard integ
 Ui::tick scans for an index even when navigation is idle. Compare membership against positional search for first and late focus and retain a moving control. Exercise removal, wrap and repeated IDs against the previous behavior.
 
 Release game tests with all features, Clippy, coverage and dashboard checks passed. Run cargo run -p game --release --example focus_cost. Eight alternating pairs (five processes each, nine timed samples of 256 ticks) cut late focus by 50.5–88.3%, first by 5% and moving by 4.4%. Peak process RSS rose one 16 KiB page. Benchmark executable stayed at 432,320 bytes. See ui-focus-runs.csv.
+
+## Selection and comparison costs
+
+Detect adjacent full sorts followed by truncation and variable work repeated inside sort comparators. Check mismatched receivers, cached keys and inexpensive arithmetic. Compare scanner cost on identical inputs.
+
+All 29 linter tests and Clippy passed. Four sort-truncate candidates and zero comparison-work matches across 3,715 source files. Eight alternating release pairs with JSONL output redirected to null took 420.1 → 412.8 ms median, peak RSS 115.6 → 113.6 MiB. Tool size grew 1.3%. Treat small timing differences as noise. See lint-selection-runs.csv.
