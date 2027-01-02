@@ -21115,3 +21115,17 @@ First failing test: none (documents only).
 Results: `cargo xtask docs check` has no problems.
 
 Gate flags: `--no-test-reason "docs only"`.
+
+### [PR] Configure step and slope limits for spatial reachability
+
+Mode: DIRECT
+
+Plan: Let a spatial reachability profile supply its character dimensions, maximum step in world units and maximum slope in degrees. Keep the existing rules and their defaults.
+
+First failing test: `the_step_limit_changes_which_landings_are_connected` sends profiles with different limits across a one-unit step. The slope and validation tests exercise the same command.
+
+Results: The three new tests initially failed because the command rejected `reachability_with_profile`. All 222 agent tests pass with the new rule, including mixed step limits in one check, a 45-degree ramp, and out-of-range movement limits.
+
+Adversarial review: The boundary regression caught a negative step rounding to zero before validation. Step and slope now validate before conversion to fixed point, and the tests check fractional slopes and identify the failing profile in a mixed request. The embedded MCP guide, scene guide and changelog describe the new rule and its limits. The agent suite passes.
+
+Follow-up review: A profile dimension just above 32767 accepted by the prior candidate now returns `bad_inputs`. The four new tests pass, including a single request that alternates slope limits to exercise mesh reuse. The guide explains that the collider-box approximation can miss low overhead obstacles.

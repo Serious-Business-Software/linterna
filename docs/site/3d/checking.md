@@ -151,14 +151,15 @@ A `visible_fraction` near zero for the player, with a wall first in `blockers`, 
 | `framing` | Draw ids that are outside the view, for a 16:9 picture whatever the game's shape |
 | `reachability` | A landmark that cannot be walked to from another, by a character 1.8 tall and 0.4 in radius that climbs steps of 0.35 |
 | `reachability_with_size` | Landmark reachability for a character with the given `height` and `radius`, in world units |
+| `reachability_with_profile` | Landmark reachability for a character with custom dimensions, step height, and slope limit |
 
-Both reachability rules take `from_landmark` and `to_landmark`. The custom-size rule takes two positive numbers up to 32767 that remain positive when rounded to the engine's fixed-point precision. Both use a maximum step height of 0.35 and maximum slope of 45 degrees. You can mix sizes in one request. Landmarks project to a polygon within 1.8 world units horizontally and vertically for every size. In a 3D scene, invalid sizes return `bad_inputs`. When the game supplies walkable triangles, their geometry sets the corridor width. The check uses radius to cut clearance around obstacles when it builds the mesh from collider boxes.
+All three rules take `from_landmark` and `to_landmark`. For both custom rules, `height` and `radius` are positive numbers up to 32767 that remain positive at the engine's fixed-point precision. The first two rules use a maximum step height of 0.35 and maximum slope of 45 degrees. The profile rule takes `max_step` from 0 to 32767 world units and `max_slope_degrees` from 0 to 90 degrees, both inclusive. The checker rounds these limits to the engine's fixed-point precision. Zero step height permits crossings with no height jump. You can mix profiles and sizes in one request. Landmarks project to a polygon within 1.8 world units horizontally and vertically for every rule. In a 3D scene, invalid dimensions or limits return `bad_inputs`. When the game supplies walkable triangles, their geometry sets the corridor width and the slope limit filters inclined triangles. A mesh made from collider boxes uses horizontal tops and the radius sets clearance around obstacles. This approximation treats boxes below the step limit as stepable, which can miss low overhead obstacles.
 
 ```json
-{"command": "spatial_check", "session": "s1", "checks": [{"kind": "reachability_with_size", "from_landmark": "spawn", "to_landmark": "exit", "height": 2.4, "radius": 0.7}]}
+{"command": "spatial_check", "session": "s1", "checks": [{"kind": "reachability_with_profile", "from_landmark": "spawn", "to_landmark": "exit", "height": 2.4, "radius": 0.7, "max_step": 0.5, "max_slope_degrees": 35}]}
 ```
 
-The answer has `ok` and a list of `findings` with the rule kind, a measure and a message. Findings include draw IDs where relevant. Custom reachability findings name the requested dimensions. A bare `spatial_check` runs grounding and intersections. See the [MCP tool reference](../agent/mcp-tools.md#spatial_check) for command parameters.
+The answer has `ok` and a list of `findings` with the rule kind, a measure and a message. Findings include draw IDs where relevant. Custom reachability findings name the requested dimensions and, for a profile, its movement limits. A bare `spatial_check` runs grounding and intersections. See the [MCP tool reference](../agent/mcp-tools.md#spatial_check) for command parameters.
 
 ## When nothing shows
 
