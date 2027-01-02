@@ -1,0 +1,10 @@
+[package]
+name="linterna-physics-comparison"
+version="0.1.0"
+edition="2024"
+[dependencies]
+physics={path="../../crates/physics"}
+physics3d={path="../../crates/physics3d"}
+fixed={path="../../crates/fixed"}
+geom3d={path="../../crates/geom3d"}
+[workspace]

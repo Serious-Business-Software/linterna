@@ -21301,3 +21301,9 @@ All 29 linter tests and Clippy passed. Four sort-truncate candidates and zero co
 The sort-truncate check identified convert_placed. Test selecting the top prefix with original input indices as the final tie-break. Compare complete conversion dumps, including eight weight levels, all equal weights, high retention and uncapped controls.
 
 Release devtools tests (272), Clippy, formatting, coverage and dashboard validation passed. Run cargo run --release -p devtools --example splat_selection_cost with optional -- --dump. Complete dump SHA-256 b05636e20e6226a97b34f7ecfcd9ec5d36baceb11be3a8040279a7083727e291 matched. First attempt regressed equal weights 9.4%, reduced to 0.7% by checking sorted inputs. Over eight alternating pairs of five processes per version, median of three conversions per case, top 1,024 of 32,768 improved 35.3%, tied 10.1%. Uncapped and high retention controls changed by at most 0.2%. Benchmark RSS 18,628,608 → 18,440,192 bytes, executable +17,072 bytes. This is offline tooling. See splat-selection-runs.csv.
+
+## Avoid tile sweeps in worlds without solid maps
+
+The 2D 1,024-box comparison spends two collider scans per moving body looking for tile walls in a world with no tiles. Check for a possible wall once per advance. Compare snapshots, existing tile regressions and headless release runs against the parent and Godot.
+
+All 267 release physics tests with all features passed, including snapshot and tile suites. Library and standalone probe Clippy passed. Eight rotated runs per engine checked every final position. At 1,024 moving boxes median step fell 4,501.06 → 437.92 µs (−90.3%) versus Godot 61.75 µs. Probe size unchanged, median peak RSS 4.82 → 4.91 MiB. See tools/physics-compare and tile-guard-runs.csv.

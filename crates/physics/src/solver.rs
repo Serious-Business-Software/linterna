@@ -463,6 +463,12 @@ impl FixedWorld {
         let disabled = self.disabled_contact_pairs();
         let mut clamped = BTreeSet::new();
         let mut ccd_bodies = 0;
+        // Tile casts search the collider table for each mover. A world without
+        // solid tile maps can skip that work for the entire position pass.
+        let tile_walls_present = self.topology.colliders.values().any(|def| {
+            matches!(def.shape, ColliderShape::TileMap { .. })
+                && !matches!(def.kind, ColliderKind::Sensor)
+        });
         for &id in &advancing {
             let (pose, velocity, ccd) = {
                 let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
@@ -515,12 +521,14 @@ impl FixedWorld {
                 }
                 delta = shoved;
             }
-            let (limited, tile_walls) = self.clamp_tile_motion(id, delta)?;
-            if limited != delta {
-                clamped.insert(id);
+            if tile_walls_present {
+                let (limited, tile_walls) = self.clamp_tile_motion(id, delta)?;
+                if limited != delta {
+                    clamped.insert(id);
+                }
+                delta = limited;
+                walls.extend(tile_walls);
             }
-            delta = limited;
-            walls.extend(tile_walls);
             let next = advance(&self.config, pose, delta, rotation)?;
             let body = self
                 .bodies
