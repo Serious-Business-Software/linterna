@@ -490,7 +490,7 @@ impl FixedWorld {
         let mut clamped = BTreeSet::new();
         let mut ccd_bodies = 0;
         let mut skip_translation = None;
-        let mut static_present = None;
+        let mut rotation_targets = None;
         // Tile casts search the collider table for each mover. A world without
         // solid tile maps can skip that work for the entire position pass.
         let tile_walls_present = self.topology.colliders.values().any(|def| {
@@ -536,23 +536,34 @@ impl FixedWorld {
                     delta = limited;
                     walls.extend(convex_walls);
                 }
-                // Rotation samples can hit only static bodies. Check lazily
-                // once per step, after charging the usual CCD budget.
-                if rotation != pose.rotation
-                    && *static_present.get_or_insert_with(|| {
-                        deltas.len() != self.bodies.len()
-                            && self
-                                .topology
-                                .bodies
-                                .values()
-                                .any(|def| matches!(def.kind, BodyKind::Static))
-                    })
-                    && let Some(limited) = self.clamp_rotation(id, pose, rotation, &disabled)?
-                {
-                    if limited != rotation {
-                        clamped.insert(id);
+                // Static membership is fixed throughout this pass. Build
+                // the target list lazily in the original collider order.
+                if rotation != pose.rotation {
+                    let targets = rotation_targets.get_or_insert_with(|| {
+                        if deltas.len() == self.bodies.len() {
+                            return Vec::new();
+                        }
+                        self.topology
+                            .colliders
+                            .iter()
+                            .filter(|(_, def)| {
+                                matches!(
+                                    self.topology.body(def.body).map(|b| b.kind),
+                                    Some(BodyKind::Static)
+                                )
+                            })
+                            .map(|(&id, def)| (id, def))
+                            .collect::<Vec<_>>()
+                    });
+                    if !targets.is_empty()
+                        && let Some(limited) =
+                            self.clamp_rotation(id, pose, rotation, &disabled, targets)?
+                    {
+                        if limited != rotation {
+                            clamped.insert(id);
+                        }
+                        rotation = limited;
                     }
-                    rotation = limited;
                 }
                 // integrate_velocities zeros every kinematic velocity except
                 // this tick's targets. A stationary platform cannot shove.
@@ -933,6 +944,7 @@ impl FixedWorld {
         pose: Pose,
         desired: Angle,
         disabled: &BTreeSet<(BodyId, BodyId)>,
+        targets: &[(ColliderId, &ColliderDef)],
     ) -> Result<Option<Angle>, PhysicsError> {
         let turn = desired.0.wrapping_sub(pose.rotation.0);
         if turn == 0 {
@@ -943,7 +955,7 @@ impl FixedWorld {
         for step in 1..=STEPS {
             let offset = ((u64::from(turn) * u64::from(step)) / u64::from(STEPS)) as u32;
             let angle = Angle(pose.rotation.0.wrapping_add(offset));
-            if self.rotation_overlaps(id, pose.position, angle, disabled)? {
+            if self.rotation_overlaps(id, pose.position, angle, disabled, targets)? {
                 let mut low = last;
                 let mut high = angle;
                 for _ in 0..6 {
@@ -951,7 +963,7 @@ impl FixedWorld {
                     if mid == low || mid == high {
                         break;
                     }
-                    if self.rotation_overlaps(id, pose.position, mid, disabled)? {
+                    if self.rotation_overlaps(id, pose.position, mid, disabled, targets)? {
                         high = mid;
                     } else {
                         low = mid;
@@ -970,6 +982,7 @@ impl FixedWorld {
         position: WorldPos,
         rotation: Angle,
         disabled: &BTreeSet<(BodyId, BodyId)>,
+        targets: &[(ColliderId, &ColliderDef)],
     ) -> Result<bool, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
         let center = relative_vec(&self.config, position)?;
@@ -990,7 +1003,7 @@ impl FixedWorld {
                 filter: def.filter,
                 kind: def.kind,
             };
-            for (&target_id, target_def) in &self.topology.colliders {
+            for &(target_id, target_def) in targets {
                 if target_def.body == id || disabled.contains(&ordered_pair(id, target_def.body)) {
                     continue;
                 }
@@ -1006,12 +1019,6 @@ impl FixedWorld {
                 let Some(target) = self.bodies.get(&target_def.body) else {
                     continue;
                 };
-                if !matches!(
-                    self.topology.body(target_def.body).map(|def| def.kind),
-                    Some(BodyKind::Static)
-                ) {
-                    continue;
-                }
                 let overlaps = match &target_def.shape {
                     ColliderShape::Convex(target_shape) => {
                         let target_position = relative_vec(&self.config, target.pose.position)?;
