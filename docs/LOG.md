@@ -21325,3 +21325,14 @@ First failing test: `crates/game/tests/session_advance.rs`, which does not compi
 Results: both new tests pass. They compare `advance` with `step` over 200 ticks with odd inputs, and with a recorded session.
 
 Gate flags: none.
+### [ATARI2600-s0-1] Add Atari 2600 stage 0 port contract
+
+Mode: DIRECT
+
+Plan: write the Atari 2600 stage 0 port contract on a real `3E` cartridge board with exact NTSC TIA blanking cycle budgets and a speed estimate measured from compiled WebAssembly games, answering plainly whether an unchanged `Game` can run at 30 steps a second and listing the options including stopping the port.
+
+First failing test: none (documents only).
+
+Results: wrote `docs/superpowers/specs/2027-01-02-atari2600-port-contract.md`. Measured 6507 + `3E` cycle estimates from three compiled `wasm32-unknown-unknown` variants confirm that an unchanged `Game` + `DrawList` + `alloc` runs at ~1.8 fps peak (130,312 avg / 147,895 peak cycles vs 8,664 net free cycles at 29.96 fps, and 128 KiB vs 32 KiB `3E` RAM), zero-alloc `AtariGame` + `Fx` runs at ~15.4 fps peak, and zero-alloc integer-only `AtariGame` runs at ~20.2 fps peak. Documented options including stopping the port (recommended).
+
+Gate flags: --no-test-reason "docs only".
