@@ -19,3 +19,10 @@ Allocation totals cover the timed window. The checksum folds the final
 snapshot outside the timer. The report compares that value within each
 target. Mobile executable sizes exclude packaging. Playdate does not build
 this std-based backend.
+
+The fresh-world cases exercise 1,024 separated moving boxes. Gravity and
+rotation include the insertion step and the next command-free tick. Fall and
+spin isolate that next tick. Each process warms three fresh worlds then times
+32 more. The p99 is the slowest of 32 samples. Allocation totals cover those
+32 measurements. Each case hashes the last world's snapshot. Use dynamic.py
+under physics-compare to compare every tick against the parent and Godot.
