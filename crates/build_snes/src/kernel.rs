@@ -533,3 +533,229 @@ copy:
         hex(BATTERY_BYTES)
     )
 }
+
+fn hex(n: u32) -> String {
+    format!("${n:04X}")
+}
+
+/// Places everything and returns the addresses for the three vectors. `segments` is the address of each part of the
+/// program's memory in ROM, where it goes, and its length. `globals` are words of memory with their first values.
+pub(crate) fn place(
+    rom: &mut Rom,
+    frames: &Frames,
+    calls: &Calls,
+    segments: &[(u32, u32, u16)],
+    globals: &[(u32, u16)],
+) -> Result<[u32; 3]> {
+    let mut nmi = Code::default();
+    nmi.asm(
+        &NMI.replace("{BUDGET}", &hex(BUDGET))
+            .replace("{START}", &hex(START)),
+    );
+    let nmi = rom.place_kernel(&nmi)?.0;
+    let mut stop = Code::default();
+    stop.asm(STOP);
+    let stop = rom.place_kernel(&stop)?.0;
+
+    let mut code = Code::default();
+    let driver = build_spc_driver_blob();
+    let kick = match (driver.len() as u8).wrapping_add(1) {
+        0 => 1,
+        kick => kick,
+    };
+    let sound = SOUND_START
+        .replace("{ARAM}", &hex(u32::from(SPC_DRIVER_ARAM_ADDR)))
+        .replace("{LENGTH}", &hex(driver.len() as u32))
+        .replace("{KICK}", &format!("${kick:02X}"));
+    let bytes = |data: &[u8]| {
+        let all: Vec<String> = data.iter().map(u8::to_string).collect();
+        format!(".byte {}\n", all.join(","))
+    };
+    let mut table = String::new();
+    for (from, to, len) in segments {
+        let to = MEMORY + to - 0x7E_0000;
+        let entry = [
+            &from.to_le_bytes()[..],
+            &to.to_le_bytes(),
+            &len.to_le_bytes(),
+        ]
+        .concat();
+        if table.is_empty() {
+            for (name, part) in ["source", "bank", "target", "half", "length"]
+                .iter()
+                .zip(entry.chunks(2))
+            {
+                table += &format!("{name}:\n{}", bytes(part));
+            }
+        } else {
+            table += &bytes(&entry);
+        }
+    }
+    let start = START_UP.replace("{STACK_TOP}", &hex(STACK_TOP));
+    let load = match segments {
+        [] => String::new(),
+        _ => SEGMENTS.replace("{SEGMENTS}", &hex(10 * segments.len() as u32)),
+    };
+    code.asm(&format!(
+        "{start}{sound}{load}{SCREEN}\njmp go\nzeros:\n.byte 0\ndriver:\n{}{table}go:\n",
+        bytes(&driver)
+    ));
+    for (at, value) in globals.iter().chain([&(STACK_LIMIT, calls.stack_limit)]) {
+        code.imm("lda", *value);
+        code.mem("sta", *at, "");
+    }
+    for f in &calls.boot {
+        call(&mut code, *f);
+    }
+    // The address of the block, in the page of the kernel.
+    call(&mut code, calls.show);
+    far_pointer(&mut code, frames, calls.show, 0x08);
+    if let Some(f) = calls.saves {
+        call(&mut code, f);
+        far_pointer(&mut code, frames, f, 0x24);
+        code.asm(&format!(
+            "
+    ora $1F28
+    sta $1F28
+    beq none
+    lda #$1F00
+    tcd
+    stz $2C
+    lda #$0070
+    sta $2E
+    {}
+    lda #$0000
+    tcd
+none:
+",
+            saves("$2C", "$24")
+        ));
+    }
+    code.asm("stz $1F22\ninc $1F02\nlda #$1F00\ntcd");
+    let (ready, main) = (code.label(), code.label());
+    code.ins.push(Ins::Abs(0x20, ready));
+    // The list is in place now, and the screen stays off until all of it has been sent.
+    code.asm(
+        "
+    sep #$20
+    lda $4210
+    lda #$81
+    sta $4200
+    rep #$20
+first:
+    wai
+    lda $02
+    bne first
+    sep #$20
+    lda #$0F
+    sta $2100
+    rep #$20
+    lda $00
+    sta $1E
+",
+    );
+    code.here(main);
+    code.asm(
+        "
+wait:
+    wai
+    lda $00
+    cmp $1E
+    beq wait
+    ldx $02
+    bne wait
+    tax
+    sec
+    sbc $1E
+    stx $1E
+    tay
+    lda $04
+    ldx $06
+    pea #$0000
+    pld
+",
+    );
+    let step = &frames.funcs[calls.step as usize].vars;
+    for (i, op) in ["sta", "stx", "sty"]
+        .into_iter()
+        .enumerate()
+        .take(calls.step_args)
+    {
+        let (at, words) = step[i];
+        if words > 0 {
+            code.mem(op, at, "");
+        }
+        if words > 1 {
+            code.mem("stz", at + 2, "");
+        }
+    }
+    call(&mut code, calls.step);
+    code.asm("lda #$1F00\ntcd\ninc $20");
+    code.ins.push(Ins::Abs(0x20, ready));
+    code.asm(SOUNDS);
+    if calls.saves.is_some() {
+        code.asm(&format!(
+            "
+    ldy #{}
+    lda [$08],y
+    beq keep
+    lda $28
+    beq keep
+    {}
+keep:
+",
+            hex(show::SAVE),
+            saves("$24", "$2C")
+        ));
+    }
+    code.ins.push(Ins::Jump(main));
+    // Lets the VBlank handler have the block.
+    code.here(ready);
+    code.asm(&format!(
+        "
+    lda [$08]
+    asl
+    asl
+    asl
+    clc
+    adc #{list}
+    sta $12
+    lda #{list}
+    sta $0C
+    lda #$0001
+    sta $02
+    rts
+",
+        list = hex(show::LIST)
+    ));
+    let start = rom.place_kernel(&code)?.0;
+    Ok([start, nmi, stop])
+}
+
+/// Calls a function of the game, which has its memory in the data bank.
+fn call(code: &mut Code, f: u32) {
+    code.asm("pea #$7E7E\nplb\nplb");
+    code.ins.push(Ins::Call(Target::Func(f)));
+    code.asm("pea #$8080\nplb\nplb");
+}
+
+/// Stores the address that function `f` returned as one of the CPU, at `at` in the page of the kernel. The result of
+/// a function has one word or two.
+fn far_pointer(code: &mut Code, frames: &Frames, f: u32, at: u32) {
+    let two = frames.results[f as usize] > 1;
+    code.mem("sta", PAGE + 0x28, "");
+    code.asm("clc\nadc #$2000");
+    code.mem("sta", PAGE + at, "");
+    if two {
+        code.mem("lda", RESULT + 2, "");
+    } else {
+        code.imm("lda", 0);
+    }
+    code.asm("adc #$007E");
+    code.mem("sta", PAGE + at + 2, "");
+    if two {
+        code.mem("lda", RESULT + 2, "");
+    } else {
+        code.imm("lda", 0);
+    }
+}
