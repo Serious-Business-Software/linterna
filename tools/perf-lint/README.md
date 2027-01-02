@@ -19,7 +19,7 @@ cargo test --locked --manifest-path tools/perf-lint/Cargo.toml
 
 | Area | Values for --rule |
 |---|---|
-| Memory | large-local, quadratic-storage, row-allocations, exact-growth, shrink-loop |
+| Memory | large-local, quadratic-storage, row-allocations, bucket-growth, exact-growth, shrink-loop |
 | Storage | whole-file, large-embed, embedded-copy |
 | Repeated traversal | indexed-scan, rotate-loop, rescan, query, nested, shift, sort, cross-function-n+1 |
 | Frame data | allocate, capacity, copy, pose, math, large-value-copy, temporary-collection, cache-thrashing, missing-dirty-check |
