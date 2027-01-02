@@ -280,6 +280,8 @@ mod shell_watched_runs_report_nothing;
 mod signal_book;
 #[path = "../signals.rs"]
 mod signals;
+#[path = "../sms_buttons.rs"]
+mod sms_buttons;
 #[path = "../social.rs"]
 mod social;
 #[path = "../social_text.rs"]

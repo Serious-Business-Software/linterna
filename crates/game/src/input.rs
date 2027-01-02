@@ -22,6 +22,14 @@ pub mod buttons {
     pub const RUN: u16 = 16;
     pub const INTERACT: u16 = 32;
     pub const SLEEP: u16 = 64;
+    /// Sega Master System control pad Button 1 (`Start / 1`), recorded as [`ACTION`].
+    pub const SMS_BUTTON_1: u16 = ACTION;
+    /// Sega Master System control pad Button 2 (`2`), recorded as [`SECONDARY`].
+    pub const SMS_BUTTON_2: u16 = SECONDARY;
+    /// Sega Master System console `PAUSE` button (Z80 `NMI` at `0x0066`), recorded on player one as [`START`].
+    pub const SMS_PAUSE: u16 = START;
+    /// Sega Master System console `RESET` button (port `0xDD` bit 4), recorded on player one as [`BACK`].
+    pub const SMS_RESET: u16 = BACK;
     /// Set on player one for the last tick before the app goes to the background (F-154). Recorded like any
     /// button, so replays see it on the same tick.
     pub const BACKGROUNDED: u16 = 1 << 14;

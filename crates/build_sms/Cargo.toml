@@ -1,0 +1,28 @@
+[package]
+name = "build_sms"
+description = "The Sega Master System builder: compiles a Linterna game to native Zilog Z80 machine code in a bootable .sms cartridge ROM, with an in-tree Z80 + Mode-4 VDP + SN76489 PSG hardware emulator."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+builders = { path = "../builders" }
+devtools = { path = "../devtools" }
+serde_json = "1"
+sms = { path = "../sms" }
+wasmparser = { version = "=0.228.0", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+emerald_run = { path = "../emerald_run", default-features = false }
+wasmi = { version = "=2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch"] }
+wat = "1"

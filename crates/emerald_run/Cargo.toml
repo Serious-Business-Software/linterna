@@ -1,0 +1,28 @@
+[package]
+name = "emerald_run"
+description = "Emerald Run: a 256x192 Sega Master System action game using SmsPad, Mode-4 VDP hardware sprites and SN76489 PSG sound."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "emerald_run"
+
+[package.metadata.linterna]
+sms_title = "Emerald Run"
+sms_region = "export"
+
+[lints]
+workspace = true
+
+[features]
+default = ["desktop"]
+desktop = ["std", "dep:anyhow", "dep:linterna"]
+std = ["sms/std", "serde/std", "schemars/std"]
+
+[dependencies]
+sms = { path = "../sms", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+schemars = { version = "1", default-features = false, features = ["derive"] }
+anyhow = { version = "1", optional = true }
+linterna = { path = "../linterna", default-features = false, features = ["window"], optional = true }

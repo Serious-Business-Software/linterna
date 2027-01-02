@@ -1,0 +1,26 @@
+[package]
+name = "sms"
+description = "Runs a Linterna game on Sega Master System Mode-4 VDP, SN76489 PSG and 2-player controller hardware, without unsafe code or the standard library."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["std"]
+std = ["fixed/std", "game/std", "serde/std", "serde_json/std", "schemars/std"]
+
+[dependencies]
+fixed = { path = "../fixed", default-features = false }
+game = { path = "../game", default-features = false }
+schemars = { version = "1", default-features = false, features = ["derive"] }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
