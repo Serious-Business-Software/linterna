@@ -22121,3 +22121,9 @@ First failing test: `crates/render/tests/d3_diagnostic_shapes_in_one_draw.rs` (`
 Results: its 5 tests and the other tests of `render` pass on Metal. The new shader rounds some corners in another way than the old one: of 24,576 pixels in a depth picture of 300 boxes 26 differ, by at most 98 steps of a 16 millionth of the range, which is 0.6 millimetres here. All other kinds of picture are the same to the last bit. Eleven faults that were put in on purpose fail the tests: runs over gaps, over two kinds of shape or over two kinds of sides, edges that end a run where only the sides differ, the number from another field or from the first shape for all, a run that starts at the first draw, normals without one of their directions, cameras that are not added up, the width that is not checked, and a shape by itself after a run with the shader of the run.
 
 Gate flags: none.
+
+## VEH-step-1 | Wheel suspension
+
+Plan. Add four filtered rays and damped spring support to a dynamic chassis through Physics3dBackend. Limit speed and bottoming impulses. Run vehicle_suspension::fall_settles_without_creep first.
+
+Parent E0433 for Vehicle3d. The new fall and rest test passes with suspension.

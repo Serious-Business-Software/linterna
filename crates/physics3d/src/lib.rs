@@ -24,3 +24,6 @@ pub use character::{Character3dConfig, Character3dState, move_character_3d};
 pub use field::FieldEdited3d;
 pub use types::*;
 pub use world::{ContactPoint3, FixedPhysics3d, Manifold3};
+
+pub mod vehicle;
+pub use vehicle::*;
