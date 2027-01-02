@@ -94,6 +94,14 @@ struct RotationTarget<'a> {
     placed: Option<Convex>,
 }
 
+// Kinematic poses and velocities are fixed for this position pass.
+struct ShoveTarget<'a> {
+    id: ColliderId,
+    def: &'a ColliderDef,
+    direction: Vec2Fx,
+    placed: Option<Convex>,
+}
+
 struct TileContacts {
     a: BodyId,
     b: BodyId,
@@ -500,6 +508,7 @@ impl FixedWorld {
         let mut skip_translation = None;
         let mut convoy_targets = None;
         let mut rotation_targets = None;
+        let mut shove_targets = None;
         // Every cast sees the same static maps in collider ID order.
         // Keep the common zero- and one-map cases on the stack.
         let mut first = None;
@@ -529,9 +538,9 @@ impl FixedWorld {
             &multiple
         };
         // Deltas are in body order. When collider IDs also group owners
-        // in that order, advance one cursor across all tile casts. Otherwise
+        // in that order, share one cursor for platform and tile casts. Otherwise
         // retain the original full scan and collider tie order.
-        let ordered = !tile_walls.is_empty()
+        let ordered = (!tile_walls.is_empty() || !moving.is_empty())
             && self
                 .topology
                 .colliders
@@ -558,6 +567,9 @@ impl FixedWorld {
                     rotation = pose.rotation;
                     clamped.insert(id);
                 }
+            }
+            if ordered {
+                while owners.next_if(|(_, def)| def.body < id).is_some() {}
             }
             if sweep {
                 // A translation hit requires a strictly closing dot product.
@@ -641,7 +653,39 @@ impl FixedWorld {
                 // integrate_velocities zeros every kinematic velocity except
                 // this tick's targets. A stationary platform cannot shove.
                 if !moving.is_empty() {
-                    let shoved = self.kinematic_shove(id, delta, &disabled)?;
+                    let targets = shove_targets.get_or_insert_with(|| {
+                        self.topology
+                            .colliders
+                            .iter()
+                            .filter_map(|(&id, def)| {
+                                if !moving.contains(&def.body)
+                                    || !matches!(def.shape, ColliderShape::Convex(_))
+                                    || !matches!(
+                                        self.topology.body(def.body)?.kind,
+                                        BodyKind::Kinematic
+                                    )
+                                {
+                                    return None;
+                                }
+                                let direction = self
+                                    .bodies
+                                    .get(&def.body)?
+                                    .velocity
+                                    .linear
+                                    .normalize_or_zero();
+                                (direction != Vec2Fx::ZERO).then_some(ShoveTarget {
+                                    id,
+                                    def,
+                                    direction,
+                                    placed: None,
+                                })
+                            })
+                            .collect::<Vec<_>>()
+                    });
+                    let candidates = owners
+                        .clone()
+                        .take_while(|(_, def)| !ordered || def.body == id);
+                    let shoved = self.kinematic_shove(id, delta, &disabled, targets, candidates)?;
                     if shoved != delta {
                         clamped.insert(id);
                     }
@@ -649,9 +693,6 @@ impl FixedWorld {
                 }
             }
             if !tile_walls.is_empty() {
-                if ordered {
-                    while owners.next_if(|(_, def)| def.body < id).is_some() {}
-                }
                 let candidates = owners
                     .clone()
                     .take_while(|(_, def)| !ordered || def.body == id);
@@ -954,45 +995,35 @@ impl FixedWorld {
     }
 
     /// Moves a CCD body ahead of a kinematic body whose target teleported through it this tick.
-    fn kinematic_shove(
+    fn kinematic_shove<'a>(
         &self,
         id: BodyId,
         delta: Vec2Fx,
         disabled: &BTreeSet<(BodyId, BodyId)>,
+        targets: &mut [ShoveTarget<'_>],
+        candidates: impl Iterator<Item = (&'a ColliderId, &'a ColliderDef)> + Clone,
     ) -> Result<Vec2Fx, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
         let center = relative_vec(&self.config, owner.pose.position)?;
         let mut delta = delta;
-        for (&target_id, target_def) in &self.topology.colliders {
+        for candidate in targets {
+            let target_id = candidate.id;
+            let target_def = candidate.def;
+            let direction = candidate.direction;
             if target_def.body == id || disabled.contains(&ordered_pair(id, target_def.body)) {
                 continue;
             }
-            if !matches!(
-                self.topology.body(target_def.body).map(|def| def.kind),
-                Some(BodyKind::Kinematic)
-            ) {
+            let ColliderShape::Convex(shape) = &target_def.shape else {
                 continue;
-            }
+            };
             let Some(target) = self.bodies.get(&target_def.body) else {
                 continue;
             };
-            let direction = target.velocity.linear.normalize_or_zero();
-            if direction == Vec2Fx::ZERO {
-                continue;
-            }
-            let target_shape = match &target_def.shape {
-                ColliderShape::Convex(target_shape) => {
-                    let position = relative_vec(&self.config, target.pose.position)?;
-                    place_shape(
-                        target_shape,
-                        position,
-                        target.pose.rotation,
-                        target_def.local_pose,
-                    )
-                }
-                _ => continue,
-            };
-            for (&collider, def) in &self.topology.colliders {
+            let position = relative_vec(&self.config, target.pose.position)?;
+            let target_shape = candidate.placed.get_or_insert_with(|| {
+                place_shape(shape, position, target.pose.rotation, target_def.local_pose)
+            });
+            for (&collider, def) in candidates.clone() {
                 if def.body != id {
                     continue;
                 }
@@ -1018,9 +1049,9 @@ impl FixedWorld {
                     continue;
                 }
                 let moving = place_shape(shape, center, owner.pose.rotation, def.local_pose);
-                let reach = support_radius(&moving, direction)
-                    .add(support_radius(&target_shape, direction));
-                if contact_manifold(&moving, &target_shape).is_none()
+                let reach =
+                    support_radius(&moving, direction).add(support_radius(target_shape, direction));
+                if contact_manifold(&moving, target_shape).is_none()
                     && moving.center().sub(target_shape.center()).length_raw()
                         > reach.add(Fx::from_int(4)).raw() as u32
                 {
