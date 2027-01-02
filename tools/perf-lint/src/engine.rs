@@ -1,6 +1,7 @@
 //! High-cost combinations. These heuristics inspect syntax, not runtime paths.
 //! "Before" means source order in a loop, not dominance. Matching expressions
 //! can refer to mutated data. Cache, LOD and dirty checks in helpers are invisible.
+mod targets;
 use super::Finding;
 use proc_macro2::Span;
 use quote::ToTokens;
@@ -234,6 +235,7 @@ impl Engine<'_> {
                 scope.track_large(&p.ident, &t.ty);
             }
         }
+        scope.target_function(sig, b);
         scope.visit_block(b);
         self.out.extend(scope.out);
     }
@@ -550,6 +552,9 @@ impl<'a> Visit<'a> for Engine<'_> {
         }
     }
     fn visit_macro(&mut self, m: &syn::Macro) {
+        if m.path.is_ident("format") || m.path.is_ident("vec") && !m.tokens.is_empty() {
+            self.target_alloc(m.span(), "format/vec");
+        }
         if let Some(r) = repeated_vec(m) {
             self.check_size(&r.len);
             if matches!(&*r.expr,Expr::Macro(inner) if repeated_vec(&inner.mac).is_some_and(|row| int(&row.len)!=Some(0)))
@@ -574,6 +579,7 @@ impl<'a> Visit<'a> for Engine<'_> {
         visit::visit_macro(self, m);
     }
     fn visit_local(&mut self, l: &syn::Local) {
+        self.target_local(l);
         if let syn::Pat::Type(t) = &l.pat
             && let syn::Pat::Ident(p) = &*t.pat
         {
@@ -742,6 +748,7 @@ impl<'a> Visit<'a> for Engine<'_> {
         }
         self.visit_expr(&e.receiver);
         let rx = tokens(&e.receiver);
+        self.target_method(e, &name, &rx);
         match name.as_str() {
             "islands"
                 if has(&self.function, &["solve", "step"])
@@ -833,6 +840,7 @@ impl<'a> Visit<'a> for Engine<'_> {
         if let Expr::Path(p) = &*e.func
             && let Some(seg) = p.path.segments.last()
         {
+            self.target_call(&p.path, seg, e.args.len());
             if seg.ident == "touching_pairs"
                 && has(&tokens(&e.args), &["warm"])
                 && has(&self.function, &["step", "contact"])
@@ -907,6 +915,12 @@ impl<'a> Visit<'a> for Engine<'_> {
         visit::visit_expr_cast(self, e);
     }
     fn visit_expr_binary(&mut self, e: &syn::ExprBinary) {
+        if matches!(
+            e.op,
+            syn::BinOp::Mul(_) | syn::BinOp::Div(_) | syn::BinOp::Rem(_)
+        ) {
+            self.target_math(e.op.span(), &e.left, Some(&e.right));
+        }
         if let Some(l) = self.loops.last()
             && matches!(
                 e.op,
