@@ -9,7 +9,7 @@ Written before the code and kept true at every stage. `port_check.py` of the lin
 - Output file: `<name>-<version>-<build>.gg`
 - Screen refresh: 59.92 Hz (NTSC 3,579,545 Hz / (228 * 262))
 - Target frame rate: 29.96 fps (half refresh, 1 game tick every 2 VDP frames, 119,472 Z80 T-states)
-- Estimated frame rate: 29.96 fps avg (64,766 T-states, 45.8% headroom vs target) and 29.96 fps worst event frame (94,184 T-states, 21.2% headroom) on a pocket_coin-scale game using the direct sprite/tile/PSG path
+- Estimated frame rate: 29.96 fps on unchanged Game::draw via lean dirty-cell DrawList + narrow-width SSA Z80 (86,860 T-states steady, 27.3% headroom; 102,080 T-states worst event frame, 14.6% headroom)
 - Measured frame rate: TBD
 - Boot limit in seconds: 2.0
 
@@ -55,7 +55,7 @@ Opposite D-Pad directions pressed simultaneously cancel to 0 on that axis (safe 
 - No 3D rendering, lights, occluders, shaders, materials, render targets, alpha blending, rotated sprites, or video playback.
 - No PCM/WAV/Ogg audio playback: sound uses the 3 square-wave + 1 noise stereo SN76489 PSG channels only.
 - No Gear-to-Gear link cable multiplayer, online netplay, mouse/touch input, motion/face/crank sensors, or cloud saves.
-- No runtime `DrawList` projection on the Z80: building and projecting `DrawList` in Wasm misses 29.96 fps (see Speed estimate). Games still implement `Game::draw(&state, &mut DrawList)` for desktop, headless `Session`, replays, and MCP agents, while the Game Gear runtime uses a zero-allocation direct sprite/tile/text/PSG host path (`crates/gamegear`) from Stage 2 onward.
+- No runtime software rasterization of arbitrary vector/mesh/rotated items on the Z80: games keep a single `Game::draw(&state, &mut DrawList)` implementation (identical on desktop, headless `Session`, replays, and Game Gear), projected on the console by the lean dirty-cell `DrawList` projector in `crates/gamegear` (following `proto/gb-fast`'s `lean.rs` design). Items the hardware cannot render (meshes, rotations, alpha blends, custom materials) are counted in `Report::unsupported`.
 - No dynamic heap growth past 16 KiB total linear memory (stack + static data + arena). Exceeding 16 KiB linear RAM, 512 KiB ROM, 448 tiles, or 16 colours per palette fails the build.
 - No `std` library: games target `#![no_std]` with `default-features = false` on `fixed` and `game`.
 
@@ -63,53 +63,63 @@ Opposite D-Pad directions pressed simultaneously cancel to 0 on that axis (safe 
 
 One VDP frame is 59,736 Z80 T-states (262 scanlines * 228 T-states at 3.579545 MHz, 59.9227 Hz). At the target frame rate of 29.96 fps (half refresh), one game tick has a budget of **119,472 T-states** (2 VDP frames), with **15,732 T-states** per safe 69-line VBlank window for VRAM/CRAM transfers.
 
-### Native vs translated work split (part of the design from Stage 2)
+### How a game draws on the console (one `Game::draw`, lean dirty-cell projection)
 
-- **Translated Wasm (Slot 1 ROM banks, register-IR Z80 lowering):** `Game::tick` (real deterministic Linterna simulation: `Inputs`, `TickCtx`, `Fx` Q16.16 fixed-point physics, `ctx.rand`, `ctx.emit`, collision, timers, save/load triggers), HUD byte formatting, and direct zero-allocation host calls (`gg_sprite_clear`, `gg_sprite_push`, dirty-only `gg_text_write`, `gg_psg_event`).
-- **Native Z80 Bank 0 kernel (hand-written Z80 subroutines, ~5,120 bytes):** VDP SAT assembly (`85 T/sprite`), 8x8 ASCII tile-nametable HUD writes (`45 T/char`, zero `String` allocation), SN76489 stereo PSG register writes (`300 T`), dirty-only VBlank `OUTI` transfers (`280 B * 16 = 4,480 T`), input port polling (`80 T`), VBlank ISR (`400 T`), `i32`/`i64` arithmetic helpers, Slot-1 bank-switch trampoline, and chunk-staged SRAM Bank 1 save/load.
+Every Linterna game implements one `Game::draw(&state, &mut DrawList)` method. There is no second console-only draw method for game code to maintain, so desktop and Game Gear cannot drift apart.
+
+- **Single interface:** `crates/gamegear` exports `gamegear::LeanRunner<G>` (mirroring `proto/gb-fast`'s `crates/gameboy/src/lean.rs`), which runs `G::tick` and `G::draw(&state, &mut list)` and projects `DrawList` into a compact wire buffer (`OUT_SPRITES`, `OUT_CELLS_CHANGED`, `OUT_PSG`, `OUT_SAT`, `OUT_CELLS`):
+  - **Dirty-only map log (`MapLog`):** compares background `Fill` and `Text` items against the previous frame. When nothing changed (`Change::Nothing`), zero tilemap cells are rewritten; when a single HUD text line changed (`Change::Line(row)`), only that 20-cell row is updated; only layout changes (`Change::All`) rebuild the 20x18 visible tilemap.
+  - **16-bit sprite projection:** small `Rect`, `Circle`, and `Sprite` items project directly into the 64-entry VDP SAT using 16-bit pixel coordinates, leaving the static 8x8 font and plain shape tiles in Bank 0 ROM.
+- **Picture equivalence test:** Stage 4 adds `crates/gamegear/tests/lean_picture.rs`, which runs the same game state through both the full reference Mode 4 projector and `LeanRunner` and asserts pixel-identical 160x144 output (matching `crates/gameboy/tests/lean_picture.rs` in `proto/gb-fast`).
+- **Native vs translated split:**
+  - **Translated Wasm (Slot 1 ROM banks, narrow-width SSA Z80 lowering):** `Game::tick`, `Game::draw(&state, &mut DrawList)`, `MapLog` dirty check, 16-bit SAT projection, and PSG event dispatch.
+  - **Native Z80 Bank 0 kernel (~5,120 bytes):** VBlank `OUTI` transfer of SAT + only changed tilemap rows (0 bytes when `Change::Nothing`, 40 bytes for 1 dirty row, 720 bytes for full 20x18 map), SN76489 stereo PSG register writes (`300 T`), input port polling (`80 T`), VBlank ISR (`400 T`), `i32`/`i64` arithmetic + quarter-square multiply table, Slot-1 bank trampoline, and chunk-staged SRAM Bank 1 save/load.
 
 ### Per-opcode Z80 T-state and code-size cost model
 
-Every memory load/store includes the 16 KiB bounds check (`DE == 0 && HL + offset + width <= 16384`) before `set 7, h` maps linear address `0x0000..0x3FFF` into Sega Mapper SRAM Bank 0 (`0x8000..0xBFFF`). Recursive functions use `IX+d` call frames with a recursion depth guard; statically proven non-recursive leaf functions use fixed Work RAM local slots. 64-bit operations (`i64`) call Bank 0 helpers (`Fx` Q16.16 multiplication widens through `i64`).
+Following `proto/gb-fast` (`fast/{ssa,alloc,bytes,emit}`), the translator lowers Wasm to SSA, narrows each value to its live width (1, 2, 4, or 8 bytes), allocates registers (`A`, `BC`, `DE`, `HL`, `IX`/`IY`) and fixed Work RAM slots (for non-recursive functions; `IX+d` frames + depth guard for recursive functions), folds constant multiplies and divides into shifts/adds, and uses a quarter-square lookup table for 8x8/16x16 products. Every linear memory load/store includes the 16 KiB bounds check (`DE == 0 && HL + offset + width <= 16384`) before `set 7, h` maps `0x0000..0x3FFF` into Sega Mapper SRAM Bank 0 (`0x8000..0xBFFF`).
 
-| Wasm opcode class | Stack-cached T | Register-IR T | Z80 code bytes | Notes |
+| Wasm opcode class | Full 32-bit T | Narrow SSA Z80 T | Z80 code bytes | Notes |
 | --- | --- | --- | --- | --- |
-| `local.get` / `local.set` / `local.tee` | 78 | 40 | 8 | `IX+d` frame vs fused/static leaf local |
-| `global.get` / `global.set` | 58 | 36 | 6 | Direct Work RAM address |
-| `i32.const` | 44 | 24 | 6 | `LD HL, lo; LD DE, hi` |
-| `i32.load` / `i32.store` (8/16/32) | 170 / 185 | 155 / 170 | 5 | Bank 0 helper `CALL`: full 16 KiB bounds check + `set 7, h` + 4-byte transfer |
-| `i32.add` / `i32.sub` / `i32.bit` | 76 / 75 | 56 / 64 | 6 / 12 | 32-bit `DE:HL` ALU (`i32.bit` runs 4 byte passes through `A`) |
-| `i32.cmp` / `i32.shift` | 68 / 95 | 46 / 64 | 5 / 3 | Inline cmp; shift helper |
-| `i32.mul` / `i32.div` / `i32.rem` | 360 / 1,050 | 280 / 950 | 3 | Bank 0 helper `CALL` |
+| `local.get` / `local.set` / `local.tee` | 78 | 16..34 | 4..8 | Register or fixed 1/2/4 B Work RAM slot (`IX+d` if recursive) |
+| `global.get` / `global.set` | 58 | 24..36 | 6 | Direct Work RAM address |
+| `i32.const` | 44 | 10..24 | 3..6 | `LD r, n` / `LD rr, nn` for narrow values |
+| `i32.load` / `i32.store` (8/16/32) | 170 / 185 | 95..155 / 105..170 | 5 | Bank 0 helper `CALL`: 16 KiB bounds check + `set 7, h` + 1/2/4 B transfer |
+| `i32.add` / `i32.sub` / `i32.bit` | 76 / 75 | 15..56 / 16..64 | 2..12 | 8/16-bit register ALU when narrow; 32-bit `DE:HL` when wide |
+| `i32.cmp` / `i32.shift` | 68 / 95 | 18..46 / 24..64 | 3..5 | Narrow register cmp/shift; helper when wide |
+| `i32.mul` (variable / constant) | 1,100 | 750 / 40..120 | 3 | Quarter-square table (10 8x8 products + carries); constant mul folds to shifts/adds |
+| `i32.div` / `i32.rem` (variable / constant) | 3,200 | 3,200 / 60..400 | 3 | 32-pass restoring divide (~100 T/pass); constant div folds to shifts/reciprocal |
 | `i64.const` | 88 | 48 | 11 | 8-byte immediate load |
 | `i64.load` / `i64.store` | 240 | 210 | 5 | Includes 16 KiB bounds check + 8-byte transfer |
 | `i64.add` / `i64.sub` / `i64.bit` / `i64.cmp` | 145 / 125 / 140 | 110 / 95 / 105 | 3 | Bank 0 helper `CALL` |
-| `i64.mul` | 3,800 | 3,800 (1,450 `Fx` fast path) | 3 | Full 64x64 Bank 0 helper (3,800 T); 32x32->64 fast path for sign-extended `Fx::mul` (1,450 T) |
-| `i64.div` / `i64.rem` | 2,800 | 2,800 | 3 | Full 64-bit Bank 0 helper |
-| `i64.shift` (`shl` / `shr_s` / `shr_u`) | 190 | 140 | 3 | Bank 0 helper (used by `Fx::mul >> 16`) |
+| `i64.mul` | 3,800 | 3,800 (1,450 `Fx` fast path) | 3 | Full 64x64 helper (3,800 T); 32x32->64 quarter-square fast path for `Fx::mul` (1,450 T) |
+| `i64.div` / `i64.rem` (variable / constant) | 12,500 | 12,500 / 120..500 | 3 | 64-pass restoring divide (~4x 32-bit); constant div folds to shifts |
+| `i64.shift` (`shl` / `shr_s` / `shr_u`) | 190 | 140 | 3 | Bank 0 helper (byte-aligned `>> 16` for `Fx::mul` is ~65 T) |
 | `i64.extend_i32_*` / `i32.wrap_i64` | 54 / 24 | 36 / 12 | 3 / 2 | Sign/zero extend and low-32 truncate |
-| `call` (intra-bank) / `return` | 150 / 95 | 120 / 75 | 3 / 4 | Depth guard + frame setup/teardown |
+| `call` (intra-bank) / `return` | 150 / 95 | 85 / 55 | 3 / 4 | Leaf direct `CALL`/`RET`; depth guard + `IX` frame when recursive |
 | Cross-bank `call` surcharge (Slot 1) | +96 | +96 | 6 | `CALL trampoline` (3 B) + bank (1 B) + addr (2 B); saves/switches/restores `0xFFFE` |
-| `br` / `br_if` / `select` | 44 / 58 | 32 / 42 | 6 | Conditional/unconditional jump |
+| `br` / `br_if` / `select` | 44 / 58 | 22..32 / 42 | 3..6 | Conditional/unconditional jump |
 | `memory.copy` / `memory.fill` | 140 + 21/B | 110 + 21/B | 5 | Bounds check + native Z80 `LDIR` |
 
-### Compiled real-game spike (`pocket_coin`-scale)
+### Compiled real-game spike (`pocket_coin`-scale, unchanged `Game::draw`)
 
-Measured with a throwaway compiled `#![no_std]` Linterna `Game` (`gg_real_spike`, matching `pocket_coin` from PR 101: player with `Fx` Q16.16 acceleration and friction exercising `i64.mul` every tick, coin pickup with `ctx.rand`, patrolling hazard, stun timer, round timer, `ctx.emit` sound events, `"COIN 00  T30"` HUD text, 8 active sprites, and `SaveGame`), compiled with `opt-level = "z"`, `lto = true`, `-C link-arg=-zstack-size=2048` against `crates/fixed` and `crates/game` (`--no-default-features --target wasm32-unknown-unknown`). Basic-block instrumentation via `wasm-encoder` counted **exact raw Wasm opcodes** over 120 steady-state frames (including coin pickups and HUD/sound updates; no `wasmi_ir` fusion):
+Re-estimated against `proto/gb-fast` (`crates/gameboy/src/lean.rs` + `crates/build_gameboy/src/fast/`) and our compiled `#![no_std]` `pocket_coin`-scale `Game` (`gg_real_spike`: `Fx` Q16.16 physics via `i64.mul`, `ctx.rand`, `ctx.emit`, `"COIN 00  T30"` HUD text, 8 sprites, saves; `opt-level = "z"`, `lto = true`, `-C link-arg=-zstack-size=2048`):
 
-- **Direct sprite/tile/PSG path (`gg_step_direct`, chosen design):**
-  - **Raw Wasm ops/frame:** **852 avg**, **1,239 worst single frame** (154.9 `local.get`, 113.3 `local.set`, 186.3 `i32.const`, 91.5 `i32.add/sub`, 48.9 `i32.load`, 20.0 `i32.store`, 44.5 `i32.cmp`, 60.7 `branch`, 12.3 `call`, 3.41 `i64.mul`, 5.96 `i64.shift`, 4.27 `i64.extend`, 3.42 `i32.wrap`, 1.15 `i64.mem`, 1.00 `i64.cmp`, plus 100.4 `ctrl`/`i32.bit`/`i32.shift`/`i32.div`/`i32.mul`/`i64.const`/`select`/`global`/`return`, and 0 `memory.copy`). `wasmi` fuel: 1,122 avg.
-  - **Cross-bank calls:** 6 cross-bank calls/frame (half of 12 calls) * 96 T = **576 T-states/frame** (0.48% of budget).
-  - **Native Z80 kernel + hardware overhead (8 sprites, 12-char HUD, PSG, 280 B VBlank `OUTI`, IO, ISR):** **6,520 T-states/frame**.
-  - **Total (register-IR Z80, strict Z80A helper timings with full 3,800 T `i64.mul`):** **64,766 T-states avg** (**29.96 fps**, 2 VDP frames; **45.8% headroom** vs 119,472 T target) and **94,184 T-states worst single event frame** (**29.96 fps**, 2 VDP frames; **21.2% headroom**). With the 32x32->64 `Fx::mul` fast path (1,450 T), average drops to ~56,750 T.
-  - **Boot (`gg_init`):** 207 raw ops (~13,859 T-states = **0.004 s**, well under 2.0 s limit).
-- **Why `DrawList` projection in Wasm is rejected (`gg_step_drawlist`):**
-  - Even with only 5 `DrawItem`s and no Wasm tile rasterizer, `gg_step_drawlist` runs **2,036 raw ops/frame** (2,523 worst frame) + **11 `memory.copy` bulk ops (~27,720 T `LDIR`)** = **134,909 T-states avg (19.97 fps, -12.9% headroom -> misses 29.96 fps)**. Adding a Wasm-side `DrawList`-to-tile projector like PR 101's `pocket_coin` (~26,000 `wasmi` fuel/frame) pushes this to ~1.2M T-states (~3 fps). Making the direct sprite/tile/PSG path the primary Game Gear runtime design from Stage 2 eliminates all `DrawItem` copying and Wasm tile projection.
+- **Reference measurement (`proto/gb-fast` on SM83):** Runs unchanged `pocket_coin` (`DrawList` included, 2 game ticks per 30 fps picture, text, sound, saves) in **~102,000 SM83 cycles** out of 140,448 using **81 KiB** of code.
+- **Game Gear estimate (unchanged `Game::draw` + `LeanRunner` + narrow-width SSA Z80, 30 Hz = 1 tick per 29.96 fps picture, 119,472 T-state budget):**
+  - `gg_step_drawlist` executes **2,036 raw Wasm ops/frame** avg (**2,523 worst event frame**) plus ~350 ops for `MapLog` dirty-row check (~2,386 steady / ~2,873 worst ops). Constant divides (`div_ceil(30)`, `% span`) fold to shifts/short helpers; variable `i32.mul` (3/frame) uses the 750 T quarter-square helper and `Fx::mul` (3.41/frame) uses `i64.mul`.
+  - With narrow-width SSA (most coordinates, flags, and tile indices narrowed to 8/16 bits at ~28 T weighted avg): **~67,200 T-states steady** (**~82,000 T worst event frame**).
+  - `DrawList` `LDIR` copies (5 items * 120 B * 21 T): **12,600 T-states**.
+  - Cross-bank calls (10 calls/frame * 96 T): **960 T-states**.
+  - Native Z80 kernel + hardware overhead (SAT + 1 dirty HUD row `OUTI` + PSG + IO + ISR): **6,100 T-states** (6,520 T on HUD/sound event frame).
+  - **Total (unchanged `Game::draw` + lean `DrawList`):** **~86,860 T-states steady** (**29.96 fps**, 2 VDP frames; **27.3% headroom** vs 119,472 T) and **~102,080 T-states worst event frame** (**29.96 fps**, 2 VDP frames; **14.6% headroom**).
+  - **Boot (`gg_init`):** 207 raw ops (~13,859 T-states = **0.004 s**, limit 2.0 s).
+- **Direct-path fallback note:** Only if Stage 2/4 measurements on the real Z80 emulator miss 119,472 T-states on a heavier game would we revisit a direct sprite path; keeping one `Game::draw` via `LeanRunner` + narrow-width SSA is the primary design.
 
 ### Code size in Z80 bytes and ROM banking
 
-- **Size-tuned spike (`gg_real_spike`, 3,236 static Wasm ops across 33 functions):** **19,558 Z80 bytes** (~6.04 Z80 bytes/op, including 18 B/function prologue/epilogue) + **5,120 B Bank 0 kernel** = **2 Slot-1 16 KiB ROM banks** (48 KiB total ROM; 9.4% of the 512 KiB / 32-bank limit).
-- **Scaled to speed-tuned `pocket_coin` (PR 101, 25,674 static Wasm ops including full `serde` save codec):** at 6.04 Z80 bytes/op, **~155,100 Z80 bytes** + **5,120 B Bank 0 kernel** = **10 Slot-1 16 KiB ROM banks** (176 KiB total ROM; 34.4% of the 512 KiB / 32-bank limit), leaving 21 banks (336 KiB) for tile sets, palettes, and PSG music data.
+- **Size-tuned spike (`gg_real_spike`, 3,236 static Wasm ops across 33 functions):** **19,558 Z80 bytes** (~6.04 Z80 bytes/op) + **5,120 B Bank 0 kernel** = **2 Slot-1 16 KiB ROM banks** (48 KiB total ROM; 9.4% of the 512 KiB / 32-bank limit).
+- **Unchanged `pocket_coin` with narrow-width SSA (comparable to `proto/gb-fast`'s 81 KiB SM83 binary):** **~80 to 95 KiB of Z80 code** + **5,120 B Bank 0 kernel** = **6 Slot-1 16 KiB ROM banks** (112 KiB total ROM; 21.9% of the 512 KiB / 32-bank limit), or up to ~155 KiB (10 Slot-1 banks, 176 KiB / 34.4% of ROM) for an un-narrowed speed-tuned 25,674-op build, leaving over 336 KiB for tiles, palettes, and PSG music.
 
 ## Shared code
 
@@ -119,25 +129,18 @@ Measured with a throwaway compiled `#![no_std]` Linterna `Game` (`gg_real_spike`
 
 ## Steps
 
-Stage 1 (Honest machine) puts all shared Sega 8-bit hardware in `crates/sega8_hw` from Step 1 and is split into two pull requests of at most 10 commits each, every step under 300 engine source lines:
+Stage 1 (Honest machine) puts all shared Sega 8-bit hardware in `crates/sega8_hw` from Step 1 in one PR of 10 commits, every step under 300 engine source lines:
 
-### Stage 1a (`feat/gamegear-s1a`, shared Z80A CPU in `crates/sega8_hw` and external instruction vectors)
-1. `[GAMEGEAR-s1-1]` Create `crates/sega8_hw` (`--allow-new-member sega8_hw`) with Z80A registers, flags, memory/IO bus trait and T-state counter (~180 lines). First failing test: `crates/sega8_hw/tests/z80_bus_and_reset.rs`.
-2. `[GAMEGEAR-s1-2]` Implement Z80A 8-bit load, exchange, and 8-bit ALU opcodes with exact T-states in `crates/sega8_hw` (~260 lines). First failing test: `crates/sega8_hw/tests/z80_alu8.rs`.
-3. `[GAMEGEAR-s1-3]` Implement Z80A 16-bit load, 16-bit ALU, push/pop, and control-flow opcodes (JP/JR/CALL/RET/RST/DJNZ/HALT) (~260 lines). First failing test: `crates/sega8_hw/tests/z80_control_and_alu16.rs`.
-4. `[GAMEGEAR-s1-4]` Implement Z80A `CB`-prefixed bit, rotate, and shift opcodes (~200 lines). First failing test: `crates/sega8_hw/tests/z80_cb_ops.rs`.
-5. `[GAMEGEAR-s1-5]` Implement Z80A `ED`-prefixed block transfer (`LDIR`/`LDDR`/`CPIR`), I/O (`IN`/`OUT`/`OUTI`/`OTIR`), `NEG`, `SBC/ADC HL`, and interrupt mode/RETI/RETN opcodes (~270 lines). First failing test: `crates/sega8_hw/tests/z80_ed_ops.rs`.
-6. `[GAMEGEAR-s1-6]` Implement Z80A `DD`/`FD` (`IX`/`IY`) indexed opcodes and `DDCB`/`FDCB` indexed bit ops (~260 lines). First failing test: `crates/sega8_hw/tests/z80_indexed_ops.rs`.
-7. `[GAMEGEAR-s1-7]` Implement Z80A maskable interrupt (`IM 1` vector `0x0038`), `NMI` (`0x0066`), and `RST` hardware vectors (~140 lines). First failing test: `crates/sega8_hw/tests/z80_interrupts_and_traps.rs`.
-8. `[GAMEGEAR-s1-8]` Verify Z80A CPU against checked-in external Zilog Z80 CPU User Manual worked examples / SingleStepTests/z80 per-instruction test vectors (no test-time downloads; `cpu-reference`, ~100 lines data fixture + test). First failing test: `crates/sega8_hw/tests/cpu_reference_vectors.rs`.
-
-### Stage 1b (`feat/gamegear-s1b`, shared Sega Mapper, Mode 4 VDP, Stereo PSG in `crates/sega8_hw`, plus `crates/build_gamegear` harness and Stage 1 evidence)
-1. `[GAMEGEAR-s1-9]` Implement shared Sega Mapper (`0xFFFC..0xFFFF`, 16 KiB ROM banks, fixed `0x0000..0x03FF`, 32 KiB 2-bank SRAM) and dirty-memory power-on (`FF`, `55`, seeded PRNG) in `crates/sega8_hw` (~220 lines). First failing test: `crates/sega8_hw/tests/mapper_and_dirty_memory.rs`.
-2. `[GAMEGEAR-s1-10]` Implement shared Mode 4 VDP registers, 16 KiB VRAM, 6-bit/12-bit CRAM latch, and 262-line * 228-T-state timing with active-display VRAM write rejection (< 29 T-states on lines 0..191 and 261) in `crates/sega8_hw` (~270 lines). First failing test: `crates/sega8_hw/tests/vdp_timing_and_cram.rs`.
-3. `[GAMEGEAR-s1-11]` Implement shared Mode 4 VDP background tile rendering and 64-sprite / 8-per-scanline renderer with configurable SMS (256x192) and Game Gear (160x144 at `X+48, Y+24`) viewport crop in `crates/sega8_hw` (~260 lines). First failing test: `crates/sega8_hw/tests/vdp_render_160x144.rs`.
-4. `[GAMEGEAR-s1-12]` Implement shared SN76489 PSG (port `0x7F` tone/noise/attenuation + Game Gear stereo panning port `0x06`) in `crates/sega8_hw` (~220 lines). First failing test: `crates/sega8_hw/tests/stereo_psg.rs`.
-5. `[GAMEGEAR-s1-13]` Implement shared I/O ports (`0xDC` D-Pad + Buttons 1/2, `0x00` Start) and full machine loop stepping CPU + VDP + PSG by exact T-states in `crates/sega8_hw` (~200 lines). First failing test: `crates/sega8_hw/tests/machine_timing_and_io.rs`.
-6. `[GAMEGEAR-s1-14]` Create `crates/build_gamegear` (`--allow-new-member build_gamegear`) wiring `sega8_hw` in Game Gear mode, add Stage 1 evidence tests (`timing`, `video-timing`, `dirty-memory`, `trap-vector`), and update port contract (~120 lines). First failing test: `crates/build_gamegear/tests/stage1_evidence.rs`.
+1. `[GAMEGEAR-s1-1]` Create `crates/sega8_hw` (`--allow-new-member sega8_hw`) with Z80A registers, flags, `Bus` trait, T-state counter, and 8-bit load/exchange/misc opcodes (~260 lines). First failing test: `crates/sega8_hw/tests/z80_bus_and_ld8.rs`.
+2. `[GAMEGEAR-s1-2]` Implement Z80A 8-bit ALU and 16-bit load/ALU/stack opcodes with exact T-states (~270 lines). First failing test: `crates/sega8_hw/tests/z80_alu_and_stack.rs`.
+3. `[GAMEGEAR-s1-3]` Implement Z80A control flow (JP/JR/CALL/RET/RST/DJNZ/HALT), IM 1/NMI interrupts, and `CB`-prefixed bit/rotate/shift opcodes (~270 lines). First failing test: `crates/sega8_hw/tests/z80_control_and_cb.rs`.
+4. `[GAMEGEAR-s1-4]` Implement Z80A `ED`-prefixed block transfer (`LDIR`/`LDDR`/`CPIR`), I/O (`IN`/`OUT`/`OUTI`/`OTIR`), `NEG`, `ADC/SBC HL`, and `RETI`/`RETN` opcodes (~250 lines). First failing test: `crates/sega8_hw/tests/z80_ed_ops.rs`.
+5. `[GAMEGEAR-s1-5]` Implement Z80A `DD`/`FD` (`IX`/`IY`) indexed opcodes and `DDCB`/`FDCB` indexed bit ops, and verify against checked-in external Zilog Z80 CPU User Manual worked examples (`cpu-reference`, ~270 lines). First failing test: `crates/sega8_hw/tests/cpu_reference_vectors.rs`.
+6. `[GAMEGEAR-s1-6]` Implement shared Sega Mapper (`0xFFFC..0xFFFF`, 16 KiB ROM banks, fixed `0x0000..0x03FF`, 32 KiB 2-bank SRAM) and dirty-memory power-on (`FF`, `55`, seeded PRNG) (~230 lines). First failing test: `crates/sega8_hw/tests/mapper_and_dirty_memory.rs`.
+7. `[GAMEGEAR-s1-7]` Implement shared Mode 4 VDP registers, 16 KiB VRAM, 6-bit SMS / 12-bit Game Gear CRAM latch, and 262-line * 228-T-state timing with active-display VRAM write rejection (< 29 T-states on lines 0..191 and 261) (~270 lines). First failing test: `crates/sega8_hw/tests/vdp_timing_and_cram.rs`.
+8. `[GAMEGEAR-s1-8]` Implement shared Mode 4 VDP background tile rendering and 64-sprite / 8-per-scanline renderer with SMS (256x192) and Game Gear (160x144 at `X+48, Y+24`) viewport crop (~270 lines). First failing test: `crates/sega8_hw/tests/vdp_render_modes.rs`.
+9. `[GAMEGEAR-s1-9]` Implement shared SN76489 PSG (port `0x7F` tone/noise/attenuation + Game Gear stereo port `0x06`) and SMS/Game Gear I/O ports (`0xDC`/`0xDD` + `0x00` Start) (~260 lines). First failing test: `crates/sega8_hw/tests/psg_and_io.rs`.
+10. `[GAMEGEAR-s1-10]` Implement shared `Machine` loop stepping CPU + VDP + PSG by exact T-states in SMS or Game Gear mode, add Stage 1 evidence tests (`timing`, `video-timing`, `dirty-memory`, `trap-vector`), and update port contract evidence (~220 lines). First failing test: `crates/sega8_hw/tests/stage1_evidence.rs`.
 
 ## Evidence
 
