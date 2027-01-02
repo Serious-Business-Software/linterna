@@ -165,6 +165,12 @@ impl Scene3d {
     pub fn ids(&self) -> impl Iterator<Item = Node3dId> + '_ {
         self.nodes.keys().copied()
     }
+    /// Same node order as ids(). set_meta only accepts live nodes and
+    /// despawn_subtree removes their metadata together with each node.
+    pub(crate) fn metadata(&self) -> impl Iterator<Item = (Node3dId, &crate::format::NodeMeta)> {
+        self.meta.iter().map(|(&id, meta)| (id, meta))
+    }
+
     pub fn meta(&self, id: Node3dId) -> Option<&crate::format::NodeMeta> {
         self.meta.get(&id)
     }
@@ -600,4 +606,24 @@ fn hash_meta(
         }
     }
     h.write_u32(m.collider.map_or(0, |c| 1 + c as u32));
+}
+
+#[test]
+fn ordered_metadata_excludes_empty_and_removed_nodes() {
+    let mut s = Scene3d::default();
+    let ids = [0, 1, 2, 3].map(|i| s.spawn(i.to_string(), Transform3d::default()).unwrap());
+    for i in [3, 0, 2] {
+        s.set_meta(
+            ids[i],
+            crate::NodeMeta {
+                payload: Some(crate::NodePayload::Landmark),
+                collider: None,
+                material: None,
+            },
+        )
+        .unwrap();
+    }
+    s.despawn_subtree(ids[2]).unwrap();
+    let keys: Vec<_> = s.metadata().map(|(id, _)| id).collect();
+    assert_eq!(keys, [ids[0], ids[3]]);
 }

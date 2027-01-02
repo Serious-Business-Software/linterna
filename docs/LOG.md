@@ -21226,3 +21226,9 @@ The visibility test failed with E0425 then passed. All 51 Lantern tests, the lig
 The audio module clones video lines on each host tick, checks every earlier line for duplicates and repeatedly removes the front when the block exceeds three lines. Reuse visible string storage and retain only the last three first occurrences. Target 30% lower repeated-cue time. Start with caption_replacement_reuses_storage and compare sound timers, duplicate overflow and cue ordering against the original behavior.
 
 The storage test initially failed when a short cue replaced a long one. It now passes along with 150 audio tests, overflow ordering checks and Clippy. Run `cargo run --release -p audio --example caption_cost`. Across [eight pairs](performance/captions-runs.csv), ordinary one- and three-line replacements improved 60.5–77.5%. The 256-line stress case improved 83.0%. This measures video caption handling only.
+
+## Direct scene metadata traversal
+
+The model emission finding led to repeated per-node metadata lookups across the scene emitters. Iterate the ordered metadata map directly, preserving node ID order. Expect at least 15% lower CPU time to emit 1,024 shallow primitive nodes. First test ordered_metadata_excludes_empty_and_removed_nodes. Compare hierarchy_cost including sparse and moving scenes.
+
+The new ordering/removal test failed to compile before implementation. All 23 release tests and library Clippy passed with all features. Run `cargo run --release -p scene3d --example hierarchy_cost`. An initial single invocation per run showed a noisy +38% for deep static trees (five wins). Repeating all workloads with 11 invocations per run and taking their median gave 8/8 wins each across [eight alternating pairs](performance/emission-runs.csv). CPU time fell 23.9% for shallow primitives, 15.0% for deep static, 13.0% for moving and 98.8% without metadata. These measure draw-list construction only.
