@@ -21598,3 +21598,15 @@ First failing test: none (documents only).
 Results: under the `proto/gb-fast` byte-SSA / fixed-address / dirty-redraw design, the compiled `nes_step_drawlist` spike totals ~37,133 2A03 cycles avg (62.3% of 59,561-cycle 30.05 fps budget; 37.7% headroom) and ~40,500 cycles peak (68.0%; 32.0% headroom), cross-checked against `proto/gb-fast`'s empirical ~25,500 SM83 cycles, ~6.4 KiB cartridge RAM (fits 7,168 B PRG-RAM), and ~81 KiB code (17.0% of 512 KiB PRG-ROM). `port_check.py check nes --stage 0` passes after rebasing onto `origin/develop`.
 
 Gate flags: --no-test-reason "docs only".
+
+### [GAMEGEAR-s1-1] Create crates/sega8_hw with Z80A state, bus trait, and 8-bit load/exchange opcodes
+
+Mode: DIRECT
+
+Plan: create the shared `crates/sega8_hw` crate with Z80A registers, flags, `Bus` trait, T-state counter, and 8-bit load, exchange (`EX AF, AF'`, `EXX`, `EX DE, HL`), and misc (`NOP`, `SCF`, `CCF`, `CPL`, `DI`, `EI`) opcodes.
+
+First failing test: `crates/sega8_hw/tests/z80_bus_and_ld8.rs`, which fails to compile before `sega8_hw::z80` exists.
+
+Results: 2 new tests in `z80_bus_and_ld8.rs` pass (exact T-states 4/7/10/13, shadow register exchanges, indirect loads, and flag ops); `cargo fmt --all --check` and `cargo clippy -p sega8_hw --all-targets -- -D warnings` are clean.
+
+Gate flags: --allow-new-member sega8_hw.
