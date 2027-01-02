@@ -163,10 +163,17 @@ impl AnimState3d {
     }
 
     pub fn evaluate(&self, rig: &SkeletonData3d) -> Pose3dEval {
+        let mut pose = rig.setup_pose_eval();
+        self.apply_onto(rig, &mut pose);
+        pose
+    }
+
+    /// Applies all active tracks (respecting crossfades, layer weights, bone masks and additive
+    /// blending) onto an existing base pose, such as one produced by a blend space or graph.
+    pub fn apply_onto(&self, rig: &SkeletonData3d, pose: &mut Pose3dEval) {
         let rest_local = rig.rest_local_trs();
         let mut rest_morphs = rig.default_morph_weights().to_vec();
         rest_morphs.resize(rig.morph_count(), Fx::ZERO);
-        let (mut local, mut morphs) = (rest_local.clone(), rest_morphs.clone());
         let sample = |ac: ActiveClip| {
             let (mut l, mut m) = (rest_local.clone(), rest_morphs.clone());
             if let Some(c) = rig.clip(ac.clip) {
@@ -193,7 +200,7 @@ impl AnimState3d {
                     .for_each(|(d, &s)| *d = s.add_sat(d.sub_sat(s).mul_sat(a)));
             }
             let w = Fx(slot.weight_q16);
-            for (bi, (dst, src)) in local.iter_mut().zip(&tl).enumerate() {
+            for (bi, (dst, src)) in pose.local.iter_mut().zip(&tl).enumerate() {
                 if !slot.moves(bi) {
                     continue;
                 }
@@ -209,7 +216,7 @@ impl AnimState3d {
                     }
                 }
             }
-            for (k, (dst, &src)) in morphs.iter_mut().zip(&tm).enumerate() {
+            for (k, (dst, &src)) in pose.morphs.iter_mut().zip(&tm).enumerate() {
                 let base = if matches!(slot.blend, LayerBlend3d::Replace) {
                     *dst
                 } else {
@@ -217,11 +224,6 @@ impl AnimState3d {
                 };
                 *dst = dst.add_sat(src.sub_sat(base).mul_sat(w));
             }
-        }
-        Pose3dEval {
-            local,
-            morphs,
-            parents: rig.bones().iter().map(|b| b.parent).collect(),
         }
     }
 
@@ -261,7 +263,7 @@ impl AnimState3d {
     }
 }
 
-fn blend_trs(a: BoneTrs3d, b: BoneTrs3d, t: Fx) -> BoneTrs3d {
+pub(crate) fn blend_trs(a: BoneTrs3d, b: BoneTrs3d, t: Fx) -> BoneTrs3d {
     let lv = |x: Vec3Fx, y: Vec3Fx| x.add_sat(y.sub_sat(x).scale_sat(t));
     BoneTrs3d {
         pos: lv(a.pos, b.pos),

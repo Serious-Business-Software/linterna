@@ -55,6 +55,8 @@ pub enum Skel3dError {
     NoSkin,
     #[error("animation track or tangent data is invalid")]
     InvalidTrack,
+    #[error("invalid blend space: {problem}")]
+    InvalidBlendSpace { problem: &'static str },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

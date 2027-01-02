@@ -22121,3 +22121,17 @@ First failing test: `crates/render/tests/d3_diagnostic_shapes_in_one_draw.rs` (`
 Results: its 5 tests and the other tests of `render` pass on Metal. The new shader rounds some corners in another way than the old one: of 24,576 pixels in a depth picture of 300 boxes 26 differ, by at most 98 steps of a 16 millionth of the range, which is 0.6 millimetres here. All other kinds of picture are the same to the last bit. Eleven faults that were put in on purpose fail the tests: runs over gaps, over two kinds of shape or over two kinds of sides, edges that end a run where only the sides differ, the number from another field or from the first shape for all, a run that starts at the first draw, normals without one of their directions, cameras that are not added up, the width that is not checked, and a shape by itself after a run with the shader of the run.
 
 Gate flags: none.
+
+### [BLD-step-1] Add 1D blend spaces and weighted pose blending
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/blend.rs` with `BlendPoint1d`, `BlendSample3d`, `BlendSpace1d` and `Pose3dEval::{blend, blend_weighted}` in fixed-point integer arithmetic (`i64`/`i128`, Q2.30 hemisphere-aligned quaternion averaging for 3+ poses, exact `slerp` for 2 poses), add `Skel3dError::InvalidBlendSpace` to `crates/skel3d/src/data.rs`, and extract `AnimState3d::apply_onto` in `crates/skel3d/src/anim.rs` so existing layers, crossfades, bone masks and additive layers compose directly onto blended poses.
+
+Hypothesis: a 1D blend space over idle, walk and run clips produces exact Q16.16 weights summing to `Fx::ONE`, blends translations, rotations and morphs monotonically without hemisphere popping, and composes cleanly with `AnimState3d` bone-masked additive tracks.
+
+First failing test: `crates/skel3d/tests/blend_space_1d.rs` (`blend_1d_computes_exact_weights_and_blends_idle_walk_run`). On the parent it does not compile (`E0432`, `E0599`) because `BlendPoint1d`, `BlendSpace1d`, `Skel3dError::InvalidBlendSpace`, `Pose3dEval::blend_weighted` and `AnimState3d::apply_onto` do not exist.
+
+Results: `blend_space_1d` (3 tests), `anim_mix` (1 test) and `track_bones` (4 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
