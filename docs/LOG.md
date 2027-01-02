@@ -21269,3 +21269,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-13] What is alive, and how deep the stacks get
+
+Mode: DIRECT
+
+Plan: `live` says which variables matter after each instruction. `stacks` orders functions by who calls whom, and adds up both stacks.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
