@@ -22037,3 +22037,17 @@ First failing test: none, as nothing may change. `crates/render/tests/d3_detail_
 Results: its test passes on the parent and here, and so do the other tests of `render`. Three faults that were put in on purpose fail it: the size of the last bone instead of the largest, the sum of the places instead of their middle, and all bones instead of those of the part.
 
 Gate flags: `--refactor "the level of a posed part is chosen without a list of bones"`.
+
+### [CR-step-9] Skins that share a pose are prepared once
+
+Mode: DIRECT
+
+Plan: characters in the same pose already share the matrices of the frame, but the renderer still laid out the bones, and found the box around each part, for every one of them. `SkinBatch` now keeps both for one camera, by model, part and pose, and the characters share one place in the buffer too. Bones go into the buffer only for a part that is drawn. The first part of each of the first 64 poses has a fixed place, and the others are looked up. An actor whose morphs are not at rest still gets a box of its own. For a rigged mesh the textures and the material are now worked out only when it is seen or casts a shadow, and the weights of the last morph are compared without a list.
+
+Hypothesis: no pixel changes, and how often bones are laid out follows from the number of poses, not of characters. `ViewStats3d::poses` counts it, always on.
+
+First failing test: `crates/render/tests/d3_poses_shared.rs` (`bones_are_laid_out_once_for_each_pose`). On the parent it does not compile, as there is no such count. Each scene is drawn twice, with shared poses and with the same poses put into the list once for each character, and the pictures must be equal: two meshes and a packed model with two parts in the same poses, more than 64 poses, morphs that bring one character into view, poses whose first character is out of view, and three diagnostic pictures.
+
+Results: 24 characters in 3 poses lay bones out 3 times instead of 24. A part that is out of view first and seen later can count twice, because its box is found before. Its 6 tests and the other tests of `render` pass. Six faults that were put in on purpose fail them: poses, parts or meshes that are mixed up, in both kinds of places and in the last mesh, morphs that are shared, and bones that are not laid out again.
+
+Gate flags: none.

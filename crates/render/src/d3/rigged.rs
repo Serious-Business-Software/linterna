@@ -5,12 +5,15 @@ use super::generated::{ball_around, part_of};
 use super::generated_corners::corners;
 use super::models::{CachedModel3d, ModelKey, mesh_uniform};
 use super::pipelines::{DrawUniform3d, Renderer3d};
+use super::poses::{PoseKey, SkinBatch};
 use super::sight::{Jobs, Sight};
-use super::skin::{PartMoves, SkinUniform3d, SkinnedJob, build_skin_uniform};
+use super::skin::{PartMoves, SkinnedJob};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
 use assets3d::l3d2_types::{L3dSkinnedVertex, VertexFormatId};
-use game::d3::{DrawItem3d, DrawList3d, Mesh3dId, PackedTextures3d, RiggedMesh3d, SkinWeights3d};
+use game::d3::{
+    AlphaMode3d, DrawItem3d, DrawList3d, Mesh3dId, PackedTextures3d, RiggedMesh3d, SkinWeights3d,
+};
 use render_core::frame3d::{DrawKind3d, Frame3d, Instance3d};
 use render_core::view3d::Box3;
 
@@ -65,13 +68,12 @@ pub(super) fn upload_rigged(gpu: &Gpu, mesh: &RiggedMesh3d) -> (CachedModel3d, u
 type Lists<'a> = (
     &'a mut Vec<DrawUniform3d>,
     &'a mut Vec<(f32, BlendDraw)>,
-    (&'a mut Jobs<SkinnedJob>, &'a mut Vec<SkinUniform3d>),
+    (&'a mut Jobs<SkinnedJob>, &'a mut SkinBatch),
 );
 
 /// A rigged mesh that is on the graphics card, in its pose.
 pub(super) struct Posed {
-    pub key: ModelKey,
-    pub skin: SkinUniform3d,
+    key: PoseKey,
     /// In the space of the mesh.
     pub around: Box3,
     textures: Option<PackedTextures3d>,
@@ -89,7 +91,7 @@ impl Posed {
             draw_idx,
             skin_idx,
             morph_key: None,
-            mesh: self.key,
+            mesh: self.key.0,
             submesh: 0,
             lod_idx: 0,
             mat,
@@ -106,6 +108,7 @@ impl Renderer3d {
         list: &DrawList3d,
         f3d: &Frame3d,
         inst: &Instance3d,
+        batch: &mut SkinBatch,
     ) -> Option<Posed> {
         let DrawKind3d::RiggedMesh(palette) = inst.kind else {
             return None;
@@ -118,17 +121,29 @@ impl Renderer3d {
         if mesh.mesh().data().indices.is_empty() {
             return None;
         }
-        self.ensure_skin_pipelines(gpu);
-        let key = ModelKey::Generated(self.generated.ensure(gpu, mesh.clone().into()));
-        let part = &self.uploaded(key)?.submeshes[0];
-        let bones = f3d.skin_palettes.get(palette as usize)?;
-        let skin = build_skin_uniform(bones, &part.bone_palette);
+        f3d.skin_palettes.get(palette as usize)?;
+        let model = match &batch.last_rig {
+            Some((last, model)) if last == mesh => *model,
+            _ => {
+                self.ensure_skin_pipelines(gpu);
+                let model = ModelKey::Generated(self.generated.ensure(gpu, mesh.clone().into()));
+                batch.last_rig = Some((mesh.clone(), model));
+                model
+            }
+        };
+        let key = (model, 0, palette);
+        let part = &self.uploaded(model)?.submeshes[0];
         Some(Posed {
             key,
-            around: part.moves.posed(&skin, &[]),
-            skin,
+            around: batch.around(f3d, key, part, &[]),
             textures: *textures,
         })
+    }
+
+    /// Where the bones of a mesh that is drawn are in the buffer.
+    pub(super) fn place_bones(&self, f3d: &Frame3d, posed: &Posed, batch: &mut SkinBatch) -> u32 {
+        let model = self.uploaded(posed.key.0).expect("it was made for this");
+        batch.place(f3d, posed.key, &model.submeshes[0])
     }
 
     /// Lists the draws of the rigged meshes of a camera's picture, and the balls that cast shadows.
@@ -138,18 +153,16 @@ impl Renderer3d {
         list: &DrawList3d,
         f3d: &Frame3d,
         sight: &mut Sight,
-        (draws, blend_draws, (jobs, skins)): Lists<'_>,
+        (draws, blend_draws, (jobs, batch)): Lists<'_>,
         bounds: &mut Vec<([f32; 3], f32)>,
     ) {
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
-            let Some(posed) = self.ensure_posed(gpu, list, f3d, inst) else {
+            let Some(posed) = self.ensure_posed(gpu, list, f3d, inst, batch) else {
                 continue;
             };
             let mat = posed.textures.and_then(|t| self.packed_textures(gpu, t));
             let (model, normal) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
-            let cached = mat.and_then(|(id, i)| self.model_cache.get(id)?.materials.get(i));
-            let (uniform, dbl, blend) =
-                mesh_uniform(model, normal, cached, Some(inst.material), false);
+            let blend = inst.material.alpha_mode == AlphaMode3d::Blend;
             if inst.cast_shadows {
                 bounds.push(ball_around(posed.around, &model, inst.scale));
             }
@@ -161,9 +174,11 @@ impl Renderer3d {
             if shown.nowhere() {
                 continue;
             }
-            let job = posed.job((draws.len() as u32, skins.len() as u32), mat, dbl);
+            let cached = mat.and_then(|(id, i)| self.model_cache.get(id)?.materials.get(i));
+            let (uniform, dbl, _) = mesh_uniform(model, normal, cached, Some(inst.material), false);
+            let at = (draws.len() as u32, self.place_bones(f3d, &posed, batch));
+            let job = posed.job(at, mat, dbl);
             draws.push(uniform);
-            skins.push(posed.skin);
             if blend {
                 blend_draws.push((inst.cam_space_z, BlendDraw::Skinned(job)));
             } else {

@@ -323,11 +323,11 @@ impl Renderer3d {
             let mut sight = self.sight_of_diagnostic(&f3d, pass_kind == P::Wireframe);
             let lod_view = LodView::new(&f3d, false);
             let force_lod0 = pass_kind == P::Wireframe;
-            let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs, mut skins) = (
+            let mut batch = super::poses::SkinBatch::default();
+            let (mut draws, mut jobs, mut m_jobs, mut t_jobs, mut s_jobs) = (
                 Vec::new(),
                 Vec::new(),
                 Vec::<PartJob>::new(),
-                Vec::new(),
                 Vec::new(),
                 Vec::new(),
             );
@@ -407,7 +407,8 @@ impl Renderer3d {
                         }
                     }
                     DrawKind3d::RiggedMesh(_) => {
-                        let Some(posed) = self.ensure_posed(gpu, list_3d, &f3d, inst) else {
+                        let Some(posed) = self.ensure_posed(gpu, list_3d, &f3d, inst, &mut batch)
+                        else {
                             continue;
                         };
                         if !sight.shows(&posed.around.placed(&model), false).seen {
@@ -416,10 +417,12 @@ impl Renderer3d {
                         let mut du = DrawUniform3d::zeroed();
                         (du.model, du.normal_cols, du.emissive) =
                             (model, normal_cols, [r, g, b, 1.0]);
-                        let at = (draws.len() as u32, skins.len() as u32);
+                        let at = (
+                            draws.len() as u32,
+                            self.place_bones(&f3d, &posed, &mut batch),
+                        );
                         s_jobs.push(posed.job(at, None, inst.material.double_sided));
                         draws.push(du);
-                        skins.push(posed.skin);
                     }
                     DrawKind3d::SkinnedMesh { .. } => {
                         let mut du = DrawUniform3d::zeroed();
@@ -434,7 +437,7 @@ impl Renderer3d {
                             pass_kind,
                             &mut sight,
                             &mut draws,
-                            &mut skins,
+                            &mut batch,
                             &mut m_jobs,
                             &mut s_jobs,
                         );
@@ -480,6 +483,7 @@ impl Renderer3d {
             let mut clouds = Vec::new();
             let out = (&mut draws, &mut clouds);
             self.pack_particles(gpu, [list_3d; 2], &f3d, &mut sight, out);
+            sight.stats.poses = batch.laid_out;
             self.tally_diagnostic(&sight);
             self.ensure_particle_diagnostic(gpu);
             let splats = self.pack_splats_diagnostic(gpu, list_3d, &f3d, &mut draws);
@@ -487,7 +491,7 @@ impl Renderer3d {
                 super::pieces::clouds_in_gray(&mut draws[meshes..], clouds.len());
             }
             self.ensure_draw_capacity(gpu, draws.len().max(1));
-            self.sync_skin_buffers(gpu, &skins);
+            self.sync_skin_buffers(gpu, &batch.skins);
             let cu = CameraUniform3d {
                 view_proj: f3d.camera_view_proj,
                 cam_rot: f3d.camera_rot,

@@ -6,6 +6,7 @@ use super::models::{
 };
 use super::pieces::{PartJob, is_blended};
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
+use super::poses::{SkinBatch, bones_of};
 use super::sight::{Jobs, Sight};
 use super::{BlendDraw, model_and_normal};
 use crate::gpu::Gpu;
@@ -534,9 +535,9 @@ impl super::Renderer3d {
             &mut Vec<(f32, BlendDraw)>,
             &mut Jobs<MeshJob>,
         ),
-    ) -> (Jobs<SkinnedJob>, Vec<SkinUniform3d>) {
+    ) -> (Jobs<SkinnedJob>, SkinBatch) {
         let (draws, blend_draws, mesh_jobs) = out;
-        let (mut jobs, mut skins) = (Jobs::new(), Vec::new());
+        let (mut jobs, mut batch) = (Jobs::new(), SkinBatch::default());
         let lod_view = LodView::new(f3d, reduced_quality);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::SkinnedMesh { mesh, .. } = inst.kind {
@@ -565,10 +566,6 @@ impl super::Renderer3d {
                 _ => None,
             };
             let (mm, nc) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
-            let pal = f3d
-                .skin_palettes
-                .get(palette_index as usize)
-                .map_or(&[][..], Vec::as_slice);
             let active_m = f3d
                 .morph_batches
                 .get(morph_index as usize)
@@ -581,11 +578,13 @@ impl super::Renderer3d {
                 let cmat: Option<&CachedMaterial3d> = mi.and_then(|i| cm.materials.get(i));
                 let (du, dbl, is_blend) =
                     mesh_uniform(mm, nc, cmat, ov, curr_3d.linear_model_factors());
-                let bones = skin_fmt_idx(sm.vertex_format)
-                    .map(|_| build_skin_uniform(pal, &sm.bone_palette));
-                let around = bones
-                    .as_ref()
-                    .map_or(sm.around, |skin| sm.moves.posed(skin, active_m));
+                let key = (ModelKey::Packed(mesh), si, palette_index);
+                let has_bones = skin_fmt_idx(sm.vertex_format).is_some();
+                let around = if has_bones {
+                    batch.around(f3d, key, sm, active_m)
+                } else {
+                    sm.around
+                };
                 let mut shown = sight.shows(&around.placed(&mm), inst.cast_shadows && !is_blend);
                 if is_blend && !shown.seen {
                     sight.hidden.push(inst.cam_space_z);
@@ -595,7 +594,7 @@ impl super::Renderer3d {
                 }
                 let draw_idx = draws.len() as u32;
                 draws.push(du);
-                let Some(bones) = bones else {
+                if !has_bones {
                     let cuts = (&mut self.cuts, &self.streaming);
                     let detail = lod_view.detail((sm, is_blend), &mm, cuts, |place| {
                         shown.seen && sight.sees(place)
@@ -615,9 +614,8 @@ impl super::Renderer3d {
                         mesh_jobs.add(mj, shown);
                     }
                     continue;
-                };
-                let skin_idx = skins.len() as u32;
-                skins.push(bones);
+                }
+                let skin_idx = batch.place(f3d, key, sm);
                 let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
                 let job = SkinnedJob {
                     draw_idx,
@@ -625,7 +623,7 @@ impl super::Renderer3d {
                     morph_key,
                     mesh: ModelKey::Packed(mesh),
                     submesh: si,
-                    lod_idx: lod_view.pick(sm, &mm, pal),
+                    lod_idx: lod_view.pick(sm, &mm, bones_of(f3d, palette_index)),
                     mat: mi.map(|i| (mesh, i)),
                     dbl,
                 };
@@ -636,7 +634,7 @@ impl super::Renderer3d {
                 }
             }
         }
-        (jobs, skins)
+        (jobs, batch)
     }
 
     pub(super) fn finish_skin_frame(&mut self) {
@@ -658,7 +656,7 @@ impl super::Renderer3d {
         pass: CapturePass3d,
         sight: &mut Sight,
         draws: &mut Vec<DrawUniform3d>,
-        skins: &mut Vec<SkinUniform3d>,
+        batch: &mut SkinBatch,
         m_jobs: &mut Vec<PartJob>,
         s_jobs: &mut Vec<SkinnedJob>,
     ) {
@@ -683,10 +681,6 @@ impl super::Renderer3d {
         let lod_view = LodView::new(f3d, false);
         let force_lod0 = pass == CapturePass3d::Wireframe;
         let (mm, _) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
-        let pal = f3d
-            .skin_palettes
-            .get(palette_index as usize)
-            .map_or(&[][..], Vec::as_slice);
         let active_m = f3d
             .morph_batches
             .get(morph_index as usize)
@@ -695,11 +689,13 @@ impl super::Renderer3d {
             if sm.group < 64 && (group_mask & (1u64 << sm.group)) == 0 {
                 continue;
             }
-            let bones =
-                skin_fmt_idx(sm.vertex_format).map(|_| build_skin_uniform(pal, &sm.bone_palette));
-            let around = bones
-                .as_ref()
-                .map_or(sm.around, |skin| sm.moves.posed(skin, active_m));
+            let key = (ModelKey::Packed(mesh), si, palette_index);
+            let has_bones = skin_fmt_idx(sm.vertex_format).is_some();
+            let around = if has_bones {
+                batch.around(f3d, key, sm, active_m)
+            } else {
+                sm.around
+            };
             if !sight.shows(&around.placed(&mm), false).seen {
                 continue;
             }
@@ -713,7 +709,7 @@ impl super::Renderer3d {
             );
             let draw_idx = draws.len() as u32;
             draws.push(du_base);
-            let Some(bones) = bones else {
+            if !has_bones {
                 let detail = if force_lod0 {
                     Detail::Level(0)
                 } else {
@@ -723,9 +719,8 @@ impl super::Renderer3d {
                 };
                 m_jobs.push((draw_idx, ModelKey::Packed(mesh), si, dbl, detail));
                 continue;
-            };
-            let skin_idx = skins.len() as u32;
-            skins.push(bones);
+            }
+            let skin_idx = batch.place(f3d, key, sm);
             let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
             s_jobs.push(SkinnedJob {
                 draw_idx,
@@ -736,7 +731,7 @@ impl super::Renderer3d {
                 lod_idx: if force_lod0 {
                     0
                 } else {
-                    lod_view.pick(sm, &mm, pal)
+                    lod_view.pick(sm, &mm, bones_of(f3d, palette_index))
                 },
                 mat: sm.material.map(|i| (mesh, usize::from(i))),
                 dbl,
@@ -768,14 +763,14 @@ pub(super) fn ensure_morph_vb(
         si,
     );
     let base = sm.morph_base.as_ref()?;
-    let wbits: Vec<(u16, u32)> = active_m.iter().map(|&(i, w)| (i, w.to_bits())).collect();
+    let wbits = || active_m.iter().map(|&(i, w)| (i, w.to_bits()));
     let need = base.base_bytes.len() as u64;
     if need == 0 {
         return None;
     }
     let epoch = sp.morph_epoch;
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
-        && e.weights == wbits
+        && e.weights.iter().copied().eq(wbits())
         && e.buf.size() >= need
     {
         e.last_used = epoch;
@@ -790,7 +785,8 @@ pub(super) fn ensure_morph_vb(
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
         && e.buf.size() >= bytes.len() as u64
     {
-        e.weights = wbits;
+        e.weights.clear();
+        e.weights.extend(wbits());
         e.last_used = epoch;
         gpu.queue.write_buffer(&e.buf, 0, &bytes);
     } else {
@@ -802,7 +798,7 @@ pub(super) fn ensure_morph_vb(
         sp.morph_vbufs.insert(
             key,
             MorphVbufEntry {
-                weights: wbits,
+                weights: wbits().collect(),
                 buf,
                 last_used: epoch,
             },

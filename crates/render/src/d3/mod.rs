@@ -18,6 +18,7 @@ pub mod near;
 pub mod particles;
 mod pieces;
 pub mod pipelines;
+mod poses;
 pub mod rigged;
 mod sight;
 pub mod skin;
@@ -425,7 +426,7 @@ impl Renderer3d {
             &mut sight,
             (&mut draws, &mut blend_draws),
         );
-        let (mut skin_jobs, mut skins) = self.pack_skinned(
+        let (mut skin_jobs, mut batch) = self.pack_skinned(
             gpu,
             curr_3d,
             f3d,
@@ -467,9 +468,10 @@ impl Renderer3d {
         }
         let out = (&mut draws, &mut blend_draws, &mut mesh_jobs);
         self.pack_generated(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
-        let posed = (&mut skin_jobs, &mut skins);
+        let posed = (&mut skin_jobs, &mut batch);
         let out = (&mut draws, &mut blend_draws, posed);
         self.pack_rigged(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
+        sight.stats.poses += batch.laid_out;
         let out = (&mut draws, &mut mesh_jobs);
         self.pack_fields(gpu, curr_3d, f3d, &mut sight, out, &mut t_bounds);
         let view = (f3d, camera);
@@ -612,7 +614,7 @@ impl Renderer3d {
             params: [inv[0], inv[1], vp[2] as f32, vp[3] as f32],
         };
         self.ensure_draw_capacity(gpu, draws.len().max(1));
-        self.sync_skin_buffers(gpu, &skins);
+        self.sync_skin_buffers(gpu, &batch.skins);
         self.upload_lines(gpu, f3d);
         self.upload_lamps(gpu, &lamps);
         self.prepare_lighting(gpu, f3d, curr_3d, lamps.cells.take());

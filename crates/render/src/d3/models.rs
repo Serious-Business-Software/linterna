@@ -975,7 +975,7 @@ pub(super) fn lod_draw_range(sm: &CachedSubmesh3d, lod_idx: usize) -> Option<std
 }
 
 /// Which uploaded model a draw is of.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum ModelKey {
     Packed(Mesh3dId),
     Generated(super::generated::GeneratedKey),

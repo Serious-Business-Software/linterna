@@ -22,6 +22,9 @@ pub struct ViewStats3d {
     pub triangles: u64,
     pub shadow_draws: u32,
     pub shadow_triangles: u64,
+    /// How many times the bones of a part of a model were laid out. Parts in a pose that several draws share count once or
+    /// twice.
+    pub poses: u32,
 }
 
 /// What the renderer keeps about views from one frame to the next.
@@ -219,6 +222,7 @@ impl Renderer3d {
     pub(super) fn tally_diagnostic(&mut self, sight: &Sight) {
         self.views.stats.parts += sight.stats.parts;
         self.views.stats.hidden += sight.stats.hidden;
+        self.views.stats.poses += sight.stats.poses;
     }
 
     /// The view of one camera. `list` tells whether anything casts a shadow in it, if shadows are drawn at all.
