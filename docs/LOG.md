@@ -21718,3 +21718,14 @@ First failing test: `crates/sega8_hw/tests/stage1_evidence.rs`, which fails to c
 Results: 4 new Stage 1 evidence tests in `stage1_evidence.rs` (`timing` 3,334 T DJNZ loop / 59,736 T frame, `video-timing` 18 T active write dropped, `dirty-memory` FF/55/seeded across GG and SMS, `trap-vector` RST 0x38 ROM handler) and all 17 previous tests pass (21 total); `fmt`, `clippy -D warnings`, and `port_check.py check gamegear --stage 1 --base feat/gamegear-s0` pass.
 
 Gate flags: none.
+### [LYNX-s1-1] Create build_lynx crate and 64 KB DRAM / MAPCTL bus
+
+Mode: DIRECT
+
+Plan: create the `crates/build_lynx` crate with `#![forbid(unsafe_code)]` and `emu::memory::Memory`, implementing 64 KB shared DRAM with `DirtyPattern` (`AllFf`, `All55`, `Seeded(u64)`) power-on fills, `MAPCTL` (`$FFF9`) CPU overlay decoding, and separate direct physical-DRAM access for Suzy and Mikey Display DMA.
+
+First failing test: `crates/build_lynx/tests/dirty_memory.rs`, which fails to compile on the parent where `build_lynx` does not exist.
+
+Results: 2 new tests in `dirty_memory.rs` pass, `cargo fmt --all --check` and `cargo clippy -p build_lynx --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: --allow-new-member build_lynx.
