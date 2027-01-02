@@ -55,14 +55,26 @@ fn fixture(count: usize, ccd: bool) -> Vec<PhysicsCommand> {
     }
     batch
 }
-fn sample(count: usize, ccd: bool) -> serde_json::Value {
+fn sample(count: usize, ccd: bool, moving: bool, varied: bool) -> serde_json::Value {
     let factory = FixedFactory::default();
     let config = PhysicsConfig {
         gravity: Vec2Fx::ZERO,
         ..Default::default()
     };
     let mut world = factory.create(factory.id(), &config).unwrap();
-    world.step(&fixture(count, ccd)).unwrap();
+    let mut batch = fixture(count, ccd);
+    if moving {
+        for command in &mut batch {
+            if let PhysicsCommand::InsertBody(id, body) = command {
+                body.velocity.linear.x = if varied && id.0 % 2 == 0 {
+                    Fx::ratio(7, 8)
+                } else {
+                    Fx::ONE
+                };
+            }
+        }
+    }
+    world.step(&batch).unwrap();
     // Commands bypass cached flight. Sleep-enabled drifters also bypass separate_batch.
     let commands = [PhysicsCommand::ApplyImpulse {
         body: BodyId(1),
@@ -100,5 +112,5 @@ fn sample(count: usize, ccd: bool) -> serde_json::Value {
 pub fn measure() -> String {
     let [gravity, fall] = first::first(false);
     let [rotation, spin] = first::first(true);
-    serde_json::json!({"idle_ccd":sample(128,true),"gravity":gravity,"fall":fall,"rotation":rotation,"spin":spin,"drift":sample(512,false)}).to_string()
+    serde_json::json!({"convoy":sample(64,true,true,false),"mixed":sample(64,true,true,true),"idle_ccd":sample(128,true,false,false),"gravity":gravity,"fall":fall,"rotation":rotation,"spin":spin,"drift":sample(512,false,false,false)}).to_string()
 }

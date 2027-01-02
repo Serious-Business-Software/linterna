@@ -26,3 +26,7 @@ spin isolate that next tick. Each process warms three fresh worlds then times
 32 more. The p99 is the slowest of 32 samples. Allocation totals cover those
 32 measurements. Each case hashes the last world's snapshot. Use dynamic.py
 under physics-compare to compare every tick against the parent and Godot.
+
+Convoy and mixed use 64 moving CCD boxes at the default 64-body sweep budget.
+Convoy moves every box at 1 unit/s. Mixed alternates 1 and 7/8 unit/s.
+Both warm ten steps then measure 100, like idle_ccd and drift.
