@@ -3,6 +3,7 @@
 //! in-tree 68000 emulator for verification.
 #![forbid(unsafe_code)]
 
+pub mod m68k;
 pub mod prc;
 
 use anyhow::{Result, bail};

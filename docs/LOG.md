@@ -21174,3 +21174,15 @@ First failing test: `crates/build_palmos/tests/prc_format.rs`, which fails to co
 Results: all 4 new tests in `crates/build_palmos/tests/prc_format.rs` pass (7 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: none.
+
+### [PALMOS-s1a-3] Add 68000 CPU state, dirty-memory bus, and exception vectors
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/mod.rs` with the Motorola 68000 register file, 24-bit big-endian `Bus` trait and `RamBus`, `MemoryInit` dirty-memory fills (`0xFF`, `0x55`, seeded PRNG), odd-address error detection, and exception vector dispatch (switching USP/SSP and jumping through `[vector * 4]`).
+
+First failing test: `crates/build_palmos/tests/dirty_memory_and_vectors.rs`, which fails to compile on the parent (`E0432`: unresolved import `build_palmos::m68k`).
+
+Results: all 4 new tests in `crates/build_palmos/tests/dirty_memory_and_vectors.rs` pass (11 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
