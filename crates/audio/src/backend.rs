@@ -87,6 +87,12 @@ pub enum AudioCommand {
 }
 
 pub trait AudioBackend {
+    /// Return false to use ordinary crossfades.
+    fn start_score(&mut self, _score: crate::score::ScorePlayer) -> bool {
+        false
+    }
+    fn score_event(&mut self, _kind: &str, _intensity: Option<f32>) {}
+
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams);
     fn play_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32);
     fn stop_music(&mut self);
@@ -161,6 +167,13 @@ pub trait AudioBackend {
 }
 
 impl AudioBackend for Box<dyn AudioBackend> {
+    fn start_score(&mut self, score: crate::score::ScorePlayer) -> bool {
+        (**self).start_score(score)
+    }
+    fn score_event(&mut self, kind: &str, intensity: Option<f32>) {
+        (**self).score_event(kind, intensity)
+    }
+
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams) {
         (**self).play_one_shot(name, sound, params);
     }

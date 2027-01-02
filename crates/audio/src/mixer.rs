@@ -112,7 +112,7 @@ struct Voice {
 /// A gain ramp on one voice: `gain` changes by `step` every output frame. A voice fading down is dropped at zero;
 /// one fading up stops ramping at one.
 #[derive(Clone, Copy, Debug)]
-struct Fade {
+pub(crate) struct Fade {
     gain: f64,
     step: f64,
 }
@@ -135,7 +135,7 @@ impl Fade {
     }
     /// This frame's gain from an optional ramp, advancing it, and whether the voice plays on: a fade down ends the
     /// voice at silence and a fade up stops ramping at one.
-    fn advance(fade: &mut Option<Fade>) -> (f32, bool) {
+    pub(crate) fn advance(fade: &mut Option<Fade>) -> (f32, bool) {
         let Some(f) = fade.as_mut() else {
             return (1.0, true);
         };
@@ -148,7 +148,7 @@ impl Fade {
         (g, !down)
     }
     /// A ramp from `fade`'s current gain (one without a ramp) down to silence over `seconds`.
-    fn down_from(fade: Option<Fade>, seconds: f32, rate: u32) -> Fade {
+    pub(crate) fn down_from(fade: Option<Fade>, seconds: f32, rate: u32) -> Fade {
         let gain = fade.map_or(1.0, |f| f.gain);
         Fade {
             gain,
@@ -340,6 +340,8 @@ impl DirectedVoice {
 }
 
 pub struct Mixer {
+    score: Option<crate::score::ScorePlayer>,
+    score_fade: Option<Fade>,
     sample_rate: u32,
     volumes: BusVolumes,
     voices: Vec<Voice>,
@@ -364,6 +366,8 @@ impl Mixer {
             volumes: BusVolumes::default(),
             voices: Vec::with_capacity(MAX_VOICES),
             music: None,
+            score: None,
+            score_fade: None,
             next_voice_seq: 0,
             streams: Vec::with_capacity(MAX_STREAMS),
             music_stream: None,
@@ -390,6 +394,9 @@ impl Mixer {
             looping: true,
         };
         self.music = None;
+        if self.score_fade.is_none() {
+            self.score = None;
+        }
         self.music_stream = Some(StreamVoice::new(decoder, params));
     }
     /// Starts a looping streamed sound as the music, crossfading from the music before it like `crossfade_music`.
@@ -530,6 +537,9 @@ impl Mixer {
             pan: 0.0,
             looping: true,
         };
+        if self.score_fade.is_none() {
+            self.score = None;
+        }
         self.music = resolve_start_frame(start_frame, sound.frames(), true).map(|pos| Voice {
             sound,
             params,
@@ -555,7 +565,42 @@ impl Mixer {
             m.fade = Some(fade);
         }
     }
+    pub fn start_score(&mut self, score: crate::score::ScorePlayer) {
+        self.stop_music();
+        self.score = Some(score);
+    }
+
+    pub fn score_event(&mut self, kind: &str, intensity: Option<f32>) {
+        if let Some(score) = &mut self.score {
+            if let Some(value) = intensity {
+                score.set_intensity(value);
+            }
+            score.cue(kind);
+        }
+    }
+
+    fn mix_score(&mut self, out: &mut [f32], volume: f32) {
+        let Some(score) = &mut self.score else {
+            return;
+        };
+        if self.score_fade.is_none() {
+            score.mix(out, self.sample_rate, volume);
+            return;
+        }
+        for frame in out.chunks_exact_mut(2) {
+            let (gain, alive) = Fade::advance(&mut self.score_fade);
+            score.mix(frame, self.sample_rate, volume * gain);
+            if !alive {
+                self.score = None;
+                self.score_fade = None;
+                break;
+            }
+        }
+    }
+
     pub fn stop_music(&mut self) {
+        self.score = None;
+        self.score_fade = None;
         self.music = None;
         self.music_stream = None;
     }
@@ -571,6 +616,14 @@ impl Mixer {
     /// Fades the music out over `seconds` (stopping it at once for zero), then drops it. Streamed music fades
     /// among the streamed voices, so it counts against `MAX_STREAMS` while it fades.
     pub fn fade_music(&mut self, seconds: f32) {
+        if self.score.is_some() {
+            if seconds > 0. {
+                self.score_fade = Some(Fade::down_from(self.score_fade, seconds, self.sample_rate));
+            } else {
+                self.score = None;
+                self.score_fade = None;
+            }
+        }
         if let Some(mut old) = self.music.take()
             && seconds > 0.0
         {
@@ -606,6 +659,9 @@ impl Mixer {
     }
     /// Stops every voice playing `sound` (the same decoded data), the music included.
     pub fn stop_sound(&mut self, sound: &Arc<SoundData>) {
+        if let Some(score) = &mut self.score {
+            score.fade_sound(sound, 0., self.sample_rate);
+        }
         self.voices.retain(|v| !Arc::ptr_eq(&v.sound, sound));
         if self
             .music
@@ -621,6 +677,9 @@ impl Mixer {
     pub fn fade_sound(&mut self, sound: &Arc<SoundData>, seconds: f32) {
         if seconds <= 0.0 {
             return self.stop_sound(sound);
+        }
+        if let Some(score) = &mut self.score {
+            score.fade_sound(sound, seconds, self.sample_rate);
         }
         if let Some(mut m) = self.music.take_if(|m| Arc::ptr_eq(&m.sound, sound)) {
             m.fade = Some(Fade::down_from(m.fade, seconds, self.sample_rate));
@@ -666,6 +725,7 @@ impl Mixer {
     pub fn active_voices(&self) -> usize {
         self.voices.len()
             + usize::from(self.music.is_some())
+            + usize::from(self.score.is_some())
             + self.active_streams()
             + self.directed.len()
     }
@@ -678,6 +738,7 @@ impl Mixer {
             return self.render_stereo_with_effects(out);
         }
         let (r, v) = (self.sample_rate, self.volumes);
+        self.mix_score(out, v.effective(Bus::Music));
         if let Some(m) = &mut self.music {
             mix_voice(m, out, r, v);
         }
@@ -708,6 +769,7 @@ impl Mixer {
             let n = chunk.len();
             let (mut music, mut sfx) = ([0.0f32; MIX_CHUNK_SAMPLES], [0.0f32; MIX_CHUNK_SAMPLES]);
             let (mb, sb) = (&mut music[..n], &mut sfx[..n]);
+            self.mix_score(mb, 1.);
             if let Some(m) = &mut self.music {
                 mix_voice(m, mb, r, unit_vols);
             }

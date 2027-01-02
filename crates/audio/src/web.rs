@@ -260,6 +260,20 @@ impl WebBackend {
 }
 
 impl AudioBackend for WebBackend {
+    fn start_score(&mut self, score: crate::score::ScorePlayer) -> bool {
+        let Some(m) = self.stream_mixer() else {
+            return false;
+        };
+        self.stop_music();
+        m.borrow_mut().start_score(score);
+        true
+    }
+    fn score_event(&mut self, kind: &str, intensity: Option<f32>) {
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().score_event(kind, intensity);
+        }
+    }
+
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams) {
         if !crate::backend::web_allows_one_shot(self.ctx.state() == AudioContextState::Running) {
             return;

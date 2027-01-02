@@ -1,5 +1,5 @@
 //! A presentation-only score. Section and cue keys are names and game event kinds respectively.
-use crate::AudioError;
+use crate::{AudioError, mixer::Fade};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -119,6 +119,7 @@ use crate::{SoundData, mixer::clamp_unit};
 use std::sync::Arc;
 
 struct Stem {
+    fade: Option<Fade>,
     data: Arc<SoundData>,
     gain: [f32; 2],
 }
@@ -136,6 +137,7 @@ struct Trigger {
 }
 
 struct Hit {
+    fade: Option<Fade>,
     data: Arc<SoundData>,
     position: Option<f64>,
 }
@@ -183,6 +185,7 @@ impl ScorePlayer {
             let mut stems = Vec::new();
             for layer in &section.layers {
                 stems.push(Stem {
+                    fade: None,
                     data: resolve(bank, &layer.sound)?,
                     gain: layer.gain,
                 });
@@ -239,10 +242,27 @@ impl ScorePlayer {
                 self.hits.remove(0);
             }
             self.hits.push(Hit {
+                fade: None,
                 data: data.clone(),
                 position: None,
             });
         }
+    }
+
+    pub(crate) fn fade_sound(&mut self, data: &Arc<SoundData>, seconds: f32, rate: u32) {
+        let fade = |slot: &mut Option<Fade>| {
+            if seconds > 0. {
+                *slot = Some(Fade::down_from(*slot, seconds, rate));
+                true
+            } else {
+                false
+            }
+        };
+        self.loops[self.current]
+            .stems
+            .retain_mut(|s| !Arc::ptr_eq(&s.data, data) || fade(&mut s.fade));
+        self.hits
+            .retain_mut(|h| !Arc::ptr_eq(&h.data, data) || fade(&mut h.fade));
     }
 
     fn next_beat(&mut self) {
@@ -302,23 +322,26 @@ impl ScorePlayer {
         let unit = 60 * u64::from(self.rate);
         let volume = clamp_unit(volume);
         for frame in out.chunks_exact_mut(2) {
-            let section = &self.loops[self.current];
+            let section = &mut self.loops[self.current];
             let position =
                 (self.beat as f64 + self.phase as f64 / unit as f64) / section.beats as f64;
-            for stem in &section.stems {
+            section.stems.retain_mut(|stem| {
+                let (level, alive) = Fade::advance(&mut stem.fade);
                 let [low, high] = stem.gain;
                 let gain = low + (high - low) * self.intensity;
                 let data = &stem.data;
                 let index = position * data.frames() as f64;
-                add_sample(frame, data, index, gain * volume, true);
-            }
+                add_sample(frame, data, index, gain * volume * level, true);
+                alive
+            });
             self.hits.retain_mut(|hit| {
                 let Some(pos) = &mut hit.position else {
                     return true;
                 };
-                add_sample(frame, &hit.data, *pos, volume, false);
+                let (level, alive) = Fade::advance(&mut hit.fade);
+                add_sample(frame, &hit.data, *pos, volume * level, false);
                 *pos += hit.data.sample_rate as f64 / self.rate as f64;
-                *pos < hit.data.frames() as f64
+                alive && *pos < hit.data.frames() as f64
             });
             if self.remaining > 0 {
                 self.intensity += (self.target - self.intensity) / self.remaining as f32;

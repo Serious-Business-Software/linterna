@@ -139,6 +139,17 @@ impl DesktopBackend {
 }
 
 impl AudioBackend for DesktopBackend {
+    fn start_score(&mut self, score: crate::score::ScorePlayer) -> bool {
+        let Ok(mut mixer) = self.mixer.lock() else {
+            return false;
+        };
+        mixer.start_score(score);
+        true
+    }
+    fn score_event(&mut self, kind: &str, intensity: Option<f32>) {
+        self.with_mixer(|m| m.score_event(kind, intensity));
+    }
+
     fn play_one_shot(&mut self, _name: &str, sound: &Arc<SoundData>, params: PlayParams) {
         self.with_mixer(|m| m.play_one_shot(Arc::clone(sound), params));
     }

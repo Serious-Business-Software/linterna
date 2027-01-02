@@ -22139,3 +22139,9 @@ Parent failed with E0432. The new audio test passed after implementation.
 First failing test in `score_cues.rs`.
 
 Parent failed with E0599. The new audio test passed after implementation.
+
+## MUS-step-4 Route synchronized scores through desktop and web music buses with fades and default backend opt-out.
+
+First failing test in `score_bus.rs`.
+
+Parent failed with E0599. The new audio test passed after implementation.
