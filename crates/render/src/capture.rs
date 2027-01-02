@@ -51,14 +51,66 @@ pub fn check_size(
     Ok(())
 }
 
+// A single slot bounds retained GPU memory. Only cache successfully unmapped targets.
+struct CaptureTarget {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    readback: Readback,
+}
+
 /// A headless GPU and composer, opened once and kept for any number of captures.
 pub struct Capturer {
     gpu: Gpu,
     composer: Composer,
     screen: game::ScreenSetup,
+    target: Option<CaptureTarget>,
 }
 
 impl Capturer {
+    fn take_target(&mut self, size: [u32; 2], format: wgpu::TextureFormat) -> CaptureTarget {
+        if let Some(slot) = self.target.take()
+            && slot.texture.format() == format
+            && [slot.texture.width(), slot.texture.height()] == size
+        {
+            return slot;
+        }
+        #[cfg(feature = "crowd-profile")]
+        crate::crowd_profile::record(|c| c.capture_targets += 1);
+        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("capture"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+
+        CaptureTarget {
+            texture,
+            view,
+            readback: Readback::new(&self.gpu, size),
+        }
+    }
+
+    fn finish_capture(
+        &mut self,
+        mut target: CaptureTarget,
+        mut encoder: wgpu::CommandEncoder,
+    ) -> anyhow::Result<RgbaImage> {
+        target.readback.encode_copy(&mut encoder, &target.texture);
+        self.gpu.queue.submit([encoder.finish()]);
+        let image = target.readback.read(&self.gpu)?;
+        self.target = Some(target);
+        Ok(image)
+    }
+
     /// Places the game's screen in every capture from now on (E5 rule 5); the landscape screen by default.
     pub fn set_screen(&mut self, setup: game::ScreenSetup) {
         self.screen = setup;
@@ -110,6 +162,7 @@ impl Capturer {
             gpu,
             composer,
             screen: game::ScreenSetup::default(),
+            target: None,
         }
     }
 
@@ -216,29 +269,12 @@ impl Capturer {
             limits.max_texture_dimension_2d,
             limits.max_buffer_size,
         )?;
-        let tex = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("capture_aov"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = tex.create_view(&Default::default());
+        let target = self.take_target(size, wgpu::TextureFormat::Rgba8Unorm);
         self.composer
             .d3_mut()
-            .render_aov(&self.gpu, list_3d, &view, size, pass);
-        let readback = Readback::new(&self.gpu, size);
-        let mut enc = self.gpu.device.create_command_encoder(&Default::default());
-        readback.encode_copy(&mut enc, &tex);
-        self.gpu.queue.submit([enc.finish()]);
-        readback.finish(&self.gpu)
+            .render_aov(&self.gpu, list_3d, &target.view, size, pass);
+        let enc = self.gpu.device.create_command_encoder(&Default::default());
+        self.finish_capture(target, enc)
     }
 
     /// Captures `frame` at `size` through the composer into an `OFFSCREEN_FORMAT` texture that is read back, and
@@ -254,29 +290,12 @@ impl Capturer {
             limits.max_texture_dimension_2d,
             limits.max_buffer_size,
         )?;
-        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("capture"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: OFFSCREEN_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
+        let target = self.take_target(size, OFFSCREEN_FORMAT);
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         let report = self
             .composer
-            .draw(&self.gpu, &mut encoder, &view, size, frame);
-        let readback = Readback::new(&self.gpu, size);
-        readback.encode_copy(&mut encoder, &texture);
-        self.gpu.queue.submit([encoder.finish()]);
-        Ok((readback.finish(&self.gpu)?, report))
+            .draw(&self.gpu, &mut encoder, &target.view, size, frame);
+        Ok((self.finish_capture(target, encoder)?, report))
     }
 
     /// Draws `frame` at `size` as `capture_frame` does and reads back the light pass's normal buffer

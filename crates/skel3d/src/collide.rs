@@ -129,7 +129,7 @@ impl SpringRig3d {
             }
             let spring = self.springs.iter_mut().find(|s| s.bone == bone);
             let spring = spring.ok_or_else(|| bad("has no spring that could feel anything"))?;
-            spring.radius = at_rest(rest.world_trs(bone).0, f.radius);
+            spring.radius = at_rest(rest.world_affine(bone), f.radius);
             spring.groups = f.groups;
             spring.wind = f.wind.clamp(Fx::ZERO, Fx::from_int(10));
         }
@@ -153,7 +153,7 @@ impl SpringRig3d {
                 let problem = "has a collider with a radius that is not above 0";
                 return Err(Skel3dError::BadJoint { bone, problem });
             }
-            c.radius = at_rest(rest.world_trs(bone).0, c.radius).max(Fx(1));
+            c.radius = at_rest(rest.world_affine(bone), c.radius).max(Fx(1));
         }
         self.meet(rig);
         Ok(self)
@@ -196,8 +196,37 @@ impl SpringRig3d {
     ) -> impl Iterator<Item = WorldCollider3d> + use<'a> {
         let out = rig.root_transform();
         let there = |c: &&SpringCollider3d| usize::from(c.bone.0) < pose.local.len();
+        // Sorted colliders can consume a single parent-first prefix of the finalized pose.
+        // For sparse requests keep the allocation-free chain walk, also used for malformed saves.
+        let count = pose.local.len();
+        let mut dense = self.colliders.len().saturating_mul(8) >= count && self.colliders.len() > 1;
+        let mut prefix = Vec::<Affine3>::new();
         self.colliders.iter().filter(there).map(move |c| {
-            let place = out.then(pose.world_trs(c.bone).0);
+            let index = usize::from(c.bone.0);
+            if dense {
+                if prefix.is_empty() {
+                    prefix.reserve(count);
+                }
+                while prefix.len() <= index {
+                    let i = prefix.len();
+                    let parent = match pose.parents.get(i).copied().flatten() {
+                        None => Affine3::IDENTITY,
+                        Some(b) if usize::from(b.0) < i => prefix[usize::from(b.0)],
+                        Some(_) => {
+                            dense = false;
+                            break;
+                        }
+                    };
+                    let l = pose.local[i];
+                    prefix.push(parent.then(Affine3::from_trs(l.pos, l.rot, l.scale)));
+                }
+            }
+            let local = if dense {
+                prefix[index]
+            } else {
+                pose.world_affine(c.bone)
+            };
+            let place = out.then(local);
             let world = |p: Vec3Fx| root.pos.offset(root.rot.rotate(place.apply(p)));
             WorldCollider3d {
                 from: world(c.from),
@@ -256,7 +285,7 @@ impl SpringRig3d {
             let there = usize::from(c.bone.0) < pose.local.len();
             let place = match last.filter(|l| l.0 == c.bone) {
                 Some(l) => l.1,
-                None => last.insert((c.bone, pose.world_trs(c.bone).0)).1,
+                None => last.insert((c.bone, pose.world_affine(c.bone))).1,
             };
             let ends = [c.from, c.to].map(|p| place.apply(p).add_sat(self.lift));
             let radius = if there { c.radius } else { Fx::ZERO };

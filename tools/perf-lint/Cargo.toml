@@ -1,0 +1,17 @@
+# Keep analysis-only dependencies out of the engine.
+[workspace]
+
+[package]
+name = "perf-lint"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+serde_json = "1"
+naga = { version = "30.0.2", features = ["wgsl-in"] }
+rayon = "1"
+quote = "1"

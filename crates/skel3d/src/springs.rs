@@ -163,7 +163,7 @@ impl SpringRig3d {
                 Vec3Fx::ZERO => bone_end(rig, s.bone),
                 given => given,
             };
-            let length = rest.world_trs(s.bone).0.apply_vector(tail).length();
+            let length = rest.world_affine(s.bone).apply_vector(tail).length();
             let Some(out) = q30::of(tail).filter(|_| length > Fx::ZERO) else {
                 let problem = "has no length, so it needs a `tail`";
                 return Err(Skel3dError::BadJoint {

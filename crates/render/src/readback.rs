@@ -51,14 +51,24 @@ impl Readback {
     }
 
     /// Waits for the submitted copy and returns the pixels with the row padding removed.
-    pub fn finish(self, gpu: &Gpu) -> anyhow::Result<RgbaImage> {
+    pub fn finish(mut self, gpu: &Gpu) -> anyhow::Result<RgbaImage> {
+        self.read(gpu)
+    }
+
+    pub(crate) fn read(&mut self, gpu: &Gpu) -> anyhow::Result<RgbaImage> {
         let slice = self.buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
+        #[cfg(feature = "crowd-profile")]
+        let start = std::time::Instant::now();
         gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
         rx.recv().context("readback callback never ran")??;
+        #[cfg(feature = "crowd-profile")]
+        crate::crowd_profile::record(|c| {
+            c.wait_us += start.elapsed().as_secs_f64() * 1e6;
+        });
         let data = slice.get_mapped_range()?;
         let row = (self.size[0] * 4) as usize;
         let mut pixels = Vec::with_capacity(row * self.size[1] as usize);

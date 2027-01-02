@@ -919,6 +919,10 @@ impl LodView {
         }
     }
 
+    pub(super) fn orthographic(&self) -> bool {
+        self.fixed_dist.is_some()
+    }
+
     /// The level of `sm` to draw with the camera-relative `model` matrix, its bones posed by `palette`.
     pub fn pick(
         &self,
@@ -926,30 +930,60 @@ impl LodView {
         model: &[[f32; 4]; 4],
         palette: &[BoneMat3x4],
     ) -> usize {
+        self.pick_with_stretch(sm, model, palette, &mut None)
+    }
+
+    /// The caller may share the stretch across instances of this exact
+    /// part and pose within one view. Model scale remains per instance.
+    pub(super) fn pick_with_stretch(
+        &self,
+        sm: &CachedSubmesh3d,
+        model: &[[f32; 4]; 4],
+        palette: &[BoneMat3x4],
+        cached: &mut Option<f32>,
+    ) -> usize {
         if sm.lods.len() <= 1 {
             return 0;
         }
         let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         let longest = |f: &dyn Fn(usize) -> [f32; 3]| (0..3).map(|c| len(f(c))).fold(0.0, f32::max);
         let (mut at, mut scale) = (sm.center, longest(&|c| [0, 1, 2].map(|r| model[c][r])));
-        let used: Vec<&BoneMat3x4> = if sm.bone_palette.is_empty() {
-            palette.iter().collect()
-        } else {
-            let bone = |&b: &u16| palette.get(usize::from(b));
-            sm.bone_palette.iter().filter_map(bone).collect()
-        };
-        if !used.is_empty() {
-            // The pose moves and may resize the part: use the average of its bones.
+        // Keep the original accumulation order without allocating a bone list per part.
+        let direct = sm.bone_palette.is_empty();
+        let used = palette
+            .iter()
+            .take(if direct { palette.len() } else { 0 })
+            .chain(
+                sm.bone_palette
+                    .iter()
+                    .filter_map(|&b| palette.get(usize::from(b))),
+            );
+        // Orthographic distance ignores translations. Only the largest bone
+        // stretch matters, so avoid averaging 12 matrix lanes per bone.
+        if let Some(dist) = self.fixed_dist {
+            let stretch = *cached.get_or_insert_with(|| {
+                used.map(|bone| longest(&|c| [0, 1, 2].map(|r| bone[r][c])))
+                    .reduce(f32::max)
+                    .unwrap_or(1.0)
+            });
+            return select_lod_index(
+                &sm.lods,
+                dist / (scale * stretch),
+                self.proj_scale_px,
+                self.reduced_quality,
+            );
+        }
+        let count = used.clone().count();
+        if count != 0 {
             let mut m = [[0.0f32; 4]; 3];
-            for bone in &used {
+            let mut stretch = 0.0f32;
+            for bone in used {
                 for (sum, v) in m.iter_mut().flatten().zip(bone.iter().flatten()) {
-                    *sum += v / used.len() as f32;
+                    *sum += v / count as f32;
                 }
+                stretch = stretch.max(longest(&|c| [0, 1, 2].map(|r| bone[r][c])));
             }
-            let sizes = used
-                .iter()
-                .map(|b| longest(&|c| [0, 1, 2].map(|r| b[r][c])));
-            scale *= sizes.fold(0.0, f32::max);
+            scale *= stretch;
             at = m.map(|r| r[0] * at[0] + r[1] * at[1] + r[2] * at[2] + r[3]);
         }
         let p = [0, 1, 2]
@@ -971,7 +1005,7 @@ pub(super) fn lod_draw_range(sm: &CachedSubmesh3d, lod_idx: usize) -> Option<std
 }
 
 /// Which uploaded model a draw is of.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum ModelKey {
     Packed(Mesh3dId),
     Generated(super::generated::GeneratedKey),

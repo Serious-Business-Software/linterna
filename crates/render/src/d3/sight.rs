@@ -29,6 +29,7 @@ pub struct ViewStats3d {
 pub(super) struct Views {
     pub stats: ViewStats3d,
     unseen_too: bool,
+    pub separate_skins: bool,
     /// Whether every map of a lamp is drawn in every frame.
     pub maps_anew: bool,
 }

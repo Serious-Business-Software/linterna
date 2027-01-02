@@ -10,9 +10,9 @@ use super::models::{
 use super::near::{self, Near, NearPipes, near_cost, surveys_run};
 use super::particles::lit_pipeline;
 use super::pipelines::make_bb_pipe;
-use super::skin::{SKIN_VERTEX_FORMATS, SkinnedJob, draw_skinned_pass};
+use super::skin::{SKIN_VERTEX_FORMATS, SkinnedJob, draw_skinned_geom};
 use super::splat_live_gpu::LiveSplatGpu;
-use super::{BlendDraw, DRAW_STRIDE, Renderer3d, make_surface_pipeline, vertex_layout_3d};
+use super::{BlendDraw, Renderer3d, make_surface_pipeline, vertex_layout_3d};
 use crate::gpu::Gpu;
 use game::d3::{DrawList3d, Lighting3d, Primitive3d};
 use render_core::frame3d::Frame3d;
@@ -506,14 +506,7 @@ impl Renderer3d {
             (Some(active), _) => active.picture_group(),
         };
         pass.set_bind_group(0, group, &[]);
-        for &(i, shape, dbl) in solids.shapes {
-            let mesh = &self.primitives[&shape];
-            pass.set_pipeline(pipes.shapes[usize::from(dbl)]);
-            pass.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
-            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-        }
+        self.draw_primitives(pass, solids.shapes, pipes.shapes);
         self.draw_ter(pass, solids.terrain, pipes.shapes);
         if let Some(pipes) = pipes.models {
             let inside = self.subsurface_models().filter(|_| look == Look::Solid);
@@ -524,9 +517,18 @@ impl Renderer3d {
         }
         if let Some(pipes) = pipes.skins {
             let inside = self.subsurface_skins().filter(|_| look == Look::Solid);
-            for &job in solids.skins {
+            let runs = self
+                .skin_pipes
+                .as_ref()
+                .filter(|_| look == Look::Solid)
+                .map(|sp| sp.crowd.runs.as_slice())
+                .unwrap_or_default();
+            let mut i = 0;
+            while let Some(&job) = solids.skins.get(i) {
+                let count = runs.get(i).copied().unwrap_or(1);
                 let inside = inside.filter(|_| self.subsurface.has(job.draw_idx));
-                draw_skinned_pass(self, pass, job, inside.unwrap_or(pipes), true);
+                draw_skinned_geom(self, pass, job, inside.unwrap_or(pipes), true, false, count);
+                i += count as usize;
             }
         }
     }

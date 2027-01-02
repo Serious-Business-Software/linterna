@@ -1,8 +1,9 @@
 use super::aov::CapturePass3d;
 use super::cuts::Detail;
 use super::models::{
-    CachedMaterial3d, LodView, MeshJob, ModelKey, ModelPipelines, MorphBaseVertices,
-    compact_skin_vertex_layout, encode_qtangent_render, lod_draw_range, mesh_uniform,
+    CachedMaterial3d, CachedSubmesh3d, LodView, MeshJob, ModelKey, ModelPipelines,
+    MorphBaseVertices, compact_skin_vertex_layout, encode_qtangent_render, lod_draw_range,
+    mesh_uniform,
 };
 use super::pieces::{PartJob, is_blended};
 use super::pipelines::{DRAW_STRIDE, DrawUniform3d};
@@ -244,6 +245,7 @@ pub struct MorphVbufEntry {
 pub type MorphVbufCache = HashMap<MorphKey, MorphVbufEntry>;
 
 pub struct SkinnedPipelines {
+    pub(super) crowd: super::crowd::Crowd,
     pub skin_draw_layout: BindGroupLayout,
     pub skin_buf: Buffer,
     pub skin_cap: usize,
@@ -334,6 +336,139 @@ impl PartMoves {
     }
 }
 
+/// One camera pass. A palette's remapping and bounds depend on the exact part.
+/// Morph displacement varies independently, so only unmorphed draws share bounds.
+type PoseKey = (ModelKey, usize, u32);
+// Palette indices are dense within a frame. Store the first part for each
+// common index directly. Sparse indices and other parts sharing that palette
+// keep the full map key, so different meshes never reuse each other's bounds.
+#[derive(Default)]
+pub(super) struct PoseCache<T> {
+    slots: Vec<Option<(ModelKey, usize, T)>>,
+    other: HashMap<PoseKey, T>,
+}
+
+impl<T: Default> PoseCache<T> {
+    pub(super) fn slot(&mut self, key: PoseKey) -> &mut T {
+        let (mesh, part, palette) = key;
+        let i = palette as usize;
+        if i < 64 {
+            if i >= self.slots.len() {
+                self.slots.resize_with(i + 1, || None);
+            }
+            let entry = self.slots[i].get_or_insert_with(|| (mesh, part, T::default()));
+            if (entry.0, entry.1) == (mesh, part) {
+                return &mut entry.2;
+            }
+        }
+        self.other.entry(key).or_default()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct SkinBatch {
+    // Generated entries cannot be evicted during this view. Retain the
+    // last mesh to avoid an Arc clone and hash lookup on every actor.
+    pub(super) last_rig: Option<(game::d3::RiggedMesh3d, ModelKey)>,
+    // A hidden pose needs only its bounds. Promote it on first submission.
+    poses: PoseCache<Option<(Option<u32>, Box3)>>,
+    scratch: SkinUniform3d,
+}
+
+pub(super) struct PreparedSkin<'a> {
+    pub around: Box3,
+    source: SkinSource<'a>,
+}
+
+enum SkinSource<'a> {
+    Uploaded(u32),
+    Bounds(&'a mut SkinBatch, PoseKey, &'a [BoneMat3x4], &'a [u16]),
+    Pending(&'a mut SkinBatch, Option<PoseKey>),
+}
+
+impl SkinBatch {
+    pub fn prepare<'a>(
+        &'a mut self,
+        frame: &'a Frame3d,
+        key: PoseKey,
+        part: &'a CachedSubmesh3d,
+        active: &[(u16, f32)],
+    ) -> PreparedSkin<'a> {
+        // Skeleton3d pads its morph list with zero weights even for an idle face.
+        let share = frame.shared_skin_palettes
+            && (part.morph_targets.is_empty() || active.iter().all(|&(_, w)| w == 0.0));
+        if share && let Some((idx, around)) = *self.poses.slot(key) {
+            #[cfg(feature = "crowd-profile")]
+            crate::crowd_profile::record(|c| {
+                c.hits += 1;
+            });
+            return PreparedSkin {
+                around,
+                source: match idx {
+                    Some(i) => SkinSource::Uploaded(i),
+                    None => SkinSource::Bounds(
+                        self,
+                        key,
+                        frame
+                            .skin_palettes
+                            .get(key.2 as usize)
+                            .map_or(&[], Vec::as_slice),
+                        &part.bone_palette,
+                    ),
+                },
+            };
+        }
+        let bones = frame
+            .skin_palettes
+            .get(key.2 as usize)
+            .map_or(&[][..], Vec::as_slice);
+        #[cfg(feature = "crowd-profile")]
+        crate::crowd_profile::record(|c| {
+            c.evaluations += 1;
+            c.transforms += if part.bone_palette.is_empty() {
+                bones.len()
+            } else {
+                part.bone_palette.len()
+            }
+            .min(MAX_SKIN_BONES);
+        });
+        self.scratch = build_skin_uniform(bones, &part.bone_palette);
+        PreparedSkin {
+            around: part.moves.posed(&self.scratch, active),
+            source: SkinSource::Pending(self, share.then_some(key)),
+        }
+    }
+}
+
+impl PreparedSkin<'_> {
+    pub fn hidden(self) {
+        if let SkinSource::Pending(batch, Some(key)) = self.source {
+            *batch.poses.slot(key) = Some((None, self.around));
+        }
+    }
+
+    /// Only reserve GPU space after visibility is known. Culled draws drop the borrow.
+    pub fn submit(self, skins: &mut Vec<SkinUniform3d>) -> u32 {
+        match self.source {
+            SkinSource::Uploaded(index) => index,
+            SkinSource::Bounds(batch, key, bones, joints) => {
+                let index = skins.len() as u32;
+                skins.push(build_skin_uniform(bones, joints));
+                *batch.poses.slot(key) = Some((Some(index), self.around));
+                index
+            }
+            SkinSource::Pending(batch, key) => {
+                let index = skins.len() as u32;
+                if let Some(key) = key {
+                    *batch.poses.slot(key) = Some((Some(index), self.around));
+                }
+                skins.push(batch.scratch);
+                index
+            }
+        }
+    }
+}
+
 fn make_skin_draw_group(
     dev: &wgpu::Device,
     layout: &BindGroupLayout,
@@ -384,7 +519,7 @@ impl SkinnedPipelines {
         let skin_buf = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d3_skins"),
             size: skin_cap as u64 * SKIN_STRIDE,
-            usage: Usages::UNIFORM | Usages::COPY_DST,
+            usage: super::crowd::usage(gpu),
             mapped_at_creation: false,
         });
         let skin_draw_group = make_skin_draw_group(dev, &skin_draw_layout, &r.draw_buf, &skin_buf);
@@ -453,6 +588,7 @@ impl SkinnedPipelines {
         };
         use {wgpu::CompareFunction as Cf, wgpu::Face, wgpu::PrimitiveTopology as Pt};
         Self {
+            crowd: Default::default(),
             skin_draw_layout,
             skin_buf,
             skin_cap,
@@ -503,11 +639,12 @@ impl super::Renderer3d {
             sp.skin_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("d3_skins"),
                 size: sp.skin_cap as u64 * SKIN_STRIDE,
-                usage: Usages::UNIFORM | Usages::COPY_DST,
+                usage: super::crowd::usage(gpu),
                 mapped_at_creation: false,
             });
         }
         if resized || sp.bound_draw_cap != self.draw_capacity {
+            sp.crowd.group = None;
             sp.skin_draw_group = make_skin_draw_group(
                 &gpu.device,
                 &sp.skin_draw_layout,
@@ -537,6 +674,7 @@ impl super::Renderer3d {
     ) -> (Jobs<SkinnedJob>, Vec<SkinUniform3d>) {
         let (draws, blend_draws, mesh_jobs) = out;
         let (mut jobs, mut skins) = (Jobs::new(), Vec::new());
+        let mut batch = SkinBatch::default();
         let lod_view = LodView::new(f3d, reduced_quality);
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
             if let DrawKind3d::SkinnedMesh { mesh, .. } = inst.kind {
@@ -581,11 +719,15 @@ impl super::Renderer3d {
                 let cmat: Option<&CachedMaterial3d> = mi.and_then(|i| cm.materials.get(i));
                 let (du, dbl, is_blend) =
                     mesh_uniform(mm, nc, cmat, ov, curr_3d.linear_model_factors());
-                let bones = skin_fmt_idx(sm.vertex_format)
-                    .map(|_| build_skin_uniform(pal, &sm.bone_palette));
-                let around = bones
-                    .as_ref()
-                    .map_or(sm.around, |skin| sm.moves.posed(skin, active_m));
+                let bones = skin_fmt_idx(sm.vertex_format).map(|_| {
+                    batch.prepare(
+                        f3d,
+                        (ModelKey::Packed(mesh), si, palette_index),
+                        sm,
+                        active_m,
+                    )
+                });
+                let around = bones.as_ref().map_or(sm.around, |skin| skin.around);
                 let mut shown = sight.shows(&around.placed(&mm), inst.cast_shadows && !is_blend);
                 if is_blend && !shown.seen {
                     sight.hidden.push(inst.cam_space_z);
@@ -616,8 +758,7 @@ impl super::Renderer3d {
                     }
                     continue;
                 };
-                let skin_idx = skins.len() as u32;
-                skins.push(bones);
+                let skin_idx = bones.submit(&mut skins);
                 let morph_key = ensure_morph_vb(gpu, sp, inst.item_index, mesh, si, sm, active_m);
                 let job = SkinnedJob {
                     draw_idx,
@@ -768,14 +909,14 @@ pub(super) fn ensure_morph_vb(
         si,
     );
     let base = sm.morph_base.as_ref()?;
-    let wbits: Vec<(u16, u32)> = active_m.iter().map(|&(i, w)| (i, w.to_bits())).collect();
+    let wbits = || active_m.iter().map(|&(i, w)| (i, w.to_bits()));
     let need = base.base_bytes.len() as u64;
     if need == 0 {
         return None;
     }
     let epoch = sp.morph_epoch;
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
-        && e.weights == wbits
+        && e.weights.iter().copied().eq(wbits())
         && e.buf.size() >= need
     {
         e.last_used = epoch;
@@ -790,7 +931,8 @@ pub(super) fn ensure_morph_vb(
     if let Some(e) = sp.morph_vbufs.get_mut(&key)
         && e.buf.size() >= bytes.len() as u64
     {
-        e.weights = wbits;
+        e.weights.clear();
+        e.weights.extend(wbits());
         e.last_used = epoch;
         gpu.queue.write_buffer(&e.buf, 0, &bytes);
     } else {
@@ -802,7 +944,7 @@ pub(super) fn ensure_morph_vb(
         sp.morph_vbufs.insert(
             key,
             MorphVbufEntry {
-                weights: wbits,
+                weights: wbits().collect(),
                 buf,
                 last_used: epoch,
             },
@@ -862,7 +1004,7 @@ pub(super) fn draw_skinned_pass(
     pipes: [&[wgpu::RenderPipeline; 2]; 2],
     with_mat: bool,
 ) {
-    draw_skinned_geom(r, pass, job, pipes, with_mat, false);
+    draw_skinned_geom(r, pass, job, pipes, with_mat, false, 1);
 }
 
 pub(super) fn draw_skinned_wire(
@@ -871,16 +1013,17 @@ pub(super) fn draw_skinned_wire(
     job: SkinnedJob,
     pipe: &[wgpu::RenderPipeline; 2],
 ) {
-    draw_skinned_geom(r, pass, job, [pipe, pipe], false, true);
+    draw_skinned_geom(r, pass, job, [pipe, pipe], false, true, 1);
 }
 
-fn draw_skinned_geom(
+pub(super) fn draw_skinned_geom(
     r: &super::Renderer3d,
     pass: &mut wgpu::RenderPass<'_>,
     job: SkinnedJob,
     pipes: [&[wgpu::RenderPipeline; 2]; 2],
     with_mat: bool,
     wire: bool,
+    count: u32,
 ) {
     let (Some(cm), Some(mp), Some(sp)) = (
         r.uploaded(job.mesh),
@@ -901,15 +1044,30 @@ fn draw_skinned_geom(
         .morph_key
         .and_then(|k| sp.morph_vbufs.get(&k))
         .map_or(&sm.vertex_buffer, |e| &e.buf);
-    pass.set_pipeline(&pipes[usize::from(job.dbl)][fi]);
-    pass.set_bind_group(
-        1,
-        &sp.skin_draw_group,
-        &[
-            job.draw_idx * DRAW_STRIDE as u32,
-            job.skin_idx * SKIN_STRIDE as u32,
-        ],
-    );
+    let instances = if count > 1 {
+        let crowd = &sp.crowd;
+        let variants = crowd.pipes[usize::from(r.lighting.active.is_some())]
+            .as_ref()
+            .expect("prepared crowd");
+        pass.set_pipeline(&variants[usize::from(job.dbl)][fi]);
+        pass.set_bind_group(
+            1,
+            crowd.group.as_ref().expect("crowd buffers"),
+            &[job.draw_idx * DRAW_STRIDE as u32],
+        );
+        job.draw_idx..job.draw_idx + count
+    } else {
+        pass.set_pipeline(&pipes[usize::from(job.dbl)][fi]);
+        pass.set_bind_group(
+            1,
+            &sp.skin_draw_group,
+            &[
+                job.draw_idx * DRAW_STRIDE as u32,
+                job.skin_idx * SKIN_STRIDE as u32,
+            ],
+        );
+        0..1
+    };
     if with_mat {
         pass.set_bind_group(3, bg, &[]);
     }
@@ -929,5 +1087,26 @@ fn draw_skinned_geom(
     };
     pass.set_vertex_buffer(0, vb.slice(..));
     pass.set_index_buffer(ib.slice(..), ifmt);
-    pass.draw_indexed(range, 0, 0..1);
+    pass.draw_indexed(range, 0, instances);
+}
+
+#[test]
+fn shared_palette_slots_distinguish_mesh_part_and_sparse_indices() {
+    use game::d3::{Mesh3dId, ModelPack};
+    static PACK: ModelPack = ModelPack { blobs: &[] };
+    let mesh = |index| ModelKey::Packed(Mesh3dId { pack: &PACK, index });
+    let mut cache = PoseCache::<usize>::default();
+    let keys = [
+        (mesh(0), 0, 3),
+        (mesh(1), 0, 3),
+        (mesh(0), 1, 3),
+        (mesh(0), 0, 64),
+        (mesh(0), 0, u32::MAX),
+    ];
+    for (i, key) in keys.into_iter().enumerate() {
+        *cache.slot(key) = i + 1;
+    }
+    for (i, key) in keys.into_iter().enumerate().rev() {
+        assert_eq!(*cache.slot(key), i + 1);
+    }
 }
