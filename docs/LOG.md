@@ -21307,3 +21307,9 @@ Release devtools tests (272), Clippy, formatting, coverage and dashboard validat
 The 2D 1,024-box comparison spends two collider scans per moving body looking for tile walls in a world with no tiles. Check for a possible wall once per advance. Compare snapshots, existing tile regressions and headless release runs against the parent and Godot.
 
 All 267 release physics tests with all features passed, including snapshot and tile suites. Library and standalone probe Clippy passed. Eight rotated runs per engine checked every final position. At 1,024 moving boxes median step fell 4,501.06 → 437.92 µs (−90.3%) versus Godot 61.75 µs. Probe size unchanged, median peak RSS 4.82 → 4.91 MiB. See tools/physics-compare and tile-guard-runs.csv.
+
+## Conservative free-flight intervals
+
+For command-free steps with constant velocities, test whether swept convex bounds stay separated in a translating frame. Compare every TickResult and snapshot against the full solver with scratch cleared. Include different velocities, crossing a chunk, command invalidation, approaching contact, restore and rejected motion.
+
+All 268 release physics tests passed including differential snapshots, raycasts, contact, restore and rollback. Clippy, minimal features, rustfmt and dashboard validation passed. Eight rotated groups on two motion patterns × two sizes (96 processes). Uniform 1,024 median 558.97 → 1.96 µs against Godot 81.50 µs. Varied 1,024 median 522.36 → 1.96 µs against 80.00 µs, but refreshes cost 773.10 µs p99 against 422.00 µs. Probe +1,552 bytes. See flight-runs.csv. The host also ran background builds and determinism.

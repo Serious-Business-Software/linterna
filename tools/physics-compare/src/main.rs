@@ -1,6 +1,6 @@
 mod two {
     use physics::*;
-    pub fn setup(n: i32, layout: &str) -> Box<dyn PhysicsBackend> {
+    pub fn setup(n: i32, varied: bool) -> Box<dyn PhysicsBackend> {
         let factory = FixedFactory::default();
         let id = factory.id().clone();
         let mut reg = Registry::default();
@@ -16,11 +16,7 @@ mod two {
             .unwrap();
         let mut cmds = vec![];
         for i in 0..n {
-            let (x, y) = match layout {
-                "horizontal" => (i * 3, 5),
-                "vertical" => (0, i * 3 + 5),
-                _ => (i % 64 * 3, i / 64 * 3 + 5),
-            };
+            let (x, y) = (i % 64 * 3, i / 64 * 3 + 5);
             let body = BodyId(i as u64 + 1);
             cmds.push(PhysicsCommand::InsertBody(
                 body,
@@ -36,7 +32,14 @@ mod two {
                         rotation: Angle(0),
                     },
                     velocity: Velocity {
-                        linear: Vec2Fx::new(Fx::ONE, Fx::ZERO),
+                        linear: Vec2Fx::new(
+                            if varied && i % 2 != 0 {
+                                Fx::ratio(7, 8)
+                            } else {
+                                Fx::ONE
+                            },
+                            Fx::ZERO,
+                        ),
                         angular: Fx::ZERO,
                     },
                 },
@@ -118,7 +121,8 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     let n = args[2].parse::<i32>().unwrap();
     if args[1] == "2" {
-        let mut w = two::setup(n, "grid");
+        let varied = args.iter().any(|s| s == "varied");
+        let mut w = two::setup(n, varied);
         let start = w.body(physics::BodyId(1)).unwrap().pose.position;
         measure(|| {
             std::hint::black_box(w.step(&[]).unwrap());
@@ -127,7 +131,7 @@ fn main() {
             let pos = w.body(physics::BodyId(i as u64 + 1)).unwrap().pose.position;
             let x = fixed::WorldPos::default().delta_to(pos).x.raw() as f64 / 65536.0
                 - (i % 64 * 3) as f64;
-            assert!((x - 2.516).abs() < 0.005);
+            assert!((x - 2.516 * if varied && i % 2 != 0 { 0.875 } else { 1.0 }).abs() < 0.005);
         }
         if n > 0 {
             println!(
