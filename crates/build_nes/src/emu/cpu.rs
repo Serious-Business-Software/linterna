@@ -118,12 +118,13 @@ impl Cpu {
             return 0;
         }
         let op = self.fetch(bus);
-        let used = match op {
-            0xEA => 2, // NOP
-            _ => {
-                self.jammed = true;
-                0
-            }
+        let used = if op == 0xEA {
+            2
+        } else if let Some(c) = super::ops_data::exec(self, bus, op) {
+            c
+        } else {
+            self.jammed = true;
+            0
         };
         self.cycles = self.cycles.wrapping_add(u64::from(used));
         used

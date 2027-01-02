@@ -21336,3 +21336,15 @@ First failing test: `crates/build_nes/tests/dirty_memory.rs`, which fails to com
 Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and the 2 tests in `crates/build_nes/tests/dirty_memory.rs` pass (verifying `AllFf`, `All55`, and deterministic `Seeded` power-on RAM patterns and 7-cycle RESET vector load + 2-cycle `NOP`).
 
 Gate flags: --allow-new-member build_nes.
+
+### [NES-s1-2] Implement 6502 addressing modes and load, store, transfer, stack, and flag opcodes
+
+Mode: DIRECT
+
+Plan: add `crates/build_nes/src/emu/addr.rs` (zero-page, indexed, indirect, and page-cross addressing helpers) and `crates/build_nes/src/emu/ops_data.rs` (all official `LDA`/`LDX`/`LDY`, `STA`/`STX`/`STY`, `TAX`/`TXA`/`TAY`/`TYA`/`TSX`/`TXS`, `PHA`/`PLA`/`PHP`/`PLP`, and `CLC`/`SEC`/`CLI`/`SEI`/`CLV`/`CLD`/`SED` opcodes with exact NMOS 6502 cycle counts including page-cross penalties), wired into `Cpu::step`.
+
+First failing test: `crates/build_nes/tests/cpu_load_store.rs`, which jams on `LDA #$42` (`0xA9`) on the parent.
+
+Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 4 tests in `build_nes` pass (including page-cross cycle penalties on `LDA abs,X` and `LDA (zp),Y`, constant-cycle `STA abs,X`, `PHP`/`PLP` `BREAK`/`UNUSED` flag behavior, and `TXS`/`TSX`).
+
+Gate flags: none.
