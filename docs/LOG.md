@@ -21234,3 +21234,15 @@ First failing test: `crates/build_palmos/tests/cpu_mul_div_cmp_vectors.rs`, wher
 Results: all 4 new tests in `crates/build_palmos/tests/cpu_mul_div_cmp_vectors.rs` pass (26 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: none.
+
+### [PALMOS-s1a-8] Implement 68000 logic, shift, rotate, and bit instructions
+
+Mode: DIRECT
+
+Plan: add `crates/build_palmos/src/m68k/ops_logic.rs` implementing `AND`/`ANDI`, `OR`/`ORI`, `EOR`/`EORI`, `NOT`, `TST`, `CLR`, `LSL`/`LSR`, `ASL`/`ASR`, `ROL`/`ROR`, and `BTST`/`BSET`/`BCLR`/`BCHG` with exact CCR flags and cycle counts.
+
+First failing test: `crates/build_palmos/tests/cpu_logic_shift_vectors.rs`, where all 3 tests fail on the parent because these opcodes dispatch to `VEC_ILLEGAL`.
+
+Results: all 4 new tests in `crates/build_palmos/tests/cpu_logic_shift_vectors.rs` pass (30 total in `build_palmos`), including `EOR.W`/`EOR.L` (4/8 cycles), `AND.L`/`OR.L` from `(A0)` (14 cycles), and `BTST #n, #imm` trapping to `VEC_ILLEGAL`; `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
