@@ -3,7 +3,7 @@
 use crate::sm83_asm::{Cond, Label, Reg8, Reg16, Sm83Asm, StackReg16};
 use crate::sm83_runtime::{
     HR_A, HR_ADDR, HR_B, HR_CNT, HR_MEM_OP, HR_Q, HR_R, HR_SIGN_Q, HR_SIGN_R, HR_TMP0, HR_TMP1,
-    HR_WFP, HR_WLP, HR_WSB, HR_WSP, VM_OP_COUNT, VmOp, WRAM_MEM_PAGES,
+    HR_WFP, HR_WLP, HR_WSB, HR_WSP, VM_OP_COUNT, VmOp, WRAM_LOCALS_STACK_END, WRAM_MEM_PAGES,
 };
 
 pub struct CoreLabels {
@@ -59,6 +59,9 @@ pub fn emit_frame_and_vm_ops(
     a.ldh_imm8_a(HR_WFP + 1);
     a.adc_a_r(Reg8::D);
     a.ldh_imm8_a(HR_WLP + 1);
+    // Deep recursion would write over the kernel's memory
+    a.cp_a_imm8((WRAM_LOCALS_STACK_END >> 8) as u8);
+    a.jp_cc_label(Cond::NC, core.trap);
 
     // Zero all `DE` (`total_local_bytes`) bytes starting at `HL` (`new_WFP`)
     a.push(StackReg16::BC);

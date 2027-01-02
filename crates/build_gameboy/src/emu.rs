@@ -1,8 +1,8 @@
 //! Emulates the parts of a Game Boy that an exported cartridge uses, to test one without a console: the SM83
 //! processor with its cycle counts, MBC5 banking, the timing of the screen, the joypad and the sound registers.
 //!
-//! While a line is drawn, a console loses writes to video memory and sprite memory. They are counted here. Clocks
-//! advance after each instruction, so an access can be judged up to 20 cycles early. Not emulated: the timer, sprite fetch timing
+//! While a line is drawn, writes to video memory and sprite memory are lost, as on the console, and reads give 0xFF.
+//! Clocks advance after each instruction, so an access can be judged up to 20 cycles early. Not emulated: the timer, sprite fetch timing
 //! within a line, the bus being busy during OAM DMA, Game Boy Color mode, and sound beyond which channels started.
 
 use crate::header::{RAM_BANK_BYTES, ram_bytes, verify_header};
@@ -69,6 +69,7 @@ pub struct GameboyEmulator {
     pub game_frames_completed: u64,
     apu_triggers_since_reset: u8,
     lost_video_writes: u64,
+    vram_writes: u64,
     vram_writes_outside_vblank: u64,
     lcd_stopped_while_drawing: bool,
 }
@@ -125,6 +126,7 @@ impl GameboyEmulator {
             game_frames_completed: 0,
             apu_triggers_since_reset: 0,
             lost_video_writes: 0,
+            vram_writes: 0,
             vram_writes_outside_vblank: 0,
             lcd_stopped_while_drawing: false,
         })
@@ -173,9 +175,14 @@ impl GameboyEmulator {
         core::mem::take(&mut self.apu_triggers_since_reset)
     }
 
-    /// Writes to video or sprite memory that a console would have lost, because the PPU was using it.
+    /// Writes to video or sprite memory that were lost because the PPU was using it.
     pub fn lost_video_writes(&self) -> u64 {
         self.lost_video_writes
+    }
+
+    /// All writes to video memory.
+    pub fn vram_writes(&self) -> u64 {
+        self.vram_writes
     }
 
     /// Writes to video memory between the first and the last visible line, lost or not.
@@ -350,6 +357,7 @@ impl GameboyEmulator {
                 let bank = self.mbc_rom_bank % self.rom_banks.max(1);
                 self.rom[bank * 0x4000 + usize::from(addr - 0x4000)]
             }
+            0x8000..=0x9FFF if self.ppu_mode() == 3 => 0xFF,
             0x8000..=0x9FFF => self.vram[usize::from(addr - 0x8000)],
             0xA000..=0xBFFF => {
                 if self.mbc_ram_enabled {
@@ -360,6 +368,7 @@ impl GameboyEmulator {
             }
             0xC000..=0xDFFF => self.wram[usize::from(addr - 0xC000)],
             0xE000..=0xFDFF => self.wram[usize::from(addr - 0xE000)],
+            0xFE00..=0xFE9F if self.ppu_mode() >= 2 => 0xFF,
             0xFE00..=0xFE9F => self.oam[usize::from(addr - 0xFE00)],
             0xFEA0..=0xFEFF => 0xFF,
             0xFF00 => self.read_joyp(),
@@ -387,11 +396,15 @@ impl GameboyEmulator {
             0x6000..=0x7FFF => {}
             0x8000..=0x9FFF => {
                 let mode = self.ppu_mode();
+                self.vram_writes += 1;
                 if (self.io[0x40] & 0x80) != 0 && mode != 1 {
                     self.vram_writes_outside_vblank += 1;
                 }
-                self.lost_video_writes += u64::from(mode == 3);
-                self.vram[usize::from(addr - 0x8000)] = val;
+                if mode == 3 {
+                    self.lost_video_writes += 1;
+                } else {
+                    self.vram[usize::from(addr - 0x8000)] = val;
+                }
             }
             0xA000..=0xBFFF => {
                 if self.mbc_ram_enabled {
@@ -406,8 +419,11 @@ impl GameboyEmulator {
                 self.wram[usize::from(addr - 0xE000)] = val;
             }
             0xFE00..=0xFE9F => {
-                self.lost_video_writes += u64::from(self.ppu_mode() >= 2);
-                self.oam[usize::from(addr - 0xFE00)] = val;
+                if self.ppu_mode() >= 2 {
+                    self.lost_video_writes += 1;
+                } else {
+                    self.oam[usize::from(addr - 0xFE00)] = val;
+                }
             }
             0xFEA0..=0xFEFF => {}
             0xFF00 => {

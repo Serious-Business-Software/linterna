@@ -9,6 +9,7 @@ pub mod shim;
 pub mod sm83_asm;
 pub mod sm83_ops;
 pub mod sm83_runtime;
+mod sm83_screen;
 pub mod wasm_aot;
 
 pub use settings::Settings;

@@ -21167,3 +21167,15 @@ First failing test: `crates/build_gameboy/tests/jump_tables.rs`. It moves a tabl
 Results: no wrong results.
 
 Gate flags: none.
+
+### [GB-step-5] The screen changes only in VBlank, and only where the picture changed
+
+Mode: DIRECT
+
+Plan: the kernel copied 576 bytes of the map (and all tiles when one was new) straight to video memory, and most of it while the screen was drawn. A console loses those writes. Now `sm83_screen.rs` keeps a copy of the 20x18 visible cells in WRAM, queues the cells that differ, and sends at most 48 cells or 8 tiles in a VBlank. Tiles that video memory has are not sent again. Sprites, palettes and sound go out in the VBlank that finishes the picture, and the OAM DMA only runs for a whole new set of sprites. The test emulator now loses writes while a line is drawn and reads 0xFF there. The locals of calls lose 512 bytes to the copy of the map, so a call that would run over them traps.
+
+First failing test: `crates/build_gameboy/tests/cartridge_screen.rs`, with the emulator of this step and the kernel of the parent: cells and tiles were missing, and a still picture was written again. The sample's own test failed too, because its score never showed "COIN 01".
+
+Results: the 3 new tests pass, with no write outside VBlank. A picture that changes in all 360 cells takes 8 VBlanks. The sample wrote 546 bytes outside VBlank in each game frame, 348 of them lost. It now writes none there.
+
+Gate flags: over 300 source lines, because the new file replaces the old copy code and neither half works alone. `--allow-protected-edits crates/build_gameboy/tests/emulator_screen.rs` (new in step 1; it now checks that writes are lost, not just counted).

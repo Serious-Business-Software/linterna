@@ -1,9 +1,8 @@
 //! Sharp SM83 Bank-0 hardware boot kernel, VBlank DMA/PPU/APU sync, and WebAssembly runtime helpers.
 
 use crate::sm83_asm::{Cond, Label, Reg8, Reg16, Sm83Asm, StackReg16};
+use crate::sm83_screen::{emit_present, emit_vblank_isr};
 use anyhow::Result;
-use gameboy::apu::{TRIGGER_NOISE, TRIGGER_PULSE1, TRIGGER_PULSE2, TRIGGER_WAVE};
-use gameboy::ppu::{ABI_OFFSET_APU, ABI_OFFSET_BG_MAP, ABI_OFFSET_OAM, ABI_OFFSET_TILES};
 
 // HRAM (`0xFF00 + offset`) allocations
 pub const HR_DMA: u8 = 0x80; // 10-byte OAM DMA routine (`0xFF80..0xFF89`)
@@ -27,6 +26,11 @@ pub const HR_TILES_GEN: u8 = 0xC2;
 pub const HR_BG_GEN: u8 = 0xC3;
 pub const HR_TMP0: u8 = 0xC4;
 pub const HR_TMP1: u8 = 0xC5;
+pub const HR_OAM_READY: u8 = 0xC6; // 1 when `WRAM_OAM_SHADOW` has new sprites for the next VBlank
+pub const HR_TILES_DONE: u8 = 0xC7; // u16 tiles that video memory has
+pub const HR_QUEUE_END: u8 = 0xC9; // bytes used in `WRAM_QUEUE`
+pub const HR_RAM_BANK: u8 = 0xCA; // cartridge RAM bank that the screen code reads
+pub const HR_ROW: u8 = 0xCB; // u16 address in video memory of a row of the map
 
 // Internal WRAM (`0xC000..0xDFFF`) layout
 pub const WRAM_OAM_SHADOW: u16 = 0xC000; // 160 bytes (`0xC000..0xC09F`)
@@ -35,7 +39,11 @@ pub const WRAM_MEM_PAGES: u16 = 0xC0A8; // u8 current Wasm 64 KiB page count
 pub const WRAM_ABI_PTR: u16 = 0xC0AC; // u32 linear memory pointer returned by `gb_step`
 pub const WRAM_GLOBALS_BASE: u16 = 0xC0C0; // 64 x 8-byte Wasm globals (`0xC0C0..0xC2BF`)
 pub const WRAM_VALUE_STACK_BASE: u16 = 0xC2C0; // Operand stack (`0xC2C0..0xC7FF`)
-pub const WRAM_LOCALS_STACK_BASE: u16 = 0xC800; // Call-frame locals (`0xC800..0xD8FF`)
+pub const WRAM_LOCALS_STACK_BASE: u16 = 0xC800; // Call-frame locals (`0xC800..0xD6FF`)
+pub const WRAM_LOCALS_STACK_END: u16 = 0xD700;
+pub const WRAM_BG_SHADOW: u16 = 0xD700; // The 20x18 cells of the map that video memory has
+pub const WRAM_HEAD: u16 = 0xD870; // First 36 bytes of the picture (registers and sound)
+pub const WRAM_QUEUE: u16 = 0xD900; // What to write in the next VBlank (`0xD900..0xD990`)
 pub const WRAM_HW_SP_TOP: u16 = 0xE000; // Native SM83 stack grows down from `0xE000`
 
 // Bank 1 (`0x4000..0x7FFF`) directory layout
@@ -264,7 +272,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     let lbl_pop_hr_b = a.label();
     let lbl_pop_ba = a.label();
     let lbl_init_data_segments = a.label();
-    let lbl_sync_vram_and_apu = a.label();
+    let lbl_present = a.label();
     let lbl_read_joypad = a.label();
     let lbl_done = a.label();
 
@@ -331,6 +339,24 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     a.ldh_imm8_a(HR_BUTTONS);
     a.ldh_imm8_a(HR_TILES_GEN);
     a.ldh_imm8_a(HR_BG_GEN);
+    a.ldh_imm8_a(HR_OAM_READY);
+    a.ldh_imm8_a(HR_TILES_DONE);
+    a.ldh_imm8_a(HR_TILES_DONE + 1);
+    a.ldh_imm8_a(HR_QUEUE_END);
+
+    // Clear the map (the LCD is off) and the copy of it that the kernel compares with
+    for (base, len) in [(0x9800, 32 * 32), (WRAM_BG_SHADOW, 20 * 18)] {
+        a.ld_rr_imm16(Reg16::HL, base);
+        a.ld_rr_imm16(Reg16::BC, len);
+        let clear = a.label();
+        a.bind(clear);
+        a.xor_a_r(Reg8::A);
+        a.ld_hli_a();
+        a.dec_rr(Reg16::BC);
+        a.ld_r_r(Reg8::A, Reg8::B);
+        a.or_a_r(Reg8::C);
+        a.jr_cc(Cond::NZ, clear);
+    }
 
     // Store initial linear memory page count
     a.ld_a_imm8(init.initial_pages);
@@ -441,7 +467,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
                 a.ldh_a_imm8(HR_A + i);
                 a.ld_hli_a();
             }
-            a.call_label(lbl_sync_vram_and_apu);
+            a.call_label(lbl_present);
             a.call_imm16(0xFF00 | u16::from(HR_DMA));
 
             // Turn LCD on (`LCDC = 0x93`), clear pending `IF`, enable VBlank interrupt (`IE = 0x01`), `EI`
@@ -453,15 +479,10 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
             a.ldh_imm8_a(0xFF);
             a.ei();
 
-            // 60 Hz Main Frame Loop:
-            // 1. Read joypad -> push u32 buttons -> call `step_fn` -> store `WRAM_ABI_PTR`
-            // 2. Stage 160-byte OAM into `WRAM_OAM_SHADOW`
-            // 3. Wait for VBlank ISR (`HALT` until `HR_VBLANK != 0` — ISR immediately DMAs OAM!)
-            // 4. Flush BG map, palettes, scroll, and APU registers during VBlank!
+            // Main loop: read the joypad, call `step_fn` and show the picture it returns, which waits for VBlank
             let frame_loop = a.label();
             a.bind(frame_loop);
-            // Standard `LD B, B` (0x40) hardware no-op marker right after each VBlank sync completes
-            // and immediately before sampling `P1`/`JOYP` for the next simulation frame.
+            // `LD B, B` does nothing. It marks a game frame for the test emulator.
             a.ld_r_r(Reg8::B, Reg8::B);
             a.call_label(lbl_read_joypad);
             // Push 32-bit zero-extended `HR_BUTTONS` onto Wasm operand stack
@@ -482,21 +503,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
                 a.ld_hli_a();
             }
 
-            // Stage OAM shadow buffer before VBlank so VBlank ISR's OAM DMA transfers the fresh frame!
-            emit_copy_abi_oam_to_shadow(&mut a);
-
-            // Wait for VBlank interrupt
-            a.xor_a_r(Reg8::A);
-            a.ldh_imm8_a(HR_VBLANK);
-            let wait_vblank_irq = a.label();
-            a.bind(wait_vblank_irq);
-            a.halt();
-            a.ldh_a_imm8(HR_VBLANK);
-            a.or_a_r(Reg8::A);
-            a.jr_cc(Cond::Z, wait_vblank_irq);
-
-            // Inside VBlank: sync palettes/scroll, BG map, any new dynamic tiles, and APU channels!
-            a.call_label(lbl_sync_vram_and_apu);
+            a.call_label(lbl_present);
             a.jp_label(frame_loop);
 
             a.bind(lbl_done);
@@ -514,12 +521,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
 
     // VBlank ISR body
     a.bind(lbl_vblank_isr);
-    a.push(StackReg16::AF);
-    a.call_imm16(0xFF00 | u16::from(HR_DMA));
-    a.ld_a_imm8(1);
-    a.ldh_imm8_a(HR_VBLANK);
-    a.pop(StackReg16::AF);
-    a.reti();
+    emit_vblank_isr(&mut a);
 
     // -------------------------------------------------------------------------
     // Joypad Scanner (`0xFF00` -> `HR_BUTTONS` matching `gameboy::keys`)
@@ -651,161 +653,14 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     a.ld_mem16_a(0x3000);
     a.ret();
 
-    // -------------------------------------------------------------------------
-    // VBlank VRAM + Palette + APU Synchronizer (reads `ABI_BYTES` at `WRAM_ABI_PTR`)
-    // -------------------------------------------------------------------------
-    let lbl_sram_read_byte = a.label();
-    a.bind(lbl_sync_vram_and_apu);
-    // Copy OAM too in case this is the boot frame
-    emit_copy_abi_oam_to_shadow(&mut a);
-
-    // Read header bytes 4..16 from `WRAM_ABI_PTR + 4` into `HR_B[0..8]` and `HR_Q[0..4]`
-    emit_load_abi_addr_plus(&mut a, 4);
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_B));
-    a.ld_r_imm8(Reg8::B, 12);
-    let hdr_loop = a.label();
-    a.bind(hdr_loop);
-    a.push(StackReg16::BC);
-    a.push(StackReg16::HL);
-    a.call_label(lbl_sram_read_byte);
-    a.ld_r_r(Reg8::E, Reg8::A);
-    emit_inc_hr_u32(&mut a, HR_ADDR);
-    a.pop(StackReg16::HL);
-    a.pop(StackReg16::BC);
-    a.ld_r_r(Reg8::A, Reg8::E);
-    a.ld_hli_a();
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, hdr_loop);
-
-    // Apply BGP (HR_B+1 -> 0xFF47), OBP0 (+2 -> 0xFF48), OBP1 (+3 -> 0xFF49), SCX (+4 -> 0xFF43), SCY (+5 -> 0xFF42), WX (+6 -> 0xFF4B), WY (+7 -> 0xFF4A)
-    for (src_off, io_reg) in [
-        (1u8, 0x47u8),
-        (2, 0x48),
-        (3, 0x49),
-        (4, 0x43),
-        (5, 0x42),
-        (6, 0x4B),
-        (7, 0x4A),
-    ] {
-        a.ldh_a_imm8(HR_B + src_off);
-        a.ldh_imm8_a(io_reg);
-    }
-
-    // Check if `tiles_generation` (`HR_Q + 3`, header byte 15) changed -> upload `tile_count * 16` bytes to VRAM `0x8000`
-    a.ldh_a_imm8(HR_TILES_GEN);
-    a.ld_r_r(Reg8::B, Reg8::A);
-    a.ldh_a_imm8(HR_Q + 3);
-    a.cp_a_r(Reg8::B);
-    let skip_tiles = a.label();
-    a.jp_cc_label(Cond::Z, skip_tiles);
-    a.ldh_imm8_a(HR_TILES_GEN);
-    // Byte count = `tile_count * 16` (`HR_Q[0..2] << 4`)
-    a.ldh_a_imm8(HR_Q);
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.ldh_a_imm8(HR_Q + 1);
-    a.ld_r_r(Reg8::B, Reg8::A);
-    for _ in 0..4 {
-        a.sla_r(Reg8::C);
-        a.rl_r(Reg8::B);
-    }
-    emit_load_abi_addr_plus(&mut a, ABI_OFFSET_TILES as u16);
-    a.ld_rr_imm16(Reg16::DE, 0x8000);
-    emit_copy_sram_to_de(&mut a, lbl_sram_read_byte);
-    a.bind(skip_tiles);
-
-    // Check if `bg_generation` (`HR_Q + 2`, header byte 14) changed -> upload first 18 rows (18 * 32 = 576 bytes) to VRAM `0x9800`
-    a.ldh_a_imm8(HR_BG_GEN);
-    a.ld_r_r(Reg8::B, Reg8::A);
-    a.ldh_a_imm8(HR_Q + 2);
-    a.cp_a_r(Reg8::B);
-    let skip_bg = a.label();
-    a.jp_cc_label(Cond::Z, skip_bg);
-    a.ldh_imm8_a(HR_BG_GEN);
-    emit_load_abi_addr_plus(&mut a, ABI_OFFSET_BG_MAP as u16);
-    a.ld_rr_imm16(Reg16::BC, 18 * 32);
-    a.ld_rr_imm16(Reg16::DE, 0x9800);
-    emit_copy_sram_to_de(&mut a, lbl_sram_read_byte);
-    a.bind(skip_bg);
-
-    // Read 19 APU bytes from `WRAM_ABI_PTR + ABI_OFFSET_APU` into `HR_A[0..8]`, `HR_B[0..8]`, `HR_Q[0..3]`
-    emit_load_abi_addr_plus(&mut a, ABI_OFFSET_APU as u16);
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_A));
-    a.ld_r_imm8(Reg8::B, 19);
-    let apu_rd = a.label();
-    a.bind(apu_rd);
-    a.push(StackReg16::BC);
-    a.push(StackReg16::HL);
-    a.call_label(lbl_sram_read_byte);
-    a.ld_r_r(Reg8::E, Reg8::A);
-    emit_inc_hr_u32(&mut a, HR_ADDR);
-    a.pop(StackReg16::HL);
-    a.pop(StackReg16::BC);
-    a.ld_r_r(Reg8::A, Reg8::E);
-    a.ld_hli_a();
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, apu_rd);
-
-    // `HR_A[0]` = `triggered` mask
-    // Pulse 1: `HR_A[1..=5]` -> `0xFF10..=0xFF14`
-    a.ldh_a_imm8(HR_A);
-    a.and_a_imm8(TRIGGER_PULSE1);
-    let skip_p1 = a.label();
-    a.jr_cc(Cond::Z, skip_p1);
-    for i in 0..5u8 {
-        a.ldh_a_imm8(HR_A + 1 + i);
-        a.ldh_imm8_a(0x10 + i);
-    }
-    a.bind(skip_p1);
-
-    // Pulse 2: `HR_A[6..=7], HR_B[0..=1]` -> `0xFF16..=0xFF19`
-    a.ldh_a_imm8(HR_A);
-    a.and_a_imm8(TRIGGER_PULSE2);
-    let skip_p2 = a.label();
-    a.jr_cc(Cond::Z, skip_p2);
-    for (src, dst) in [
-        (HR_A + 6, 0x16u8),
-        (HR_A + 7, 0x17),
-        (HR_B, 0x18),
-        (HR_B + 1, 0x19),
-    ] {
-        a.ldh_a_imm8(src);
-        a.ldh_imm8_a(dst);
-    }
-    a.bind(skip_p2);
-
-    // Wave: `HR_B[2..=6]` -> `0xFF1A..=0xFF1E`
-    a.ldh_a_imm8(HR_A);
-    a.and_a_imm8(TRIGGER_WAVE);
-    let skip_wave = a.label();
-    a.jr_cc(Cond::Z, skip_wave);
-    for i in 0..5u8 {
-        a.ldh_a_imm8(HR_B + 2 + i);
-        a.ldh_imm8_a(0x1A + i);
-    }
-    a.bind(skip_wave);
-
-    // Noise: `HR_B[7], HR_Q[0..=2]` -> `0xFF20..=0xFF23`
-    a.ldh_a_imm8(HR_A);
-    a.and_a_imm8(TRIGGER_NOISE);
-    let skip_noise = a.label();
-    a.jr_cc(Cond::Z, skip_noise);
-    for (src, dst) in [
-        (HR_B + 7, 0x20u8),
-        (HR_Q, 0x21),
-        (HR_Q + 1, 0x22),
-        (HR_Q + 2, 0x23),
-    ] {
-        a.ldh_a_imm8(src);
-        a.ldh_imm8_a(dst);
-    }
-    a.bind(skip_noise);
-    a.ret();
+    emit_present(&mut a, lbl_present);
 
     // -------------------------------------------------------------------------
     // Core Stack & Frame Primitives
     // -------------------------------------------------------------------------
 
     // `sram_read_byte`: reads 1 byte from linear memory at `HR_ADDR` (`0x00000..0x1FFFF`) into `A`
+    let lbl_sram_read_byte = a.label();
     a.bind(lbl_sram_read_byte);
     // bank = ((HR_ADDR+1) >> 5) | ((HR_ADDR+2) << 3)
     a.ldh_a_imm8(HR_ADDR + 1);
@@ -1245,93 +1100,4 @@ fn emit_sub_hr_u16_by_8_to_hl(a: &mut Sm83Asm, hr: u8) {
     a.sbc_a_imm8(0);
     a.ld_r_r(Reg8::H, Reg8::A);
     a.ldh_imm8_a(hr + 1);
-}
-
-fn emit_inc_hr_u32(a: &mut Sm83Asm, hr: u8) {
-    let done = a.label();
-    for i in 0..4u8 {
-        a.ldh_a_imm8(hr + i);
-        a.inc_r(Reg8::A);
-        a.ldh_imm8_a(hr + i);
-        if i < 3 {
-            a.jr_cc(Cond::NZ, done);
-        }
-    }
-    a.bind(done);
-}
-
-fn emit_load_abi_addr_plus(a: &mut Sm83Asm, addend: u16) {
-    let [lo, hi] = addend.to_le_bytes();
-    a.ld_a_mem16(WRAM_ABI_PTR);
-    a.add_a_imm8(lo);
-    a.ldh_imm8_a(HR_ADDR);
-    a.ld_a_mem16(WRAM_ABI_PTR + 1);
-    a.adc_a_imm8(hi);
-    a.ldh_imm8_a(HR_ADDR + 1);
-    a.ld_a_mem16(WRAM_ABI_PTR + 2);
-    a.adc_a_imm8(0);
-    a.ldh_imm8_a(HR_ADDR + 2);
-    a.ld_a_mem16(WRAM_ABI_PTR + 3);
-    a.adc_a_imm8(0);
-    a.ldh_imm8_a(HR_ADDR + 3);
-}
-
-fn emit_copy_abi_oam_to_shadow(a: &mut Sm83Asm) {
-    emit_load_abi_addr_plus(a, ABI_OFFSET_OAM as u16);
-    a.ld_rr_imm16(Reg16::DE, WRAM_OAM_SHADOW);
-    a.ld_r_imm8(Reg8::B, 160);
-    let lp = a.label();
-    a.bind(lp);
-    // Inline bank/addr read so we don't need forward label here
-    a.push(StackReg16::BC);
-    a.push(StackReg16::DE);
-    a.ldh_a_imm8(HR_ADDR + 1);
-    a.ld_r_r(Reg8::D, Reg8::A);
-    for _ in 0..5 {
-        a.srl_r(Reg8::A);
-    }
-    a.ld_r_r(Reg8::E, Reg8::A);
-    a.ldh_a_imm8(HR_ADDR + 2);
-    a.and_a_imm8(0x07);
-    a.rlca();
-    a.rlca();
-    a.rlca();
-    a.or_a_r(Reg8::E);
-    a.ld_mem16_a(0x4000);
-    a.ld_r_r(Reg8::A, Reg8::D);
-    a.and_a_imm8(0x1F);
-    a.or_a_imm8(0xA0);
-    a.ld_r_r(Reg8::H, Reg8::A);
-    a.ldh_a_imm8(HR_ADDR);
-    a.ld_r_r(Reg8::L, Reg8::A);
-    a.ld_r_ind_hl(Reg8::A);
-    a.pop(StackReg16::DE);
-    a.ld_ind_de_a();
-    a.inc_rr(Reg16::DE);
-    emit_inc_hr_u32(a, HR_ADDR);
-    a.pop(StackReg16::BC);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, lp);
-}
-
-fn emit_copy_sram_to_de(a: &mut Sm83Asm, lbl_sram_read_byte: Label) {
-    let lp = a.label();
-    let done = a.label();
-    a.bind(lp);
-    a.ld_r_r(Reg8::A, Reg8::B);
-    a.or_a_r(Reg8::C);
-    a.jr_cc(Cond::Z, done);
-    a.push(StackReg16::BC);
-    a.push(StackReg16::DE);
-    a.call_label(lbl_sram_read_byte);
-    a.ld_r_r(Reg8::L, Reg8::A);
-    emit_inc_hr_u32(a, HR_ADDR);
-    a.ld_r_r(Reg8::A, Reg8::L);
-    a.pop(StackReg16::DE);
-    a.pop(StackReg16::BC);
-    a.ld_ind_de_a();
-    a.inc_rr(Reg16::DE);
-    a.dec_rr(Reg16::BC);
-    a.jr(lp);
-    a.bind(done);
 }

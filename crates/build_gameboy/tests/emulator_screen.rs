@@ -1,4 +1,4 @@
-//! The test emulator knows when a console draws: it counts writes that would be lost, and time in pictures.
+//! The test emulator loses what a console would lose: writes to video memory while a line is drawn, and time.
 
 use build_gameboy::emu::{GameboyEmulator, T_CYCLES_PER_FRAME};
 use build_gameboy::header::{CgbMode, HeaderSpec, stamp_cartridge_header};
@@ -50,7 +50,7 @@ fn spin(asm: &mut Sm83Asm) {
 }
 
 #[test]
-fn writes_to_video_memory_while_a_line_is_drawn_are_counted_as_lost() {
+fn video_memory_takes_writes_in_vblank_and_between_lines_but_not_while_a_line_is_drawn() {
     let mut emu = cartridge(|asm| {
         wait_for_line(asm, 20);
         wait_for_mode(asm, 3);
@@ -64,11 +64,26 @@ fn writes_to_video_memory_while_a_line_is_drawn_are_counted_as_lost() {
         spin(asm);
     });
     emu.run_frames(2).unwrap();
+    assert_eq!(emu.vram_byte(0x1800), 0, "the PPU was reading this");
+    assert_eq!(emu.oam_byte(0), 0, "the PPU was reading this");
     assert_eq!(emu.vram_byte(0x1801), 0x22);
     assert_eq!(emu.vram_byte(0x1802), 0x33);
     assert_eq!(emu.oam_byte(2), 0x33);
     assert_eq!(emu.lost_video_writes(), 2);
     assert_eq!(emu.vram_writes_outside_vblank(), 2);
+}
+
+#[test]
+fn video_memory_reads_as_ff_while_a_line_is_drawn() {
+    let mut emu = cartridge(|asm| {
+        wait_for_line(asm, 20);
+        wait_for_mode(asm, 3);
+        asm.ld_a_mem16(0x9800);
+        asm.ld_mem16_a(0xC000);
+        spin(asm);
+    });
+    emu.run_frames(1).unwrap();
+    assert_eq!(emu.read_wram(0), 0xFF);
 }
 
 #[test]
