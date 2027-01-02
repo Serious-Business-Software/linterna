@@ -31,7 +31,10 @@ impl Slot {
 /// to the player (0 or `contact_damage`). `w` supplies the tick, the player and the parameters.
 pub fn interact_one(w: &World, next: &mut Horde, i: usize) -> u32 {
     let mut s = Slot::load(next, i);
-    let damage = interact_slot(w, i, &mut s);
+    let (damage, changed) = interaction(w, i, &mut s);
+    if !changed {
+        return damage;
+    }
     next.set_pos(i, s.pos);
     next.vel_x[i] = s.vel[0];
     next.vel_y[i] = s.vel[1];
@@ -43,6 +46,12 @@ pub fn interact_one(w: &World, next: &mut Horde, i: usize) -> u32 {
 
 /// The per-slot rule behind `interact_one`, on a slot value.
 pub fn interact_slot(w: &World, i: usize, s: &mut Slot) -> u32 {
+    interaction(w, i, s).0
+}
+
+// Player damage is independent of a slot mutation. Avoid writing all nine
+// arrays for distant agents, contact-only damage and pending respawns.
+fn interaction(w: &World, i: usize, s: &mut Slot) -> (u32, bool) {
     let (e, p) = (&w.params.enemy, &w.params.player);
     if s.state == STATE_ALIVE {
         let dist_sq = s.pos.delta_to(w.player.pos).length_sq_raw();
@@ -53,7 +62,8 @@ pub fn interact_slot(w: &World, i: usize, s: &mut Slot) -> u32 {
         } else {
             0
         };
-        if dist_sq < aura * aura {
+        let in_aura = dist_sq < aura * aura;
+        if in_aura {
             s.health = ops::sub(s.health, p.aura_damage);
             if s.health <= 0 {
                 s.state = 0;
@@ -61,15 +71,16 @@ pub fn interact_slot(w: &World, i: usize, s: &mut Slot) -> u32 {
                 s.vel = [0, 0];
             }
         }
-        damage
+        (damage, in_aura)
     } else {
-        if w.tick >= s.respawn_at {
+        let respawn = w.tick >= s.respawn_at;
+        if respawn {
             s.pos = spawn_position(&w.params, w.player.pos, w.tick, i as u32);
             s.health = e.health;
             s.vel = [0, 0];
             s.state = STATE_ALIVE;
         }
-        0
+        (0, respawn)
     }
 }
 
@@ -99,7 +110,10 @@ pub fn interact_par(w: &World, next: &mut Horde) -> u32 {
                 state: *st,
                 respawn_at: *ra,
             };
-            let damage = interact_slot(w, i, &mut s);
+            let (damage, changed) = interaction(w, i, &mut s);
+            if !changed {
+                return damage;
+            }
             (*cx, *cy) = (s.pos.chunk[0], s.pos.chunk[1]);
             (*lx, *ly) = (s.pos.local[0].0, s.pos.local[1].0);
             (*vx, *vy) = (s.vel[0], s.vel[1]);
