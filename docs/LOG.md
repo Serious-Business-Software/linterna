@@ -21828,3 +21828,38 @@ title ios_sim frame_p99_ns 39999.5 36604.5
 title ios_sim sampled_live_max_bytes 134963 134963
 title ios executable_bytes 1374712 1341944
 title android executable_bytes 1418120 1384200
+
+### PERF · Single-pass labels
+
+Address repeated glyph searches by reusing advances and streaming unconstrained labels. Compare the previous two baselines with the result in balanced order.
+
+Avoid repeated searches and character scratch on single lines. Preserve wrapped text and carriage returns. Saved 256 live bytes in both probes and on Playdate. Device code grew 264 bytes. Standard title p99 improved but the balanced simulator p99 was 34.1 versus 32.4 µs at the start of the series. Passed 905 targeted tests, library Clippy and both platform fixtures.
+web allocations 0 0
+web reallocations 0 0
+web allocated_bytes 0 0
+web sampled_live_max_bytes 130263 130007
+web frame_median_ns 25000.0 25000.0
+web frame_p99_ns 45000.0 40000.0
+web gzip_bytes 502496 502718
+ios_sim allocations 0 0
+ios_sim reallocations 0 0
+ios_sim allocated_bytes 0 0
+ios_sim sampled_live_max_bytes 135139 134883
+ios_sim frame_median_ns 18271.0 17020.5
+ios_sim frame_p99_ns 42312.5 27792.0
+ios executable_bytes 1341928 1341928
+android executable_bytes 1384216 1383824
+playdate device_bytes 462959 463223
+playdate median_instructions 490000 480000
+playdate p99_instructions 1060000 1050000
+playdate heap_bytes 158695 158439
+playdate stack_bytes 16036 16036
+title web frame_median_ns 35000.0 30000.0
+title web frame_p99_ns 50000.0 40000.0
+title web gzip_bytes 502336 502581
+title web sampled_live_max_bytes 130183 129927
+title ios_sim frame_median_ns 26083.5 22687.0
+title ios_sim frame_p99_ns 36604.5 25396.0
+title ios_sim sampled_live_max_bytes 134963 134707
+title ios executable_bytes 1341944 1341928
+title android executable_bytes 1384200 1383792

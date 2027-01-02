@@ -95,10 +95,29 @@ pub fn layout_into<'a>(
     let font = &font.into();
     let LayoutRoom { laid, chars } = room;
     let TextLayout { glyphs, lines, .. } = laid;
-    chars.clear();
-    chars.extend(text.chars());
     lines.clear();
     glyphs.clear();
+    // Without wrapping or a newline the line defines its own alignment
+    // box. Place glyphs as we measure, with no character scratch buffer.
+    if max_width.is_none() && !text.contains('\n') {
+        let mut width = Fx::ZERO;
+        let mut end = 0;
+        for ch in text.trim_end_matches(' ').chars() {
+            end += 1;
+            width = place(font, glyphs, ch, width, font.ascent);
+        }
+        lines.push(Line {
+            start: 0,
+            end,
+            width,
+        });
+        laid.width = width;
+        laid.height = font.line_height;
+        return;
+    }
+
+    chars.clear();
+    chars.extend(text.chars());
     let mut start = 0;
     for (i, &ch) in chars.iter().enumerate() {
         if ch == '\n' {
@@ -119,23 +138,30 @@ pub fn layout_into<'a>(
         };
         let baseline = Fx(font.line_height.0.wrapping_mul(n as i32)).add(font.ascent);
         for &ch in &chars[line.start..line.end] {
-            let (slot, g) = font.pick(ch);
-            if ch != '\r' && g.width > 0 && g.height > 0 {
-                glyphs.push(PlacedGlyph {
-                    ch,
-                    font: slot,
-                    x: pen.add(Fx::from_int(g.left)),
-                    y: baseline.sub(Fx::from_int(g.top)),
-                    width: g.width,
-                    height: g.height,
-                    atlas: g.atlas,
-                });
-            }
-            pen = pen.add(advance(font, ch));
+            pen = place(font, glyphs, ch, pen, baseline);
         }
     }
     let height = Fx(font.line_height.0.wrapping_mul(lines.len() as i32));
     (laid.width, laid.height) = (width, height);
+}
+
+fn place(font: &FontChain, glyphs: &mut Vec<PlacedGlyph>, ch: char, pen: Fx, baseline: Fx) -> Fx {
+    if ch == '\r' {
+        return pen;
+    }
+    let (slot, g) = font.pick(ch);
+    if g.width > 0 && g.height > 0 {
+        glyphs.push(PlacedGlyph {
+            ch,
+            font: slot,
+            x: pen.add(Fx::from_int(g.left)),
+            y: baseline.sub(Fx::from_int(g.top)),
+            width: g.width,
+            height: g.height,
+            atlas: g.atlas,
+        });
+    }
+    pen.add(g.advance)
 }
 
 /// Appends the lines of the paragraph `chars[from..to]` (no newlines inside).
@@ -238,6 +264,23 @@ fn streaming_wrap_matches_prefix_widths() {
                 start = next;
             }
             assert_eq!(actual, expected, "{chars:?} {limit:?}");
+        }
+    }
+}
+
+#[test]
+fn unbounded_label_matches_an_exact_width_box() {
+    let font = super::FontId::DEFAULT.chain(16).unwrap();
+    for text in ["", "   ", "  Score 12  ", "é 界 ", "A\r B", " \r", "\r\r"] {
+        let width = text
+            .trim_end_matches(' ')
+            .chars()
+            .fold(Fx::ZERO, |w, ch| w.add(advance(&font, ch)));
+        for align in [Align::Left, Align::Center, Align::Right] {
+            let mut room = LayoutRoom::default();
+            layout_into(font, text, None, align, &mut room);
+            assert_eq!(room.chars.capacity(), 0);
+            assert_eq!(room.laid, layout(font, text, Some(width), align));
         }
     }
 }
