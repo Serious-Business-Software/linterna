@@ -242,26 +242,40 @@ impl CellPass<'_> {
 
         // One extra candidate leaves room to skip self without shortening the prefix.
         let limit = self.cap.saturating_add(1);
-        let mut candidates = Vec::new();
+        // Validated scenarios cap neighbors at 64. Reserve one extra
+        // position for the self skip, once per leaf rather than per cell.
+        // Publicly constructed worlds may exceed the validation limit.
+        let mut local = [WorldPos::default(); 65];
+        let mut overflow = Vec::new();
+        let storage = if limit <= local.len() {
+            &mut local[..limit]
+        } else {
+            overflow.resize(
+                limit.min(self.counting.positions.len()),
+                WorldPos::default(),
+            );
+            overflow.as_mut_slice()
+        };
         let mut first = start;
         while first < end {
             let cell = self.cell(first);
             let last = grid.cell_end[cell as usize] as usize;
-            candidates.clear();
+            let mut used = 0;
             let mut own_offset = None;
             for range in grid.adjacent_ranges(cell) {
                 if range.contains(&first) {
-                    own_offset = Some(candidates.len() + (first - range.start));
+                    own_offset = Some(used + (first - range.start));
                 }
-                let remaining = limit - candidates.len();
-                candidates.extend_from_slice(
-                    &self.counting.positions[range.start..range.start + remaining.min(range.len())],
-                );
-                if candidates.len() == limit {
+                let n = (storage.len() - used).min(range.len());
+                storage[used..used + n]
+                    .copy_from_slice(&self.counting.positions[range.start..range.start + n]);
+                used += n;
+                if used == storage.len() {
                     break;
                 }
             }
 
+            let candidates = &storage[..used];
             let capped = &candidates[..self.cap.min(candidates.len())];
             let steer = |(offset, result): (usize, &mut Motion)| {
                 let k = first + offset;
