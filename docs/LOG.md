@@ -21382,3 +21382,12 @@ Removal only wakes neighbours through a previously touching pair. No warm contac
 
 Skip removal scans without prior contact edges. Churn median 555.07 → 520.46 µs vs Godot 117 µs. RSS 5.03 → 4.97 MiB. Unchanged executable size. All 273 tests, formatting and Clippy passed. All snapshots and events matched.
 churn 8adc24cdde14407f73da60600359312533e03b88ee751c4e382ed737f02e2f1d
+
+## Fresh bounds after command batches
+
+Prove non-overlap with a single ordered pass and bounded sweep for aligned simple collider and dynamic body rows after edits. Require no prior contacts, no joint or sleep work and validate the entire movement before writing. Fallback must preserve collisions and rejection behavior.
+
+Validate disjoint simple dynamic bodies by matching ordered rows in the staged world. Reject touching bounds, unsupported shape layouts, sleep, joints and CCD. Differential test covers edits entering contact. Churn median 475.87 → 75.32 µs vs Godot 114.25 µs. RSS 4.75 → 4.18 MiB. Probe +640 bytes. All 274 tests, formatting, Clippy and three 150-tick comparisons passed.
+churn 8adc24cdde14407f73da60600359312533e03b88ee751c4e382ed737f02e2f1d
+rotate f2a1badf5ea553e4d778d5a16b70de67572847518c0174204fd64624c4b9bc8b
+gravity 3be186ec4278f2a8c2aa1fa4c896cb70ad48fc91233329ac372c895732b9e7a1

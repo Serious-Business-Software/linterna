@@ -52,6 +52,10 @@ impl FixedWorld {
             };
             bounds.push((lo.x, hi.x, lo.y, hi.y));
         }
+        Self::disjoint(&mut bounds)
+    }
+
+    fn disjoint(bounds: &mut [(Fx, Fx, Fx, Fx)]) -> Option<()> {
         bounds.sort_unstable();
         // A crowded column must not turn this speculative check quadratic.
         let mut budget = bounds.len().saturating_mul(32);
@@ -65,6 +69,79 @@ impl FixedWorld {
                     return None;
                 }
             }
+        }
+        Some(())
+    }
+
+    // After a command batch, no previous separation proof can be used.
+    // Merge aligned owner streams and test simple bounds without allocating
+    // convex geometry, pairs or per-body trees. Fall back on any ambiguity.
+    pub(super) fn separate_batch(&mut self) -> Option<()> {
+        if !self.topology.joints.is_empty()
+            || !self.joint_warm.is_empty()
+            || !self.contact_warm.is_empty()
+            || !self.topology.parked.is_empty()
+            || self.bodies.len() != self.topology.colliders.len()
+            || self.bodies.len() != self.topology.bodies.len()
+            || self.config.limits.max_shape_extent > Fx::from_int(1024)
+        {
+            return None;
+        }
+        let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
+        let accel = self.config.gravity.scale(dt);
+        let mut bounds = Vec::with_capacity(self.bodies.len());
+        let mut poses = Vec::with_capacity(self.bodies.len());
+        for (((id, b), (owner, def)), col) in self
+            .bodies
+            .iter()
+            .zip(&self.topology.bodies)
+            .zip(self.topology.colliders.values())
+        {
+            if id != owner
+                || col.body != *id
+                || b.sleeping
+                || b.parked
+                || !matches!(
+                    def.kind,
+                    BodyKind::Dynamic {
+                        ccd: false,
+                        can_sleep: false,
+                        ..
+                    }
+                )
+                || col.local_pose != LocalPose::default()
+            {
+                return None;
+            }
+            let pad = match &col.shape {
+                ColliderShape::Convex(ConvexShape::Box { half_extents })
+                    if b.pose.rotation == Angle(0) =>
+                {
+                    *half_extents
+                }
+                ColliderShape::Convex(ConvexShape::Aabb { half_extents }) => *half_extents,
+                ColliderShape::Convex(ConvexShape::Circle { radius }) => {
+                    Vec2Fx::new(*radius, *radius)
+                }
+                _ => return None,
+            };
+            let center = relative_vec(&self.config, b.pose.position).ok()?;
+            let lo = center.sub(pad);
+            let hi = center.add(pad);
+            bounds.push((lo.x, hi.x, lo.y, hi.y));
+            self.config
+                .validate_velocity(b.velocity.linear, b.velocity.angular)
+                .ok()?;
+            let v = b.velocity.linear.add(accel);
+            self.config.validate_velocity(v, b.velocity.angular).ok()?;
+            let angle = next_rotation(b.pose.rotation, b.velocity.angular, self.config.tick_hz);
+            poses.push(advance(&self.config, b.pose, v.scale(dt), angle).ok()?);
+        }
+        Self::disjoint(&mut bounds)?;
+        for (b, pose) in self.bodies.values_mut().zip(poses) {
+            b.velocity.linear = b.velocity.linear.add(accel);
+            b.still = 0;
+            b.pose = pose;
         }
         Some(())
     }
@@ -467,4 +544,65 @@ fn spinning_boxes_need_clearance_for_every_angle() {
         }
         assert_eq!(tested, distance < Fx::from_int(4));
     }
+}
+
+#[test]
+fn edits_recheck_bounds_and_fall_back_on_contact() {
+    let mut w = FixedWorld::new(
+        FixedFactory::default().id().clone(),
+        PhysicsConfig {
+            gravity: Vec2Fx::ZERO,
+            ..Default::default()
+        },
+    );
+    let mut cmds = Vec::new();
+    for (i, x) in [(1, 0), (2, 3)] {
+        let body = BodyId(i);
+        cmds.push(PhysicsCommand::InsertBody(
+            body,
+            BodyDef {
+                kind: BodyKind::Dynamic {
+                    mass: Fx::ONE,
+                    inertia: Fx::ONE,
+                    ccd: false,
+                    can_sleep: false,
+                },
+                pose: Pose {
+                    position: WorldPos::from_units(Fx::from_int(x), Fx::ZERO),
+                    rotation: Angle(0),
+                },
+                velocity: Velocity {
+                    linear: Vec2Fx::new(if i == 1 { Fx::ONE } else { -Fx::ONE }, Fx::ZERO),
+                    angular: Fx::ZERO,
+                },
+            },
+        ));
+        cmds.push(PhysicsCommand::InsertCollider(
+            ColliderId(i),
+            ColliderDef {
+                body,
+                shape: ColliderShape::Convex(ConvexShape::Circle { radius: Fx::ONE }),
+                local_pose: LocalPose::default(),
+                filter: CollisionFilter::ALL,
+                kind: ColliderKind::Solid,
+                material: Material::default(),
+            },
+        ));
+    }
+    w.step(&cmds).unwrap();
+    assert!(w.clone().separate_batch().is_some());
+    let mut full = w.clone();
+    let mut contact = false;
+    for _ in 0..60 {
+        full.flight = 0;
+        full.equilibrium = false;
+        let v = w.body(BodyId(1)).unwrap().velocity;
+        let event = w
+            .step(&[PhysicsCommand::SetVelocity(BodyId(1), v)])
+            .unwrap();
+        assert_eq!(event, full.step(&[]).unwrap());
+        assert_eq!(w.snapshot(), full.snapshot());
+        contact |= event.solver.pairs_tested > 0;
+    }
+    assert!(contact);
 }
