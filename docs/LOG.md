@@ -21765,3 +21765,15 @@ First failing test: `crates/build_lynx/tests/cpu_reference.rs`, which fails on t
 Results: 3 new tests in `cpu_reference.rs` pass (9 total in `build_lynx`), verifying CMOS `JMP (abs)` page-boundary fix, `JMP (abs,X)`, `BRA` page-crossing timing, `JSR`/`RTS`, Bruce Clark 65C02 BCD edge cases, WDC/Rockwell-only opcodes as GTE NOPs, and `BRK`/`NMI` vector traps; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-5] Mikey timers, interrupt controller, and master-tick timing
+
+Mode: DIRECT
+
+Plan: implement `emu::mikey::Mikey` with Timers 0-7 (prescalers 1 MHz to 15.625 kHz and hardware timer linking), `INTRST` (`$FD80`) / `INTSET` (`$FD81`) interrupt controller, DRAM refresh accounting, and 59.90 Hz (267,120 master ticks/frame) verification alongside a known 65SC02 loop timing test.
+
+First failing test: `crates/build_lynx/tests/mikey_timing.rs`, which fails to compile on the parent where `emu::mikey` does not exist.
+
+Results: 2 new tests in `mikey_timing.rs` pass (11 total in `build_lynx`), verifying linked Timer 0/2 VBlank IRQ at exactly 267,120 master ticks (59.90 Hz), DRAM refresh counting, and a 16-iteration `DEX`/`BNE` loop taking exactly 81 CPU cycles; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
