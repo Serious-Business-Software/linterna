@@ -64,6 +64,16 @@ impl TickCtx {
         }
     }
 
+    // An unrecorded session replaces the last tick's output on every
+    // step. Keep small buffers through quiet ticks, but shed large bursts.
+    // Position maps always start empty, with indices relative to this tick.
+    pub(crate) fn reuse_events(&mut self, last: &mut TickEvents) {
+        if last.events.capacity() <= 64 {
+            self.output.events = core::mem::take(&mut last.events);
+            self.output.events.clear();
+        }
+    }
+
     /// This context with the session's content set.
     pub fn with_content(mut self, content: ContentSet) -> TickCtx {
         self.content = (!content.is_empty()).then_some(content);
@@ -309,4 +319,24 @@ impl StateHasher {
             b: self.b,
         }
     }
+}
+
+#[test]
+fn reused_events_start_empty_and_shed_bursts() {
+    let mut first = TickCtx::new(1, 0);
+    first.emit_at("first", 1, 2, fixed::WorldPos::default());
+    let (mut previous, _) = first.into_parts();
+    let storage = previous.events.as_ptr();
+    let mut second = TickCtx::new(1, 1);
+    second.reuse_events(&mut previous);
+    assert!(second.events().is_empty());
+    assert!(second.event_positions().is_empty());
+    second.emit("next", 2, 3);
+    assert_eq!(second.events().as_ptr(), storage);
+    assert_eq!(second.events()[0].kind, "next");
+    let (mut burst, _) = second.into_parts();
+    burst.events.reserve(100);
+    let mut third = TickCtx::new(1, 2);
+    third.reuse_events(&mut burst);
+    assert_eq!(third.output.events.capacity(), 0);
 }

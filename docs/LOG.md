@@ -21636,3 +21636,29 @@ ios_sim frame_median_ns 14791.5 14895.5
 ios_sim frame_p99_ns 29229.5 29125.0
 ios executable_bytes 1358224 1374672
 android executable_bytes 1415816 1418248
+
+### PERF · Carry event capacity across unrecorded ticks
+
+Plan: reuse small event buffers only for sessions without history, preserving positions and recorded ticks. Recheck both fixtures.
+
+Keep at most 64 events of capacity through quiet ticks. Preserve event positions, recorded history and replay. Active fishing allocations fell from 372 to 16 per 1200 frames on Chrome and iOS simulator, with unchanged peak sampled bytes. Chrome median unchanged, simulator median rose from 14.90 to 16.92 µs. PDX +17 bytes. Both fixture gates, replay, 901 tests including doctests, Clippy and formatting passed.
+web allocations 372 16
+web reallocations 0 0
+web allocated_bytes 23168 384
+web sampled_live_max_bytes 130519 130519
+web frame_median_ns 25000.0 25000.0
+web frame_p99_ns 40000.0 40000.0
+web gzip_bytes 535994 536216
+ios_sim allocations 372 16
+ios_sim reallocations 0 0
+ios_sim allocated_bytes 34688 512
+ios_sim sampled_live_max_bytes 135395 135395
+ios_sim frame_median_ns 14895.5 16917.0
+ios_sim frame_p99_ns 29125.0 27750.0
+ios executable_bytes 1374672 1374712
+android executable_bytes 1418248 1418472
+playdate device_bytes 496891 496908
+playdate median_instructions 510000 510000
+playdate p99_instructions 1090000 1090000
+playdate heap_bytes 158959 158959
+playdate stack_bytes 16092 16092
