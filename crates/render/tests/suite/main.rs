@@ -84,6 +84,8 @@ mod d3_clusters_in_view;
 mod d3_debug_lines;
 #[path = "../d3_detail_levels.rs"]
 mod d3_detail_levels;
+#[path = "../d3_detail_of_many_bones.rs"]
+mod d3_detail_of_many_bones;
 #[path = "../d3_dig_preview.rs"]
 mod d3_dig_preview;
 #[path = "../d3_fields.rs"]

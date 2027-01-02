@@ -932,24 +932,28 @@ impl LodView {
         let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         let longest = |f: &dyn Fn(usize) -> [f32; 3]| (0..3).map(|c| len(f(c))).fold(0.0, f32::max);
         let (mut at, mut scale) = (sm.center, longest(&|c| [0, 1, 2].map(|r| model[c][r])));
-        let used: Vec<&BoneMat3x4> = if sm.bone_palette.is_empty() {
-            palette.iter().collect()
+        // The bones of the part, or all of them if it does not name any.
+        let all = if sm.bone_palette.is_empty() {
+            palette
         } else {
-            let bone = |&b: &u16| palette.get(usize::from(b));
-            sm.bone_palette.iter().filter_map(bone).collect()
+            &[]
         };
-        if !used.is_empty() {
-            // The pose moves and may resize the part: use the average of its bones.
+        let named = sm.bone_palette.iter();
+        let used = all
+            .iter()
+            .chain(named.filter_map(|&b| palette.get(usize::from(b))));
+        let sizes = used.clone();
+        let sizes = sizes.map(|b| longest(&|c| [0, 1, 2].map(|r| b[r][c])));
+        scale *= sizes.reduce(f32::max).unwrap_or(1.0);
+        let count = used.clone().count();
+        // The pose moves the part too, which makes no difference to an orthographic camera: use the average of its bones.
+        if count > 0 && self.fixed_dist.is_none() {
             let mut m = [[0.0f32; 4]; 3];
-            for bone in &used {
+            for bone in used {
                 for (sum, v) in m.iter_mut().flatten().zip(bone.iter().flatten()) {
-                    *sum += v / used.len() as f32;
+                    *sum += v / count as f32;
                 }
             }
-            let sizes = used
-                .iter()
-                .map(|b| longest(&|c| [0, 1, 2].map(|r| b[r][c])));
-            scale *= sizes.fold(0.0, f32::max);
             at = m.map(|r| r[0] * at[0] + r[1] * at[1] + r[2] * at[2] + r[3]);
         }
         let p = [0, 1, 2]

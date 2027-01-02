@@ -22023,3 +22023,17 @@ First failing test: none, as nothing may change. `crates/render/tests/d3_shapes_
 Results: its test passes on the parent and here, and so do the other tests of `render`. Four faults that were put in on purpose fail it: buffers that stay when the shape changes, in the surfaces and in the wireframe, buffers that stay when only the size of a capsule changes, and culling that stays.
 
 Gate flags: `--refactor "shapes in a row share the pipeline and the buffers"`.
+
+### [CR-step-8] The level of detail of a posed part is chosen without a list
+
+Mode: DIRECT
+
+Plan: to choose the level of detail of a part, the renderer made a list of the bones that move it, for each part of each character. It now walks over them without one. An orthographic camera shows a part as large from any distance, so there the middle of the bones, which takes twelve sums for each of them, is no longer worked out. Sharing the size of the largest bone between characters in the same pose comes with the next step, which has the place to keep it.
+
+Hypothesis: every part keeps its level. Nothing here measures time.
+
+First failing test: none, as nothing may change. `crates/render/tests/d3_detail_of_many_bones.rs` keeps the behaviour and passes on the parent too. It compares the triangles of 288 pictures with the rule, which the test works out by itself: the distance of the middle of the bones over the size of the largest, for a part that names two of four bones and for one that names none, in perspective and at three zooms of an orthographic camera. Each of the three levels is found at least ten times.
+
+Results: its test passes on the parent and here, and so do the other tests of `render`. Three faults that were put in on purpose fail it: the size of the last bone instead of the largest, the sum of the places instead of their middle, and all bones instead of those of the part.
+
+Gate flags: `--refactor "the level of a posed part is chosen without a list of bones"`.
