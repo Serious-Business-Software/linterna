@@ -17,6 +17,7 @@ pub mod ppu;
 pub mod prelude;
 pub mod pretend;
 mod runner;
+pub mod saves;
 pub mod store;
 
 pub use apu::ApuState;
@@ -24,4 +25,5 @@ pub use device::{Buttons, Device, Sram, keys};
 pub use pad::GameboyPad;
 pub use ppu::{OamSprite, PaletteKind, PpuState, SCREEN_HEIGHT, SCREEN_WIDTH, Shade, Tile2bpp};
 pub use runner::{CartridgeRunner, Runner, StartError, draw_ctx};
+pub use saves::{SaveBank, SaveFault};
 pub use store::SramStore;

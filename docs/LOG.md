@@ -21191,3 +21191,15 @@ First failing test: `crates/gameboy/tests/compact_state.rs`, which does not comp
 Results: the 4 new tests pass, also with every byte of a state cut off or damaged.
 
 Gate flags: over 300 source lines; a serde format has to have every method of both traits.
+
+### [GB-step-7] The cartridge runner saves, loads and deletes
+
+Mode: DIRECT
+
+Plan: `CartridgeRunner`, which cartridges use, ignored the events of `save_to`, `load_from` and `delete_save`. With `with_saves` it now keeps the game's slots in a `SaveBank`, a copy of one 8 KiB bank of cartridge RAM. The bank has two halves with a generation and a checksum, and a change goes to the older one, so losing power while saving leaves the save before. A save holds the state, the seed and the tick, and loads only into the same game and state version. Deleting a save also made a sound, because the sound code had the event's name wrong.
+
+First failing test: `crates/gameboy/tests/cartridge_saves.rs`, which does not compile on the parent. Its first case, tried there without a bank, gave x = 12 after loading, not the saved 4.
+
+Results: the 6 new tests pass. One cuts the power after every byte that a save changes.
+
+Gate flags: none.

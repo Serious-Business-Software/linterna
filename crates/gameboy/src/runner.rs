@@ -6,6 +6,7 @@ use crate::device::{Buttons, Device};
 use crate::pace::Pace;
 use crate::pad::Pad;
 use crate::ppu::{PpuState, project_draw_list_with_screen};
+use crate::saves::{self, SaveBank, SaveFault};
 use crate::store::SramStore;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -299,13 +300,17 @@ fn map_session_err(err: SessionError) -> StartError {
     })
 }
 
-/// Ultra-lean bare-metal Game Boy cartridge runner driving [`Game::init`], [`Game::tick`],
-/// and [`Game::draw_with`] directly without `Session`'s JSON/SHA-256/UI-tree overhead,
-/// producing identical simulation ticks while executing at full speed on an 8-bit SM83 CPU.
+type CartridgeSaver<G> =
+    fn(&mut CartridgeRunner<G>, Event, &mut SaveBank) -> Result<bool, SaveFault>;
+
+/// Drives [`Game::init`], [`Game::tick`] and [`Game::draw_with`] on a cartridge, without the JSON, hashing and widget
+/// tree of a `Session`. Its ticks are the same.
 pub struct CartridgeRunner<G: Game> {
-    state: G::State,
-    seed: u32,
-    tick: u32,
+    pub(crate) state: G::State,
+    pub(crate) seed: u32,
+    pub(crate) tick: u32,
+    saver: Option<CartridgeSaver<G>>,
+    save_fault: Option<SaveFault>,
     tick_rate: u32,
     pad: Pad,
     list: DrawList,
@@ -324,6 +329,8 @@ impl<G: Game> CartridgeRunner<G> {
             state,
             seed,
             tick: 0,
+            saver: None,
+            save_fault: None,
             tick_rate: pace.tick_rate(),
             pad: Pad::default(),
             list: DrawList::default(),
@@ -333,6 +340,20 @@ impl<G: Game> CartridgeRunner<G> {
             prev_raw_buttons: 0,
             abi_tiles_gen: 0,
         })
+    }
+
+    /// Lets the game save, load and delete its slots in the bank given to [`CartridgeRunner::vblank_step_saving`].
+    pub fn with_saves(mut self) -> CartridgeRunner<G>
+    where
+        G: SaveGame,
+    {
+        self.saver = Some(saves::handle::<G>);
+        self
+    }
+
+    /// Why the last save event did nothing, `None` when it worked.
+    pub fn save_fault(&self) -> Option<SaveFault> {
+        self.save_fault
     }
 
     pub fn state(&self) -> &G::State {
@@ -345,6 +366,37 @@ impl<G: Game> CartridgeRunner<G> {
 
     /// Runs one 60 Hz VBlank refresh and writes the `ABI_BYTES` wire snapshot into `abi_out`.
     pub fn vblank_step(&mut self, held_buttons: u8, abi_out: &mut [u8]) {
+        self.step(held_buttons, abi_out, None);
+    }
+
+    /// [`CartridgeRunner::vblank_step`] for a game [with saves](CartridgeRunner::with_saves), which are in `bank`.
+    pub fn vblank_step_saving(
+        &mut self,
+        held_buttons: u8,
+        abi_out: &mut [u8],
+        bank: &mut SaveBank,
+    ) {
+        self.step(held_buttons, abi_out, Some(bank));
+    }
+
+    /// Acts on the save events of a tick. Returns whether one of them replaced the state.
+    fn save_or_load(&mut self, events: &[Event], bank: &mut SaveBank) -> bool {
+        let Some(saver) = self.saver else {
+            return false;
+        };
+        for &event in events {
+            if [SAVE, LOAD, DELETE].contains(&event.kind) {
+                let done = saver(self, event, bank);
+                self.save_fault = done.err();
+                if done == Ok(true) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn step(&mut self, held_buttons: u8, abi_out: &mut [u8], mut bank: Option<&mut SaveBank>) {
         let newly_pressed = held_buttons & !self.prev_raw_buttons;
         self.prev_raw_buttons = held_buttons;
         self.pad.read(Buttons {
@@ -361,7 +413,7 @@ impl<G: Game> CartridgeRunner<G> {
         self.vblank_counter = self.vblank_counter.wrapping_add(1);
 
         self.frame_events.clear();
-        for _ in 0..ticks {
+        'ticks: for _ in 0..ticks {
             let scale = G::tick_scale(&self.state).clamp(1, 8);
             for _ in 0..scale {
                 let inputs = self.pad.take().clamped();
@@ -369,6 +421,11 @@ impl<G: Game> CartridgeRunner<G> {
                 G::tick(&mut self.state, &inputs, &mut ctx);
                 self.tick = self.tick.wrapping_add(1);
                 self.frame_events.extend_from_slice(ctx.events());
+                if let Some(bank) = bank.as_deref_mut()
+                    && self.save_or_load(ctx.events(), bank)
+                {
+                    break 'ticks;
+                }
             }
         }
         if ticks > 0 || self.vblank_counter == 1 {

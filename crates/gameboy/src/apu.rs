@@ -1,6 +1,7 @@
 //! Deterministic synthesis of [`game::Event`] triggers into Game Boy 4-channel APU registers.
 
 use game::Event;
+use game::save::{DELETE, LOAD, SAVE};
 
 pub const TRIGGER_PULSE1: u8 = 0x01;
 pub const TRIGGER_PULSE2: u8 = 0x02;
@@ -162,7 +163,7 @@ fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
 }
 
 fn is_internal_system_event(kind: &str) -> bool {
-    kind.starts_with("linterna.") || kind == "save" || kind == "load" || kind == "delete_save"
+    kind.starts_with("linterna.") || [SAVE, LOAD, DELETE].contains(&kind)
 }
 
 fn is_reward_event(kind: &str) -> bool {
