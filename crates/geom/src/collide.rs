@@ -179,6 +179,9 @@ pub fn contact_manifold(first: &Convex, second: &Convex) -> Option<ContactManifo
             }],
         });
     }
+    if let Some(manifold) = rectangle_manifold(first, second) {
+        return Some(manifold);
+    }
     if cores_meet(&first.core, &second.core)
         && let Some(manifold) = sat_manifold(first, second)
     {
@@ -191,6 +194,45 @@ pub fn contact_manifold(first: &Convex, second: &Convex) -> Option<ContactManifo
             depth: hit.depth,
         }],
     })
+}
+
+// Only canonical unrounded boxes, with edges representable by the same
+// signed differences as axes(). The caller has checked both radii.
+fn rectangle_manifold(a: &Convex, b: &Convex) -> Option<ContactManifold> {
+    let corners = |core: &[Vec2Fx]| {
+        let &[lo, right, hi, left] = core else {
+            return None;
+        };
+        (lo.x < hi.x
+            && lo.y < hi.y
+            && hi.x.raw().checked_sub(lo.x.raw()).is_some()
+            && hi.y.raw().checked_sub(lo.y.raw()).is_some()
+            && right == Vec2Fx::new(hi.x, lo.y)
+            && left == Vec2Fx::new(lo.x, hi.y))
+        .then_some((lo, hi))
+    };
+    let (a0, a1) = corners(&a.core)?;
+    let (b0, b1) = corners(&b.core)?;
+    let gap = |high: Fx, low: Fx| i64::from(high.raw()) - i64::from(low.raw());
+    // SAT sees the negative Y axis first and positive X second, retaining
+    // the first minimum and preferring forward on an exact tie.
+    let (depth, index, normal) = [
+        (gap(b1.y, a0.y), 0, Vec2Fx::new(Fx::ZERO, Fx::ONE)),
+        (gap(a1.y, b0.y), 2, Vec2Fx::new(Fx::ZERO, -Fx::ONE)),
+        (gap(a1.x, b0.x), 1, Vec2Fx::new(-Fx::ONE, Fx::ZERO)),
+        (gap(b1.x, a0.x), 3, Vec2Fx::new(Fx::ONE, Fx::ZERO)),
+    ]
+    .into_iter()
+    .min_by_key(|entry| entry.0)?;
+    if depth < 0 {
+        return None;
+    }
+    clipped_manifold(
+        normal,
+        -normal,
+        face(&a.core, index),
+        face(&b.core, (index + 2) % 4),
+    )
 }
 
 fn sat_manifold(first: &Convex, second: &Convex) -> Option<ContactManifold> {
@@ -233,8 +275,20 @@ fn sat_manifold(first: &Convex, second: &Convex) -> Option<ContactManifold> {
         incident,
         Vec2Fx::new(reference_out.x.neg(), reference_out.y.neg()),
     );
-    let (reference_a, reference_b) = face(reference, reference_index);
-    let (incident_a, incident_b) = face(incident, incident_index);
+    clipped_manifold(
+        normal,
+        reference_out,
+        face(reference, reference_index),
+        face(incident, incident_index),
+    )
+}
+
+fn clipped_manifold(
+    normal: Vec2Fx,
+    reference_out: Vec2Fx,
+    (reference_a, reference_b): (Vec2Fx, Vec2Fx),
+    (incident_a, incident_b): (Vec2Fx, Vec2Fx),
+) -> Option<ContactManifold> {
     let clipped = clip_face(incident_a, incident_b, reference_a, reference_b)?;
     let mut points = Vec::new();
     for point in clipped {
@@ -690,4 +744,25 @@ fn extreme(core: &[Vec2Fx], direction: Vec2Fx) -> Vec2Fx {
         }
     }
     Vec2Fx::new(Fx((sum.0 / count) as i32), Fx((sum.1 / count) as i32))
+}
+
+#[test]
+fn rectangle_faces_match_general_sat() {
+    for (x, y) in [(1, 1), (7, 23), (65536, 65536), (8388608, 65536)] {
+        let a = Convex::aabb(Vec2Fx::new(Fx(x), Fx(y)));
+        let b = Convex::aabb(Vec2Fx::new(Fx(65536), Fx(65536)));
+        for i in [-1, 0, 1] {
+            for j in [-1, 0, 1] {
+                for edge in [-1, 0, 1] {
+                    let other = b.translate(Vec2Fx::new(
+                        Fx(i * (x + 65536 + edge)),
+                        Fx(j * (y + 65536 + edge)),
+                    ));
+                    for (u, v) in [(&a, &other), (&other, &a)] {
+                        assert_eq!(rectangle_manifold(u, v), sat_manifold(u, v));
+                    }
+                }
+            }
+        }
+    }
 }

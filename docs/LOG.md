@@ -21391,3 +21391,11 @@ Validate disjoint simple dynamic bodies by matching ordered rows in the staged w
 churn 8adc24cdde14407f73da60600359312533e03b88ee751c4e382ed737f02e2f1d
 rotate f2a1badf5ea553e4d778d5a16b70de67572847518c0174204fd64624c4b9bc8b
 gravity 3be186ec4278f2a8c2aa1fa4c896cb70ad48fc91233329ac372c895732b9e7a1
+
+## Axis-aligned box contact faces
+
+The generic polygon manifold path repeats normalization and projects eight edges even for axis-aligned boxes. Recognize canonical rectangle corners and select the contact faces by the four signed gaps. Preserve the same tie order and clipping arithmetic. Compare to general SAT on raw fixed-point offsets.
+
+Use four gaps for canonical rectangles and preserve clipping, orientation and tie order. Sliding median fell from 4273.03 to 3975.26 µs vs Godot 913.50 across eight runs. First stationary tick fell from 4363.17 to 4188.60 µs. Harness grew 0.23 KiB. Release physics and geometry tests, Clippy, formatting and both 150-tick state comparisons passed.
+slide 8971adc453f3f868dc2ed964e829bb9b170ae53e34788d9698229de3f2ff8a4d
+contacts 040169055b71980ad35a0eee4efb3be397f83d7bfb9f7244e0d1aabe268e5d14
