@@ -21910,3 +21910,15 @@ First failing test: none (documents only).
 Results: `cart_and_io`, `machine_sleep_and_timing`, and `suzy_tearing_and_scb` all pass (9 tests); port sheet updated.
 
 Gate flags: --no-test-reason "docs only".
+
+### [LYNX-s1-17] Fix Stage 1b independent and PR 172 review findings
+
+Mode: DIRECT
+
+Plan: pass exact remaining VBlank ticks from Mikey into Suzy blits so late-VBlank blits flag tearing, clear high bytes on `MATHH`/`MATHF` low-byte writes, count stretch/tilt SCBs (`reload >= 2`) in `unsupported_sprite_faults`, support 4,096-byte cart pages while holding `offset == 0` when `SYSCTL1` bit 0 is high, tighten two port-sheet descriptions, and cover PR 172's five interrupt/SDONEACK/SUZYBUSEN/SPRINIT tests in `review_stage1b_fixes.rs`.
+
+First failing test: `crates/build_lynx/tests/review_stage1b_fixes.rs`, where the new tests failed before the fixes.
+
+Results: all 8 tests in `review_stage1b_fixes.rs` pass (43 total tests in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.

@@ -113,6 +113,22 @@ impl Mikey {
         self.timers[2].count >= 102
     }
 
+    /// Exact master ticks remaining until VBlank ends (scanline 0 begins), or `0` if outside VBlank.
+    pub fn remaining_vblank_ticks(&self) -> u64 {
+        if !self.in_vblank() {
+            return 0;
+        }
+        let t0 = &self.timers[0];
+        let period = if t0.source() < 7 {
+            SOURCE_PERIODS[usize::from(t0.source())]
+        } else {
+            16
+        };
+        let cur_line = (u64::from(t0.count) + 1) * period - t0.tick_accum.min(period);
+        let full_line = (u64::from(t0.backup) + 1) * period;
+        cur_line + u64::from(self.timers[2].count - 102) * full_line
+    }
+
     /// Visible LCD scanline index (`0..102`) during active display, or `None` during VBlank.
     pub fn visible_scanline(&self) -> Option<usize> {
         let c = self.timers[2].count;

@@ -265,7 +265,9 @@ impl Bus for MachineBus<'_> {
                     self.cart.write_rcart0();
                     self.sync_eeprom();
                 } else if self.suzy.write_reg(addr, value) {
-                    self.suzy.run_sprite_engine(self.mem, self.display, in_vb);
+                    let rem_vb = self.mikey.remaining_vblank_ticks();
+                    self.suzy
+                        .run_sprite_engine_with_vblank(self.mem, self.display, rem_vb);
                     *self.sprgo_triggered = true;
                 }
             }

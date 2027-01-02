@@ -125,7 +125,11 @@ impl Suzy {
             0xFC56..=0xFC57 => set_u16_byte(&mut self.math_m, hi, value),
             0xFC60..=0xFC63 => {
                 let mut b = self.math_e_h.to_le_bytes();
-                b[usize::from(addr - 0xFC60)] = value;
+                let idx = usize::from(addr - 0xFC60);
+                b[idx] = value;
+                if !hi {
+                    b[idx + 1] = 0;
+                }
                 self.math_e_h = u32::from_le_bytes(b);
                 if addr == 0xFC63 {
                     self.run_divide();
@@ -187,8 +191,7 @@ impl Suzy {
 
     /// Walks the linked SCB chain from `scbnext`, blitting 4bpp literal or packed sprites into DRAM.
     /// Ends when the high byte of `next_scb` is 0 (matching real Suzy hardware).
-    /// Tracks elapsed blit ticks against the VBlank window (`3 * 2544` ticks when `in_vblank` is true)
-    /// so front-buffer writes that spill out of VBlank are flagged as tearing.
+    /// Tracks elapsed blit ticks against the VBlank window (`3 * 2544` ticks when `in_vblank` is true).
     pub fn run_sprite_engine(
         &mut self,
         mem: &mut Memory,
@@ -196,6 +199,17 @@ impl Suzy {
         in_vblank: bool,
     ) -> u64 {
         let vblank_limit = if in_vblank { 3 * 2_544 } else { 0 };
+        self.run_sprite_engine_with_vblank(mem, disp, vblank_limit)
+    }
+
+    /// Walks the linked SCB chain using the exact remaining VBlank master ticks from Mikey
+    /// so blits starting partway through VBlank flag tearing as soon as they spill into active display.
+    pub fn run_sprite_engine_with_vblank(
+        &mut self,
+        mem: &mut Memory,
+        disp: &mut Display,
+        vblank_limit: u64,
+    ) -> u64 {
         let (mut ticks, mut ptr) = (0u64, self.scbnext);
         let (mut hsize, mut vsize, mut pen) = (0x0100u16, 0x0100u16, [0u8; 16]);
         for _ in 0..1024 {
@@ -214,6 +228,9 @@ impl Suzy {
                 hsize = mem.read_dram_u16(ptr.wrapping_add(off));
                 vsize = mem.read_dram_u16(ptr.wrapping_add(off + 2));
                 off += 4;
+            }
+            if reload >= 2 {
+                self.unsupported_sprite_faults += 1;
             }
             off += match reload {
                 2 => 4,

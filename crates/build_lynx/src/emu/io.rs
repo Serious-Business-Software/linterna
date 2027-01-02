@@ -67,16 +67,20 @@ impl Cartridge {
         self.prev_clk = clk;
     }
 
-    /// Reads the next sequential byte from Bank 0 via `RCART0` (`$FCB2`) and clocks `A0..A10`.
+    /// Reads the next sequential byte from Bank 0 via `RCART0` (`$FCB2`) and clocks the address counter.
     pub fn read_rcart0(&mut self) -> u8 {
         let idx = usize::from(self.block) * self.page_size + (self.offset % self.page_size.max(1));
-        self.offset = (self.offset + 1) & 0x07FF;
+        if !self.prev_clk {
+            self.offset = (self.offset + 1) % self.page_size.max(2048);
+        }
         self.bank0.get(idx).copied().unwrap_or(0xFF)
     }
 
-    /// Clocks the cartridge address ripple counter (`A0..A10`) on a write to `RCART0` (`$FCB2`).
+    /// Clocks the cartridge address ripple counter on a write to `RCART0` (`$FCB2`).
     pub fn write_rcart0(&mut self) {
-        self.offset = (self.offset + 1) & 0x07FF;
+        if !self.prev_clk {
+            self.offset = (self.offset + 1) % self.page_size.max(2048);
+        }
     }
 }
 
