@@ -21995,3 +21995,17 @@ First failing test: `crates/render/tests/capture_keeps_its_target.rs`, which doe
 Results: its 2 tests and the other 859 of `render` pass. Two faults that were put in on purpose fail them: using a texture of another size, and never putting the texture back. How a failed mapping ends was read in the code and not tried, as no test can make one fail.
 
 Gate flags: none.
+
+### [CR-step-6] The enlarged picture keeps its bindings, and tone mapping goes out with the last camera
+
+Mode: DIRECT
+
+Plan: two small costs of every 3D picture. At a lower level of detail each camera's part of the small picture is enlarged, and the buffer and the bindings for that were made again each time. They are now kept for each camera while its part stays in its place, and made again when the small picture gets another texture. And the last camera now goes to the graphics card together with tone mapping, where each had its own submission. The cameras before it still go out one by one, because every camera writes its numbers to the same buffers. Nothing between the last camera and the submission writes to a buffer: tone mapping and enlarging only make new ones.
+
+Hypothesis: no pixel changes. Nothing here measures time.
+
+First failing test: none, as nothing may change. `crates/render/tests/d3_cameras_in_one_frame.rs` keeps the behaviour and passes on the parent too. Two cameras side by side give one picture in either order, and 13 pictures in a row, with other cameras, levels of detail and sizes, are each equal to the picture of a new capturer.
+
+Results: its 2 tests pass on the parent and here, and so do the other tests of `render`. Three faults that were put in on purpose fail them: all cameras in one submission, bindings that stay when the texture changes, and bindings that stay when a camera's part moves.
+
+Gate flags: `--refactor "the enlarged picture keeps its bindings and tone mapping goes out with the last camera"`.

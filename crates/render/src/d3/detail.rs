@@ -79,6 +79,8 @@ pub(super) struct Enlarge {
     pub(super) small: Slot,
     pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
+    /// For each camera, where its part is read and drawn, and the bindings for that.
+    views: Vec<([[u32; 4]; 2], wgpu::BindGroup)>,
 }
 
 impl Enlarge {
@@ -112,6 +114,7 @@ impl Enlarge {
                 multiview_mask: None,
                 cache: None,
             }),
+            views: Vec::new(),
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
@@ -120,51 +123,71 @@ impl Enlarge {
         }
     }
 
+    fn binding(&self, gpu: &Gpu, rects: [[u32; 4]; 2]) -> wgpu::BindGroup {
+        let numbers = rects.map(|part| part.map(|n| n as f32));
+        let places = gpu.device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("d3_enlarge"),
+            contents: bytemuck::bytes_of(&numbers),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d3_enlarge"),
+            layout: &self.pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.small.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: places.as_entire_binding(),
+                },
+            ],
+        })
+    }
+
     /// Draws each camera's part of the small picture over its part of the scene: `(from, to)` in pixels.
     pub(super) fn draw(
-        &self,
+        &mut self,
         gpu: &Gpu,
         pass: &mut wgpu::RenderPass<'_>,
         cameras: impl Iterator<Item = ([u32; 4], [u32; 4])>,
     ) {
         pass.set_pipeline(&self.pipeline);
+        let mut used = 0;
         for (from, to) in cameras {
-            let numbers = [from, to].map(|part| part.map(|n| n as f32));
-            let places = gpu.device.create_buffer_init(&BufferInitDescriptor {
-                label: Some("d3_enlarge"),
-                contents: bytemuck::bytes_of(&numbers),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-            let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("d3_enlarge"),
-                layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&self.small.view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: places.as_entire_binding(),
-                    },
-                ],
-            });
-            pass.set_bind_group(0, &group, &[]);
+            let rects = [from, to];
+            if self.views.get(used).is_none_or(|v| v.0 != rects) {
+                let entry = (rects, self.binding(gpu, rects));
+                if let Some(old) = self.views.get_mut(used) {
+                    *old = entry;
+                } else {
+                    self.views.push(entry);
+                }
+            }
+            let group = &self.views[used].1;
+            used += 1;
+            pass.set_bind_group(0, group, &[]);
             set_vp(pass, to);
             pass.draw(0..3, 0..1);
         }
+        self.views.truncate(used);
     }
 }
 
 /// Where each 3D camera of `frame` draws in a picture of `size`, for those `build_frames_3d` draws at `small`.
-pub(super) fn places(frame: &GameFrame, small: [u32; 2], size: [u32; 2]) -> Vec<[u32; 4]> {
+pub(super) fn places(
+    frame: &GameFrame,
+    small: [u32; 2],
+    size: [u32; 2],
+) -> impl Iterator<Item = [u32; 4]> {
     let cameras = frame.curr_3d.cameras().iter().map(|c| c.viewport);
-    let drawn = cameras.filter(|v| v.pixels(small).is_some());
-    drawn.filter_map(|v| v.pixels(size)).collect()
+    let drawn = cameras.filter(move |v| v.pixels(small).is_some());
+    drawn.filter_map(move |v| v.pixels(size))
 }
 
 impl Renderer3d {
@@ -172,7 +195,10 @@ impl Renderer3d {
     pub(super) fn ensure_small(&mut self, gpu: &Gpu, size: [u32; 2]) {
         match self.enlarge.as_mut() {
             Some(e) if e.small.size == size => {}
-            Some(e) => e.small = slot_as(gpu, size, self.color_format),
+            Some(e) => {
+                e.views.clear();
+                e.small = slot_as(gpu, size, self.color_format);
+            }
             None => self.enlarge = Some(Enlarge::new(gpu, size, self.color_format)),
         }
     }

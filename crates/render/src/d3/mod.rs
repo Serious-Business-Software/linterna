@@ -273,11 +273,11 @@ impl Renderer3d {
         self.begin_subsurface();
         self.views.stats = ViewStats3d::default();
         self.lamp_shadows = LampShadowStats3d::default();
-        if frames.is_empty() {
+        let Some((last, earlier)) = frames.split_last() else {
             self.finish_generated_frame();
             self.release_lighting();
             return;
-        }
+        };
         match lamps::lighting_of(frame.curr_3d) {
             Some(setting) => {
                 let atlas = self.lamp_atlas(gpu, frame.curr_3d, reduced);
@@ -288,19 +288,22 @@ impl Renderer3d {
         self.begin_splat_frame();
         self.begin_blob_frame(frame.curr_3d, &frames);
         self.stream(gpu, frame.curr_3d, &frames, reduced);
-        for (i, f3d) in frames.iter().enumerate() {
-            let quality = (s_res, reduced);
-            let lists = [frame.prev_3d, frame.curr_3d];
-            self.render_one(gpu, small, lists, (f3d, i), quality);
+        let quality = (s_res, reduced);
+        let lists = [frame.prev_3d, frame.curr_3d];
+        // Each camera writes the same uniforms, so the ones before it go out first. Tone mapping has buffers of its own
+        // and goes out with the last.
+        for (i, f3d) in earlier.iter().enumerate() {
+            let enc = self.render_one(gpu, small, lists, (f3d, i), quality);
+            gpu.queue.submit([enc.finish()]);
         }
+        let mut enc = self.render_one(gpu, small, lists, (last, earlier.len()), quality);
         self.ensure_tonemap_views(gpu, &frames, frame.curr_3d.effects());
         if small != size {
             self.ensure_small(gpu, small);
         }
-        let enlarge = self.enlarge.as_ref().filter(|_| small != size);
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let enlarge = self.enlarge.as_mut().filter(|_| small != size);
         {
-            let to = enlarge.map_or(target, |e| &e.small.view);
+            let to = enlarge.as_ref().map_or(target, |e| &e.small.view);
             let mut pass = crate::light::begin(&mut enc, to, LoadOp::Load, "d3_tonemap");
             pass.set_pipeline(&self.tonemap_pipe);
             for (f3d, (_, group)) in frames.iter().zip(&self.tonemap_views) {
@@ -329,7 +332,7 @@ impl Renderer3d {
         lists: [&DrawList3d; 2],
         (f3d, camera): (&Frame3d, usize),
         (s_res, reduced_quality): (u32, bool),
-    ) {
+    ) -> wgpu::CommandEncoder {
         let curr_3d = lists[1];
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
         self.cuts.clear();
@@ -684,7 +687,7 @@ impl Renderer3d {
             }
             self.draw_lines(&mut pass, f3d);
         }
-        gpu.queue.submit([enc.finish()]);
+        enc
     }
 }
 
