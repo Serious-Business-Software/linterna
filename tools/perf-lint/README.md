@@ -79,3 +79,10 @@ Build the release linter above and run `python3 tools/perf-lint/coverage.py` fro
 - `platform.csv` contains lexical review prompts for web, mobile, support scripts and templates. Patterns can match comments, skip multiline constructs or miss language-specific declarations. No Rust scores are applied to those prompts.
 
 Benchmark hints are filename matches only. Check actual runtime coverage independently. A file with zero findings can still be expensive.
+
+### Sorting and selection
+
+- `sort-truncate` matches adjacent sort and truncate statements on the same path or field. Compare input size N to the retained count K. For small K consider a bounded heap or partial selection followed by sorting the prefix. Include the original position as a final comparison key if stable ties affect the cutoff.
+- `comparison-work` inspects inline sort callbacks for repeated searches, reductions and conversions. Compare cached keys or a lookup table against the original and measure extra memory. Already cached keys are excluded.
+
+Both checks are syntactic. They cannot infer collection size, prove purity or see costs hidden in named functions.

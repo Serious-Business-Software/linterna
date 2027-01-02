@@ -482,6 +482,45 @@ impl Engine<'_> {
     }
 }
 
+// Restrict this extra traversal to sort callbacks. A key computed by
+// sort_by_cached_key is already evaluated at most once per element.
+#[derive(Default)]
+struct ComparisonCost(bool);
+
+impl<'ast> Visit<'ast> for ComparisonCost {
+    fn visit_expr_method_call(&mut self, call: &syn::ExprMethodCall) {
+        if matches!(
+            call.method.to_string().as_str(),
+            "position"
+                | "rposition"
+                | "find"
+                | "find_map"
+                | "sum"
+                | "product"
+                | "fold"
+                | "reduce"
+                | "collect"
+                | "to_lowercase"
+                | "to_uppercase"
+                | "to_ascii_lowercase"
+                | "to_ascii_uppercase"
+                | "to_string"
+                | "to_vec"
+        ) {
+            self.0 = true;
+        } else {
+            visit::visit_expr_method_call(self, call);
+        }
+    }
+}
+
+fn comparison_sort(name: &str) -> bool {
+    matches!(
+        name,
+        "sort_by" | "sort_by_key" | "sort_unstable_by" | "sort_unstable_by_key"
+    )
+}
+
 impl<'a> Visit<'a> for Engine<'_> {
     fn visit_item_fn(&mut self, f: &syn::ItemFn) {
         self.body(&f.sig, &f.block);
@@ -576,10 +615,42 @@ impl<'a> Visit<'a> for Engine<'_> {
             s.visit_block(&e.body)
         });
     }
+    fn visit_block(&mut self, block: &syn::Block) {
+        for pair in block.stmts.windows(2) {
+            if let [
+                syn::Stmt::Expr(Expr::MethodCall(sort), _),
+                syn::Stmt::Expr(Expr::MethodCall(limit), _),
+            ] = pair
+                && limit.method == "truncate"
+                && !matches!(limit.args.first(), Some(size) if int(size) == Some(0))
+                && (sort.method == "sort"
+                    || sort.method == "sort_unstable"
+                    || sort.method == "sort_by_cached_key"
+                    || comparison_sort(&sort.method.to_string()))
+                && matches!(&*sort.receiver, Expr::Path(_) | Expr::Field(_))
+                && tokens(&sort.receiver) == tokens(&limit.receiver)
+            {
+                self.report(sort.method.span(), &sort.method.to_string(), "sort-truncate", 8,
+                    "Only a prefix survives. For large N and small K, benchmark partial selection then sorting K, or a bounded heap. Preserve stable ties at the cutoff.");
+            }
+        }
+        visit::visit_block(self, block);
+    }
+
     fn visit_expr_method_call(&mut self, e: &syn::ExprMethodCall) {
         self.memory_method(e);
-        self.visit_expr(&e.receiver);
         let name = e.method.to_string();
+        if comparison_sort(&name)
+            && let Some(Expr::Closure(callback)) = e.args.first()
+        {
+            let mut cost = ComparisonCost::default();
+            cost.visit_expr(&callback.body);
+            if cost.0 {
+                self.report(e.method.span(), &e.method.to_string(), "comparison-work", 8,
+                    "A comparison can repeat scans or allocations O(N log N) times. Precompute keys or an index and measure scratch bytes and tie behavior.");
+            }
+        }
+        self.visit_expr(&e.receiver);
         let rx = tokens(&e.receiver);
         if matches!(
             name.as_str(),
@@ -696,6 +767,32 @@ mod tests {
         .into_iter()
         .map(|f| f.rule)
         .collect()
+    }
+    #[test]
+    fn selection_and_sort_callbacks() {
+        assert!(
+            rules("self.v.sort_unstable_by_key(|a| a.id); self.v.truncate(k);")
+                .contains(&"sort-truncate")
+        );
+        assert!(rules("v.sort(); v.truncate(4);").contains(&"sort-truncate"));
+        assert!(
+            rules("v.sort_by_key(|a| ids.iter().position(|b| a == b));")
+                .contains(&"comparison-work")
+        );
+        assert!(rules("v.sort_by(|a,b| a.to_lowercase().cmp(b));").contains(&"comparison-work"));
+        for body in [
+            "v.sort(); w.truncate(k);",
+            "v.sort(); v.reverse(); v.truncate(k);",
+            "v.sort_by_cached_key(|a| a.to_lowercase());",
+            "v.sort_by_key(|a| a.x*a.y);",
+            "get().sort(); get().truncate(2);",
+        ] {
+            let found = rules(body);
+            assert!(
+                !found.contains(&"sort-truncate") && !found.contains(&"comparison-work"),
+                "{body}"
+            );
+        }
     }
     #[test]
     fn memory_and_storage() {
