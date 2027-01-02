@@ -21741,3 +21741,15 @@ First failing test: `crates/build_lynx/tests/cpu_load_store.rs`, which fails to 
 Results: 2 new tests in `cpu_load_store.rs` pass (plus 2 existing tests in `dirty_memory.rs`), verifying exact cycle counts, CMOS `STZ`/`PHX`/`PLY`/`LDA (zp)`, and 4-tick sequential vs 5-tick non-sequential DRAM timing; `cargo fmt` and `cargo clippy` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-3] GTE/CMD 65SC02 ALU, shifts, BCD, and CMOS bit ops
+
+Mode: DIRECT
+
+Plan: implement `emu::cpu_alu` for all GTE/CMD 65SC02 arithmetic, logic, shift/rotate, compare, inc/dec, CMOS BCD decimal mode (+1 cycle and valid N/Z flags), and CMOS `BIT #imm`/`BIT zp,X`/`BIT abs,X`, `INA`/`DEA`, `TRB`/`TSB` instructions.
+
+First failing test: `crates/build_lynx/tests/cpu_alu_cmos.rs`, which fails on the parent because ALU and CMOS instructions are not yet dispatched.
+
+Results: 2 new tests in `cpu_alu_cmos.rs` pass (6 total in `build_lynx`), covering binary overflow, CMOS BCD `ADC`/`SBC` extra cycles, `INA`/`DEA`, `BIT #imm` flag preservation, `TSB`/`TRB`, and shifts; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.

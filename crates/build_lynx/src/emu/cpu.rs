@@ -191,7 +191,9 @@ impl Cpu {
     pub fn step(&mut self, bus: &mut impl Bus) -> u64 {
         let start = self.cycles;
         let op = self.fetch(bus);
-        self.exec_load_store_stack(bus, op);
+        if !self.exec_load_store_stack(bus, op) {
+            self.exec_alu(bus, op);
+        }
         self.cycles - start
     }
 
