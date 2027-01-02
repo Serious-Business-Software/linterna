@@ -66,6 +66,8 @@ mod planar_render;
 mod positional_audio;
 #[path = "../score_aligned.rs"]
 mod score_aligned;
+#[path = "../score_blend.rs"]
+mod score_blend;
 #[path = "../score_bus.rs"]
 mod score_bus;
 #[path = "../score_clock.rs"]

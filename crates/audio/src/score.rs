@@ -176,6 +176,7 @@ pub struct ScorePlayer {
     cues: BTreeMap<String, Trigger>,
     pending: Option<Change>,
     after_bridge: Option<usize>,
+    outgoing: Option<(usize, u32)>,
     hits: Vec<Hit>,
     beat: u32,
     // The clock is a common multiple of the output rates seen so far.
@@ -253,6 +254,7 @@ impl ScorePlayer {
             cues,
             pending: None,
             after_bridge: None,
+            outgoing: None,
             hits: Vec::with_capacity(8),
             beat: 0,
             phase: 0,
@@ -306,9 +308,14 @@ impl ScorePlayer {
                 false
             }
         };
-        for stem in &mut self.loops[self.current].stems {
-            if Arc::ptr_eq(&stem.data, data) && !fade(&mut stem.fade) {
-                stem.stopped = true;
+        for index in [Some(self.current), self.outgoing.map(|(index, _)| index)]
+            .into_iter()
+            .flatten()
+        {
+            for stem in &mut self.loops[index].stems {
+                if Arc::ptr_eq(&stem.data, data) && !fade(&mut stem.fade) {
+                    stem.stopped = true;
+                }
             }
         }
         self.hits
@@ -316,6 +323,15 @@ impl ScorePlayer {
     }
 
     fn enter(&mut self, section: usize) {
+        // The old playhead shares the new beat's phase. At a section end
+        // continue the old loop from its head for the duration of the blend.
+        let old = &self.loops[self.current];
+        self.outgoing = (self.current != section
+            && old
+                .stems
+                .iter()
+                .any(|s| blend_frames(s.data.sample_rate) > 0))
+        .then_some((self.current, self.beat % old.beats));
         self.current = section;
         self.beat = 0;
         for stem in &mut self.loops[section].stems {
@@ -328,6 +344,7 @@ impl ScorePlayer {
         for hit in &mut self.hits {
             hit.elapsed.get_or_insert(0);
         }
+        self.outgoing = None;
         self.beat += 1;
         let end = self.beat == self.loops[self.current].beats;
         if let Some(change) = self.pending.take_if(|change| match change.when {
@@ -442,6 +459,47 @@ impl ScorePlayer {
                 gains.ramp = Some(&values[..n]);
             }
             let (block, rest) = out.split_at_mut(n * 2);
+            let hit_gains = gains;
+            let mut incoming;
+            if let Some((index, beat)) = self.outgoing {
+                // Keep stingers outside the section envelope. A short last
+                // run may include frames beyond the end of the blend.
+                incoming = [[0.; 2]; 512];
+                let span = (blend_frames(self.rate) * delta).min(unit);
+                let old = &mut self.loops[index];
+                for (i, frame) in block.chunks_exact_mut(2).enumerate() {
+                    let phase = self.phase + i as u64 * delta;
+                    let [intensity, vol] = hit_gains.at(i);
+                    if phase >= span {
+                        self.outgoing = None;
+                        incoming[i] = [intensity, vol];
+                        continue;
+                    }
+                    let t = phase as f32 / span as f32;
+                    let weight = t * t * (3. - 2. * t);
+                    incoming[i] = [intensity, vol * weight];
+                    let pos = (beat as f64 + phase as f64 / unit as f64) / old.beats as f64;
+                    for stem in &mut old.stems {
+                        if stem.stopped {
+                            continue;
+                        }
+                        let (level, keep) = Fade::advance(&mut stem.fade);
+                        stem.stopped = !keep;
+                        let [low, high] = stem.gain;
+                        let gain = (low + (high - low) * intensity) * vol * (1. - weight) * level;
+                        if gain != 0. {
+                            add_sample(
+                                frame,
+                                &stem.data,
+                                pos * stem.data.frames() as f64,
+                                gain,
+                                true,
+                            );
+                        }
+                    }
+                }
+                gains.ramp = Some(&incoming[..n]);
+            }
             let section = &mut self.loops[self.current];
             let elapsed = u128::from(self.beat) * u128::from(unit) + u128::from(self.phase);
             let duration = u128::from(section.beats) * u128::from(unit);
@@ -564,7 +622,7 @@ impl ScorePlayer {
                 if hit.data.sample_rate == rate && pos.is_multiple_of(clock) && hit.fade.is_none() {
                     let start = (pos / clock) as usize;
                     let len = n.min(hit.data.frames() - start);
-                    if let Some(ramp) = gains.ramp {
+                    if let Some(ramp) = hit_gains.ramp {
                         add_ramp(
                             &mut block[..2 * len],
                             &hit.data,
@@ -584,7 +642,7 @@ impl ScorePlayer {
                         frame,
                         &hit.data,
                         (*time * hz) as f64 / self.clock as f64,
-                        gains.at(i)[1] * level,
+                        hit_gains.at(i)[1] * level,
                         false,
                     );
                     *time += u128::from(step);
@@ -608,6 +666,12 @@ impl ScorePlayer {
     }
 }
 
+// Six milliseconds, rounded to source or output frame resolution.
+fn blend_frames(rate: u32) -> u64 {
+    (u64::from(rate) * 6 + 500) / 1000
+}
+
+#[derive(Clone, Copy)]
 struct Gains<'a> {
     volume: f32,
     intensity: f32,

@@ -22435,3 +22435,51 @@ Results: Repeated requests now preserve the current phase and the running bridge
 Limits: Repeated stingers are independent requests. Fallback still switches immediately without beat scheduling.
 
 Gate flags: none.
+
+### [MUS-step-15] Crossfade sections at musical boundaries
+
+Mode: DIRECT
+
+Plan: Start the incoming section on the requested frame and blend it with the continuing outgoing audio over six milliseconds. Keep stingers and the beat clock independent.
+
+Hypothesis: A transition between offset sine waves should have no step larger than the original waveform. A ramp in the incoming section should already have advanced by the end of the fade.
+
+First failing test: `crates/audio/tests/score_blend.rs`.
+
+Final performance check against e2279ec2e, using the same extended release benchmark on both sides. Desktop results are medians of five alternating runs on the Apple M4 Pro. Web results are medians of three muted headless Chrome runs per build with 4096-frame callbacks. Each browser run takes the median of eleven batches of 48 callbacks. PCM comparisons cover 262144 frames per fractional case per platform without section changes. These costs exclude device scheduling and score setup. The native stinger control was slower in this run. It does not exercise the new fractional stem path.
+
+```text
+case layers frames before_ns/frame after_ns/frame speedup
+ordinary 1 512 5.04 5.05 1.0
+steady 1 512 0.49 0.41 1.2
+steady 4 512 0.89 0.89 1.0
+steady 32 512 13.35 13.59 0.98
+sparse 32 512 0.49 0.49 1.0
+muted 32 512 0.33 0.33 1.0
+fractional 1 512 2.12 1.38 1.54
+fractional 4 512 7.81 3.42 2.28
+fractional 8 512 14.81 6.27 2.36
+fractional 32 512 66.08 27.99 2.36
+fractional44 8 512 15.46 6.27 2.47
+fractional_mixed 8 512 15.3 9.6 1.59
+fractional_ramp 8 512 23.76 9.6 2.48
+ramp 8 512 5.45 5.37 1.01
+hits 4 512 1.55 1.79 0.87
+fade 8 512 6.27 5.7 1.1
+steady 8 4096 1.63 1.6 1.02
+case before_ns/frame after_ns/frame speedup pcm_match
+steady-8 5.09 5.09 1.0 yes
+fractional-1 3.05 2.54 1.2 yes
+fractional-4 10.17 6.1 1.67 yes
+fractional-8 18.82 10.68 1.76 yes
+fractional-32 78.33 43.23 1.81 yes
+fractional44-8 22.38 10.68 2.1 yes
+fractional_mixed-8 19.33 16.28 1.19 yes
+fractional_ramp-8 31.53 15.77 2.0 yes
+```
+
+Results: The parent failed all three blend checks. The new sine and bridge tests pass, and the rendered demo changed only within the three overlap windows. Muted Chrome verified the transition envelopes and stinger timing at both sample rates. The fractional benchmarks matched the parent PCM exactly.
+
+Limits: The overlap is capped at one beat and omitted if six milliseconds rounds to zero frames at the output or all outgoing source rates. Music files should still loop cleanly.
+
+Gate flags: none.
