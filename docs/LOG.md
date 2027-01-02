@@ -22201,3 +22201,19 @@ Results: all parking tests failed on the parent. They pass with the service brak
 Limits: the documented handbrake threshold assumes equal axle loads, straight wheels and no throttle.
 
 Gate flags: none.
+
+### [VEH-step-6] Dampen rotation without adding energy
+
+Mode: DIRECT
+
+Plan: exercise wheel impulses with angular slip and a low inertia setting. Check that braking dissipates rotation under compression and that a saved landing settles.
+
+Hypothesis: each wheel corrects the same initial velocity. Adding all corrections can reverse and amplify a small spin on chassis with low inertia or long wheelbases.
+
+First failing test: `crates/physics3d/tests/vehicle_spin.rs` (`braking_cannot_amplify_spin`).
+
+Results: both tests failed on the parent. With angular feedback limited by the mount distance and inertia, a braking chassis sheds yaw and the spinning drop recovers to exact rest. Restoring in flight gives the same next step. The damper retains its response when its own gain is already low enough. The headless sample again matches the checked-in capture.
+
+Limits: the bound is for the angular feedback of each wheel. This is still a scalar inertia model.
+
+Gate flags: none.

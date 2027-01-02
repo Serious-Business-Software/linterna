@@ -118,6 +118,7 @@ impl Vehicle3d {
         if closing > fall {
             velocity.linear = velocity.linear.add_sat(normal.scale_sat(closing - fall));
         }
+        let inertia = self.inertia.max(Fx::ratio(1, 4));
         let quiet = Fx::ratio(1, 200);
         let wheels = std::array::from_fn(|i| {
             let (arm, hit) = contacts[i];
@@ -128,14 +129,33 @@ impl Vehicle3d {
             let Some(hit) = hit else {
                 return wheel;
             };
-            let point_speed = velocity.linear.add_sat(velocity.angular.cross(arm));
-            let speed = point_speed.dot(hit.normal);
+            let rotational = velocity.angular.cross(arm);
+            let point_speed = velocity.linear.add_sat(rotational);
+            // All four wheels react to the same pre-step spin. Each has a
+            // quarter share of the correction. Its angular gain is at most
+            // |arm| squared / inertia, so scale only the feedback term.
+            let radius_sq = Fx((arm.length_sq_raw() >> 16).min(i32::MAX as u128) as i32);
+            let gain = inertia.div_sat(radius_sq.max(inertia));
+            let feedback = velocity.linear.add_sat(rotational.scale_sat(gain));
+            // The damper already applies only damping * dt of the error.
+            // Leave its response intact when that fraction is small enough.
+            let damping_step = self.damping.mul_sat(dt);
+            let speed = if damping_step <= gain {
+                point_speed.dot(hit.normal)
+            } else {
+                let scale = gain.div_sat(damping_step);
+                velocity
+                    .linear
+                    .add_sat(rotational.scale_sat(scale))
+                    .dot(hit.normal)
+            };
             let compression = reach - hit.distance;
             let spring = self.spring.mul_sat(compression);
             let impulse = spring.sub_sat(self.damping.mul_sat(speed)).mul_sat(dt);
             // A unilateral bump stop removes inward speed near the end of travel.
             let extension = (self.travel - compression).max(Fx::ZERO);
-            let stop = (-speed).sub_sat(extension.mul_sat(Fx::ratio(1, 2)).div_sat(dt));
+            let stop =
+                (-feedback.dot(hit.normal)).sub_sat(extension.mul_sat(Fx::ratio(1, 2)).div_sat(dt));
             let load = impulse
                 .max(stop)
                 .clamp(Fx::ZERO, Fx::from_int(24))
@@ -157,7 +177,7 @@ impl Vehicle3d {
                 let along = point_speed.dot(forward);
                 // Tyres must oppose gravity that the world adds after this call.
                 // Use actual speed for rolling angles, even when parked.
-                let predicted = point_speed.add_sat(gravity);
+                let predicted = feedback.add_sat(gravity);
                 let across = predicted.dot(right);
                 let locked = input.handbrake && i >= 2;
                 // A tiny excess of spring force can persist below one
@@ -189,9 +209,7 @@ impl Vehicle3d {
             delta.angular = delta.angular.add_sat(arm.cross(push));
             wheel
         });
-        let spin = delta
-            .angular
-            .scale_sat(Fx::ONE.div_sat(self.inertia.max(Fx::ratio(1, 4))));
+        let spin = delta.angular.scale_sat(Fx::ONE.div_sat(inertia));
         velocity.angular = bounded(velocity.angular.add_sat(spin), Fx::from_int(8));
         velocity.linear = bounded(velocity.linear.add_sat(delta.linear), Fx::from_int(90));
         // Cancel the next gravity increment exactly inside the resting dead band.
