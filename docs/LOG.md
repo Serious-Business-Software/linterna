@@ -22127,3 +22127,9 @@ Gate flags: none.
 First failing test in `score_data.rs`.
 
 Parent failed with E0609. The new audio test passed after implementation.
+
+## MUS-step-2 Render stems against one integer beat clock and ramp intensity without restarting muted stems.
+
+First failing test in `score_layers.rs`.
+
+Parent failed with E0432. The new audio test passed after implementation.

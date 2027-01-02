@@ -114,3 +114,146 @@ impl Score {
         Ok(())
     }
 }
+
+use crate::{SoundData, mixer::clamp_unit};
+use std::sync::Arc;
+
+struct Stem {
+    data: Arc<SoundData>,
+    gain: [f32; 2],
+}
+
+struct Loop {
+    beats: u32,
+    stems: Vec<Stem>,
+}
+
+/// Prepared, output-only playback state. All resources are resolved before rendering.
+pub struct ScorePlayer {
+    loops: Vec<Loop>,
+    current: usize,
+    beat: u32,
+    // One frame adds bpm units. One beat costs 60 * output rate units.
+    phase: u64,
+    rate: u32,
+    bpm: u16,
+    fade: f32,
+    intensity: f32,
+    target: f32,
+    remaining: u64,
+}
+
+fn resolve(
+    bank: &BTreeMap<String, Arc<SoundData>>,
+    name: &str,
+) -> Result<Arc<SoundData>, AudioError> {
+    bank.get(name)
+        .filter(|s| matches!(s.channels, 1 | 2) && s.frames() > 0 && s.sample_rate > 0)
+        .cloned()
+        .ok_or_else(|| AudioError::UnknownSound(name.into()))
+}
+
+impl ScorePlayer {
+    pub fn new(score: &Score, bank: &BTreeMap<String, Arc<SoundData>>) -> Result<Self, AudioError> {
+        score.validate(|name| bank.contains_key(name))?;
+        let mut loops = Vec::new();
+        for section in score.sections.values() {
+            let mut stems = Vec::new();
+            for layer in &section.layers {
+                stems.push(Stem {
+                    data: resolve(bank, &layer.sound)?,
+                    gain: layer.gain,
+                });
+            }
+            loops.push(Loop {
+                beats: u32::from(section.bars) * u32::from(score.beats_per_bar),
+                stems,
+            });
+        }
+        Ok(Self {
+            loops,
+            current: score
+                .sections
+                .keys()
+                .position(|n| n == &score.start)
+                .unwrap(),
+            beat: 0,
+            phase: 0,
+            rate: 0,
+            bpm: score.bpm,
+            fade: score.fade_seconds,
+            intensity: 0.,
+            target: 0.,
+            remaining: 0,
+        })
+    }
+
+    /// Ramp to a normalized game value. Repeated events do not reset a ramp.
+    pub fn set_intensity(&mut self, value: f32) {
+        let target = clamp_unit(value);
+        if target != self.target {
+            self.target = target;
+            self.remaining = (self.fade * self.rate as f32).round() as u64;
+            if self.remaining == 0 && (self.rate != 0 || self.fade == 0.) {
+                self.intensity = target;
+            }
+        }
+    }
+
+    fn change_rate(&mut self, rate: u32) {
+        if self.rate == rate {
+            return;
+        }
+        if self.rate != 0 {
+            self.phase = (u128::from(self.phase) * u128::from(rate) / u128::from(self.rate)) as u64;
+            self.remaining =
+                (self.remaining as f64 * rate as f64 / self.rate as f64).round() as u64;
+        } else if self.intensity != self.target {
+            self.remaining = (self.fade * rate as f32).round() as u64;
+        }
+        if self.remaining == 0 {
+            self.intensity = self.target;
+        }
+        self.rate = rate;
+    }
+
+    /// Add interleaved stereo. Each stem spans exactly its section, including silent stems.
+    pub fn mix(&mut self, out: &mut [f32], rate: u32, volume: f32) {
+        self.change_rate(rate.max(1));
+        let unit = 60 * u64::from(self.rate);
+        let volume = clamp_unit(volume);
+        for frame in out.chunks_exact_mut(2) {
+            let section = &self.loops[self.current];
+            let position =
+                (self.beat as f64 + self.phase as f64 / unit as f64) / section.beats as f64;
+            for stem in &section.stems {
+                let [low, high] = stem.gain;
+                let gain = low + (high - low) * self.intensity;
+                let data = &stem.data;
+                let index = position * data.frames() as f64;
+                add_sample(frame, data, index, gain * volume);
+            }
+            if self.remaining > 0 {
+                self.intensity += (self.target - self.intensity) / self.remaining as f32;
+                self.remaining -= 1;
+            }
+            self.phase += u64::from(self.bpm);
+            while self.phase >= unit {
+                self.phase -= unit;
+                self.beat = (self.beat + 1) % section.beats;
+            }
+        }
+    }
+}
+
+fn add_sample(frame: &mut [f32], data: &SoundData, index: f64, gain: f32) {
+    let stride = usize::from(data.channels);
+    let a = index as usize % data.frames();
+    let b = (a + 1) % data.frames();
+    for (channel, dst) in frame.iter_mut().enumerate() {
+        let c = channel.min(stride - 1);
+        let first = data.samples[a * stride + c];
+        let next = data.samples[b * stride + c];
+        *dst += (first + (next - first) * index.fract() as f32) * gain;
+    }
+}

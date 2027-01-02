@@ -62,6 +62,8 @@ mod planar_render;
 mod positional_audio;
 #[path = "../score_data.rs"]
 mod score_data;
+#[path = "../score_layers.rs"]
+mod score_layers;
 #[path = "../sound_captions.rs"]
 mod sound_captions;
 #[path = "../sound_reload_keeps_the_last_good.rs"]
