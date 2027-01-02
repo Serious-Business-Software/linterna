@@ -21196,3 +21196,9 @@ The membership test first failed with E0599 then passed. All 223 UI tests and re
 The sleep pass builds singleton islands, visited sets and traversal vectors even when there are no non-sensor contacts or joints. Handle that case while updating the sleep counters. Expect at least 10% less time per world step in separated dynamic worlds. Establish reference hashes over all 61 ticks, including the sleep transition. Test isolated_sleep_thresholds_and_velocity before the change and run existing contact, sensor and joint tests.
 
 The threshold and velocity test passed before and after the optimization. The 81 physics3d tests and release Clippy passed. Across eight alternating pairs all four cumulative world hashes matched. Median full step time fell 10.8 to 14.9 percent. P95 for 128 bodies with sleep disabled rose 7.3 percent. Run `cargo run --release -p physics3d --example sleep_cost` for the two builds. See [runs](performance/sleep-runs.csv).
+
+## Independent 2D bodies
+
+The 2D solver builds and walks one singleton island per dynamic body on steps with no contacts or joints. No body can be woken by a neighbor on these steps. Update singleton sleep state directly. Target 20% lower independent step time using island_cost. Check fixed_sleep, fixed_island_sleep and fixed_island_joint_rows and compare state snapshots for sleep, wake and movement.
+
+The independent wake test passed before and after the change. All 267 physics integration tests and release Clippy passed. Run `cargo run --release -p physics --example island_cost` on each build, adding -- --snapshots for binary output. All 30 snapshots matched. The [eight-pair benchmark](performance/island-runs.csv) measured 36.8%, 46.7% and 30.7% less time per step at 256, 1,024 and 4,096 bodies.

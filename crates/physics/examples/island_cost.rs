@@ -48,6 +48,57 @@ fn setup(n: i32, layout: &str) -> Box<dyn PhysicsBackend> {
 fn main() {
     for n in [256, 1024, 4096] {
         let mut w = setup(n, "grid");
+        if std::env::args().any(|arg| arg == "--snapshots") {
+            use std::io::Write;
+            for _ in 0..10 {
+                w.step(&[]).unwrap();
+                std::io::stdout().write_all(&w.snapshot()).unwrap();
+            }
+            continue;
+        }
         measure(&format!("{n} independent bodies"), || w.step(&[]).unwrap());
     }
+}
+
+#[test]
+fn independent_sleep_preserves_wake_and_disabled_bodies() {
+    let config = PhysicsConfig {
+        gravity: Vec2Fx::ZERO,
+        ..PhysicsConfig::default()
+    };
+    let factory = FixedFactory::default();
+    let mut reg = Registry::default();
+    reg.register(factory.id().clone(), &factory).unwrap();
+    let mut w = reg.create(factory.id(), &config).unwrap();
+    let add = |id, can_sleep| {
+        PhysicsCommand::InsertBody(
+            BodyId(id),
+            BodyDef {
+                kind: BodyKind::Dynamic {
+                    mass: Fx::ONE,
+                    inertia: Fx::ONE,
+                    ccd: false,
+                    can_sleep,
+                },
+                pose: Pose::default(),
+                velocity: Velocity::default(),
+            },
+        )
+    };
+    w.step(&[add(1, true), add(2, false)]).unwrap();
+    for _ in 1..config.sleep.consecutive_ticks {
+        assert!(!w.body(BodyId(1)).unwrap().sleeping);
+        w.step(&[]).unwrap();
+    }
+    assert!(w.body(BodyId(1)).unwrap().sleeping);
+    assert!(!w.body(BodyId(2)).unwrap().sleeping);
+    w.step(&[PhysicsCommand::SetVelocity(
+        BodyId(1),
+        Velocity {
+            angular: Fx::ONE,
+            ..Velocity::default()
+        },
+    )])
+    .unwrap();
+    assert!(!w.body(BodyId(1)).unwrap().sleeping);
 }
