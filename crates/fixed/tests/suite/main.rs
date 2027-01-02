@@ -52,3 +52,5 @@ mod vec3;
 mod world;
 #[path = "../world3.rs"]
 mod world3;
+#[path = "../world_rebase_at_edges.rs"]
+mod world_rebase_at_edges;

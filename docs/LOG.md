@@ -21145,3 +21145,17 @@ First failing test: `crates/game/tests/session_advance.rs`, which does not compi
 Results: the 2 new tests pass, and the 771 others of `game`.
 
 Gate flags: `--allow-protected-edits crates/game/tests/suite/main.rs`.
+
+### [SNES-3] A position that needs no rebase costs nothing
+
+Mode: DIRECT
+
+Plan: `WorldPos::rebase` skips an axis that is inside its chunk already.
+
+Hypothesis: each position that a game makes rebases both axes with two 32-bit shifts, which the 65C816 does a bit at a time, and nearly none needs it.
+
+First failing test: none (a change of speed only). The new test pins the results at the edges.
+
+Results: the new test passes with and without the change, so results stay the same. The gain is part of the numbers in [SNES-31].
+
+Gate flags: `--coverage-only` and `--allow-protected-edits crates/fixed/tests/suite/main.rs`.
