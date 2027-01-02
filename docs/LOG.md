@@ -21885,3 +21885,16 @@ First failing test: `crates/build_lynx/tests/machine_sleep_and_timing.rs`, which
 Results: all 3 tests in `machine_sleep_and_timing.rs` pass (34 total in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
 
 Gate flags: none.
+
+
+### [LYNX-s1-15] Wire 93C46 EEPROM to cartridge ripple counter A7/A1 per cc65 eeprom46.s
+
+Mode: DIRECT
+
+Plan: connect 93C46 EEPROM `CS` to cartridge ripple counter A7 (`offset & 0x80`) and `CLK` to A1 (`offset & 0x02`), reset `offset` on `SYSCTL1` bit 0 high, and advance `offset` on both reads and writes to `RCART0` (`$FCB2`), matching cc65 `libsrc/lynx/eeprom46.s` (PR 152 fault #3). Update the existing `cart_and_io.rs` EEPROM test to drive the real cc65 lines (needs reviewer `--allow-protected-edits crates/build_lynx/tests/cart_and_io.rs` at merge gate).
+
+First failing test: `crates/build_lynx/tests/eeprom_cc65.rs`, which failed on the parent (`left: 65535, right: 51966`).
+
+Results: `eeprom_cc65.rs` and updated `cart_and_io.rs` pass (35 total tests in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.

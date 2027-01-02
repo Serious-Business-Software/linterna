@@ -53,22 +53,30 @@ impl Cartridge {
         })
     }
 
-    /// Shifts a cartridge address bit into the block register on `SYSCTL1` (`$FD87`) clock rising edge.
+    /// Shifts a cartridge address bit into the block register on `SYSCTL1` (`$FD87`) clock rising edge
+    /// and resets the 11-bit cartridge address ripple counter (`A0..A10`) while bit 0 is high.
     pub fn clock_address(&mut self, sysctl1: u8, iodat: u8) {
         let clk = (sysctl1 & 0x01) != 0;
-        if clk && !self.prev_clk {
-            let bit = (iodat >> 1) & 0x01;
-            self.block = (self.block << 1) | bit;
+        if clk {
+            if !self.prev_clk {
+                let bit = (iodat >> 1) & 0x01;
+                self.block = (self.block << 1) | bit;
+            }
             self.offset = 0;
         }
         self.prev_clk = clk;
     }
 
-    /// Reads the next sequential byte from Bank 0 via `RCART0` (`$FCB2`).
+    /// Reads the next sequential byte from Bank 0 via `RCART0` (`$FCB2`) and clocks `A0..A10`.
     pub fn read_rcart0(&mut self) -> u8 {
-        let idx = usize::from(self.block) * self.page_size + self.offset;
-        self.offset = (self.offset + 1) % self.page_size.max(1);
+        let idx = usize::from(self.block) * self.page_size + (self.offset % self.page_size.max(1));
+        self.offset = (self.offset + 1) & 0x07FF;
         self.bank0.get(idx).copied().unwrap_or(0xFF)
+    }
+
+    /// Clocks the cartridge address ripple counter (`A0..A10`) on a write to `RCART0` (`$FCB2`).
+    pub fn write_rcart0(&mut self) {
+        self.offset = (self.offset + 1) & 0x07FF;
     }
 }
 
@@ -156,8 +164,8 @@ impl Eeprom93C46 {
         self.words[usize::from(addr & 0x3F)] = value;
     }
 
-    /// Updates serial pins (`cs`: `IODAT` bit 4 when `IODIR` bit 4 output; `clk`: `SYSCTL1` bit 0;
-    /// `di`: `IODAT` bit 1). Clocks 9-bit commands (`READ`/`EWEN`/`EWDS`) and 25-bit `WRITE`.
+    /// Updates serial pins (`cs`: cartridge A7 = `offset & 0x80`; `clk`: cartridge A1 = `offset & 0x02`;
+    /// `di`: `AUDIN` = `IODAT` bit 4 when `IODIR` bit 4 output). Clocks 9-bit commands (`READ`/`EWEN`/`EWDS`) and 25-bit `WRITE`.
     pub fn clock(&mut self, cs: bool, clk: bool, di: bool) {
         if !cs {
             self.shift_in = 0;

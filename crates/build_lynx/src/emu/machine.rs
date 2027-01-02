@@ -202,6 +202,18 @@ struct MachineBus<'a> {
     sdoneack_written: &'a mut bool,
 }
 
+impl MachineBus<'_> {
+    /// Drives the 93C46 serial EEPROM using the real Lynx homebrew / cc65 `eeprom46.s` wiring:
+    /// `CS` = cartridge A7 (`offset & 0x80`), `CLK` = cartridge A1 (`offset & 0x02`),
+    /// `DI`/`DO` = `AUDIN` (`IODAT` bit 4, direction controlled by `IODIR` bit 4).
+    fn sync_eeprom(&mut self) {
+        let cs = (self.cart.offset & 0x80) != 0;
+        let clk = (self.cart.offset & 0x02) != 0;
+        let di = (*self.iodir & 0x10) != 0 && (*self.iodat & 0x10) != 0;
+        self.eeprom.clock(cs, clk, di);
+    }
+}
+
 impl Bus for MachineBus<'_> {
     fn sequential_enabled(&self) -> bool {
         self.mem.sequential_enabled()
@@ -212,7 +224,11 @@ impl Bus for MachineBus<'_> {
             BusRegion::Dram => self.mem.read_dram(addr),
             BusRegion::MapCtl => self.mem.mapctl(),
             BusRegion::Suzy => match addr {
-                0xFCB2 => self.cart.read_rcart0(),
+                0xFCB2 => {
+                    let val = self.cart.read_rcart0();
+                    self.sync_eeprom();
+                    val
+                }
                 _ => self.suzy.read_reg_bus(addr),
             },
             BusRegion::Mikey => match addr {
@@ -245,7 +261,10 @@ impl Bus for MachineBus<'_> {
             }
             BusRegion::MapCtl => self.mem.set_mapctl(value),
             BusRegion::Suzy => {
-                if self.suzy.write_reg(addr, value) {
+                if addr == 0xFCB2 {
+                    self.cart.write_rcart0();
+                    self.sync_eeprom();
+                } else if self.suzy.write_reg(addr, value) {
                     self.suzy.run_sprite_engine(self.mem, self.display, in_vb);
                     *self.sprgo_triggered = true;
                 }
@@ -253,12 +272,8 @@ impl Bus for MachineBus<'_> {
             BusRegion::Mikey => match addr {
                 0xFD87 => {
                     *self.sysctl1 = value;
-                    // On homebrew 93C46 carts, CS is cartridge A7 (cart.block bit 7),
-                    // CLK is SYSCTL1 bit 0, and DI/DO share AUDIN (IODAT bit 4).
-                    let cs = (self.cart.block & 0x80) != 0;
-                    let di = (*self.iodir & 0x10) != 0 && (*self.iodat & 0x10) != 0;
-                    self.eeprom.clock(cs, (value & 1) != 0, di);
                     self.cart.clock_address(*self.sysctl1, *self.iodat);
+                    self.sync_eeprom();
                 }
                 0xFD8A => *self.iodir = value,
                 0xFD8B => *self.iodat = value,

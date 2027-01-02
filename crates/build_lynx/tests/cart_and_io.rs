@@ -188,63 +188,53 @@ fn lynx_machine_video_timing_vblank_irq_and_cpusleep() {
 
 #[test]
 fn eeprom_93c46_65sc02_bitbang_read_write_persists_across_power_cycle() {
-    // Helper routine that drives 93C46 through LynxMachine's real Mikey registers ($FD87/$FD8A/$FD8B):
-    // CS = cartridge A7 (cart.block bit 7), CLK = SYSCTL1 bit 0, DI/DO = AUDIN (IODAT bit 4).
-    // Keep IODAT bit 1 = 1 while CS is active so cart.block stays 0xFF (A7 = 1).
+    // Drives 93C46 through LynxMachine using the real cc65 libsrc/lynx/eeprom46.s wiring:
+    // CS = cartridge A7 (offset & 0x80), CLK = cartridge A1 (offset & 0x02),
+    // DI/DO = AUDIN (IODAT bit 4), counter cleared by SYSCTL1 bit 0 and advanced by STZ $FCB2.
     let mut eeprom = Eeprom93C46::new_erased();
     eeprom.write_word(0x05, 0xBEEF);
 
-    // Boot a 65SC02 program on a power-cycled LynxMachine that reads word 0x05 via $FD87/$FD8A/$FD8B
-    // and stores the 16-bit result into zero page $20 (hi) and $21 (lo).
     let mut prog = Vec::new();
     let emit_sta = |p: &mut Vec<u8>, val: u8, addr: u16| {
         p.extend_from_slice(&[0xA9, val, 0x8D, addr as u8, (addr >> 8) as u8]);
     };
-    // Set IODIR = $12 (AUDIN bit 4 output + CartData bit 1 output), shift 8 ones into cart.block so A7=1 (CS high).
-    emit_sta(&mut prog, 0x12, 0xFD8A);
-    emit_sta(&mut prog, 0x02, 0xFD8B); // bit 1 = 1, bit 4 = 0
-    for _ in 0..8 {
-        emit_sta(&mut prog, 0x00, 0xFD87);
-        emit_sta(&mut prog, 0x01, 0xFD87);
-    }
-    // Send 9-bit READ addr 5 command (1_10_000101 = 0x185) on AUDIN (bit 4) while keeping bit 1 = 1.
+    // EE_SET_CS_LOW (SYSCTL1 = 3; SYSCTL1 = 2) then EE_SET_CS_HIGH (128x STZ $FCB2 -> offset = 128).
+    emit_sta(&mut prog, 0x03, 0xFD87);
+    emit_sta(&mut prog, 0x02, 0xFD87);
+    prog.extend_from_slice(&[
+        0xA2, 0x3F, 0x9C, 0xB2, 0xFC, 0x9C, 0xB2, 0xFC, 0xCA, 0x10, 0xF7,
+    ]);
+    // Send 9-bit READ addr 5 command (1_10_000101 = 0x185) on AUDIN (bit 4), clocking A1 via 4x STZ $FCB2.
+    emit_sta(&mut prog, 0x1A, 0xFD8A); // IODIR: AUDIN output
     for i in (0..9).rev() {
         let di = if ((0b1_1000_0101_u32 >> i) & 1) != 0 {
             0x10
         } else {
             0x00
         };
-        emit_sta(&mut prog, 0x02 | di, 0xFD8B);
-        emit_sta(&mut prog, 0x00, 0xFD87);
-        emit_sta(&mut prog, 0x01, 0xFD87);
+        emit_sta(&mut prog, 0x0B | di, 0xFD8B);
+        prog.extend_from_slice(&[
+            0x9C, 0xB2, 0xFC, 0x9C, 0xB2, 0xFC, 0x9C, 0xB2, 0xFC, 0x9C, 0xB2, 0xFC,
+        ]);
     }
-    // Switch IODIR bit 4 to input ($02) while keeping bit 1 = 1 so CS (A7) stays high!
-    emit_sta(&mut prog, 0x02, 0xFD8A);
-    // Read 16 bits into $20 (hi) and $21 (lo) via a tiny 65SC02 loop at $0400.
-    // Put full program at $0400 and boot a 3-byte JMP $0400 stub via signed .lnx.
+    // Switch AUDIN to input and clock 16 data bits into $20 (hi) and $21 (lo).
+    emit_sta(&mut prog, 0x0A, 0xFD8A);
     let stub = [0x4C, 0x00, 0x04];
     let lnx = make_lnx(&stub);
     let mut lynx = LynxMachine::with_eeprom(DirtyPattern::AllFf, eeprom);
     lynx.boot_lnx(&lnx).unwrap();
 
-    // Append 16-bit shift-in loop to prog:
-    //   LDX #16; STZ $20; STZ $21
-    // loop:
-    //   LDA #$00; STA $FD87; LDA #$01; STA $FD87
-    //   LDA $FD8B; AND #$10; CMP #$10 (sets C if bit 4 == 1); ROL $21; ROL $20
-    //   DEX; BNE loop
-    //   BRA -2
     let loop_code = [
         0xA2, 0x10, 0x64, 0x20, 0x64, 0x21, // LDX #16; STZ $20; STZ $21
-        0xA9, 0x00, 0x8D, 0x87, 0xFD, // CLK low
-        0xA9, 0x01, 0x8D, 0x87, 0xFD, // CLK high (clocks next DO bit onto AUDIN)
+        0x9C, 0xB2, 0xFC, 0x9C, 0xB2, 0xFC, // CLK = 1 (A1 goes 0 -> 1)
+        0x9C, 0xB2, 0xFC, 0x9C, 0xB2, 0xFC, // CLK = 0 (A1 goes 1 -> 0)
         0xAD, 0x8B, 0xFD, // LDA $FD8B
         0x29, 0x10, // AND #$10
         0xC9, 0x10, // CMP #$10 -> C = bit 4
         0x26, 0x21, // ROL $21 (lo)
         0x26, 0x20, // ROL $20 (hi)
         0xCA, // DEX
-        0xD0, 0xE8, // BNE -24
+        0xD0, 0xE6, // BNE -26
         0x80, 0xFE, // BRA -2
     ];
     prog.extend_from_slice(&loop_code);
@@ -252,12 +242,12 @@ fn eeprom_93c46_65sc02_bitbang_read_write_persists_across_power_cycle() {
         lynx.mem.write_dram(0x0400 + i as u16, b);
     }
 
-    for _ in 0..500 {
+    for _ in 0..1_000 {
         lynx.step();
     }
     let read_val = u16::from_be_bytes([lynx.mem.read_dram(0x20), lynx.mem.read_dram(0x21)]);
     assert_eq!(
         read_val, 0xBEEF,
-        "65SC02 must read 0xBEEF from 93C46 via $FD87/$FD8A/$FD8B"
+        "65SC02 must read 0xBEEF from 93C46 via cc65 eeprom46.s lines"
     );
 }
