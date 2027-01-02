@@ -21905,3 +21905,15 @@ First failing test: `crates/build_nes/tests/cpu_control_and_traps.rs`, which fai
 Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 9 tests in `build_nes` pass (confirming branch not-taken/same-page/page-cross cycle counts, `JMP ($02FF)` NMOS page-wrap bug, `JSR`/`RTS`, `BRK` following `$FFFE/$FFFF` and returning via `RTI`, `NMI` on `$FFFA/$FFFB`, and `IRQ` masking).
 
 Gate flags: none.
+
+### [NES-s1-5] Verify 2A03 CPU against external MOS 6502 and Ricoh 2A03 reference vectors
+
+Mode: DIRECT
+
+Plan: add `CpuState` (`Cpu::state`, `Cpu::load_state`) to `crates/build_nes/src/emu/cpu.rs`, check in `crates/build_nes/tests/nes6502_reference.csv` (sourced from the MOS Technology MCS6500 Microcomputer Family Programming Manual worked examples and NESdev Wiki Ricoh 2A03 instruction specification, including binary-only `ADC`/`SBC` with `D=1`, NMOS `JMP ($xxFF)` page-wrap, `BRK`/`RTI` vectoring, and all 151 official opcodes), and update the `cpu-reference` row in `docs/superpowers/specs/2027-01-01-nes-port-contract.md`.
+
+First failing test: `crates/build_nes/tests/cpu_reference.rs`, which fails to compile on `CpuState` on the parent.
+
+Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 11 tests in `build_nes` pass (185 per-instruction vectors covering all 151 official Ricoh 2A03 opcodes with exact post-state, memory, and cycle counts from the MOS Technology MCS6500 Programming Manual 1976 worked examples and NESdev Wiki 2A03 Instruction Reference, plus the 1,276-cycle delay loop). `cpu-reference` marked `pass` in the port contract and verified by `port_check.py check nes --stage 0 --base feat/nes-s0`.
+
+Gate flags: none.

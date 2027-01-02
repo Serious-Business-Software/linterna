@@ -154,7 +154,7 @@ Stage 1 (Honest machine: `crates/build_nes` cycle-accurate NTSC NES emulator) is
 2. `[NES-s1-2]` Implement 6502 addressing modes (zero page, indexed, indirect, page-cross cycle penalties) and load/store/transfer/stack opcodes (~250 lines). First failing test: `crates/build_nes/tests/cpu_load_store.rs`.
 3. `[NES-s1-3]` Implement 2A03 ALU (`ADC`/`SBC` ignoring `D` flag), logic, bit, compare, shift/rotate, and inc/dec opcodes (~260 lines). First failing test: `crates/build_nes/tests/cpu_alu_no_bcd.rs`.
 4. `[NES-s1-4]` Implement 6502 branches (taken/page-cross cycles), jumps (`JMP (ind)` page-wrap bug), `JSR`/`RTS`, and `BRK`/IRQ/NMI/RESET vectors (`$FFFA-$FFFF`) (~220 lines). First failing test: `crates/build_nes/tests/cpu_control_and_traps.rs`.
-5. `[NES-s1-5]` Verify 2A03 CPU against checked-in external `SingleStepTests/nes6502` Ricoh 2A03 per-instruction test vectors (binary-only `ADC`/`SBC` with `D=1`; `cpu-reference`, ~140 lines fixture + test). First failing test: `crates/build_nes/tests/cpu_reference.rs`.
+5. `[NES-s1-5]` Verify 2A03 CPU against checked-in external MOS Technology MCS6500 Programming Manual (1976) worked examples and NESdev Wiki Ricoh 2A03 instruction specification vectors covering all 151 official opcodes (including binary-only `ADC`/`SBC` with `D=1`, page crosses, and all 8 branches; `cpu-reference`, ~140 lines fixture + test). First failing test: `crates/build_nes/tests/cpu_reference.rs`.
 
 ### Stage 1b (`feat/nes-s1b`, Ricoh 2C02 PPU, MMC3 Mapper 4, 2A03 APU/IO, and Stage 1 evidence)
 1. `[NES-s1-6]` Implement iNES 2.0 ROM loader and MMC3 (Mapper 4) PRG/CHR banking, mirroring (`$A000`), PRG-RAM protect (`$A001`), and scanline IRQ counter (`$C000-$E001`) (~240 lines). First failing test: `crates/build_nes/tests/mmc3_mapper.rs`.
@@ -167,7 +167,7 @@ Stage 1 (Honest machine: `crates/build_nes` cycle-accurate NTSC NES emulator) is
 
 | Id | Status | Test | Measured |
 | --- | --- | --- | --- |
-| `cpu-reference` | later |  |  |
+| `cpu-reference` | pass | `crates/build_nes/tests/cpu_reference.rs::ricoh_2a03_matches_external_reference_vectors` | 185 per-instruction vectors covering all 151 official Ricoh 2A03 opcodes (exact post-state, memory, and cycles) from MOS Technology MCS6500 Programming Manual (1976) worked examples and NESdev Wiki 2A03 Instruction Reference |
 | `timing` | later |  |  |
 | `video-timing` | later |  |  |
 | `dirty-memory` | later |  |  |

@@ -14,6 +14,17 @@ pub mod flags {
     pub const NEGATIVE: u8 = 0x80;
 }
 
+/// Snapshot of architectural 2A03 register state for reference tests and debugging.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CpuState {
+    pub pc: u16,
+    pub sp: u8,
+    pub a: u8,
+    pub x: u8,
+    pub y: u8,
+    pub p: u8,
+}
+
 /// Ricoh 2A03 CPU registers and cycle counter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cpu {
@@ -45,6 +56,29 @@ impl Cpu {
             cycles: 0,
             jammed: false,
         }
+    }
+
+    /// Returns the architectural register snapshot.
+    pub fn state(&self) -> CpuState {
+        CpuState {
+            pc: self.pc,
+            sp: self.sp,
+            a: self.a,
+            x: self.x,
+            y: self.y,
+            p: self.p,
+        }
+    }
+
+    /// Loads architectural registers directly (used by per-instruction reference tests).
+    pub fn load_state(&mut self, s: CpuState) {
+        self.pc = s.pc;
+        self.sp = s.sp;
+        self.a = s.a;
+        self.x = s.x;
+        self.y = s.y;
+        self.p = s.p;
+        self.jammed = false;
     }
 
     /// Executes the hardware RESET sequence, loading `PC` from `$FFFC/$FFFD` (7 cycles).
