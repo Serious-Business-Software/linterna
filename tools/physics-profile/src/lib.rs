@@ -55,7 +55,13 @@ fn fixture(count: usize, ccd: bool) -> Vec<PhysicsCommand> {
     }
     batch
 }
-fn sample(count: usize, ccd: bool, moving: bool, varied: bool) -> serde_json::Value {
+fn sample(
+    count: usize,
+    ccd: bool,
+    moving: bool,
+    varied: bool,
+    rotating: bool,
+) -> serde_json::Value {
     let factory = FixedFactory::default();
     let config = PhysicsConfig {
         gravity: Vec2Fx::ZERO,
@@ -63,6 +69,13 @@ fn sample(count: usize, ccd: bool, moving: bool, varied: bool) -> serde_json::Va
     };
     let mut world = factory.create(factory.id(), &config).unwrap();
     let mut batch = fixture(count, ccd);
+    if rotating {
+        for command in &mut batch {
+            if let PhysicsCommand::InsertBody(_, body) = command {
+                body.velocity.angular = Fx::ONE;
+            }
+        }
+    }
     if moving {
         for command in &mut batch {
             if let PhysicsCommand::InsertBody(id, body) = command {
@@ -112,5 +125,5 @@ fn sample(count: usize, ccd: bool, moving: bool, varied: bool) -> serde_json::Va
 pub fn measure() -> String {
     let [gravity, fall] = first::first(false);
     let [rotation, spin] = first::first(true);
-    serde_json::json!({"convoy":sample(64,true,true,false),"mixed":sample(64,true,true,true),"idle_ccd":sample(128,true,false,false),"gravity":gravity,"fall":fall,"rotation":rotation,"spin":spin,"drift":sample(512,false,false,false)}).to_string()
+    serde_json::json!({"turn_ccd":sample(32,true,false,false,true),"convoy":sample(64,true,true,false,false),"mixed":sample(64,true,true,true,false),"idle_ccd":sample(128,true,false,false,false),"gravity":gravity,"fall":fall,"rotation":rotation,"spin":spin,"drift":sample(512,false,false,false,false)}).to_string()
 }

@@ -1,7 +1,9 @@
 # Solver comparison
 
-This standalone probe runs the fixed solver on 128 stationary CCD bodies and
-512 moving boxes without CCD. Both use a zero impulse on body 1 to exercise
+The turn_ccd case rotates 32 dynamic CCD boxes at one turn per second in a
+world without static targets. Compare its final snapshot hash on each platform.
+Other cases include 128 stationary CCD bodies and 512 moving boxes without
+CCD. These workloads use a zero impulse on body 1 to exercise
 the command path and bypass cached flight. Drifters allow sleep, so they use
 the general solver instead of the separate-batch shortcut.
 
