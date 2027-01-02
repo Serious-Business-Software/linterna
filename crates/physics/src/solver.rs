@@ -490,6 +490,7 @@ impl FixedWorld {
         let mut clamped = BTreeSet::new();
         let mut ccd_bodies = 0;
         let mut skip_translation = None;
+        let mut static_present = None;
         // Tile casts search the collider table for each mover. A world without
         // solid tile maps can skip that work for the entire position pass.
         let tile_walls_present = self.topology.colliders.values().any(|def| {
@@ -535,7 +536,19 @@ impl FixedWorld {
                     delta = limited;
                     walls.extend(convex_walls);
                 }
-                if let Some(limited) = self.clamp_rotation(id, pose, rotation, &disabled)? {
+                // Rotation samples can hit only static bodies. Check lazily
+                // once per step, after charging the usual CCD budget.
+                if rotation != pose.rotation
+                    && *static_present.get_or_insert_with(|| {
+                        deltas.len() != self.bodies.len()
+                            && self
+                                .topology
+                                .bodies
+                                .values()
+                                .any(|def| matches!(def.kind, BodyKind::Static))
+                    })
+                    && let Some(limited) = self.clamp_rotation(id, pose, rotation, &disabled)?
+                {
                     if limited != rotation {
                         clamped.insert(id);
                     }
