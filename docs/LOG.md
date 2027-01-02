@@ -21723,3 +21723,38 @@ Three syntax checks caught all seven historical sites tested, with no matches fo
 Elapsed ms 440.33275 434.8801035 -1.2383013754938665
 Peak RSS MiB 115.078125 115.8046875 0.6313645621181196
 Tool KiB 4063.796875 4064.109375 0.007689852854664281
+
+### PERF · Glyph masks
+
+Measure the span-edge-mask warning on unscaled text and compare title tails with the pre-allocation version.
+
+Hoist clipping and masks for unscaled glyph widths. Preserve work counters and the scaled fallback. Title p99 fell from 52.5 to 47.5 µs in Chrome and 51.56 to 35.44 µs on the simulator. Host variance was high. Playdate p99 fell 20k instructions for 229 extra bytes. Both checksum and budget probes, 903 targeted tests and library Clippy passed.
+web allocations 0 0
+web reallocations 0 0
+web allocated_bytes 0 0
+web sampled_live_max_bytes 130519 130519
+web frame_median_ns 25000.0 22500.0
+web frame_p99_ns 40000.0 35000.0
+web gzip_bytes 536640 536699
+ios_sim allocations 0 0
+ios_sim reallocations 0 0
+ios_sim allocated_bytes 0 0
+ios_sim sampled_live_max_bytes 135395 135395
+ios_sim frame_median_ns 16666.5 14583.5
+ios_sim frame_p99_ns 28166.5 24270.5
+ios executable_bytes 1374720 1374720
+android executable_bytes 1419008 1418768
+playdate device_bytes 496992 497221
+playdate median_instructions 490000 490000
+playdate p99_instructions 1080000 1060000
+playdate heap_bytes 158959 158959
+playdate stack_bytes 16092 16092
+title web frame_median_ns 35000.0 35000.0
+title web frame_p99_ns 52500.0 47500.0
+title web gzip_bytes 536487 536557
+title web sampled_live_max_bytes 130439 130439
+title ios_sim frame_median_ns 26354.0 24438.0
+title ios_sim frame_p99_ns 51563.0 35437.5
+title ios_sim sampled_live_max_bytes 135219 135219
+title ios executable_bytes 1374728 1374728
+title android executable_bytes 1418992 1418736
