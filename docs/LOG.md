@@ -21473,3 +21473,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-30] A sprite that only moves needs only its new place
+
+Mode: DIRECT
+
+Plan: `project` turns the items of a picture into the memories of the PPU. It sorts only what the game gave out of order, and knows a sprite again that was the same item in the last picture.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
