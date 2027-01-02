@@ -21324,3 +21324,15 @@ First failing test: none (documents only).
 Results: under the `proto/gb-fast` byte-SSA / fixed-address / dirty-redraw design, the compiled `nes_step_drawlist` spike totals ~37,133 2A03 cycles avg (62.3% of 59,561-cycle 30.05 fps budget; 37.7% headroom) and ~40,500 cycles peak (68.0%; 32.0% headroom), cross-checked against `proto/gb-fast`'s empirical ~25,500 SM83 cycles, ~6.4 KiB cartridge RAM (fits 7,168 B PRG-RAM), and ~81 KiB code (17.0% of 512 KiB PRG-ROM). `port_check.py check nes --stage 0` passes after rebasing onto `origin/develop`.
 
 Gate flags: --no-test-reason "docs only".
+
+### [NES-s1-1] Create build_nes crate with 2A03 CPU state, Bus trait, and dirty-memory RAM init
+
+Mode: DIRECT
+
+Plan: create `crates/build_nes` (`#![forbid(unsafe_code)]`) with the Ricoh 2A03 CPU register/flag state, `Bus` trait, `FlatBus` with `DirtyPattern` (`AllFf`, `All55`, `Seeded(u64)`) power-on RAM initialization, cycle counter, and `Cpu::reset` reading `$FFFC/$FFFD`.
+
+First failing test: `crates/build_nes/tests/dirty_memory.rs`, which fails to compile before `build_nes::emu` exists.
+
+Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and the 2 tests in `crates/build_nes/tests/dirty_memory.rs` pass (verifying `AllFf`, `All55`, and deterministic `Seeded` power-on RAM patterns and 7-cycle RESET vector load + 2-cycle `NOP`).
+
+Gate flags: --allow-new-member build_nes.
