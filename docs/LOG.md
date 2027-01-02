@@ -22175,3 +22175,21 @@ Parent failed with three interruption assertions. The new audio test passed afte
 First failing test in `score_fallback.rs`.
 
 Parent failed with a fallback track assertion. The new audio test passed after implementation.
+
+## MUS-step-10 Stop outgoing crossfade tracks on the browser and software mixer without silencing unrelated music-bus voices.
+
+First failing test in `music_tail_stop.rs`.
+
+A local WebAssembly harness drove WebBackend in muted headless Chrome with a zero-gain destination. Separate stereo ramps exposed layer phase during the intensity fade. Captured output matched the expected stinger, bar, bridge exit and section end frames. For native fallback a separate tap sampled the graph before the mute. Making createScriptProcessor throw or removing it selected crossfade mode. Before the fix the old track remained in the captured mix after stop. Both fallback paths were silent after stop on the rerun.
+
+Browser probe summary from the local report:
+
+```jsonl
+{"rate":48000,"mode":"normal","effects":false,"actual":[21022,42044,84088,126132],"expected":[21022,42044,84088,126132]}
+{"rate":44100,"mode":"normal","effects":false,"actual":[19314,38628,77256,115884],"expected":[19314,38628,77256,115884]}
+{"rate":48000,"mode":"throw","effects":false,"stopped":0,"late":0}
+{"rate":48000,"mode":"throw","effects":true,"stopped":0,"late":0}
+{"rate":48000,"mode":"missing","effects":true,"stopped":0,"late":0}
+```
+
+Parent failed with two assertions about active tracks. The new audio test passed after implementation.

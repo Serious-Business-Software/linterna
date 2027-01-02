@@ -118,6 +118,8 @@ pub struct WebBackend {
     effects: BusEffectSpecs,
     buffers: HashMap<String, (std::sync::Weak<SoundData>, AudioBuffer)>,
     music_src: Option<Playing>,
+    // Web Audio keeps scheduled sources alive after Rust drops their handles.
+    outgoing: Vec<Playing>,
     /// One-shots that may still be playing, pruned as they end.
     playing: Vec<Playing>,
     streams: Option<Streams>,
@@ -143,6 +145,7 @@ impl WebBackend {
             effects: BusEffectSpecs::default(),
             buffers: HashMap::new(),
             music_src: None,
+            outgoing: Vec::new(),
             playing: Vec::new(),
             streams: None,
         })
@@ -255,6 +258,34 @@ impl WebBackend {
         self.playing = keep;
     }
 
+    /// Keep fading tracks reachable for a later stop. A second fade may
+    /// shorten an existing ramp but should never extend its lifetime.
+    fn fade_tracks(&mut self, name: Option<&str>, seconds: f32) {
+        let now = self.ctx.current_time();
+        let end = now + f64::from(seconds);
+        let matches = |p: &Playing| name.is_none_or(|n| p.name == n);
+        self.outgoing.retain_mut(|p| {
+            if p.ends <= now {
+                return false;
+            }
+            if matches(p) && end < p.ends {
+                p.fade_out(now, seconds);
+                p.ends = end;
+            }
+            p.ends > now
+        });
+        if let Some(mut old) = self.music_src.take_if(|p| matches(p)) {
+            old.fade_out(now, seconds);
+            if seconds > 0. {
+                old.ends = end;
+                if self.outgoing.len() == crate::MAX_VOICES {
+                    self.outgoing.remove(0).fade_out(now, 0.);
+                }
+                self.outgoing.push(old);
+            }
+        }
+    }
+
     fn bus_node(&self, bus: Bus) -> &GainNode {
         match bus {
             Bus::Master => &self.master,
@@ -335,9 +366,7 @@ impl AudioBackend for WebBackend {
     }
 
     fn stop_music(&mut self) {
-        if let Some(old) = self.music_src.take() {
-            old.fade_out(self.ctx.current_time(), 0.0);
-        }
+        self.fade_tracks(None, 0.);
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().stop_music();
         }
@@ -346,9 +375,7 @@ impl AudioBackend for WebBackend {
     fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
         let seconds = finite_fade_seconds(seconds);
         let now = self.ctx.current_time();
-        if let Some(old) = self.music_src.take() {
-            old.fade_out(now, seconds);
-        }
+        self.fade_tracks(None, seconds);
         // If the software mixer is unavailable, let native Web Audio
         // crossfade the fallback track even when effects were requested.
         if self.effects.any_active_for(Bus::Music)
@@ -415,9 +442,7 @@ impl AudioBackend for WebBackend {
             }
             !stop && p.ends > now
         });
-        if let Some(m) = self.music_src.take_if(|m| m.name == name) {
-            m.fade_out(now, seconds);
-        }
+        self.fade_tracks(Some(name), seconds);
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().fade_sound(sound, seconds);
         }
@@ -433,10 +458,8 @@ impl AudioBackend for WebBackend {
             }
             !fade && p.ends > now
         });
-        if bus != Bus::Sfx
-            && let Some(old) = self.music_src.take()
-        {
-            old.fade_out(now, seconds);
+        if bus != Bus::Sfx {
+            self.fade_tracks(None, seconds);
         }
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().fade_bus(bus, seconds);
@@ -487,9 +510,7 @@ impl AudioBackend for WebBackend {
         seconds: f32,
     ) {
         let seconds = finite_fade_seconds(seconds);
-        if let Some(old) = self.music_src.take() {
-            old.fade_out(self.ctx.current_time(), seconds);
-        }
+        self.fade_tracks(None, seconds);
         if let (Ok(dec), Some(m)) = (sound.decoder(true), self.stream_mixer()) {
             m.borrow_mut().crossfade_music_stream(dec, volume, seconds);
         }

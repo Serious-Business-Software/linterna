@@ -48,6 +48,8 @@ mod mixer_realtime;
 mod mixer_voice_stealing;
 #[path = "../music_events.rs"]
 mod music_events;
+#[path = "../music_tail_stop.rs"]
+mod music_tail_stop;
 #[path = "../ogg_stream.rs"]
 mod ogg_stream;
 #[path = "../ogg_stream_hostile.rs"]

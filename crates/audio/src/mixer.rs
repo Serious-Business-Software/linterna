@@ -102,6 +102,7 @@ pub fn stereo_balance_gains(pan: f32) -> [f32; 2] {
 }
 
 struct Voice {
+    music: bool,
     sound: Arc<SoundData>,
     params: PlayParams,
     pos: f64,
@@ -207,6 +208,7 @@ fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes)
 
 /// A voice decoded from a `StreamDecoder` as it plays: the frames either side of the read position.
 struct StreamVoice {
+    music: bool,
     dec: StreamDecoder,
     params: PlayParams,
     frac: f64,
@@ -220,6 +222,7 @@ impl StreamVoice {
         let (a, b) = (dec.next_frame(), dec.next_frame());
         let frac = 0.0;
         StreamVoice {
+            music: false,
             dec,
             params,
             frac,
@@ -397,7 +400,9 @@ impl Mixer {
         if self.score_fade.is_none() {
             self.score = None;
         }
-        self.music_stream = Some(StreamVoice::new(decoder, params));
+        let mut track = StreamVoice::new(decoder, params);
+        track.music = true;
+        self.music_stream = Some(track);
     }
     /// Starts a looping streamed sound as the music, crossfading from the music before it like `crossfade_music`.
     pub fn crossfade_music_stream(&mut self, decoder: StreamDecoder, volume: f32, seconds: f32) {
@@ -504,6 +509,7 @@ impl Mixer {
             return;
         };
         self.push_voice(Voice {
+            music: false,
             sound,
             params,
             pos,
@@ -541,6 +547,7 @@ impl Mixer {
             self.score = None;
         }
         self.music = resolve_start_frame(start_frame, sound.frames(), true).map(|pos| Voice {
+            music: true,
             sound,
             params,
             pos,
@@ -602,6 +609,10 @@ impl Mixer {
     }
 
     pub fn stop_music(&mut self) {
+        // Outgoing tracks share the one-shot pools until their ramps finish.
+        // Other sounds on Bus::Music must continue to play.
+        self.voices.retain(|v| !v.music);
+        self.streams.retain(|v| !v.music);
         self.score = None;
         self.score_fade = None;
         self.music = None;
@@ -619,24 +630,18 @@ impl Mixer {
     /// Fades the music out over `seconds` (stopping it at once for zero), then drops it. Streamed music fades
     /// among the streamed voices, so it counts against `MAX_STREAMS` while it fades.
     pub fn fade_music(&mut self, seconds: f32) {
-        if let Some(score) = &mut self.score {
-            if seconds > 0. {
-                score.cancel_pending();
-                self.score_fade = Some(Fade::down_from(self.score_fade, seconds, self.sample_rate));
-            } else {
-                self.score = None;
-                self.score_fade = None;
-            }
+        if seconds <= 0. || !seconds.is_finite() {
+            return self.stop_music();
         }
-        if let Some(mut old) = self.music.take()
-            && seconds > 0.0
-        {
+        if let Some(score) = &mut self.score {
+            score.cancel_pending();
+            self.score_fade = Some(Fade::down_from(self.score_fade, seconds, self.sample_rate));
+        }
+        if let Some(mut old) = self.music.take() {
             old.fade = Some(Fade::down_from(old.fade, seconds, self.sample_rate));
             self.push_voice(old);
         }
-        if let Some(mut old) = self.music_stream.take()
-            && seconds > 0.0
-        {
+        if let Some(mut old) = self.music_stream.take() {
             old.fade = Some(Fade::down_from(old.fade, seconds, self.sample_rate));
             self.push_stream(old);
         }
