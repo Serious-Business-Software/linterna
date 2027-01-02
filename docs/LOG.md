@@ -21329,3 +21329,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-18] The cartridge sends a picture only while the screen pauses
+
+Mode: DIRECT
+
+Plan: the first part of `kernel`: the handler of VBlank. It can interrupt the game anywhere, and sends at most what fits. A longer list of transfers goes on in the next pause. The pads are read there too.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
