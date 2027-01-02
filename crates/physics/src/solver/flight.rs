@@ -1,4 +1,4 @@
-//! Reuse a separation proof for unforced, nonrotating bodies. Scratch only.
+//! Reuse a separation proof for nonrotating bodies. Scratch only.
 //! A command, restore or ordinary solver pass always discards the proof.
 use super::*;
 
@@ -21,8 +21,7 @@ fn separated_ticks(points: &mut [(i32, i32)], mut ticks: i64) -> i64 {
 
 impl FixedWorld {
     pub(super) fn flight_window(&self) -> Option<u32> {
-        if self.config.gravity != Vec2Fx::ZERO
-            || self.stats.pairs_tested != 0
+        if self.stats.pairs_tested != 0
             || !self.topology.joints.is_empty()
             || !self.topology.parked.is_empty()
             // Keep rotated offsets and shape vertices well within Q16.16
@@ -33,7 +32,9 @@ impl FixedWorld {
             return None;
         }
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
-        let drift = self.bodies.values().next()?.velocity.linear.scale(dt);
+        let first = self.bodies.values().next()?.velocity.linear;
+        let drift = first.scale(dt);
+        let falling = self.config.gravity != Vec2Fx::ZERO;
         let mut uniform = true;
         let edge = i64::from(self.config.limits.scene_extent.raw());
         let mut available = i64::from(u32::MAX);
@@ -48,6 +49,7 @@ impl FixedWorld {
             };
             if b.sleeping
                 || b.velocity.angular != Fx::ZERO
+                || (falling && (can_sleep || b.velocity.linear != first))
                 || (can_sleep && b.below_sleep_thresholds(&self.config.sleep))
             {
                 return None;
@@ -57,7 +59,11 @@ impl FixedWorld {
             let v = b.velocity.linear.scale(dt);
             for (position, speed) in [(x, v.x), (y, v.y)] {
                 let step = i64::from(speed.raw());
-                if step != 0 {
+                if falling {
+                    // With common acceleration store a travel budget in
+                    // raw units instead of predicting the number of ticks.
+                    available = available.min(edge - position.abs());
+                } else if step != 0 {
                     let room = edge - position * step.signum();
                     available = available.min(room / step.abs());
                 }
@@ -95,25 +101,51 @@ impl FixedWorld {
         for axis in &mut axes {
             available = separated_ticks(axis, available);
         }
-        Some(available as u32)
+        let cost = if falling { Self::travel(drift) } else { 1 };
+        Some((available as u32).saturating_sub(cost))
     }
 
-    pub(super) fn fly(&mut self) -> Result<TickResult, PhysicsError> {
-        // Positions, constant velocities and unchanged checkpoint size were
-        // validated before caching. Tick overflow is the only remaining error.
-        let tick = self
-            .topology
-            .tick
-            .checked_add(1)
-            .ok_or(PhysicsError::LimitExceeded("tick"))?;
+    // Consume the larger absolute component so the budget bounds
+    // cumulative motion on both axes, even across a direction reversal.
+    fn travel(delta: Vec2Fx) -> u32 {
+        delta
+            .x
+            .raw()
+            .unsigned_abs()
+            .max(delta.y.raw().unsigned_abs())
+    }
+
+    pub(super) fn fly(&mut self) -> Option<TickResult> {
+        // Fall back before mutation for errors so regular error ordering
+        // and transactional rollback still apply.
+        let tick = self.topology.tick.checked_add(1)?;
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
-        for b in self.bodies.values_mut() {
-            b.pose.position = b.pose.position.offset(b.velocity.linear.scale(dt));
+        if self.config.gravity == Vec2Fx::ZERO {
+            self.flight -= 1;
+            for b in self.bodies.values_mut() {
+                b.pose.position = b.pose.position.offset(b.velocity.linear.scale(dt));
+            }
+        } else {
+            // Equal velocity is stronger than equal rounded displacement.
+            // Every body receives the same acceleration before translation.
+            let v = self
+                .bodies
+                .values()
+                .next()?
+                .velocity
+                .linear
+                .add(self.config.gravity.scale(dt));
+            self.config.validate_velocity(v, Fx::ZERO).ok()?;
+            let delta = v.scale(dt);
+            self.flight = self.flight.checked_sub(Self::travel(delta))?;
+            for b in self.bodies.values_mut() {
+                b.velocity.linear = v;
+                b.pose.position = b.pose.position.offset(delta);
+            }
         }
         self.queries = QueryBounds::default();
         self.topology.tick = tick;
-        self.flight -= 1;
-        Ok(TickResult {
+        Some(TickResult {
             tick,
             ..TickResult::default()
         })
@@ -240,4 +272,70 @@ fn crossing_bound_matches_all_strict_pairs() {
         separated_ticks(&mut [(i32::MIN, i32::MAX), (i32::MAX, i32::MIN)], 12),
         0
     );
+}
+
+#[test]
+fn gravity_steps_match_full_solver_until_limits_or_changes() {
+    let mut w = FixedWorld::new(
+        FixedFactory::default().id().clone(),
+        PhysicsConfig::default(),
+    );
+    let commands = [1, 2].map(|i| {
+        PhysicsCommand::InsertBody(
+            BodyId(i),
+            BodyDef {
+                kind: BodyKind::Dynamic {
+                    mass: Fx::ONE,
+                    inertia: Fx::ONE,
+                    ccd: false,
+                    can_sleep: false,
+                },
+                pose: Pose {
+                    position: WorldPos::from_units(Fx::from_int(i as i32 * 4), Fx::ZERO),
+                    rotation: Angle(0),
+                },
+                velocity: Velocity::default(),
+            },
+        )
+    });
+    w.step(&commands).unwrap();
+    w.step(&[]).unwrap();
+    assert!(w.flight > 0);
+    let mut full = w.clone();
+    for i in 0..180 {
+        full.flight = 0;
+        let change = [PhysicsCommand::SetVelocity(
+            BodyId(1),
+            Velocity {
+                linear: Vec2Fx::new(Fx::ONE, Fx::ZERO),
+                angular: Fx::ZERO,
+            },
+        )];
+        let commands: &[_] = if i == 145 { &change } else { &[] };
+        assert_eq!(w.step(commands), full.step(commands));
+        assert_eq!(w.snapshot(), full.snapshot());
+        if i >= 145 {
+            assert_eq!(w.flight, 0);
+        }
+    }
+
+    let mut capped = FixedWorld::new(
+        FixedFactory::default().id().clone(),
+        PhysicsConfig::default(),
+    );
+    capped.config.limits.max_motion = Fx::ONE;
+    capped.step(&commands).unwrap();
+    let mut reference = capped.clone();
+    for _ in 0..400 {
+        let before = capped.snapshot();
+        reference.flight = 0;
+        let result = capped.step(&[]);
+        assert_eq!(result, reference.step(&[]));
+        assert_eq!(capped.snapshot(), reference.snapshot());
+        if result.is_err() {
+            assert_eq!(capped.snapshot(), before);
+            return;
+        }
+    }
+    panic!("expected velocity limit");
 }

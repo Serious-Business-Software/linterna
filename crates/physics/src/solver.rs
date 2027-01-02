@@ -190,6 +190,7 @@ pub struct FixedWorld {
     contact_warm: BTreeMap<ContactKey, ContactImpulse>,
     stats: SolverStats,
     queries: QueryBounds,
+    // Remaining ticks for linear motion, or raw travel budget under gravity.
     flight: u32,
     // Scratch proof. Never serialized, never inherited by a staged step.
     equilibrium: bool,
@@ -3112,8 +3113,11 @@ impl PhysicsBackend for FixedWorld {
                 ..TickResult::default()
             });
         }
-        if commands.is_empty() && self.flight > 0 {
-            return self.fly();
+        if commands.is_empty()
+            && self.flight > 0
+            && let Some(result) = self.fly()
+        {
+            return Ok(result);
         }
         let staged = self.topology.stage(&self.config, commands)?;
         let before = touching_pairs(&self.contact_warm);
@@ -3147,7 +3151,7 @@ impl PhysicsBackend for FixedWorld {
         if commands.is_empty() && parked.is_none() {
             // The broad-phase bounds still describe these poses. Consume
             // one step of the window in the ordinary position pass below.
-            next.flight = next.flight_window().unwrap_or(0).saturating_sub(1);
+            next.flight = next.flight_window().unwrap_or(0);
         }
         let stats = next.stats;
         let ccd_clamped = next.advance_positions()?;

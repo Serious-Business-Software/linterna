@@ -21345,3 +21345,11 @@ Add moving contact coverage with 1,024 frictionless boxes sliding over platforms
 A complete contact pass with zero impulse deltas and no joints leaves independent islands at a fixed point. Preserve public solver statistics. Moving platform contacts fell 7459.80 → 4444.55 µs vs Godot 876 µs. Peak RSS +0.13 MiB and unchanged executable size. All 270 tests, Clippy and formatting passed. Both 150-tick snapshot and event dumps matched.
 slide 8971adc453f3f868dc2ed964e829bb9b170ae53e34788d9698229de3f2ff8a4d
 contacts 040169055b71980ad35a0eee4efb3be397f83d7bfb9f7244e0d1aabe268e5d14
+
+## Shared gravitational acceleration
+
+Empty steps with common velocity and gravity preserve relative translation. Check velocity and the scene boundary, disable for sleep-enabled bodies, and test parity including a velocity change and limit failure.
+
+Uniform gravity median 435.15 → 1.00 µs vs Godot 211 µs. First step still 625 vs 92 µs. Peak Rust RSS 4.84 → 4.39 MiB. Guard velocity changes, limits, sleep and transactional errors. All 271 tests including velocity rejection and differential snapshots passed. Clippy passed. Both 150-tick dumps matched.
+gravity 3be186ec4278f2a8c2aa1fa4c896cb70ad48fc91233329ac372c895732b9e7a1
+rotate f2a1badf5ea553e4d778d5a16b70de67572847518c0174204fd64624c4b9bc8b
