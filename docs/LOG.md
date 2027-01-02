@@ -21361,3 +21361,10 @@ A spinning box changes its broad-phase extent even with constant linear speed. T
 Use conservative full-turn envelopes for spinning boxes and circles. Reuse common translation only if all envelopes are disjoint. Compare opposite rotations and near-contact against full simulation over 300 ticks. All 272 tests, formatting and Clippy passed. Rotate median 458.47 → 1.29 µs vs Godot 78.25 µs. First step rose 657 → 758 µs. Probe +1,584 bytes. Both 150-tick dumps matched.
 rotate f2a1badf5ea553e4d778d5a16b70de67572847518c0174204fd64624c4b9bc8b
 gravity 3be186ec4278f2a8c2aa1fa4c896cb70ad48fc91233329ac372c895732b9e7a1
+
+## Index collider ownership for removal batches
+
+Each RemoveBody used retain on the entire collider map. Build a batch-local ownership index for multiple removals, including colliders inserted mid-batch. Recheck ownership when IDs are reused.
+
+Build a transient sorted index when multiple bodies are removed. Check current ownership for keyed reinsertion and compare to sequential scans. Median tick 654.91 → 605.33 µs vs Godot 119.50 µs. RSS +0.09 MiB, executable +17,344 bytes. 273 tests and Clippy passed. All replacement snapshots and events matched.
+churn 8adc24cdde14407f73da60600359312533e03b88ee751c4e382ed737f02e2f1d
