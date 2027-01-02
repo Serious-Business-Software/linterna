@@ -878,7 +878,7 @@ struct DrawScratch {
 
 impl DrawList {
     /// Return storage for a single open polyline. On subsequent clears the
-    /// list recovers up to 16 small strokes from the preceding frame.
+    /// list retains up to 16 small strokes, including temporarily hidden ones.
     pub fn open_line(&mut self, points: impl IntoIterator<Item = Vec2Fx>) -> Vec<StrokeRing> {
         let scratch = self.scratch.get_or_insert_with(Default::default);
         let mut rings = scratch.lines.pop().unwrap_or_else(|| {
@@ -904,7 +904,9 @@ impl DrawList {
 
     pub fn clear(&mut self) {
         if let Some(scratch) = &mut self.scratch {
-            scratch.lines.clear();
+            // A temporarily hidden stroke can return many ticks later.
+            // Retain spare buffers within the same count and capacity caps.
+            // They sit below the most recent frame in the reuse stack.
             scratch.labels.clear();
             // Pop in drawing order so long strokes keep their own capacity.
             for (_, _, item) in self.items.iter_mut().rev() {
@@ -1156,4 +1158,29 @@ fn labels_reuse_capacity_without_stale_suffixes() {
     let short = list.label(format_args!("{} m", 5));
     assert_eq!(short, "5 m");
     assert_eq!(short.as_ptr(), ptr);
+}
+
+#[test]
+fn temporarily_hidden_line_keeps_its_buffer() {
+    let mut list = DrawList::default();
+    let rings = list.open_line([Vec2Fx::ZERO; 51]);
+    let storage = rings[0].points.as_ptr();
+    list.push(
+        1,
+        false,
+        DrawItem::Polyline {
+            origin: WorldPos::default(),
+            rings,
+            width: Fx::ONE,
+            color: Rgba::rgb(0, 0, 0),
+            layer: 0,
+        },
+    );
+    list.clear();
+    list.clear();
+    assert_eq!(list.scratch.as_ref().unwrap().lines.len(), 1);
+    assert_eq!(
+        list.open_line([Vec2Fx::ZERO; 51])[0].points.as_ptr(),
+        storage
+    );
 }

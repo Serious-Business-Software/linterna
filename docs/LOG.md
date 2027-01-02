@@ -21662,3 +21662,29 @@ playdate median_instructions 510000 510000
 playdate p99_instructions 1090000 1090000
 playdate heap_bytes 158959 158959
 playdate stack_bytes 16092 16092
+
+### PERF · Retain temporarily hidden strokes
+
+Plan: keep idle polylines within the existing caps, including crank reversals and three periods below the surface. Verify zero allocations in both fixtures.
+
+Retain spare wave vectors within the existing cap across submerged frames. Fishing fell from 16 to zero allocations over 1,200 measured frames on both Chrome and the iOS simulator. Both fixtures enforce zero now. Sampled live peak and Playdate replay heap were unchanged. Passed 902 Rust tests, eight Python tests, library Clippy, fixture checks and replay.
+web allocations 16 0
+web reallocations 0 0
+web allocated_bytes 384 0
+web sampled_live_max_bytes 130519 130519
+web frame_median_ns 25000.0 25000.0
+web frame_p99_ns 40000.0 40000.0
+web gzip_bytes 536216 536151
+ios_sim allocations 16 0
+ios_sim reallocations 0 0
+ios_sim allocated_bytes 512 0
+ios_sim sampled_live_max_bytes 135395 135395
+ios_sim frame_median_ns 16917.0 15270.5
+ios_sim frame_p99_ns 27750.0 27646.0
+ios executable_bytes 1374712 1374712
+android executable_bytes 1418472 1418344
+playdate device_bytes 496908 496858
+playdate median_instructions 510000 510000
+playdate p99_instructions 1090000 1090000
+playdate heap_bytes 158959 158959
+playdate stack_bytes 16092 16092
