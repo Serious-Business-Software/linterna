@@ -21138,3 +21138,15 @@ First failing test: none (documents only).
 Results: throwaway spike compiled a `pocket_coin`-sized `#![no_std]` `game::Game` (`palm_coin`: player, coin, patrolling hazard with `Fx` `i64` multiplies, HUD text, sound events, saves, `DrawList` -> compact command buffer) to `wasm32-unknown-unknown` (30 functions, 5,243 static Wasm ops, 35,914 bytes translated 68000 code + 6,144 bytes native 68000 runtime = 42,058 bytes total, 64.2% of one 65,500-byte `.prc` segment, max function 9,224 bytes vs. 32,000-byte limit; scaled to PR #101's 25,674 ops: ~182,008 bytes / 3 segments / 34.7% of 512 KiB). Executed 120 frames in `wasmi` (`palmos_init`: 34,008 ops = 0.071 s boot; `palmos_step`: steady avg 3,780 ops, peak 7,180 ops). On 16.580608 MHz MC68EZ328 with M68000PM/AD `i32`+`i64` timings (34.4 cycles/op incl. 1.25x margin), native 68000 rendering (cached 20x20 tiles, 8x8 font, masked 16x16 sprites), `WinScreenLock`/`WinScreenUnlock` double-buffering, and 16,000-cycle 30 Hz DMA+OS overhead, `palm_coin` peak steady frame is 306,273 cycles (54.1 fps; 87.6 fps steady avg) against the 30 fps target (552,687 cycles/frame). `port_check.py check palmos --stage 0` passes.
 
 Gate flags: --no-test-reason "docs only".
+
+### [PALMOS-s0-2] Correct 60 Hz two-tick budget, ROM load dispatch, MC68EZ328 chapters, and LSSA copy
+
+Mode: DIRECT
+
+Plan: apply the four Stage 0 review corrections to `docs/superpowers/specs/2027-01-01-palmos-port-contract.md`: add the 2-ticks-per-frame figure for 60 Hz games alongside 30 Hz `palm_coin`, specify the RAM/storage-ROM load dispatch (`A6` mutable 48 KiB vs. `A3` `.prc` `rodt` chunks) and its +22-cycle cost, fix MC68EZ328UM/D section numbers (Sec. 5 PLL, Sec. 8 PWM, Sec. 12 LCD), and mark `LSSA` next-frame latching as unconfirmed while keeping the full 15,800-cycle copy in the budget.
+
+First failing test: none (documents only).
+
+Results: `port_check.py check palmos --stage 0` passes with 2 commits on `feat/palmos-s0`. Updated estimates: `palm_coin` (30 Hz) 52.5 fps; 60 Hz `pocket_coin` (2 ticks + 1 draw per 30 fps frame) ~34.9 fps at `opt-level = "s"` (~56 fps at `opt-level = "3"`).
+
+Gate flags: --no-test-reason "docs only".
