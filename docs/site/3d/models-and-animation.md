@@ -1,7 +1,7 @@
 ---
 title: "Models and animation"
 weight: 30
-description: "Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use inverse kinematics, joint limits, spring bones, cloth, morphs, equipment and sockets."
+description: "Bring in .glb models with cargo xtask assets, draw them, play and blend skeletal clips, use blend spaces, root motion, animation graphs, inverse kinematics, joint limits, spring bones, cloth, morphs, equipment and sockets."
 engine_version: "%%ENGINE_VERSION%%"
 ---
 
@@ -119,6 +119,163 @@ The packed bytes are `models::MODELS.blobs[usize::from(models::HERO.index)]`. De
 - **A scan on the same bones.** `hero.skin_pose(rig, out)` hands the pose to a [cloud of Gaussian splats](splats.md#a-cloud-that-follows-a-skeleton) that was packed with the model.
 - **A body made in code.** The same pose bends a [mesh that your game made](generated-meshes.md#a-mesh-with-a-skeleton), which can be another one at any tick.
 - **Sockets.** `hero.socket_world_pose(rig, root, "hand_r")` gives the place of a socket in the world this tick, for a sword or a muzzle flash.
+
+## Blend spaces, root motion and animation graphs
+
+When a character speeds up from a walk into a run or strafes at an angle, switching between two clips is not enough. A blend space mixes two or three clips continuously from one or two fixed-point values, a `SyncClock3d` keeps clips of different lengths in step so the feet do not cross or slide, and root motion moves the character by the displacement authored on its root bone while stripping that motion from the pose so the character does not move twice.
+
+```rust
+use linterna::prelude::*;
+use linterna::skel3d::{
+    AnimCondition3d, AnimController3d, AnimGraph3d, AnimGraphState3d, AnimNodeId, AnimParams3d,
+    AnimSource3d, AnimStateDef3d, AnimTransition3d, BlendPoint1d, BlendPoint2d, BlendSpace1d,
+    BlendSpace2d, FiredEvent3d, Param3dId, RootMotion3d, RootMotionConfig3d, Skel3dError,
+    Skeleton3d, SkeletonData3d, SyncEventMode3d,
+};
+
+/// Build the graph once beside the rig.
+fn locomotion_graph(rig: &SkeletonData3d) -> Result<AnimController3d, Skel3dError> {
+    let clip = |name| rig.clip_id(name).unwrap_or_default();
+    let markers: Vec<_> = ["left_foot", "right_foot"]
+        .into_iter()
+        .filter_map(|name| rig.event_id(name))
+        .collect();
+    let (speed, strafe, forward) = (Param3dId(0), Param3dId(1), Param3dId(2));
+
+    let speed_blend = BlendSpace1d::new([
+        BlendPoint1d::new(clip("walk"), Fx::ratio(8, 10)),
+        BlendPoint1d::new(clip("run"), Fx::from_int(2)),
+    ])?;
+    let strafe_blend = BlendSpace2d::new([
+        BlendPoint2d::new(clip("idle"), Vec2Fx::ZERO),
+        BlendPoint2d::new(clip("walk"), Vec2Fx::new(Fx::ZERO, Fx::ONE)),
+        BlendPoint2d::new(clip("strafe_l"), Vec2Fx::new(Fx::from_int(-1), Fx::ZERO)),
+        BlendPoint2d::new(clip("strafe_r"), Vec2Fx::new(Fx::ONE, Fx::ZERO)),
+    ])?;
+
+    let pelvis = rig.bone_id("pelvis").unwrap_or_default();
+    let graph = AnimGraph3d {
+        params: vec!["speed".into(), "strafe".into(), "forward".into()],
+        triggers: vec![],
+        states: vec![
+            AnimStateDef3d {
+                name: "idle".into(),
+                source: AnimSource3d::Clip { clip: clip("idle"), looped: true, speed: Fx::ONE },
+            },
+            AnimStateDef3d {
+                name: "move".into(),
+                source: AnimSource3d::Blend1d { space: speed_blend, param: speed, markers: markers.clone() },
+            },
+            AnimStateDef3d {
+                name: "strafe".into(),
+                source: AnimSource3d::Blend2d {
+                    space: strafe_blend,
+                    param_x: strafe,
+                    param_y: forward,
+                    markers,
+                },
+            },
+        ],
+        transitions: vec![
+            AnimTransition3d {
+                from: AnimNodeId(0),
+                to: AnimNodeId(1),
+                condition: AnimCondition3d::Greater { param: speed, value: Fx::ratio(1, 10) },
+                mix_ticks: 6,
+                sync_phase: false,
+            },
+            AnimTransition3d {
+                from: AnimNodeId(1),
+                to: AnimNodeId(2),
+                condition: AnimCondition3d::AtLeast { param: strafe, value: Fx::ratio(1, 4) },
+                mix_ticks: 6,
+                sync_phase: true,
+            },
+        ],
+        initial: AnimNodeId(0),
+        root_motion: Some(RootMotionConfig3d::horizontal(pelvis)),
+        event_mode: SyncEventMode3d::Leader,
+    };
+    graph.compile(rig)
+}
+
+/// Step the graph, apply root motion and compose upper-body tracks from `hero.anim`.
+fn step_locomotion(
+    hero: &mut Skeleton3d,
+    rig: &SkeletonData3d,
+    ctrl: &AnimController3d,
+    graph: &mut AnimGraphState3d,
+    params: &mut AnimParams3d,
+    root: Pose3d,
+) -> (Pose3d, RootMotion3d) {
+    let mut events: Vec<FiredEvent3d> = Vec::new();
+    let motion = graph.step(ctrl, rig, params, 60, &mut events);
+    let next_root = motion.apply_to_pose(root);
+    hero.step(rig, 60, &mut events);
+    let mut pose = graph.evaluate(ctrl, rig, params);
+    hero.anim.apply_onto(rig, &mut pose);
+    hero.set_pose_override(Some(pose));
+    (next_root, motion)
+}
+```
+
+- **1D and 2D blend spaces.** `BlendSpace1d::weights` returns one or two clips whose Q16.16 weights sum to `Fx::ONE`. `BlendSpace2d::weights` triangulates the sample points in integer arithmetic and returns up to three barycentric weights, clamping outside the hull to the nearest boundary edge; `weights_polar(direction, speed)` takes a heading and a speed instead of `(strafe, forward)`.
+- **Keeping strides in step.** `SyncClock3d` advances one shared Q0.32 cycle phase at the weighted duration of the active clips, so a 1.0 s walk and a 0.6 s run stay aligned instead of cancelling each other out. Naming ordered footstep events as `markers` warps each clip piecewise-linearly between contacts even when clips start at different parts of the stride. `SyncEventMode3d::Leader` fires events only from the highest-weight clip so footsteps do not double up.
+- **Root motion.** `RootMotionConfig3d::horizontal(pelvis)` extracts horizontal translation and yaw (using `RootRotation3d::YawOnly` so pelvis lean and vertical bob stay on the pose), handles loop wraps without a backward jump, and strips the extracted displacement from the evaluated root bone. Call `extract_clip_root_motion` or `extract_sync_root_motion` directly when driving a `SyncClock3d` without a graph.
+- **Plain-data graphs.** `AnimGraph3d` contains no closures, so it saves and loads cleanly as JSON (with fixed-point values in raw Q16.16 units, where 65536 is 1.0) and compiles its transitions onto `ai::StateMachine`. Save `AnimGraphState3d` and `AnimParams3d` in your state and hash the runtime with `graph.hash_into(h)`. Upper-body bone masks and additive layers on `hero.anim` compose on top through `hero.anim.apply_onto(rig, &mut pose)`, followed by inverse kinematics, springs, cloth and joint limits as below. `stride.rs` in the samples puts all of these together on `hero_actor`.
+
+```json
+{
+  "params": ["speed"],
+  "triggers": [],
+  "states": [
+    {
+      "name": "idle",
+      "source": { "Clip": { "clip": 0, "looped": true, "speed": 65536 } }
+    },
+    {
+      "name": "move",
+      "source": {
+        "Blend1d": {
+          "space": {
+            "points": [
+              { "clip": 1, "position": 52428, "speed": 65536 },
+              { "clip": 2, "position": 131072, "speed": 65536 }
+            ]
+          },
+          "param": 0,
+          "markers": [0, 1]
+        }
+      }
+    }
+  ],
+  "transitions": [
+    {
+      "from": 0,
+      "to": 1,
+      "condition": { "Greater": { "param": 0, "value": 6553 } },
+      "mix_ticks": 6,
+      "sync_phase": false
+    },
+    {
+      "from": 1,
+      "to": 0,
+      "condition": { "AtMost": { "param": 0, "value": 3276 } },
+      "mix_ticks": 6,
+      "sync_phase": false
+    }
+  ],
+  "initial": 0,
+  "root_motion": {
+    "bone": 0,
+    "extract_xz": true,
+    "extract_y": false,
+    "extract_rotation": "YawOnly",
+    "strip_from_pose": true
+  },
+  "event_mode": "Leader"
+}
+```
 
 ## Feet on the ground, eyes on a target
 

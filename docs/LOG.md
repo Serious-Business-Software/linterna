@@ -22219,3 +22219,17 @@ First failing test: `crates/samples/tests/stride.rs` (`stride_sample_transitions
 Results: `stride` tests pass under both default features and `--features d3` (including headless GPU captures); `cargo check -p samples --no-default-features`, `cargo clippy -p samples --features d3 --all-targets -- -D warnings` and `cargo fmt --check` pass.
 
 Gate flags: none.
+
+### [BLD-step-8] Document blend spaces, phase sync, root motion and animation graphs
+
+Mode: DIRECT
+
+Plan: add the "Blend spaces, root motion and animation graphs" guide section to `docs/site/3d/models-and-animation.md` with a compilable Rust example covering 1D/2D blend spaces, marker-synced phase, horizontal root motion, plain-data `AnimGraph3d` compilation and `AnimState3d::apply_onto` layering, plus a serialized JSON `AnimGraph3d` example. Add `crates/skel3d/tests/blend_docs_examples.rs` to parse, compile and step the JSON graph from the guide page.
+
+Hypothesis: the new guide section passes `cargo xtask docs check` (style, links, and Rust block compilation) and its embedded JSON graph parses, compiles and emits forward root motion in `blend_docs_examples`.
+
+First failing test: `crates/skel3d/tests/blend_docs_examples.rs` (`blend_spaces_guide_section_and_json_graph_parse_and_run`). On the parent it fails by assertion because the guide section does not yet exist on `docs/site/3d/models-and-animation.md`.
+
+Results: `blend_docs_examples` (1 test) passes, `cargo xtask docs check` passes with 0 problems, and `cargo clippy` and `cargo fmt --check` pass.
+
+Gate flags: none.
