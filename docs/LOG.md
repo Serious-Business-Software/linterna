@@ -22135,3 +22135,17 @@ First failing test: `crates/physics3d/tests/ragdoll_def.rs` (`plain_data_roundtr
 Results: both tests in `crates/physics3d/tests/ragdoll_def.rs` pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 271 (limit 300).
 
 Gate flags: none.
+
+### [RAG-step-2] Add ragdoll rig proposal helper
+
+Mode: DIRECT
+
+Plan: add `propose_ragdoll` and `propose_ragdoll_with` in `crates/physics3d/src/ragdoll/propose.rs` to inspect a `SkeletonData3d`'s rest geometry (and optional `JointLimits3d`) and propose a validated `RagdollDef` with aligned capsules, leaf spheres, proportional masses, and limited hinge joints while `physics3d` ball joints lack swing limits.
+
+Hypothesis: proposing a ragdoll from a single-bone rig, oriented chain, or branching humanoid rig always yields a valid `RagdollDef` that aligns capsules with bone directions, skips zero-length leaf helpers, and maps hinge, cone and oval limits onto limited hinges.
+
+First failing test: `crates/physics3d/tests/ragdoll_propose.rs` (`propose_builds_valid_ragdoll_for_humanoid_single_and_oriented_chains`). On the parent `54a779b0e` it fails to compile with `E0432` because `propose_ragdoll` and `propose_ragdoll_with` do not exist.
+
+Results: both tests in `crates/physics3d/tests/ragdoll_propose.rs` and the tests in `crates/physics3d/tests/ragdoll_def.rs` pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 200 (limit 300).
+
+Gate flags: none.
