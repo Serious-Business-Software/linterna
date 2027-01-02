@@ -21458,3 +21458,17 @@ First failing test: none (an example only).
 Results: the numbers are in `docs/dense-crowd.md`, which comes with step 6.
 
 Gate flags: `--no-test-reason "example only"`.
+
+### [DC-step-4] Find the nearest triangle by halves
+
+Mode: DIRECT
+
+Plan: the error of a simpler piece looks through all triangles for the nearest. Keep them in a tree of halves and measure on all cores, so that step 5 can measure a whole part of 300,000 triangles. The errors stay the same bits.
+
+Hypothesis: a search costs as much as there are triangles; with halves it costs about their logarithm, so a part of 300,000 can be measured a dozen times in seconds.
+
+First failing test: none, the behavior is kept. `crates/devtools/tests/models3d_cluster_pinned.rs` (`clusters_are_as_they_were`) pins clusters, errors and indices; its digest was printed by the parent's code.
+
+Results: the digest is the same on the parent and here.
+
+Gate flags: `--refactor "the same errors from a faster search"`.

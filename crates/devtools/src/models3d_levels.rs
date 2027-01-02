@@ -93,16 +93,9 @@ impl PartLevels {
 
     fn clustered(opt: &OptimizedSubmesh) -> Self {
         let inputs = submesh_lod_inputs(opt);
-        let vertices = opt.vertex_bytes.chunks_exact(opt.format.byte_stride());
-        let normals: Vec<_> = vertices
-            .map(|v| {
-                let q = [12, 14, 16, 18].map(|o| i16::from_le_bytes([v[o], v[o + 1]]));
-                decode_qtangent_cpu(q).0
-            })
-            .collect();
         let (indices, part) = cluster_levels(&ClusterMesh {
             positions: &inputs.positions,
-            normals: &normals,
+            normals: &normals(opt),
             attrs: &inputs.attrs,
             locked: &inputs.locked,
             indices: &opt.indices_u32,
@@ -133,6 +126,15 @@ impl PartLevels {
             )
         })
     }
+}
+
+fn normals(opt: &OptimizedSubmesh) -> Vec<[f32; 3]> {
+    let vertices = opt.vertex_bytes.chunks_exact(opt.format.byte_stride());
+    let normal = |v: &[u8]| {
+        let q = [12, 14, 16, 18].map(|o| i16::from_le_bytes([v[o], v[o + 1]]));
+        decode_qtangent_cpu(q).0
+    };
+    vertices.map(normal).collect()
 }
 
 /// Makes the levels of a model's parts fit in `limit` bytes for the indices and as many for the clusters, by leaving out

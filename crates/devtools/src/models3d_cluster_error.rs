@@ -2,6 +2,7 @@
 
 use crate::models3d_lod_attrs::Channel;
 use crate::models3d_qem::{dot3, sort3, tri_cross};
+use rayon::prelude::*;
 use std::collections::BTreeSet;
 
 /// How much a normal that is off by its own length counts, where a full change of a colour counts as 1.
@@ -55,10 +56,52 @@ pub(crate) fn nearest(p: [f64; 3], [a, b, c]: [[f64; 3]; 3]) -> [f64; 3] {
     [va / sum, vb / sum, vc / sum]
 }
 
+/// The low and the high corner of a box.
+type Around = [[f64; 3]; 2];
+
 /// Triangles to find the nearest point of, each with the box around it.
 struct Surface<'a> {
     piece: &'a Piece<'a>,
-    tris: Vec<([u32; 3], [[f64; 3]; 2])>,
+    /// In an order in which each half of a range of more than `FEW` lies to one side of the other.
+    tris: Vec<([u32; 3], Around)>,
+    /// The box around each such range: the whole, then the halves of range `i` at `2 * i + 1` and `2 * i + 2`.
+    halves: Vec<Around>,
+}
+
+/// So many triangles or vertices are measured after one another.
+const MANY: usize = 1_024;
+/// So many triangles are looked at one by one.
+const FEW: usize = 8;
+
+/// The square of the distance from `p` to a box.
+fn outside(p: [f64; 3], [low, high]: &Around) -> f64 {
+    let out = [0, 1, 2].map(|k| (low[k] - p[k]).max(p[k] - high[k]).max(0.0));
+    dot3(out, out)
+}
+
+/// Puts the triangles of range `i` in order and finds its box and those of its halves.
+fn halve(tris: &mut [([u32; 3], Around)], i: usize, halves: &mut Vec<Around>) {
+    let mut all = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+    for (_, [low, high]) in tris.iter() {
+        all[0] = [0, 1, 2].map(|k| all[0][k].min(low[k]));
+        all[1] = [0, 1, 2].map(|k| all[1][k].max(high[k]));
+    }
+    if halves.len() <= i {
+        halves.resize(i + 1, all);
+    }
+    halves[i] = all;
+    if tris.len() > FEW {
+        let long = minus(all[1], all[0]);
+        let k = (0..3).fold(0, |a, b| if long[b] > long[a] { b } else { a });
+        let middle = |t: &([u32; 3], Around)| t.1[0][k] + t.1[1][k];
+        let half = tris.len() / 2;
+        tris.select_nth_unstable_by(half, |a, b| {
+            middle(a).total_cmp(&middle(b)).then(a.0.cmp(&b.0))
+        });
+        let (a, b) = tris.split_at_mut(half);
+        halve(a, 2 * i + 1, halves);
+        halve(b, 2 * i + 2, halves);
+    }
 }
 
 impl<'a> Surface<'a> {
@@ -69,9 +112,12 @@ impl<'a> Surface<'a> {
                 |f: fn(f64, f64) -> f64| [0, 1, 2].map(|k| f(f(at[0][k], at[1][k]), at[2][k]));
             (*t, [end(f64::min), end(f64::max)])
         };
+        let (mut tris, mut halves) = (tris.iter().map(around).collect::<Vec<_>>(), Vec::new());
+        halve(&mut tris, 0, &mut halves);
         Surface {
             piece,
-            tris: tris.iter().map(around).collect(),
+            tris,
+            halves,
         }
     }
 
@@ -85,22 +131,40 @@ impl<'a> Surface<'a> {
     ) -> f64 {
         let mut best = f64::INFINITY;
         let first = *last;
-        for i in std::iter::once(first).chain(0..self.tris.len()) {
-            let Some((t, [low, high])) = self.tris.get(i) else {
-                continue;
+        let mut look = |i: usize, best: &mut f64| {
+            let Some((t, around)) = self.tris.get(i) else {
+                return;
             };
-            let out = [0, 1, 2].map(|k| (low[k] - p[k]).max(p[k] - high[k]).max(0.0));
-            if dot3(out, out) >= best * best {
-                continue;
+            if outside(p, around) >= *best * *best {
+                return;
             }
             let corners = t.map(|v| self.piece.pos[v as usize]);
             let shares = nearest(p, corners);
             let there = [0, 1, 2].map(|k| (0..3).map(|c| corners[c][k] * shares[c]).sum::<f64>());
             let off = minus(p, there);
             let found = cost(dot3(off, off), *t, shares);
-            if found < best {
-                (best, *last) = (found, i);
+            if found < *best {
+                (*best, *last) = (found, i);
             }
+        };
+        look(first, &mut best);
+        // Ranges that are left to look at: the number of each, and where it starts and ends.
+        let mut left = vec![(0, 0, self.tris.len())];
+        while let Some((i, from, to)) = left.pop() {
+            if outside(p, &self.halves[i]) >= best * best {
+                continue;
+            }
+            if to - from <= FEW {
+                (from..to).for_each(|t| look(t, &mut best));
+                continue;
+            }
+            let half = from + (to - from) / 2;
+            let mut next = [(2 * i + 1, from, half), (2 * i + 2, half, to)];
+            // The nearer half is looked at first.
+            if outside(p, &self.halves[next[0].0]) < outside(p, &self.halves[next[1].0]) {
+                next.reverse();
+            }
+            left.extend(next);
         }
         best
     }
@@ -153,24 +217,31 @@ impl Piece<'_> {
             [0.5, 0.0, 0.5],
             [THIRD; 3],
         ];
-        let (mut worst, mut last) = (0.0f64, 0);
-        for t in old.iter().filter(|&&t| !kept.contains(&sort3(t))) {
-            for s in samples {
-                worst = worst.max(after.distance(between(t, s), &mut last));
-            }
-        }
         let gone: BTreeSet<u32> = old.iter().flatten().copied().collect();
-        for &v in gone.difference(&used) {
-            let v = v as usize;
-            let cost = |square: f64, t, shares| square.sqrt().max(self.change(v, t, shares));
-            worst = worst.max(after.least(self.pos[v], &mut last, cost));
-        }
-        last = 0;
-        for t in new.iter().filter(|&&t| !was.contains(&sort3(t))) {
-            for s in samples {
-                worst = worst.max(before.distance(between(t, s), &mut last));
+        let gone: Vec<u32> = gone.difference(&used).copied().collect();
+        let between_all = |surface: &Surface<'_>, tris: &[[u32; 3]], same: &BTreeSet<[u32; 3]>| {
+            let worst = tris.par_chunks(MANY).map(|tris| {
+                let (mut worst, mut last) = (0.0f64, 0);
+                for t in tris.iter().filter(|&&t| !same.contains(&sort3(t))) {
+                    for s in samples {
+                        worst = worst.max(surface.distance(between(t, s), &mut last));
+                    }
+                }
+                worst
+            });
+            worst.reduce(|| 0.0, f64::max)
+        };
+        let corners = gone.par_chunks(MANY).map(|gone| {
+            let (mut worst, mut last) = (0.0f64, 0);
+            for v in gone.iter().map(|&v| v as usize) {
+                let cost = |square: f64, t, shares| square.sqrt().max(self.change(v, t, shares));
+                worst = worst.max(after.least(self.pos[v], &mut last, cost));
             }
-        }
-        worst
+            worst
+        });
+        let corners = corners.reduce(|| 0.0, f64::max);
+        corners
+            .max(between_all(&after, old, &kept))
+            .max(between_all(&before, new, &was))
     }
 }

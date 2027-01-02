@@ -56,6 +56,8 @@ mod models3d_cloth;
 mod models3d_cluster_error;
 #[path = "../models3d_cluster_levels.rs"]
 mod models3d_cluster_levels;
+#[path = "../models3d_cluster_pinned.rs"]
+mod models3d_cluster_pinned;
 #[path = "../models3d_clusters.rs"]
 mod models3d_clusters;
 #[path = "../models3d_cook_fidelity.rs"]
