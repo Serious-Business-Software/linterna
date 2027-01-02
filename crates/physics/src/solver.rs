@@ -86,6 +86,14 @@ type DecodedState = (
 /// A placed convex collider: owner, shape, kind, filter and material.
 type PlacedConvex = (BodyId, Convex, ColliderKind, CollisionFilter, Material);
 
+// Static poses cannot change during advance_positions. Cache placement
+// only after pair filtering, and discard it before the next step.
+struct RotationTarget<'a> {
+    id: ColliderId,
+    def: &'a ColliderDef,
+    placed: Option<Convex>,
+}
+
 struct TileContacts {
     a: BodyId,
     b: BodyId,
@@ -552,7 +560,11 @@ impl FixedWorld {
                                     Some(BodyKind::Static)
                                 )
                             })
-                            .map(|(&id, def)| (id, def))
+                            .map(|(&id, def)| RotationTarget {
+                                id,
+                                def,
+                                placed: None,
+                            })
                             .collect::<Vec<_>>()
                     });
                     if !targets.is_empty()
@@ -944,7 +956,7 @@ impl FixedWorld {
         pose: Pose,
         desired: Angle,
         disabled: &BTreeSet<(BodyId, BodyId)>,
-        targets: &[(ColliderId, &ColliderDef)],
+        targets: &mut [RotationTarget<'_>],
     ) -> Result<Option<Angle>, PhysicsError> {
         let turn = desired.0.wrapping_sub(pose.rotation.0);
         if turn == 0 {
@@ -982,7 +994,7 @@ impl FixedWorld {
         position: WorldPos,
         rotation: Angle,
         disabled: &BTreeSet<(BodyId, BodyId)>,
-        targets: &[(ColliderId, &ColliderDef)],
+        targets: &mut [RotationTarget<'_>],
     ) -> Result<bool, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
         let center = relative_vec(&self.config, position)?;
@@ -1003,7 +1015,9 @@ impl FixedWorld {
                 filter: def.filter,
                 kind: def.kind,
             };
-            for &(target_id, target_def) in targets {
+            for candidate in targets.iter_mut() {
+                let target_id = candidate.id;
+                let target_def = candidate.def;
                 if target_def.body == id || disabled.contains(&ordered_pair(id, target_def.body)) {
                     continue;
                 }
@@ -1022,13 +1036,15 @@ impl FixedWorld {
                 let overlaps = match &target_def.shape {
                     ColliderShape::Convex(target_shape) => {
                         let target_position = relative_vec(&self.config, target.pose.position)?;
-                        let target_convex = place_shape(
-                            target_shape,
-                            target_position,
-                            target.pose.rotation,
-                            target_def.local_pose,
-                        );
-                        contact_manifold(&moving, &target_convex).is_some_and(|contact| {
+                        let target_convex = candidate.placed.get_or_insert_with(|| {
+                            place_shape(
+                                target_shape,
+                                target_position,
+                                target.pose.rotation,
+                                target_def.local_pose,
+                            )
+                        });
+                        contact_manifold(&moving, target_convex).is_some_and(|contact| {
                             contact.points.iter().any(|p| p.depth > Fx::ZERO)
                         })
                     }
