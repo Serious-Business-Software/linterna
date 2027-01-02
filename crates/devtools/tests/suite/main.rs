@@ -124,6 +124,8 @@ mod spine_import_mesh;
 mod spine_import_skins;
 #[path = "../splat_assets.rs"]
 mod splat_assets;
+#[path = "../splat_cap_keeps_the_file_order.rs"]
+mod splat_cap_keeps_the_file_order;
 #[path = "../splat_convert.rs"]
 mod splat_convert;
 #[path = "../splat_facings.rs"]

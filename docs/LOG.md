@@ -21389,3 +21389,15 @@ First failing test: none (a refactor). `crates/game/tests/ui_focus_follows_a_cha
 Results: the new test and the other `ui_` tests of `game` pass. The new test fails when a focus other than the first is lost in an idle tick, when a press is kept only with the focus, when a press stays after its widget is gone, and when going up from the first widget does not reach the last. The original measurement, on the machine it was made on, was 50 to 88% less time for late widgets in lists of 16 to 4096. It was not measured again here. This is pull request 135.
 
 Gate flags: `--refactor "an idle tick asks only whether the focused widget is still there; the new test compares focus and clicks with a plain model"`.
+
+### [PF-step-16] A capped splat import sorts only what it keeps
+
+Mode: DIRECT
+
+Plan: with `max_splats`, the import sorted every splat of the file and then threw most of them away. When at most half stay, find those first and sort only them. Equal ones keep the order of the file, as their numbers there are part of the comparison. A file that is in order already is still sorted the old way, which costs nothing there. Hypothesis: the same splats in the same order, and less time for a small share of a large file.
+
+First failing test: none (a refactor). `crates/devtools/tests/splat_cap_keeps_the_file_order.rs` passes on the parent and on the candidate. It imports 60 files of up to 601 splats with 1 to 16 levels of brightness, some of them sorted or reversed, with caps on both sides of a half, and compares which splats stay and their order with a stable sort.
+
+Results: the new test and the other `splat_` tests of `devtools` pass. The new test fails without the numbers in the comparison, without the last sort and when the wrong place is selected. The original measurement, on the machine it was made on, was 35.3% less time for 1,024 of 32,768 splats and 10.1% less with many equal ones. It was not measured again here. This is pull request 137.
+
+Gate flags: `--refactor "a capped splat import selects before it sorts; the new test compares the splats that stay with a stable sort"`.

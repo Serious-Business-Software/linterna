@@ -329,9 +329,17 @@ pub fn convert_placed(
             all.len() - set.max_splats,
             "the smallest and faintest over max_splats",
         );
-        // A stable sort, so equal ones stay in the order of the file.
-        all.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-        all.truncate(set.max_splats);
+        // Equal ones stay in the order of the file, which their numbers tell.
+        let rank = |a: &Placed, b: &Placed| b.weight.total_cmp(&a.weight).then(a.from.cmp(&b.from));
+        if set.max_splats <= all.len() / 2 && !all.is_sorted_by(|a, b| rank(a, b).is_lt()) {
+            // Most are left out, so only those that stay are sorted.
+            all.select_nth_unstable_by(set.max_splats, rank);
+            all.truncate(set.max_splats);
+            all.sort_unstable_by(rank);
+        } else {
+            all.sort_by(rank);
+            all.truncate(set.max_splats);
+        }
     }
     ensure!(!all.is_empty(), "no splat of the file can be seen");
 
