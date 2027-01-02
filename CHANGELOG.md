@@ -4,6 +4,8 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 ## Unreleased
 
+- Added: Online Pong plays confirmed game sounds in the desktop window and browser.
+
 - Added: `spatial_check` supports `reachability_with_profile` for custom step and slope limits. An exhaustive Rust match on `SpatialRule3d` needs an arm for `ReachabilityWithProfile`.
 
 ## 0.22.0 (preview)

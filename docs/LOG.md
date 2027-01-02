@@ -21143,3 +21143,15 @@ Adversarial review: The boundary regression caught a negative step rounding to z
 Follow-up review: A profile dimension just above 32767 accepted by the prior candidate now returns `bad_inputs`. The four new tests pass, including a single request that alternates slope limits to exercise mesh reuse. The guide explains that the collider-box approximation can miss low overhead obstacles.
 
 Gate flags: none.
+
+### [PR] Play sounds from confirmed online events
+
+Plan. Drain confirmed game events into the existing desktop and browser audio players. Do not play speculative events or replay events that were already drained.
+
+First failing test. `online_members_can_play_the_same_confirmed_pong_sounds_once` compares both online event streams and their sound commands with a replay.
+
+Results. The test failed when the online match had no confirmed event drain. With the drain in place, both members produce the same events and score sounds as replay playback, and draining again produces no repeats.
+
+Adversarial review. The test now delays one peer to force prediction and rollback, checks confirmation and order at drain time, and compares the shared host audio path with replay playback. It failed with the playback helper doing nothing and passed when both hosts used the working helper. This step uses confirmed events for sound. The broader rollback presentation design also describes immediate speculative cues with deduplication.
+
+Follow-up review. Two audible tick batches in one draw now verify their command order and opposite positional pans. Both audio regressions pass.

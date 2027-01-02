@@ -449,6 +449,11 @@ impl<G: Game> Peer<G> {
             None => (Vec::new(), Vec::new()),
         }
     }
+    pub(crate) fn take_confirmed_events(&mut self) -> Vec<TickEventsAt> {
+        self.timeline
+            .as_mut()
+            .map_or_else(Vec::new, Timeline::take_confirmed_events)
+    }
     pub fn leave(&mut self, _now_ms: u64) {
         if self.outcome.is_none() {
             self.outcome = Some(MatchEnd::Left);

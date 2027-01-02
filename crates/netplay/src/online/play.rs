@@ -142,6 +142,13 @@ impl<G: Game> OnlineMatch<G> {
         self.peer.as_ref().and_then(Peer::desync_report)
     }
 
+    /// Drains newly confirmed presentation events in tick order.
+    pub fn take_confirmed_events(&mut self) -> Vec<crate::TickEventsAt> {
+        self.peer
+            .as_mut()
+            .map_or_else(Vec::new, Peer::take_confirmed_events)
+    }
+
     /// The confirmed history as a replay.
     pub fn record(&self) -> Option<GameReplay> {
         self.timeline().and_then(crate::Timeline::record)

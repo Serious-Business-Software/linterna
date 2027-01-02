@@ -34,7 +34,11 @@ pub fn serve(args: &NetplayServerArgs) -> Result<()> {
 pub fn run(args: &OnlineArgs) -> Result<()> {
     match args.game.as_str() {
         #[cfg(feature = "fixtures")]
-        "pong" => play::<pong::Pong>(args, serde_json::to_value(pong::PongConfig::default())?),
+        "pong" => play::<pong::Pong>(
+            args,
+            serde_json::to_value(pong::PongConfig::default())?,
+            || crate::registry::pong_audio_player(audio::open_default_backend()),
+        ),
         other => bail!("{other} does not play online in this build (try: pong)"),
     }
 }
@@ -63,13 +67,24 @@ pub fn connect<G: Game>(args: &OnlineArgs, config: serde_json::Value) -> Result<
     m.map_err(anyhow::Error::msg)
 }
 
-fn play<G: Game>(args: &OnlineArgs, config: serde_json::Value) -> Result<()> {
+fn play<G: Game>(
+    args: &OnlineArgs,
+    config: serde_json::Value,
+    make_audio: impl FnOnce() -> Result<crate::online_window::OnlineAudioPlayer>,
+) -> Result<()> {
     if args.headless {
         return headless::<G>(args, config);
     }
     // Connect first, so a bad code or an unreachable relay fails before any window opens.
     let m = connect::<G>(args, config)?;
-    crate::online_window::run_window(m)
+    let audio = match make_audio() {
+        Ok(audio) => Some(audio),
+        Err(err) => {
+            eprintln!("sound is off: {err:#}");
+            None
+        }
+    };
+    crate::online_window::run_window_with_audio(m, audio)
 }
 
 /// The headless runner: scripted inputs for this member's slot, a JSON line with the code once the host waits, and
@@ -99,6 +114,7 @@ fn headless<G: Game>(args: &OnlineArgs, config: serde_json::Value) -> Result<()>
             tick += 1;
             vec![script.at(tick - 1, slot)]
         });
+        m.take_confirmed_events();
         match m.phase().clone() {
             OnlinePhase::Waiting { code } if !code_shown && args.join.is_none() => {
                 code_shown = true;

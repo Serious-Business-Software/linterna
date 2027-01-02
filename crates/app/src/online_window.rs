@@ -1,7 +1,8 @@
 //! The windowed `linterna online`: the keyboard drives this member's own slot (rule 11), the title shows the room
-//! code and then the match's figures, and the speculative state is drawn each frame. No game sounds online yet
-//! (presenting events under rollback is `NetSession`'s job).
+//! code and then the match's figures, and the speculative state is drawn each frame. Game sounds play once their
+//! events are confirmed.
 
+use audio::{AudioBackend, AudioPlayer};
 use game::d3::{DrawList3d, PointerMode3d};
 use game::{DrawList, Game};
 use netplay::online::{OnlineMatch, OnlinePhase};
@@ -10,7 +11,7 @@ use render::compose::GameFrame;
 use runtime::game_keys::GameKeys;
 use runtime::gfx::Gfx;
 use runtime::input_state::OnlinePointer;
-use runtime::plans::Plans;
+use runtime::plans::{Plans, play_frame_audio};
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
@@ -117,8 +118,11 @@ impl OnlineFrameBuf {
     }
 }
 
+pub(crate) type OnlineAudioPlayer = AudioPlayer<Box<dyn AudioBackend>>;
+
 struct OnlineWindow<G: Game> {
     m: OnlineMatch<G>,
+    audio: Option<OnlineAudioPlayer>,
     window: Option<Arc<Window>>,
     gfx: Option<Gfx>,
     keys: GameKeys,
@@ -170,6 +174,7 @@ impl<G: Game> OnlineWindow<G> {
             }
             out
         });
+        let events = self.m.take_confirmed_events();
         self.frames += 1;
         if let Some(w) = self.window.as_ref()
             && (self.frames % TITLE_EVERY == 1 || matches!(self.m.phase(), OnlinePhase::Ended(_)))
@@ -188,6 +193,16 @@ impl<G: Game> OnlineWindow<G> {
         };
         let tick = self.m.ticks().map_or(0, |(t, _)| t);
         let frame = self.frames_buf.frame::<G>(state, tick);
+        if let Some(audio) = &mut self.audio {
+            let batches = events.iter().map(|batch| {
+                (
+                    batch.events.as_slice(),
+                    &batch.positions,
+                    &batch.positions_3d,
+                )
+            });
+            play_frame_audio(audio, &frame, size, batches);
+        }
         gfx.present_game(&frame)?;
         Ok(())
     }
@@ -273,9 +288,17 @@ impl<G: Game> ApplicationHandler for OnlineWindow<G> {
 
 /// Opens the window for a connected `m` and plays until it is closed.
 pub fn run_window<G: Game>(m: OnlineMatch<G>) -> anyhow::Result<()> {
+    run_window_with_audio(m, None)
+}
+
+pub(crate) fn run_window_with_audio<G: Game>(
+    m: OnlineMatch<G>,
+    audio: Option<OnlineAudioPlayer>,
+) -> anyhow::Result<()> {
     let now = Instant::now();
     let mut app = OnlineWindow {
         m,
+        audio,
         window: None,
         gfx: None,
         keys: GameKeys::default(),

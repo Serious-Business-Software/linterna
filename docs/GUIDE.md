@@ -1139,7 +1139,7 @@ loop {
 
 **Who can be trusted.** Players do not authenticate each other, and the relay is trusted to forward bytes faithfully. Whoever runs the relay, or anyone on the network path of a plain `ws://` connection, can read every input and change or forge any player's inputs. Checksums catch members whose simulations differ, not inputs changed for everyone. So play over `wss://` and only through relays you trust (your own deployment, or the development server on your own network); treat `ws://` as for one machine or a trusted LAN. A join code is the only key to a room: anyone with it can join until the match starts. The reference server and the Cloudflare adapter limit abuse (8 live rooms per address, a 5-second handshake deadline and 16 connections per address on the development server, rate limits on the Cloudflare adapter), and every client drops messages over 16 KiB.
 
-Limits for now: matches go through the relay only (no direct links), a player who leaves ends the match after 10 seconds (no drop-in or rejoin), there are no game sounds online, and only Pong is wired into `linterna online` and the web page (another game needs one line in each: `crates/app/src/online.rs` and `crates/web/src/online/play.rs`).
+Limits for now: matches go through the relay only (no direct links), a player who leaves ends the match after 10 seconds (no drop-in or rejoin), and only Pong is wired into `linterna online` and the web page (another game needs one line in each: `crates/app/src/online.rs` and `crates/web/src/online/play.rs`). Online Pong plays each sound event once its tick is confirmed.
 
 ## Mods and content packs
 
