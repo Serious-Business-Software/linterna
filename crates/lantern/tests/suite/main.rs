@@ -6,6 +6,8 @@ mod catch;
 mod draw;
 #[path = "../end_message.rs"]
 mod end_message;
+#[path = "../light_reach.rs"]
+mod light_reach;
 #[path = "../maze.rs"]
 mod maze;
 #[path = "../memory_walls.rs"]

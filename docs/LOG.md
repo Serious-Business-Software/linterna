@@ -21178,3 +21178,15 @@ First failing test: none for the queries (a refactor). `crates/geom3d/tests/mesh
 Results: the 5 new tests and all others of `fixed`, `geom3d` and `physics3d` pass. The tests of boxes and of meshes fail when a ray that starts inside a box misses it, and those of meshes and of worlds fail when the distance is a little too long. The original measurement, on the machine it was made on, was 24.3 to 32.2% less time for rays through layered meshes. It was not measured again here.
 
 Gate flags: `--refactor "rays ask boxes only for the distance, with the same rounding; Ray3::aabb_entry is a new API"`.
+
+### [PF-step-4] Lantern light stops at its radius
+
+Mode: DIRECT
+
+Plan: `lit` found the distance to every cell of the maze and then kept those within the radius, three cells by default. Let the search stop at the radius. During a move it starts from both cells, one ring of cells at a time. The largest radius still takes in cells that cannot be reached, as before. Hypothesis: the same cells are lit, for less time in large mazes.
+
+First failing test: none (a refactor). `crates/lantern/tests/light_reach.rs` passes on the parent and on the candidate. It compares `lit` with distances found in the test by going over the whole maze until nothing changes: from every cell and during every move of 20 mazes, for eight radii, with a wall right across, with sides that open one way only, and for what three runs of the bot remember.
+
+Results: the 4 new tests and all 55 tests of `lantern` pass. They fail when the light is one ring short, when a ring does not wait for the next, and when the largest radius is treated like the others. The original measurement, on the machine it was made on, was 10.9 to 20.5% less time for a draw list. It was not measured again here.
+
+Gate flags: `--refactor "the search for lit cells stops at the radius; the new test compares it with whole distances"`.

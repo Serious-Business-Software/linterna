@@ -166,13 +166,38 @@ pub fn nearest_cell(m: &Mover) -> usize {
 
 /// The cells the lantern lights: within `light` cells of maze distance of the cells the player occupies.
 pub fn lit(s: &LanternState) -> Vec<bool> {
-    let from: Vec<usize> = s.player.cells().collect();
-    let light = s.params.light;
-    s.maze
-        .distances(&from)
-        .into_iter()
-        .map(|d| d <= light)
-        .collect()
+    let radius = s.params.light;
+    // Unreachable cells in Maze::distances use u32::MAX.
+    if radius == u32::MAX {
+        return vec![true; s.maze.cells()];
+    }
+    let mut light = vec![false; s.maze.cells()];
+    let mut queue = Vec::new();
+    for c in s.player.cells() {
+        if !light[c] {
+            light[c] = true;
+            queue.push(c);
+        }
+    }
+    // Expand both endpoints together during a move. Freeze the end of
+    // each distance layer so newly lit cells wait for the next layer.
+    let mut first = 0;
+    for _ in 0..radius {
+        let end = queue.len();
+        if end == first {
+            break;
+        }
+        for i in first..end {
+            for n in s.maze.exits(queue[i]) {
+                if !light[n] {
+                    light[n] = true;
+                    queue.push(n);
+                }
+            }
+        }
+        first = end;
+    }
+    light
 }
 
 pub fn step(s: &mut LanternState, inputs: &Inputs, ctx: &mut TickCtx) {
