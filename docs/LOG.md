@@ -21610,3 +21610,15 @@ First failing test: `crates/sega8_hw/tests/z80_bus_and_ld8.rs`, which fails to c
 Results: 2 new tests in `z80_bus_and_ld8.rs` pass (exact T-states 4/7/10/13, shadow register exchanges, indirect loads, and flag ops); `cargo fmt --all --check` and `cargo clippy -p sega8_hw --all-targets -- -D warnings` are clean.
 
 Gate flags: --allow-new-member sega8_hw.
+
+### [GAMEGEAR-s1-2] Implement Z80A 8-bit ALU and 16-bit load/ALU/stack opcodes
+
+Mode: DIRECT
+
+Plan: add 8-bit ALU (`ADD`/`ADC`/`SUB`/`SBC`/`AND`/`XOR`/`OR`/`CP`, `INC`/`DEC`, `DAA`, `RLCA`/`RRCA`/`RLA`/`RRA`) and 16-bit load/ALU/stack (`LD dd, nn`, `LD (nn), HL`, `LD HL, (nn)`, `LD SP, HL`, `INC`/`DEC dd`, `ADD HL, dd`, `PUSH`/`POP`, `EX (SP), HL`) opcodes with exact Z80A flags and T-states in `crates/sega8_hw/src/z80/alu.rs`.
+
+First failing test: `crates/sega8_hw/tests/z80_alu_and_stack.rs`, which asserts 8-bit ALU flags, `DAA`, `ADD HL, BC`, and `PUSH`/`POP` results on the parent where those opcodes are unimplemented.
+
+Results: 2 new tests in `z80_alu_and_stack.rs` and 2 existing tests pass (exact flags for ADD/SUB/DAA/ADD HL, PUSH/POP/EX (SP),HL, and exact T-states); `fmt` and `clippy -D warnings` are clean.
+
+Gate flags: none.
