@@ -21416,3 +21416,11 @@ Plan: follow contact-mass findings, retain velocity validation and re-clamp prio
 Follow the contact-mass diagnostics by skipping calculations when the residual or friction interval guarantees zero contribution. Preserve velocity errors and clamp warm impulses. Sliding median improved in all eight pairs from 3946.99 to 3558.75 µs overall vs Godot 874.00. p99 fell from 4668.92 to 4096.25 µs. Probe size unchanged, sliding peak RSS 6.36 to 6.54 MiB. Both 150-tick state comparisons, release physics and geometry tests, strict Clippy and formatting passed.
 slide 8971adc453f3f868dc2ed964e829bb9b170ae53e34788d9698229de3f2ff8a4d
 contacts 040169055b71980ad35a0eee4efb3be397f83d7bfb9f7244e0d1aabe268e5d14
+
+### PERF · Independent support contacts
+
+Plan: measure active contacts and avoid graph construction when each mover touches only an immovable support. Compare full states and events with the previous solver.
+
+Recompute candidates, geometry, impulses and poses each tick in a two-body scratch solver. Commit only for stable mover/static pairs with one ordered convex collider per owner, zero restitution, no sleeping, CCD or joints. Fall back atomically for coupling and edges. Eight groups after builds finished measured sliding 3699.24 to 606.52 µs vs Godot 878.50, p99 749.48 vs 1515.50. Peak probe RSS 6.56 to 5.22 MiB, binary +21.13 KiB. Both 150-tick comparisons matched. Both solver revisions tested against the graph including friction and departure. 292 release tests, Clippy and formatting passed.
+slide 8971adc453f3f868dc2ed964e829bb9b170ae53e34788d9698229de3f2ff8a4d
+contacts 040169055b71980ad35a0eee4efb3be397f83d7bfb9f7244e0d1aabe268e5d14
