@@ -118,6 +118,7 @@ impl Vehicle3d {
         if closing > fall {
             velocity.linear = velocity.linear.add_sat(normal.scale_sat(closing - fall));
         }
+        let quiet = Fx::ratio(1, 200);
         let wheels = std::array::from_fn(|i| {
             let (arm, hit) = contacts[i];
             let mut wheel = Wheel3d {
@@ -154,14 +155,27 @@ impl Vehicle3d {
                 let right = heading.cross(hit.normal).normalize_or_zero();
                 let forward = hit.normal.cross(right);
                 let along = point_speed.dot(forward);
-                let across = point_speed.dot(right);
+                // Tyres must oppose gravity that the world adds after this call.
+                // Use actual speed for rolling angles, even when parked.
+                let predicted = point_speed.add_sat(gravity);
+                let across = predicted.dot(right);
                 let locked = input.handbrake && i >= 2;
+                // A tiny excess of spring force can persist below one
+                // position unit per tick. Do not turn it into static grip.
+                let share = (-gravity.dot(hit.normal))
+                    .max(Fx::ZERO)
+                    .mul_sat(Fx::ratio(1, 4));
+                let tyre_load = if point_speed.length() < quiet {
+                    share.min(load)
+                } else {
+                    load
+                };
                 push = push.add_sat(self.traction(
                     input,
                     dt,
                     locked,
-                    wheel,
-                    [(forward, along), (right, across)],
+                    tyre_load,
+                    [(forward, predicted.dot(forward)), (right, across)],
                 ));
                 if !locked {
                     let radians = along
@@ -181,9 +195,13 @@ impl Vehicle3d {
         velocity.angular = bounded(velocity.angular.add_sat(spin), Fx::from_int(8));
         velocity.linear = bounded(velocity.linear.add_sat(delta.linear), Fx::from_int(90));
         // Cancel the next gravity increment exactly inside the resting dead band.
-        let quiet = Fx::ratio(1, 200);
+        let residual = velocity.linear.add_sat(gravity);
+        // Only absorb rounding across the road. A larger dead band here
+        // would hold a vehicle just beyond its friction or braking limit.
+        let tangent = residual.sub_sat(normal.scale_sat(residual.dot(normal)));
         if wheels.iter().all(|s| s.load > Fx::ZERO)
-            && velocity.linear.add_sat(gravity).length() < quiet
+            && residual.length() < quiet
+            && tangent.length() < Fx(24)
             && velocity.angular.length() < quiet
         {
             velocity.linear = -gravity;
@@ -233,22 +251,25 @@ impl Vehicle3d {
         input: Driver3d,
         dt: Fx,
         locked: bool,
-        wheel: Wheel3d,
+        load: Fx,
         [(forward, along), (right, across)]: [(Vec3Fx, Fx); 2],
     ) -> Vec3Fx {
         let brake = input.brake.clamp(Fx::ZERO, Fx::ONE);
         let limit = self.braking.max(Fx::ZERO).mul_sat(brake).mul_sat(dt);
+        let service = (-along).clamp(-limit, limit);
         let drive = if locked {
-            -along
+            // Cover the share the front brakes cannot supply, still
+            // subject to the rear contact's own grip circle.
+            (-along).mul_sat(Fx::from_int(2)).sub_sat(service)
         } else if brake > Fx::ZERO {
-            (-along).clamp(-limit, limit)
+            service
         } else {
             self.engine
                 .mul_sat(input.throttle.clamp(-Fx::ONE, Fx::ONE))
                 .mul_sat(dt)
         };
         // A locked rear tyre loses directional control, but still drags.
-        let lateral = if locked {
+        let lateral = if locked && along.abs() > Fx::ONE {
             (-across).mul_sat(Fx::ratio(1, 8))
         } else {
             -across
@@ -257,9 +278,7 @@ impl Vehicle3d {
             .scale_sat(drive)
             .add_sat(right.scale_sat(lateral))
             .scale_sat(Fx::ratio(1, 4));
-        let cap = wheel
-            .load
-            .mul_sat(self.grip.clamp(Fx::ZERO, Fx::from_int(4)));
+        let cap = load.mul_sat(self.grip.clamp(Fx::ZERO, Fx::from_int(4)));
         bounded(demand, cap)
     }
 

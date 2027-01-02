@@ -22122,27 +22122,57 @@ Results: its 5 tests and the other tests of `render` pass on Metal. The new shad
 
 Gate flags: none.
 
-## VEH-step-1 | Wheel suspension
+### [VEH-step-1] Wheel suspension
 
-Plan. Add four filtered rays and damped spring support to a dynamic chassis through Physics3dBackend. Limit speed and bottoming impulses. Run vehicle_suspension::fall_settles_without_creep first.
+Mode: DIRECT
 
-Parent E0433 for Vehicle3d. The new fall and rest test passes with suspension.
+Plan: add four filtered rays and damped spring support to a dynamic chassis through Physics3dBackend. Limit speed and bottoming impulses.
 
-## VEH-step-2 | Drive and draw
+Hypothesis: damping and a bump stop can catch a falling chassis and let it settle without creep.
 
-Plan. Add steering, engine, service brake, rear handbrake, a shared friction circle and saved wheel spin. Run vehicle_drive::controls_and_slip first and compare replay and save continuations.
+First failing test: `vehicle_suspension::fall_settles_without_creep`.
 
-Parent E0422 for Driver3d. Both driving tests pass. Clippy passed with warnings denied after clarifying the shift precedence.
+Results: parent E0433 for Vehicle3d. The new fall and rest test passes with suspension.
 
-## VEH-step-3 | Headless road course
+Limits: rays can miss obstacles between wheels.
 
-Plan. Provide a standard filtered chassis constructor and a runnable sample with side view captures of the same car driving on a flat, a ramp and a rolling height field. Run vehicle_course::crosses_each_road first. Document setup, tick order, drawing and saves.
+Gate flags: none.
 
-Parent E0599 for add_chassis. The course test passes, including the drop onto the height field. Inspected the sample SVG against the queried road profile.
+### [VEH-step-2] Drive and draw
+
+Mode: DIRECT
+
+Plan: add steering, engine, service brake, rear handbrake, a shared friction circle and saved wheel spin.
+
+Hypothesis: limiting combined traction by normal load allows sliding while saved spin preserves wheel poses.
+
+First failing test: `vehicle_drive::controls_and_slip`.
+
+Results: parent E0422 for Driver3d. Both driving tests pass, including replay and save continuations. Clippy passed with warnings denied after clarifying the shift precedence.
+
+Limits: stationary roads and scalar chassis inertia.
+
+Gate flags: none.
+
+### [VEH-step-3] Headless road course
+
+Mode: DIRECT
+
+Plan: provide a standard filtered chassis constructor and a runnable sample with side view captures on a flat, a ramp and a rolling height field. Document setup, tick order, drawing and saves.
+
+Hypothesis: the public queries and wheel poses suffice to capture all three terrains without a window.
+
+First failing test: `vehicle_course::crosses_each_road`.
+
+Results: parent E0599 for add_chassis. The course test passes, including the drop onto the height field. Inspected the sample SVG against the queried road profile.
+
+Limits: the sample shows side projections.
+
+Gate flags: none.
 
 ### [VEH-step-4] Keep downhill speed through the suspension
 
-Mode: correctness.
+Mode: DIRECT
 
 Plan: separate motion along the road from impact speed. Check fast descents over ordinary road sections and a saved hard landing.
 
@@ -22153,5 +22183,21 @@ First failing test: `crates/physics3d/tests/vehicle_descent.rs` (`fast_descents_
 Results: the parent lost all contacts on the first descent. The new tests pass for all descents, including the fastest run over successive road sections. The landing gives identical hashes, poses and spin after restoring at first contact. The existing drop and course tests also pass.
 
 Limits: the contact normals are averaged across touching wheels. In flight the limiter uses world Y.
+
+Gate flags: none.
+
+### [VEH-step-5] Hold a slope within tyre grip
+
+Mode: DIRECT
+
+Plan: account for the next gravity increment in tyre slip and allocate holding effort to the wheels that can brake. Check parked poses, low grip and sliding past the handbrake limit.
+
+Hypothesis: ignoring the next increment leaves a downhill velocity after braking. The rest tolerance can also hide a small but real grip deficit.
+
+First failing test: `crates/physics3d/tests/vehicle_parking.rs` (`service_brake_holds`).
+
+Results: all parking tests failed on the parent. They pass with the service brake on inclines and banks, with the rear brake below its holding limit, and with sliding above that limit and at low grip. The sample reproduces the original SVG byte for byte.
+
+Limits: the documented handbrake threshold assumes equal axle loads, straight wheels and no throttle.
 
 Gate flags: none.
