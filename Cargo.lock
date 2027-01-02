@@ -3639,6 +3639,7 @@ version = "0.22.0"
 dependencies = [
  "agent",
  "anyhow",
+ "assets3d",
  "linterna",
  "netplay",
  "png",
@@ -3646,6 +3647,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "skel3d",
  "store",
  "wat",
 ]
@@ -3902,6 +3904,7 @@ dependencies = [
 name = "skel3d"
 version = "0.22.0"
 dependencies = [
+ "ai",
  "assets3d",
  "fixed",
  "game",

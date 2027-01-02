@@ -70,6 +70,8 @@ mod skel_demo_imported;
 mod slime;
 #[path = "../slime_picture.rs"]
 mod slime_picture;
+#[path = "../stride.rs"]
+mod stride;
 #[path = "../tactics.rs"]
 mod tactics;
 #[path = "../tactics_and_portrait_a11y_snapshots.rs"]

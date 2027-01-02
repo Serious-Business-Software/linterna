@@ -22121,3 +22121,115 @@ First failing test: `crates/render/tests/d3_diagnostic_shapes_in_one_draw.rs` (`
 Results: its 5 tests and the other tests of `render` pass on Metal. The new shader rounds some corners in another way than the old one: of 24,576 pixels in a depth picture of 300 boxes 26 differ, by at most 98 steps of a 16 millionth of the range, which is 0.6 millimetres here. All other kinds of picture are the same to the last bit. Eleven faults that were put in on purpose fail the tests: runs over gaps, over two kinds of shape or over two kinds of sides, edges that end a run where only the sides differ, the number from another field or from the first shape for all, a run that starts at the first draw, normals without one of their directions, cameras that are not added up, the width that is not checked, and a shape by itself after a run with the shader of the run.
 
 Gate flags: none.
+
+### [BLD-step-1] Add 1D blend spaces and weighted pose blending
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/blend.rs` with `BlendPoint1d`, `BlendSample3d`, `BlendSpace1d` and `Pose3dEval::{blend, blend_weighted}` in fixed-point integer arithmetic (`i64`/`i128`, Q2.30 hemisphere-aligned quaternion averaging for 3+ poses, exact `slerp` for 2 poses), add `Skel3dError::InvalidBlendSpace` to `crates/skel3d/src/data.rs`, and extract `AnimState3d::apply_onto` in `crates/skel3d/src/anim.rs` so existing layers, crossfades, bone masks and additive layers compose directly onto blended poses.
+
+Hypothesis: a 1D blend space over idle, walk and run clips produces exact Q16.16 weights summing to `Fx::ONE`, blends translations, rotations and morphs monotonically without hemisphere popping, and composes cleanly with `AnimState3d` bone-masked additive tracks.
+
+First failing test: `crates/skel3d/tests/blend_space_1d.rs` (`blend_1d_computes_exact_weights_and_blends_idle_walk_run`). On the parent it does not compile (`E0432`, `E0599`) because `BlendPoint1d`, `BlendSpace1d`, `Skel3dError::InvalidBlendSpace`, `Pose3dEval::blend_weighted` and `AnimState3d::apply_onto` do not exist.
+
+Results: `blend_space_1d` (3 tests), `anim_mix` (1 test) and `track_bones` (4 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
+
+### [BLD-step-2] Add 2D blend spaces with integer Delaunay barycentric weights
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/blend2d.rs` with `BlendPoint2d` and `BlendSpace2d` using exact `i128` incremental convex-hull triangulation and Lawson Delaunay edge flips, exact barycentric coordinates summing to `Fx::ONE`, closest-edge boundary projection outside the hull, 1D collinear and single-point fallbacks, polar `(Angle, Fx)` lookup and validating serde round-trip.
+
+Hypothesis: a 9-point locomotion space (idle plus four-direction walk and run) recovers every authored vertex with weight `Fx::ONE`, reproduces linear poses across the entire interior within 1/256 unit without activating opposite-direction clips, and clamps cleanly outside the hull.
+
+First failing test: `crates/skel3d/tests/blend_space_2d.rs` (`blend_2d_triangulates_and_interpolates_direction_and_speed_accurately`). On the parent it does not compile (`E0432`) because `BlendPoint2d` and `BlendSpace2d` do not exist.
+
+Results: `blend_space_2d` (2 tests) and `blend_space_1d` (3 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
+
+### [BLD-step-3] Add phase synchronization and marker warping for clips of different lengths
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/sync.rs` with Q0.32 `SyncPhase3d`, `SyncClock3d`, `SyncEventMode3d`, `SyncClipStep3d` and `SyncStep3d`. A shared cycle phase advances at the weighted effective duration of active clips, maps onto each clip uniformly or piecewise-linearly between ordered event markers (handling out-of-phase clip starts and asymmetric strides), tracks exact per-clip wrap counts for root motion, and fires events in leader-only or all-clip mode.
+
+Hypothesis: blending a 1.0 s walk and a 0.6 s run over 3 cycles keeps legs in step at full blended stride amplitude (~40 degrees) without cancelling out, fires 3 left and 3 right footstep events without duplicates in leader mode, and aligns an out-of-phase clip when `[left_foot, right_foot]` markers are supplied.
+
+First failing test: `crates/skel3d/tests/blend_sync.rs` (`sync_keeps_different_length_clips_in_step_without_stride_cancellation`). On the parent it does not compile (`E0432`) because `SyncClock3d`, `SyncEventMode3d` and `SyncPhase3d` do not exist.
+
+Results: `blend_sync` (2 tests), `blend_space_2d` (2 tests) and `blend_space_1d` (3 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
+
+### [BLD-step-4] Add wrap-safe root motion extraction and pose stripping
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/root_motion.rs` with `RootRotation3d`, `RootMotionConfig3d`, `RootMotion3d`, `extract_clip_root_motion`, `extract_sync_root_motion` and `strip_root_motion`. Wrap-safe clip integration splits across loop boundaries so cycling clips never teleport backward, Y-twist decomposition strips yaw while preserving pelvis lean and vertical bob, and weighted root-motion blending pairs directly with `SyncStep3d`.
+
+Hypothesis: on Linterna's `hero_actor.l3d` skeleton with a 1.0 s walk (0.80 m stride) and 0.6 s run (1.20 m stride) blended 50/50 under `SyncClock3d` plus root motion, planted feet stay within 1.5 cm worst single-tick slide and 0.5 cm mean per-tick slide across 3 cycles (~3.0 m travel), while unsynchronized playback slides over 3x worse.
+
+First failing test: `crates/skel3d/tests/root_motion_and_foot_slide.rs` (`foot_sliding_is_minimal_when_synced_with_root_motion_on_hero_actor`). On the parent it does not compile (`E0432`) because the root motion API does not exist.
+
+Results: `root_motion_and_foot_slide` (2 tests), `blend_sync` (2 tests), `blend_space_2d` (2 tests) and `blend_space_1d` (3 tests) pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
+
+### [BLD-step-5] Add plain-data animation graph schema and ai state-machine compiler
+
+Mode: DIRECT
+
+Plan: add `ai` as a dependency of `skel3d` and add `crates/skel3d/src/graph.rs` with plain-data `AnimGraph3d`, `AnimStateDef3d`, `AnimSource3d` (clip, 1D blend space, 2D blend space), `AnimTransition3d`, `AnimCondition3d`, `AnimParams3d` and `AnimController3d`. `AnimGraph3d::compile` validates every clip, state, parameter and trigger reference against a `SkeletonData3d` and compiles the transitions into an `ai::StateMachine`.
+
+Hypothesis: an `AnimGraph3d` tying clips, 1D/2D blend spaces and guarded transitions survives JSON round-trip identically, compiles cleanly against a valid rig, and rejects out-of-range clip and parameter references.
+
+First failing test: `crates/skel3d/tests/anim_graph_data.rs` (`anim_graph_plain_data_round_trips_and_compiles_with_ai_machine`). On the parent it does not compile (`E0432`) because the animation graph types do not exist.
+
+Results: `anim_graph_data` (2 tests) passes; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
+
+### [BLD-step-6] Add animation graph runtime with phase-synced crossfades and root motion
+
+Mode: DIRECT
+
+Plan: add `crates/skel3d/src/graph_run.rs` with `AnimController3d::start` and `AnimGraphState3d` (`step`, `evaluate`, `state`, `ticks_in_state`, `history`, `hash_into`), backed by `ai::MachineState`. Transitions inherit normalized cycle phase when `sync_phase` is set, crossfade both evaluated poses and extracted root motion over `mix_ticks`, strip root motion from the root bone when configured, and compose with `AnimState3d::apply_onto` for bone-masked and additive layers.
+
+Hypothesis: stepping an `AnimGraph3d` through idle, 1D walk/run blend, phase-synced 2D strafe blend, and a one-shot trigger jump returning via `ClipFinished` records all 4 transitions in `ai::MachineState::history`, emits forward and strafe root motion while stripping pelvis displacement, composes with an additive bone-masked layer, and round-trips through serde and `StateHasher`.
+
+First failing test: `crates/skel3d/tests/anim_graph.rs` (`anim_graph_runtime_transitions_crossfades_root_motion_and_layers`). On the parent it does not compile (`E0432`, `E0599`) because `AnimGraphState3d` and `AnimController3d::start` do not exist.
+
+Results: `anim_graph` (1 test) and all `skel3d` integration tests pass; `cargo clippy -p skel3d --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
+
+### [BLD-step-7] Add headless locomotion sample using hero_actor with captures and foot-slide check
+
+Mode: DIRECT
+
+Plan: add `crates/samples/src/stride.rs` implementing a headless 3D `Game` (`Stride`) using Linterna's own `HERO_ACTOR` and `BEACON_PROP` models. It drives `HERO_ACTOR` with a compiled plain-data `AnimGraph3d` connecting idle, a 1D walk-to-run blend space, and a 9-point 2D directional strafe/speed blend space with marker-synced phase, horizontal root motion, and a bone-masked upper-body salute layer on `Skeleton3d::anim`. Add `crates/samples/tests/stride.rs` registered in `crates/samples/tests/suite/main.rs`.
+
+Hypothesis: stepping `Session<Stride>` through 340 ticks transitions across idle, 1D walk/run blend, 2D diagonal strafe and back to idle, moves >4 m forward and >1 m right purely via root motion, keeps planted foot slide within 2.0 cm max and 0.6 cm mean per tick, replays identically, and produces deterministic headless 3D captures showing `HERO_ACTOR` traversing the arena.
+
+First failing test: `crates/samples/tests/stride.rs` (`stride_sample_transitions_moves_via_root_motion_and_minimizes_foot_slide`). On the parent it does not compile (`E0432`) because `samples::stride` does not exist.
+
+Results: `stride` tests pass under both default features and `--features d3` (including headless GPU captures); `cargo check -p samples --no-default-features`, `cargo clippy -p samples --features d3 --all-targets -- -D warnings` and `cargo fmt --check` pass.
+
+Gate flags: none.
+
+### [BLD-step-8] Document blend spaces, phase sync, root motion and animation graphs
+
+Mode: DIRECT
+
+Plan: add the "Blend spaces, root motion and animation graphs" guide section to `docs/site/3d/models-and-animation.md` with a compilable Rust example covering 1D/2D blend spaces, marker-synced phase, horizontal root motion, plain-data `AnimGraph3d` compilation and `AnimState3d::apply_onto` layering, plus a serialized JSON `AnimGraph3d` example. Add `crates/skel3d/tests/blend_docs_examples.rs` to parse, compile and step the JSON graph from the guide page.
+
+Hypothesis: the new guide section passes `cargo xtask docs check` (style, links, and Rust block compilation) and its embedded JSON graph parses, compiles and emits forward root motion in `blend_docs_examples`.
+
+First failing test: `crates/skel3d/tests/blend_docs_examples.rs` (`blend_spaces_guide_section_and_json_graph_parse_and_run`). On the parent it fails by assertion because the guide section does not yet exist on `docs/site/3d/models-and-animation.md`.
+
+Results: `blend_docs_examples` (1 test) passes, `cargo xtask docs check` passes with 0 problems, and `cargo clippy` and `cargo fmt --check` pass.
+
+Gate flags: none.
