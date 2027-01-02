@@ -21377,3 +21377,15 @@ First failing test: none yet (the module is not part of the crate until [SNES-31
 Results: the crates build as before, because nothing declares the module yet.
 
 Gate flags: `--no-test-reason "adds a module that is not used yet"`.
+
+### [SNES-22] Code for branches, and for memory
+
+Mode: DIRECT
+
+Plan: comparisons go straight into branches, and addresses into the index registers.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
