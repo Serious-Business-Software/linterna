@@ -152,11 +152,14 @@ impl Ray3 {
     #[inline]
     fn box_entry(self, box3: Aabb3) -> Option<BoxEntry> {
         let [orig, bmin, bmax] = [self.origin, box3.min, box3.max].map(to_arr);
-        let (mut enter, mut exit) = ((0i128, 1i128), (i128::from(self.max_dist.0), 1i128));
+        // Compare unscaled slab ratios. The largest absolute cross product
+        // is (2^32 - 1) * 2^31, which fits i64 even for direction i32::MIN.
+        // Apply the common Q30 factor only to the winning entry distance.
+        let (mut enter, mut exit) = ((0i64, 1i64), (i64::from(self.max_dist.0), 1i64 << 30));
         let mut hit_face: Option<(usize, i32)> = None;
         for i in 0..3 {
-            let d = i128::from(self.dir_q30[i]);
-            let [o, lo, hi] = [orig[i], bmin[i], bmax[i]].map(i128::from);
+            let d = i64::from(self.dir_q30[i]);
+            let [o, lo, hi] = [orig[i], bmin[i], bmax[i]].map(i64::from);
             if d == 0 {
                 if o < lo || o > hi {
                     return None;
@@ -164,9 +167,9 @@ impl Ray3 {
                 continue;
             }
             let (t0, t1, sign) = if d > 0 {
-                (((lo - o) << 30, d), ((hi - o) << 30, d), -1)
+                ((lo - o, d), (hi - o, d), -1)
             } else {
-                (((o - hi) << 30, -d), ((o - lo) << 30, -d), 1)
+                ((o - hi, -d), (o - lo, -d), 1)
             };
             if t0.0 * enter.1 > enter.0 * t0.1 {
                 (enter, hit_face) = (t0, Some((i, sign)));
@@ -178,7 +181,7 @@ impl Ray3 {
                 return None;
             }
         }
-        let toi_raw = round_div_sym(enter.0, enter.1).clamp(0, i128::from(self.max_dist.0));
+        let toi_raw = ((enter.0 << 30) + enter.1 / 2) / enter.1;
         Some(BoxEntry {
             distance: Fx(toi_raw as i32),
             face: hit_face,
@@ -190,12 +193,14 @@ impl Ray3 {
             distance: toi,
             face: hit_face,
         } = self.box_entry(box3)?;
-        let toi_raw = i128::from(toi.0);
+        let toi_raw = i64::from(toi.0);
         let orig = to_arr(self.origin);
         let mut sat = Sat::default();
         let pt = [0, 1, 2].map(|i| {
-            let step = round_div_sym(i128::from(self.dir_q30[i]) * toi_raw, 1i128 << 30);
-            sat.narrow_wide(i128::from(orig[i]) + step).0
+            // Both factors are i32. Round half away from zero as before.
+            let product = i64::from(self.dir_q30[i]) * toi_raw;
+            let step = (product + product.signum() * (1 << 29)) / (1 << 30);
+            sat.narrow(i64::from(orig[i]) + step).0
         });
         let (ax, sg) = hit_face.unwrap_or_else(|| {
             let d = self.dir_q30.map(i32::unsigned_abs);
@@ -316,5 +321,41 @@ impl Frustum3 {
             let pv = from_arr([0, 1, 2].map(|i| if p.normal_q30[i] >= 0 { hi[i] } else { lo[i] }));
             p.signed_distance(pv).0 >= 0
         })
+    }
+}
+
+#[test]
+fn extreme_slabs_match_wide_ratios() {
+    for (origin, dir, near, far) in [
+        (i32::MIN, i32::MAX, -10, i32::MAX),
+        (i32::MAX, i32::MIN, i32::MIN, 0),
+        (i32::MIN, 1, i32::MAX, i32::MAX),
+        (-1, 1 << 30, 0, 1),
+        (i32::MAX, i32::MIN, i32::MIN, i32::MIN),
+        (1, -(1 << 30), -1, 0),
+    ] {
+        let v = |x| Vec3Fx::new(Fx(x), Fx::ZERO, Fx::ZERO);
+        let ray = Ray3 {
+            origin: v(origin),
+            dir_q30: [dir, 0, 0],
+            max_dist: Fx(i32::MAX),
+        };
+        let bounds = Aabb3 {
+            min: v(near),
+            max: v(far),
+        };
+        let face = if dir > 0 { near } else { far };
+        let numerator = (i128::from(face) - i128::from(origin)).abs() << 30;
+        let denominator = i128::from(dir).abs();
+        let expected = (numerator <= i128::from(i32::MAX) * denominator)
+            .then(|| Fx(round_div_sym(numerator, denominator) as i32));
+        assert_eq!(ray.aabb_entry(bounds), expected);
+        if let Some(hit) = ray.intersect_aabb(bounds) {
+            let step = round_div_sym(i128::from(dir) * i128::from(hit.toi.0), 1 << 30);
+            assert_eq!(
+                hit.point.x,
+                Sat::default().narrow_wide(i128::from(origin) + step)
+            );
+        }
     }
 }
