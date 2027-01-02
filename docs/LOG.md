@@ -21424,3 +21424,12 @@ Plan: measure active contacts and avoid graph construction when each mover touch
 Recompute candidates, geometry, impulses and poses each tick in a two-body scratch solver. Commit only for stable mover/static pairs with one ordered convex collider per owner, zero restitution, no sleeping, CCD or joints. Fall back atomically for coupling and edges. Eight groups after builds finished measured sliding 3699.24 to 606.52 µs vs Godot 878.50, p99 749.48 vs 1515.50. Peak probe RSS 6.56 to 5.22 MiB, binary +21.13 KiB. Both 150-tick comparisons matched. Both solver revisions tested against the graph including friction and departure. 292 release tests, Clippy and formatting passed.
 slide 8971adc453f3f868dc2ed964e829bb9b170ae53e34788d9698229de3f2ff8a4d
 contacts 040169055b71980ad35a0eee4efb3be397f83d7bfb9f7244e0d1aabe268e5d14
+
+### PERF · Active contact diagnostics
+
+Plan: detect island construction, repeated warm lookups, impulse tree rebuilding and contact event materialization. Verify fixtures and full-scan cost. Record the rejected warm layout trial.
+
+Four AST checks matched seven sites on the old solver, eight on the current tree including the general fallback. Include positive and negative controls and a rejected impulse storage experiment with both sets of Godot runs. All 32 linter tests and strict Clippy passed. Eight alternating pairs over 3720 sources measured 451.30 to 445.67 ms, peak RSS 113.27 to 115.94 MiB and tool growth of 496 bytes.
+Elapsed ms 451.2990415 445.671167 -1.2470388772141794
+Peak RSS MiB 113.265625 115.9375 2.358946061525735
+Tool KiB 4043.46875 4043.953125 0.011979194843525498

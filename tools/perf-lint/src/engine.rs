@@ -696,6 +696,18 @@ impl<'a> Visit<'a> for Engine<'_> {
         visit::visit_block(self, block);
     }
 
+    fn visit_expr_assign(&mut self, e: &syn::ExprAssign) {
+        if let Expr::Field(field) = &*e.left
+            && matches!(&field.member,syn::Member::Named(name) if name=="contact_warm")
+            && let Expr::MethodCall(call) = &*e.right
+            && call.method == "collect"
+        {
+            self.report(call.method.span(),"collect","warm-map-rebuild",8,
+                "Recollecting contact impulses can rebuild a tree every step. Compare ordered pair and feature keys before reusing storage. Equal counts alone are insufficient.");
+        }
+        visit::visit_expr_assign(self, e);
+    }
+
     fn visit_expr_method_call(&mut self, e: &syn::ExprMethodCall) {
         self.memory_method(e);
         if e.method == "clone"
@@ -731,6 +743,20 @@ impl<'a> Visit<'a> for Engine<'_> {
         self.visit_expr(&e.receiver);
         let rx = tokens(&e.receiver);
         match name.as_str() {
+            "islands"
+                if has(&self.function, &["solve", "step"])
+                    && has(&tokens(&e.args), &["manifolds", "contacts"]) =>
+            {
+                self.report(e.method.span(),&name,"contact-island-build",9,
+                    "Check how many dynamic bodies actually interact. Independent movers on static supports can skip graph construction after proving candidate ownership, sleep and joint conditions.");
+            }
+            "get" | "contains_key"
+                if rx.ends_with(". contact_warm")
+                    && (!self.loops.is_empty() || has(&self.function, &["manifolds"])) =>
+            {
+                self.report(e.method.span(),&name,"warm-point-lookup",8,
+                    "Per-point warm lookups multiply tree walks. For contacts already sorted by pair and feature, try a single merge and retain whole-face invalidation.");
+            }
             "retain" | "filter" if has(&rx, &["colliders", "joints"]) => {
                 if let Some(Expr::Closure(c)) = e.args.first() {
                     let pred = tokens(&c.body);
@@ -807,6 +833,13 @@ impl<'a> Visit<'a> for Engine<'_> {
         if let Expr::Path(p) = &*e.func
             && let Some(seg) = p.path.segments.last()
         {
+            if seg.ident == "touching_pairs"
+                && has(&tokens(&e.args), &["warm"])
+                && has(&self.function, &["step", "contact"])
+            {
+                self.report(seg.ident.span(),"touching_pairs","contact-edge-sets",7,
+                    "Materializing sets before and after a tick can dominate stable contacts. Check for unchanged sorted pairs while consuming warm rows and preserve edge order on changes.");
+            }
             if (seg.ident == "new" || seg.ident == "default")
                 && p.path.segments.iter().rev().nth(1).is_some_and(|t| {
                     matches!(
@@ -903,6 +936,41 @@ mod tests {
         .into_iter()
         .map(|f| f.rule)
         .collect()
+    }
+    #[test]
+    fn active_contact_rules() {
+        for (rule, hit, control) in [
+            (
+                "contact-island-build",
+                "self.islands(&manifolds,&joints);",
+                "self.islands(&regions);",
+            ),
+            (
+                "warm-map-rebuild",
+                "self.contact_warm = rows.into_iter().collect();",
+                "self.contact_warm = staged;",
+            ),
+            (
+                "warm-point-lookup",
+                "for p in points { self.contact_warm.get(&p.key); }",
+                "self.contact_warm.get(&key);",
+            ),
+            (
+                "contact-edge-sets",
+                "touching_pairs(&self.contact_warm);",
+                "touching_pairs(&debug_shapes);",
+            ),
+        ] {
+            for (body, expected) in [(hit, true), (control, false)] {
+                let source =
+                    syn::parse_file(&format!("fn solve_contacts_step(){{{body}}}")).unwrap();
+                assert_eq!(
+                    inspect("solver.rs", &source).iter().any(|f| f.rule == rule),
+                    expected,
+                    "{rule}: {body}"
+                );
+            }
+        }
     }
     #[test]
     fn dynamic_physics() {

@@ -111,3 +111,17 @@ failed to hoist an expression.
 - `body-reconcile` finds body entry lookups during topology-wide traversal. Test replacement of an existing identifier.
 - `uniform-gravity` checks configuration gravity scaled by dt in body loops.
 - `contact-mass` identifies effective mass calculations in manifold solve routines. Check cache lifetime across pose changes and measure scratch space.
+
+### Active contacts
+
+The active contact rules identify work to measure on a moving scene. Compare
+a coupled stack with independent movers sharing a fixed support. A guarded
+general solver still appears in the report.
+
+- `contact-island-build` flags island construction from contact or manifold lists during a solve or step.
+- `warm-point-lookup` flags repeated contact impulse tree lookups in loops and manifold builders.
+- `contact-edge-sets` flags materialized touching pairs in step and contact routines.
+- `warm-map-rebuild` finds collection into the contact impulse map. Measure before changing it. Per-face slot counts can change while total length stays fixed.
+
+For a candidate shortcut, compare full snapshots, solver counters, and event
+edges for each tick. Exercise friction, extra candidates and contact loss.
