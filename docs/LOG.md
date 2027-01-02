@@ -21154,3 +21154,15 @@ First failing test: none (a refactor). `crates/physics/tests/independent_sleep.r
 Results: the 5 new tests and all 272 integration tests of `physics` pass. With the reset of the count taken out of the new code, the test of the fall fails. The original measurement, on the machine it was made on, was 46.7% less time for a step with 1,024 lone bodies. It was not measured again here.
 
 Gate flags: `--refactor "lone bodies count towards sleep without islands; the new test compares them with the general path"`.
+
+### [PF-step-2] Lone bodies in 3D skip the islands
+
+Mode: DIRECT
+
+Plan: after a step without contacts and joints, the 3D sleep pass still walked an island for each body. Let each go to sleep in the loop that counts its slow ticks, and leave before the walk. A sensor that overlaps a body does not count as a contact, as before. Hypothesis: the islands of such a world hold one body each, so sleep stays the same and the pass gets cheaper.
+
+First failing test: none (a refactor). `crates/physics3d/tests/lone_bodies_sleep.rs` passes on the parent and on the candidate. It works out the tick of sleep by hand for 192 speeds around both thresholds, with new speeds on the way, overlaps a body with a sensor, and plays 24 random scenes beside a copy with a joint far away, which always walks the islands. The counts are compared too.
+
+Results: the 3 new tests and all 84 tests of `physics3d` pass. The tests fail when a fast tick does not start the count again, and when two bodies on a joint are taken for lone ones. The original measurement, on the machine it was made on, was 10.8 to 14.9% less time for a step, and one 95th percentile that rose by 7.3% (128 bodies that may not sleep). It was not measured again here.
+
+Gate flags: `--refactor "lone bodies go to sleep without islands; the new test compares them with the general path"`.

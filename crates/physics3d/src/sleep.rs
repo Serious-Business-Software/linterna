@@ -208,7 +208,10 @@ impl FixedPhysics3d {
             adj.entry(j.def.body_a).or_default().push(j.def.body_b);
             adj.entry(j.def.body_b).or_default().push(j.def.body_a);
         }
-        for (&id, b) in &self.bodies {
+        // Without contacts or joints every dynamic body is its own island.
+        // Decide sleep in place while its counter is already available.
+        let isolated = adj.is_empty();
+        for (&id, b) in &mut self.bodies {
             let BodyKind3d::Dynamic {
                 can_sleep: true, ..
             } = b.kind
@@ -218,17 +221,18 @@ impl FixedPhysics3d {
             };
             if !b.sleeping {
                 let still = b.velocity.linear.length() <= sl && b.velocity.angular.length() <= sa;
-                let cnt = if still {
-                    self.sleep_ticks
-                        .get(&id)
-                        .copied()
-                        .unwrap_or(0)
-                        .saturating_add(1)
-                } else {
-                    0
-                };
-                self.sleep_ticks.insert(id, cnt);
+                let ticks = self.sleep_ticks.entry(id).or_default();
+                *ticks = if still { ticks.saturating_add(1) } else { 0 };
+                if isolated && *ticks >= st {
+                    b.sleeping = true;
+                }
             }
+            if isolated && b.sleeping {
+                b.velocity = Velocity3::default();
+            }
+        }
+        if isolated {
+            return;
         }
         let mut seen = BTreeSet::new();
         let dyn_ids: Vec<Body3dId> = self
