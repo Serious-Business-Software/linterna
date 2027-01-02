@@ -21360,3 +21360,15 @@ First failing test: `crates/build_nes/tests/cpu_alu_no_bcd.rs`, which jams on `A
 Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 6 tests in `build_nes` pass (confirming binary-only `ADC`/`SBC` with `D=1`, signed overflow, `BIT`, `CMP`/`CPX`/`CPY`, shifts/rotates, and RMW `INC`/`DEC`).
 
 Gate flags: none.
+
+### [NES-s1-4] Implement 6502 branches, jumps, JSR/RTS, and BRK, IRQ, and NMI vectors
+
+Mode: DIRECT
+
+Plan: add `crates/build_nes/src/emu/ops_ctrl.rs` implementing all 8 conditional branches (2 cycles not taken, 3 taken same page, 4 taken across page), `JMP abs` (3), `JMP (ind)` (5, with the NMOS 6502 `$xxFF` page-boundary wrap bug), `JSR`/`RTS` (6 each), `BRK` (7, following the program's `$FFFE/$FFFF` vector with `BREAK|UNUSED` pushed, never stopping the emulator), `RTI` (6), plus `Cpu::nmi` (`$FFFA/$FFFB`, 7 cycles) and `Cpu::irq` (`$FFFE/$FFFF`, 7 cycles when `I=0`).
+
+First failing test: `crates/build_nes/tests/cpu_control_and_traps.rs`, which fails to compile on `Cpu::nmi`/`Cpu::irq` and jams on `BNE` on the parent.
+
+Results: `cargo fmt --all --check`, `cargo clippy -p build_nes --all-targets -- -D warnings`, and all 9 tests in `build_nes` pass (confirming branch not-taken/same-page/page-cross cycle counts, `JMP ($02FF)` NMOS page-wrap bug, `JSR`/`RTS`, `BRK` following `$FFFE/$FFFF` and returning via `RTI`, `NMI` on `$FFFA/$FFFB`, and `IRQ` masking).
+
+Gate flags: none.

@@ -112,6 +112,19 @@ impl Cpu {
         lo | (hi << 8)
     }
 
+    /// Executes a non-maskable interrupt via `$FFFA/$FFFB` (7 cycles).
+    pub fn nmi(&mut self, bus: &mut impl Bus) -> u8 {
+        super::ops_ctrl::service_interrupt(self, bus, 0xFFFA)
+    }
+
+    /// Executes a maskable interrupt via `$FFFE/$FFFF` (7 cycles) if `flags::INTERRUPT` is clear.
+    pub fn irq(&mut self, bus: &mut impl Bus) -> u8 {
+        if self.flag(flags::INTERRUPT) {
+            return 0;
+        }
+        super::ops_ctrl::service_interrupt(self, bus, 0xFFFE)
+    }
+
     /// Executes one instruction and returns its cycle count.
     pub fn step(&mut self, bus: &mut impl Bus) -> u8 {
         if self.jammed {
@@ -123,6 +136,8 @@ impl Cpu {
         } else if let Some(c) = super::ops_data::exec(self, bus, op) {
             c
         } else if let Some(c) = super::ops_alu::exec(self, bus, op) {
+            c
+        } else if let Some(c) = super::ops_ctrl::exec(self, bus, op) {
             c
         } else {
             self.jammed = true;
