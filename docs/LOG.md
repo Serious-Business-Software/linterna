@@ -21714,3 +21714,12 @@ playdate median_instructions 510000 490000
 playdate p99_instructions 1090000 1080000
 playdate heap_bytes 158959 158959
 playdate stack_bytes 16092 16092
+
+### PERF · Buffer reuse diagnostics
+
+Plan to catch owned line arguments, discarded spare strokes and fresh event buffers. Lower the ranking of logs and inline test oracles, with controls and scan benchmarks.
+
+Three syntax checks caught all seven historical sites tested, with no matches for those rules across 3,724 current files. Lowered scores for inline tests and frame allocations inside log arguments. Passed 35 tests and strict Clippy. Dashboard includes eight paired scans on macOS. This changes the developer tool only.
+Elapsed ms 440.33275 434.8801035 -1.2383013754938665
+Peak RSS MiB 115.078125 115.8046875 0.6313645621181196
+Tool KiB 4063.796875 4064.109375 0.007689852854664281

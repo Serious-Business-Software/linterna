@@ -541,7 +541,15 @@ fn comparison_sort(name: &str) -> bool {
 
 impl<'a> Visit<'a> for Engine<'_> {
     fn visit_item_fn(&mut self, f: &syn::ItemFn) {
+        let start = self.out.len();
         self.body(&f.sig, &f.block);
+        // Inline reference implementations often retain expensive math on
+        // purpose. Keep them discoverable without outranking release code.
+        if f.attrs.iter().any(|attr| attr.path().is_ident("test")) {
+            for hit in &mut self.out[start..] {
+                hit.score = hit.score.saturating_sub(6);
+            }
+        }
     }
     fn visit_impl_item_fn(&mut self, f: &syn::ImplItemFn) {
         self.body(&f.sig, &f.block);
@@ -813,6 +821,7 @@ impl<'a> Visit<'a> for Engine<'_> {
             self.report(e.method.span(),&name,"temporary-collection",6,"Collection feeds one immediate consumer. Check streaming the source or using a direct iterator reduction.");
         }
         self.operation(&e.method, &rx, &e.args);
+        let start = self.out.len();
         for arg in &e.args {
             if let Expr::Closure(c) = arg
                 && matches!(
@@ -833,6 +842,13 @@ impl<'a> Visit<'a> for Engine<'_> {
                 });
             } else {
                 self.visit_expr(arg);
+            }
+        }
+        if e.method == "log" {
+            for hit in &mut self.out[start..] {
+                if hit.rule == "frame-heap" {
+                    hit.score = hit.score.saturating_sub(5);
+                }
             }
         }
     }
