@@ -21185,3 +21185,15 @@ First failing test: none (the game stays the same). The test that read slot 0 is
 Results: the 3 tests pass. The atlas takes 325 bytes and not 4,180.
 
 Gate flags: `--no-test-reason "the game plays the same"` and `--allow-protected-edits crates/star_knight/tests/gameplay_and_determinism.rs`, new in this pull request.
+
+### [SNES-6] An assembler for the 65C816
+
+Mode: DIRECT
+
+Plan: `asm` keeps code as instructions with labels, makes short branches where they reach, and writes the bytes. The kernel and the runtime are text that it reads.
+
+First failing test: none yet (the module is not part of the crate until [SNES-31], whose tests cover it).
+
+Results: the crates build as before, because nothing declares the module yet.
+
+Gate flags: `--no-test-reason "adds a module that is not used yet"`.
