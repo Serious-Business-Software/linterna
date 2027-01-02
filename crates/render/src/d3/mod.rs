@@ -234,12 +234,22 @@ impl Renderer3d {
         jobs: &[terrain::TerrainJob],
         pipes: [&wgpu::RenderPipeline; 2],
     ) {
+        // Each invocation starts with unknown state. Terrain parts share
+        // geometry within a chunk but may change culling independently.
+        let mut geometry = None;
+        let mut culling = None;
         for &(i, key, st, cnt, dbl) in jobs {
-            p.set_pipeline(pipes[usize::from(dbl)]);
-            let ct = &self.terrain.entries[&key];
+            if culling != Some(dbl) {
+                p.set_pipeline(pipes[usize::from(dbl)]);
+                culling = Some(dbl);
+            }
+            if geometry != Some(key) {
+                let ct = &self.terrain.entries[&key];
+                p.set_vertex_buffer(0, ct.0.slice(..));
+                p.set_index_buffer(ct.1.slice(..), wgpu::IndexFormat::Uint32);
+                geometry = Some(key);
+            }
             p.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
-            p.set_vertex_buffer(0, ct.0.slice(..));
-            p.set_index_buffer(ct.1.slice(..), wgpu::IndexFormat::Uint32);
             p.draw_indexed(st..(st + cnt), 0, 0..1);
         }
     }

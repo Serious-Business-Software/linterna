@@ -260,6 +260,8 @@ mod d3_streaming_coarse;
 mod d3_subsurface;
 #[path = "../d3_subsurface_shaders.rs"]
 mod d3_subsurface_shaders;
+#[path = "../d3_terrain_switches.rs"]
+mod d3_terrain_switches;
 #[path = "../d3_texture_mipmaps.rs"]
 mod d3_texture_mipmaps;
 #[path = "../d3_tile_extrusion.rs"]

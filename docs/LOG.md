@@ -21226,3 +21226,15 @@ First failing test: none (a refactor). `crates/ui/tests/membership_starts_tweens
 Results: the 2 new tests, all 225 tests of `ui` and all 778 of `game` pass. They fail when only the counts are compared, when finished tweens stay while nothing changes, and when reduced motion does not note the widgets. The original measurement, on the machine it was made on, was 88.6% less time to advance a menu of 256 widgets that stays. It was not measured again here.
 
 Gate flags: `--refactor "tweens compare widgets only when they change; the new test plays them beside a plain model"`.
+
+### [PF-step-8] Ground is bound once for all its parts
+
+Mode: DIRECT
+
+Plan: for each part of each piece of ground, `draw_ter` set the pipeline and both buffers again, though the parts of a piece follow each other and share the buffers. Set the buffers when the piece changes and the pipeline when the culling changes. Every call starts anew, so nothing is taken over from what the pass drew before. The counters of the original commit are left out, as `develop` has no profile for crowds. Hypothesis: the pictures stay the same, and frames with many parts get cheaper.
+
+First failing test: none (a refactor). `crates/render/tests/d3_terrain_switches.rs` passes on the parent and on the candidate. It draws 25 pieces at once, tile ground and height fields of many shapes, with up to six parts of which every second is seen from both sides. It checks the middle of each cell, and of each place without one, from above and from below, and that a lit picture with shadows has the same bytes in three orders.
+
+Results: the 2 new tests and all 858 tests of `render` with `d3` pass, on an Apple M4 Pro, with no golden picture changed. They fail when the first culling is kept, and when pieces are told apart by their revision alone. The original measurement, on the machine it was made on, was 8.4% less time for a frame with 256 pieces of 16 parts with one culling, and 18.0% with both in turn. It was not measured again here.
+
+Gate flags: `--refactor "ground is bound when it changes and not for every part; the new test checks each part in the picture"`.
