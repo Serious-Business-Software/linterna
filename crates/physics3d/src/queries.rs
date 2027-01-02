@@ -81,20 +81,21 @@ impl Physics3dBackend for FixedPhysics3d {
     ) -> Option<WorldRayHit3> {
         let orig_rel = self.cfg.origin.delta_to(origin);
         let ray = Ray3::new(orig_rel, dir, max_dist)?;
-        let dir_u = dir.normalize_or_zero();
+        let mut direction = None;
         let mut best: Option<WorldRayHit3> = None;
-        for (&cid, c) in self.candidates(|bounds| ray.intersect_aabb(bounds).is_some()) {
+        for (&cid, c) in self.candidates(|bounds| ray.aabb_entry(bounds).is_some()) {
             if c.def.is_sensor || !filter.allows(c.def.filter) {
                 continue;
             }
             if ray
-                .intersect_aabb(c.world_aabb)
-                .is_none_or(|h| best.is_some_and(|b| h.toi > b.distance))
+                .aabb_entry(c.world_aabb)
+                .is_none_or(|distance| best.is_some_and(|b| distance > b.distance))
             {
                 continue;
             }
             let (pos, rot) = self.collider_pose(&self.bodies[&c.def.body].pose, &c.def);
             let inv = rot.conjugate();
+            let dir_u = *direction.get_or_insert_with(|| dir.normalize_or_zero());
             let (lo, ld) = (inv.rotate(orig_rel.sub_sat(pos)), inv.rotate(dir_u));
             let Some(lr) = Ray3::new(lo, ld, max_dist) else {
                 continue;

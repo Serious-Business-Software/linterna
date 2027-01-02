@@ -1,0 +1,289 @@
+pair,order,version,case,median_ns
+1,1,base,100 miss,55
+1,1,base,100 near,422
+1,1,base,100 diagonal,523
+1,1,base,100 row,899
+1,1,base,1000 miss,54
+1,1,base,1000 near,506
+1,1,base,1000 diagonal,636
+1,1,base,1000 row,900
+1,1,base,10000 miss,54
+1,1,base,10000 near,582
+1,1,base,10000 diagonal,719
+1,1,base,10000 row,1186
+1,1,base,32 layers 1,405.82
+1,1,base,32 layers -1,409.18
+1,1,base,512 layers 1,669.16
+1,1,base,512 layers -1,506.68
+1,1,base,2048 layers 1,619.18
+1,1,base,2048 layers -1,630
+1,2,new,100 miss,47
+1,2,new,100 near,387
+1,2,new,100 diagonal,480
+1,2,new,100 row,694
+1,2,new,1000 miss,44
+1,2,new,1000 near,422
+1,2,new,1000 diagonal,559
+1,2,new,1000 row,680
+1,2,new,10000 miss,44
+1,2,new,10000 near,475
+1,2,new,10000 diagonal,603
+1,2,new,10000 row,877
+1,2,new,32 layers 1,237.5
+1,2,new,32 layers -1,235.84
+1,2,new,512 layers 1,365.84
+1,2,new,512 layers -1,354.16
+1,2,new,2048 layers 1,420.84
+1,2,new,2048 layers -1,502.5
+2,1,new,100 miss,45
+2,1,new,100 near,368
+2,1,new,100 diagonal,471
+2,1,new,100 row,673
+2,1,new,1000 miss,45
+2,1,new,1000 near,423
+2,1,new,1000 diagonal,549
+2,1,new,1000 row,650
+2,1,new,10000 miss,44
+2,1,new,10000 near,464
+2,1,new,10000 diagonal,595
+2,1,new,10000 row,872
+2,1,new,32 layers 1,242.5
+2,1,new,32 layers -1,241.66
+2,1,new,512 layers 1,368.34
+2,1,new,512 layers -1,360
+2,1,new,2048 layers 1,425.82
+2,1,new,2048 layers -1,418.34
+2,2,base,100 miss,54
+2,2,base,100 near,416
+2,2,base,100 diagonal,521
+2,2,base,100 row,910
+2,2,base,1000 miss,54
+2,2,base,1000 near,506
+2,2,base,1000 diagonal,634
+2,2,base,1000 row,916
+2,2,base,10000 miss,55
+2,2,base,10000 near,585
+2,2,base,10000 diagonal,716
+2,2,base,10000 row,1200
+2,2,base,32 layers 1,313.34
+2,2,base,32 layers -1,311.68
+2,2,base,512 layers 1,527.5
+2,2,base,512 layers -1,528.32
+2,2,base,2048 layers 1,620.82
+2,2,base,2048 layers -1,621.66
+3,1,base,100 miss,54
+3,1,base,100 near,420
+3,1,base,100 diagonal,526
+3,1,base,100 row,905
+3,1,base,1000 miss,55
+3,1,base,1000 near,521
+3,1,base,1000 diagonal,645
+3,1,base,1000 row,891
+3,1,base,10000 miss,54
+3,1,base,10000 near,583
+3,1,base,10000 diagonal,711
+3,1,base,10000 row,1182
+3,1,base,32 layers 1,320.82
+3,1,base,32 layers -1,318.34
+3,1,base,512 layers 1,535.82
+3,1,base,512 layers -1,529.16
+3,1,base,2048 layers 1,630
+3,1,base,2048 layers -1,633.34
+3,2,new,100 miss,45
+3,2,new,100 near,376
+3,2,new,100 diagonal,473
+3,2,new,100 row,666
+3,2,new,1000 miss,44
+3,2,new,1000 near,426
+3,2,new,1000 diagonal,542
+3,2,new,1000 row,642
+3,2,new,10000 miss,45
+3,2,new,10000 near,469
+3,2,new,10000 diagonal,600
+3,2,new,10000 row,875
+3,2,new,32 layers 1,238.34
+3,2,new,32 layers -1,235
+3,2,new,512 layers 1,370.82
+3,2,new,512 layers -1,358.34
+3,2,new,2048 layers 1,383.34
+3,2,new,2048 layers -1,378.34
+4,1,new,100 miss,45
+4,1,new,100 near,386
+4,1,new,100 diagonal,471
+4,1,new,100 row,690
+4,1,new,1000 miss,43
+4,1,new,1000 near,420
+4,1,new,1000 diagonal,547
+4,1,new,1000 row,663
+4,1,new,10000 miss,43
+4,1,new,10000 near,466
+4,1,new,10000 diagonal,594
+4,1,new,10000 row,859
+4,1,new,32 layers 1,235
+4,1,new,32 layers -1,235
+4,1,new,512 layers 1,364.16
+4,1,new,512 layers -1,363.34
+4,1,new,2048 layers 1,428.34
+4,1,new,2048 layers -1,417.5
+4,2,base,100 miss,54
+4,2,base,100 near,415
+4,2,base,100 diagonal,526
+4,2,base,100 row,891
+4,2,base,1000 miss,54
+4,2,base,1000 near,504
+4,2,base,1000 diagonal,634
+4,2,base,1000 row,889
+4,2,base,10000 miss,55
+4,2,base,10000 near,584
+4,2,base,10000 diagonal,713
+4,2,base,10000 row,1284
+4,2,base,32 layers 1,311.66
+4,2,base,32 layers -1,308.32
+4,2,base,512 layers 1,511.66
+4,2,base,512 layers -1,514.16
+4,2,base,2048 layers 1,636.66
+4,2,base,2048 layers -1,624.16
+5,1,base,100 miss,55
+5,1,base,100 near,472
+5,1,base,100 diagonal,540
+5,1,base,100 row,902
+5,1,base,1000 miss,54
+5,1,base,1000 near,499
+5,1,base,1000 diagonal,635
+5,1,base,1000 row,893
+5,1,base,10000 miss,54
+5,1,base,10000 near,578
+5,1,base,10000 diagonal,713
+5,1,base,10000 row,1180
+5,1,base,32 layers 1,314.18
+5,1,base,32 layers -1,314.18
+5,1,base,512 layers 1,516.66
+5,1,base,512 layers -1,519.16
+5,1,base,2048 layers 1,620
+5,1,base,2048 layers -1,619.16
+5,2,new,100 miss,43
+5,2,new,100 near,373
+5,2,new,100 diagonal,464
+5,2,new,100 row,661
+5,2,new,1000 miss,44
+5,2,new,1000 near,424
+5,2,new,1000 diagonal,542
+5,2,new,1000 row,644
+5,2,new,10000 miss,43
+5,2,new,10000 near,476
+5,2,new,10000 diagonal,611
+5,2,new,10000 row,909
+5,2,new,32 layers 1,235.82
+5,2,new,32 layers -1,235
+5,2,new,512 layers 1,372.5
+5,2,new,512 layers -1,360
+5,2,new,2048 layers 1,425.84
+5,2,new,2048 layers -1,425
+6,1,new,100 miss,45
+6,1,new,100 near,365
+6,1,new,100 diagonal,463
+6,1,new,100 row,670
+6,1,new,1000 miss,44
+6,1,new,1000 near,420
+6,1,new,1000 diagonal,547
+6,1,new,1000 row,649
+6,1,new,10000 miss,44
+6,1,new,10000 near,468
+6,1,new,10000 diagonal,609
+6,1,new,10000 row,889
+6,1,new,32 layers 1,238.34
+6,1,new,32 layers -1,236.66
+6,1,new,512 layers 1,368.34
+6,1,new,512 layers -1,364.16
+6,1,new,2048 layers 1,431.66
+6,1,new,2048 layers -1,425
+6,2,base,100 miss,55
+6,2,base,100 near,413
+6,2,base,100 diagonal,515
+6,2,base,100 row,895
+6,2,base,1000 miss,54
+6,2,base,1000 near,510
+6,2,base,1000 diagonal,637
+6,2,base,1000 row,902
+6,2,base,10000 miss,55
+6,2,base,10000 near,587
+6,2,base,10000 diagonal,714
+6,2,base,10000 row,1178
+6,2,base,32 layers 1,315.84
+6,2,base,32 layers -1,318.34
+6,2,base,512 layers 1,518.34
+6,2,base,512 layers -1,521.68
+6,2,base,2048 layers 1,615.84
+6,2,base,2048 layers -1,621.68
+7,1,base,100 miss,55
+7,1,base,100 near,418
+7,1,base,100 diagonal,524
+7,1,base,100 row,902
+7,1,base,1000 miss,53
+7,1,base,1000 near,508
+7,1,base,1000 diagonal,632
+7,1,base,1000 row,886
+7,1,base,10000 miss,53
+7,1,base,10000 near,580
+7,1,base,10000 diagonal,715
+7,1,base,10000 row,1171
+7,1,base,32 layers 1,280
+7,1,base,32 layers -1,309.16
+7,1,base,512 layers 1,513.34
+7,1,base,512 layers -1,515
+7,1,base,2048 layers 1,624.16
+7,1,base,2048 layers -1,620
+7,2,new,100 miss,44
+7,2,new,100 near,364
+7,2,new,100 diagonal,460
+7,2,new,100 row,654
+7,2,new,1000 miss,43
+7,2,new,1000 near,428
+7,2,new,1000 diagonal,548
+7,2,new,1000 row,644
+7,2,new,10000 miss,44
+7,2,new,10000 near,468
+7,2,new,10000 diagonal,606
+7,2,new,10000 row,870
+7,2,new,32 layers 1,237.5
+7,2,new,32 layers -1,236.66
+7,2,new,512 layers 1,370
+7,2,new,512 layers -1,359.18
+7,2,new,2048 layers 1,427.5
+7,2,new,2048 layers -1,418.34
+8,1,new,100 miss,45
+8,1,new,100 near,379
+8,1,new,100 diagonal,475
+8,1,new,100 row,665
+8,1,new,1000 miss,43
+8,1,new,1000 near,432
+8,1,new,1000 diagonal,552
+8,1,new,1000 row,651
+8,1,new,10000 miss,46
+8,1,new,10000 near,465
+8,1,new,10000 diagonal,599
+8,1,new,10000 row,872
+8,1,new,32 layers 1,237.5
+8,1,new,32 layers -1,240.84
+8,1,new,512 layers 1,369.16
+8,1,new,512 layers -1,358.34
+8,1,new,2048 layers 1,426.66
+8,1,new,2048 layers -1,425
+8,2,base,100 miss,54
+8,2,base,100 near,424
+8,2,base,100 diagonal,523
+8,2,base,100 row,896
+8,2,base,1000 miss,56
+8,2,base,1000 near,515
+8,2,base,1000 diagonal,651
+8,2,base,1000 row,905
+8,2,base,10000 miss,55
+8,2,base,10000 near,583
+8,2,base,10000 diagonal,712
+8,2,base,10000 row,1203
+8,2,base,32 layers 1,312.5
+8,2,base,32 layers -1,312.5
+8,2,base,512 layers 1,511.66
+8,2,base,512 layers -1,513.32
+8,2,base,2048 layers 1,606.66
+8,2,base,2048 layers -1,611.66

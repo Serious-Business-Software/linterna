@@ -153,8 +153,8 @@ impl TriMesh3 {
 
     pub fn raycast(&self, ray: Ray3) -> Option<(u32, RayHit3)> {
         let entry = |id: u32| {
-            ray.intersect_aabb(self.nodes[id as usize].bounds)
-                .map(|h| (id, h.toi))
+            ray.aabb_entry(self.nodes[id as usize].bounds)
+                .map(|distance| (id, distance))
         };
         // Median splits halve a u32 triangle range. At most one sibling
         // per level waits while we descend into the nearer child.

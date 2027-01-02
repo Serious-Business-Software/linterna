@@ -21202,3 +21202,9 @@ The threshold and velocity test passed before and after the optimization. The 81
 The 2D solver builds and walks one singleton island per dynamic body on steps with no contacts or joints. No body can be woken by a neighbor on these steps. Update singleton sleep state directly. Target 20% lower independent step time using island_cost. Check fixed_sleep, fixed_island_sleep and fixed_island_joint_rows and compare state snapshots for sleep, wake and movement.
 
 The independent wake test passed before and after the change. All 267 physics integration tests and release Clippy passed. Run `cargo run --release -p physics --example island_cost` on each build, adding -- --snapshots for binary output. All 30 snapshots matched. The [eight-pair benchmark](performance/island-runs.csv) measured 36.8%, 46.7% and 30.7% less time per step at 256, 1,024 and 4,096 bodies.
+
+## Ray bounds traversal
+
+Ray queries highlighted in the arena and slime loops perform full hit construction while visiting spatial bounds. Share the existing fixed-point slab calculation, returning just entry distance for pruning in the geometry tree and physics queries. Only normalize local direction when a candidate needs a detailed test. Expect 10% lower time per repeated ray. Start with bounds_distance_agrees_with_full_hits and compare prior results for hits, misses and mesh traversal.
+
+The new test first failed with E0599 and then passed across 4,536 ray/box cases. All 210 fixed, geom3d and physics3d tests passed and all 12 cast results matched the control. See [eight alternating pairs](performance/rays-runs.csv). Run cast_cost with --rays or --results and ray_order_cost (divide its nanoseconds by 50). Warm collider queries took 10.0–27.6% less time and layered mesh queries took 24.3–32.2% less.

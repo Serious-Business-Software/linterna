@@ -48,6 +48,42 @@ fn main() {
                 CollisionFilter::ALL,
             )
         };
+        if std::env::args().any(|s| s == "--rays" || s == "--results") {
+            let cases = [
+                ("miss", WorldPos3::ORIGIN, Vec3Fx::X),
+                ("near", WorldPos3::ORIGIN, Vec3Fx::Y),
+                (
+                    "diagonal",
+                    WorldPos3::ORIGIN,
+                    Vec3Fx::new(Fx::ONE, Fx::ONE, Fx::ZERO),
+                ),
+                (
+                    "row",
+                    WorldPos3::from_units(Fx::from_int(-2), Fx::from_int(5), Fx::ZERO),
+                    Vec3Fx::X,
+                ),
+            ];
+            for (name, origin, dir) in cases {
+                let cast = || {
+                    black_box(&w).raycast(
+                        black_box(origin),
+                        dir,
+                        Fx::from_int(30),
+                        CollisionFilter::ALL,
+                    )
+                };
+                for _ in 0..32 {
+                    black_box(cast());
+                }
+                assert_eq!(cast().is_some(), name != "miss");
+                if std::env::args().any(|s| s == "--results") {
+                    println!("{n} {name} {:?}", cast());
+                } else {
+                    println!("{n} {name},{}", time(2000, cast));
+                }
+            }
+            continue;
+        }
         let start = std::time::Instant::now();
         for _ in 0..100 {
             assert!(ray().is_none());
@@ -76,5 +112,29 @@ fn main() {
             time(500, ray),
             time(500, cast)
         );
+    }
+}
+
+#[test]
+fn bounds_distance_agrees_with_full_hits() {
+    use fixed::{Aabb3, Ray3};
+    let bounds = Aabb3::from_center_half_extents(Vec3Fx::ZERO, Vec3Fx::splat(Fx::ONE));
+    for x in -4..=4 {
+        for y in -3..=3 {
+            let origin = Vec3Fx::new(Fx::from_int(x), Fx::from_int(y), Fx::ZERO);
+            for dx in -2..=2 {
+                for dy in -2..=2 {
+                    for max in [0, 1, 8] {
+                        let dir = Vec3Fx::new(Fx::from_int(dx), Fx::from_int(dy), Fx::ZERO);
+                        if let Some(ray) = Ray3::new(origin, dir, Fx::from_int(max)) {
+                            assert_eq!(
+                                ray.aabb_entry(bounds),
+                                ray.intersect_aabb(bounds).map(|h| h.toi)
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }
