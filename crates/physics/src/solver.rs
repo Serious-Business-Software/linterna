@@ -489,7 +489,7 @@ impl FixedWorld {
         let disabled = self.disabled_contact_pairs();
         let mut clamped = BTreeSet::new();
         let mut ccd_bodies = 0;
-        let mut common_motion = None;
+        let mut skip_translation = None;
         // Tile casts search the collider table for each mover. A world without
         // solid tile maps can skip that work for the entire position pass.
         let tile_walls_present = self.topology.colliders.values().any(|def| {
@@ -522,8 +522,9 @@ impl FixedWorld {
                 // cast. Missing entries (static, sleeping or kinematic) must
                 // still be treated as stationary targets.
                 if delta != Vec2Fx::ZERO
-                    && !*common_motion.get_or_insert_with(|| {
-                        deltas.len() == self.bodies.len() && deltas.iter().all(|d| d.1 == delta)
+                    && !*skip_translation.get_or_insert_with(|| {
+                        (deltas.len() == self.bodies.len() && deltas.iter().all(|d| d.1 == delta))
+                            || self.clear_translations(&deltas).is_some()
                     })
                 {
                     let (limited, convex_walls) =
