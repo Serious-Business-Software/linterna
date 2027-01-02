@@ -21239,3 +21239,15 @@ First failing test: `crates/build_gameboy/tests/sample_saves.rs`; on the parent 
 Results: the sample is back where it was saved. Saving takes about as long as another game frame.
 
 Gate flags: `--allow-protected-edits crates/pocket_coin/tests/gameplay.rs` (new in this pull request; one test added).
+
+### [GB-step-11] The game is compiled for speed
+
+Mode: DIRECT
+
+Plan: the generated crate was compiled for size, which costs calls and operations. Each of them takes hundreds of cycles here, and there is room on the cartridge. `opt-level = 3` and the bulk memory instructions, which the kernel already had. Before the kernel's operators are made faster, `tests/operators.rs` compares each of them with `wasmi` for values and addresses at the edges. The `measure` example prints what a cartridge costs.
+
+First failing test: none, as nothing was wrong. `operators.rs` passes on the parent, and is there for the next steps.
+
+Results: pocket_coin takes 13.8 million cycles a game frame instead of 29.4 million, and starts in 103 s instead of 251 s. The cartridge is still 256 KiB.
+
+Gate flags: `--no-test-reason "speed only; operators.rs pins the results"`.

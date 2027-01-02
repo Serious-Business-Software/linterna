@@ -66,7 +66,7 @@ crate-type = ["cdylib"]
 gameboy = {{ {gameboy_dep}, default-features = false }}
 
 [profile.release]
-opt-level = "z"
+opt-level = 3
 lto = "fat"
 codegen-units = 1
 panic = "abort"
@@ -144,8 +144,8 @@ pub extern "C" fn gb_step(buttons: u32) -> u32 {{
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env(
             "RUSTFLAGS",
-            "-C target-cpu=mvp -C link-arg=-zstack-size=8192 -C link-arg=--export=__heap_base \
-             --cfg linterna_no_default_font",
+            "-C target-cpu=mvp -C target-feature=+bulk-memory -C link-arg=-zstack-size=8192 \
+             -C link-arg=--export=__heap_base --cfg linterna_no_default_font",
         )
         .args(["build", "--release", "--offline", "--target", WASM_TARGET]);
     let output = cmd
