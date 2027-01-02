@@ -86,3 +86,15 @@ Benchmark hints are filename matches only. Check actual runtime coverage indepen
 - `comparison-work` inspects inline sort callbacks for repeated searches, reductions and conversions. Compare cached keys or a lookup table against the original and measure extra memory. Already cached keys are excluded.
 
 Both checks are syntactic. They cannot infer collection size, prove purity or see costs hidden in named functions.
+
+### Physics scaling
+
+| Rule | Trigger | Verify |
+|---|---|---|
+| `collider-rescan` | Nested full traversals of the same collider table | Measure separated bodies with and without tile maps. Check the broad phase before adding an index. |
+| `collider-owner-scan` | Loop rejects other owners with an early continue | Check the caller count. One scan per mover can turn into quadratic work. |
+| `spatial-rebuild` | New broad phase or spatial index inside solve or query helpers | Check dirty bounds, movement, restore and command invalidation. |
+| `solver-state-copy` | Tick functions cloning whole body, topology or warm-start fields | Keep rollback atomic and compare snapshot bytes after rejected steps. |
+| `prediction-cap` | Prediction or cache function clamps against a named horizon, TTL or interval | Compare p99 and worst ticks over multiple refreshes. Check whether a conservative crossing time could replace the cap. |
+
+These are syntax checks. They do not follow aliases or prove that a caller guard, like the no-tile check in the position pass, excludes a workload. Combine them with cross-function findings and the release fixtures under `tools/physics-compare`.

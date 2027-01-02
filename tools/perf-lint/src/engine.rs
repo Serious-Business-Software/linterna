@@ -514,6 +514,22 @@ impl<'ast> Visit<'ast> for ComparisonCost {
     }
 }
 
+// Normalize direct table iterators only. An indexed bucket, range or
+// prefiltered candidate list does not imply a full table traversal.
+fn collider_table(header: &str) -> Option<&str> {
+    let path = header.strip_prefix("& ").unwrap_or(header);
+    let path = [
+        " . iter ()",
+        " . iter_mut ()",
+        " . values ()",
+        " . values_mut ()",
+    ]
+    .into_iter()
+    .find_map(|suffix| path.strip_suffix(suffix))
+    .unwrap_or(path);
+    (path == "colliders" || path.ends_with(" . colliders")).then_some(path)
+}
+
 fn comparison_sort(name: &str) -> bool {
     matches!(
         name,
@@ -597,11 +613,38 @@ impl<'a> Visit<'a> for Engine<'_> {
         visit::visit_expr_if(self, e);
     }
     fn visit_expr_for_loop(&mut self, e: &syn::ExprForLoop) {
+        let header = tokens(&e.expr);
+        if let Some(table) = collider_table(&header) {
+            if self
+                .loops
+                .iter()
+                .any(|outer| collider_table(&outer.header) == Some(table))
+            {
+                self.report(e.for_token.span,"colliders","collider-rescan",10,
+                    "The same collider table is traversed inside itself. Measure scaling with no nearby objects. Use broad-phase candidates or partition by shape and owner.");
+            }
+            for stmt in &e.body.stmts {
+                let syn::Stmt::Expr(Expr::If(branch), _) = stmt else {
+                    continue;
+                };
+                if let Expr::Binary(test) = &*branch.cond
+                    && matches!(test.op, syn::BinOp::Ne(_))
+                    && matches!(branch.then_branch.stmts.first(), Some(syn::Stmt::Expr(Expr::Continue(_),_)))
+                    && [&*test.left, &*test.right].iter().any(|expr|
+                        matches!(expr, Expr::Field(f) if matches!(&f.member, syn::Member::Named(id) if id=="body" || id=="owner")
+                            && has(&tokens(&e.pat), &[&tokens(&f.base)])))
+                {
+                    self.report(test.span(),"colliders","collider-owner-scan",9,
+                        "Scanning every collider to find one body's shapes can become quadratic across movers. Index by body or skip the pass when no target shape exists.");
+                    break;
+                }
+            }
+        }
         self.visit_expr(&e.expr);
         if collection(&e.expr) {
             self.report(e.expr.span(),"for","temporary-collection",6,"An eager collection is consumed directly by a loop. Check borrowing requirements and iterate the source when possible.");
         }
-        self.repeat(e.for_token.span, tokens(&e.expr), tokens(&e.pat), |s| {
+        self.repeat(e.for_token.span, header, tokens(&e.pat), |s| {
             s.visit_block(&e.body)
         });
     }
@@ -639,6 +682,25 @@ impl<'a> Visit<'a> for Engine<'_> {
 
     fn visit_expr_method_call(&mut self, e: &syn::ExprMethodCall) {
         self.memory_method(e);
+        if e.method == "clone"
+            && self.hot
+            && let Expr::Field(f) = &*e.receiver
+            && matches!(&f.member, syn::Member::Named(k) if matches!(k.to_string().as_str(),
+                "bodies" | "colliders" | "topology" | "contact_warm" | "joint_warm"))
+        {
+            self.report(e.method.span(),"clone","solver-state-copy",7,
+                "Check state copied every tick. Stage only mutable rows or prove an infallible path. Preserve rollback and checkpoint bytes on errors.");
+        }
+        if e.method == "min"
+            && has(
+                &self.function,
+                &["flight", "predict", "prediction", "sweep", "cache"],
+            )
+            && matches!(e.args.first(), Some(Expr::Path(p)) if has(&tokens(p), &["HORIZON","TTL","INTERVAL"]))
+        {
+            self.report(e.method.span(),"min","prediction-cap",6,
+                "A fixed prediction cap can synchronize refresh spikes. Measure p99 and max across several refreshes and consider conservative expiry from motion or invalidation events.");
+        }
         let name = e.method.to_string();
         if comparison_sort(&name)
             && let Some(Expr::Closure(callback)) = e.args.first()
@@ -687,6 +749,22 @@ impl<'a> Visit<'a> for Engine<'_> {
         if let Expr::Path(p) = &*e.func
             && let Some(seg) = p.path.segments.last()
         {
+            if (seg.ident == "new" || seg.ident == "default")
+                && p.path.segments.iter().rev().nth(1).is_some_and(|t| {
+                    matches!(
+                        t.ident.to_string().as_str(),
+                        "BroadPhase" | "BroadPhase3d" | "SpatialIndex" | "DynamicTree"
+                    )
+                })
+                && (self.hot
+                    || has(
+                        &self.function,
+                        &["manifolds", "contacts", "pairs", "collide", "query", "cast"],
+                    ))
+            {
+                self.report(seg.ident.span(),"new","spatial-rebuild",8,
+                    "Check whether this rebuilds the spatial index on each solve or query. Reuse bounds until movement, topology edits or restore invalidate them.");
+            }
             if seg.ident == "with_capacity"
                 && let Some(n) = e.args.first()
             {
@@ -767,6 +845,35 @@ mod tests {
         .into_iter()
         .map(|f| f.rule)
         .collect()
+    }
+    #[test]
+    fn physics_scaling() {
+        let found = rules(
+            "for (_, def) in &self.topology.colliders { if def.body != id { continue; } for tile in self.topology.colliders.values() { cast(tile); } }",
+        );
+        assert!(found.contains(&"collider-owner-scan"));
+        assert!(found.contains(&"collider-rescan"));
+        assert!(rules("let broad = BroadPhase::new();").contains(&"spatial-rebuild"));
+        assert!(rules("let copy = self.bodies.clone();").contains(&"solver-state-copy"));
+        let source =
+            syn::parse_file("fn flight_window(){ let end = available.min(HORIZON); }").unwrap();
+        assert!(
+            inspect("solver.rs", &source)
+                .iter()
+                .any(|f| f.rule == "prediction-cap")
+        );
+        let control = rules(
+            "for c in &self.colliders { for other in &self.colliders[c.body] {} for t in &other.colliders {} } let x = self.bodies[i].clone(); let broad = self.broad.query();",
+        );
+        for name in [
+            "collider-rescan",
+            "collider-owner-scan",
+            "solver-state-copy",
+            "spatial-rebuild",
+            "prediction-cap",
+        ] {
+            assert!(!control.contains(&name), "{name}");
+        }
     }
     #[test]
     fn selection_and_sort_callbacks() {
