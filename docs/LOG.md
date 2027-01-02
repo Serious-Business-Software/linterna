@@ -21289,3 +21289,15 @@ First failing test: none for the places (a refactor). `crates/world/tests/blob_i
 Results: the 2 new tests and all 322 tests of `world` with all features pass. Both fail when one corner is forgotten in the table and when the places start at 1. The original measurement, on the machine it was made on, was 87.60 µs before and 14.21 µs after for 65,536 masks, and 3.5 to 5.1% less time to decorate rooms with blob tiles. It was not measured again here. The author's example `decor_cost`, which measures this step and the two after it, is left out.
 
 Gate flags: `--refactor "the places of blob tiles come from a table, compared with places found by hand; blob_index is now const"`.
+
+### [PF-step-12] A decoration pass finds its layer once
+
+Mode: DIRECT
+
+Plan: for each cell that a decoration pass writes, `decorate` copied the name of the layer and looked the layer up again, though a pass writes to one layer only. Look it up once for each pass. A pass that writes nothing still makes no layer. Hypothesis: the same tiles are set in the same order, for less time.
+
+First failing test: none (a refactor). `crates/world/tests/decor_one_cell_at_a_time.rs` passes on the parent and on the candidate. It runs up to six passes on each of 60 levels beside a plain painter, who looks up the layer for every cell. Rooms may lie over each other, layers may be there already from another seed, and passes share layers or write nothing. It compares the names of the layers, and the saves, hashes and counts of edits of each, and the digest of the level. The author's test inside `decor.rs`, of an empty pass and of two writes to one cell, calls a private function that the parent has in another form. What it checks of an empty pass and of the count of edits is covered by the new test.
+
+Results: the new test and all 323 tests of `world` with all features pass. The new test fails when an empty pass makes a layer, when a layer gets another seed, and when the writes of one pass are kept for the next. The original measurement, on the machine it was made on, was 9.3 to 13.8% less time to decorate a room. It was not measured again here.
+
+Gate flags: `--refactor "a decoration pass finds its layer once; the new test compares it with a painter who looks for it at every cell"`.

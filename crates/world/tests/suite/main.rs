@@ -16,6 +16,8 @@ mod compact_chunks;
 mod const_blob_indices;
 #[path = "../cut_never_fills.rs"]
 mod cut_never_fills;
+#[path = "../decor_one_cell_at_a_time.rs"]
+mod decor_one_cell_at_a_time;
 #[path = "../depth_pairs.rs"]
 mod depth_pairs;
 #[path = "../diagnostics.rs"]
