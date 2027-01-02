@@ -21190,3 +21190,15 @@ First failing test: none (a refactor). `crates/lantern/tests/light_reach.rs` pas
 Results: the 4 new tests and all 55 tests of `lantern` pass. They fail when the light is one ring short, when a ring does not wait for the next, and when the largest radius is treated like the others. The original measurement, on the machine it was made on, was 10.9 to 20.5% less time for a draw list. It was not measured again here.
 
 Gate flags: `--refactor "the search for lit cells stops at the radius; the new test compares it with whole distances"`.
+
+### [PF-step-5] Lantern tiles share what their neighbours see
+
+Mode: DIRECT
+
+Plan: to draw a tile, Lantern looked at up to four cells for light and then again for memory, and neighbouring tiles looked at the same cells. Work out one row at a time: each pair of cells above and below is looked at once, and the tile between two pairs takes the brighter of both. Tiles that show nothing are left out before anything else is asked. Hypothesis: the same tiles come out in the same order, for less time.
+
+First failing test: none (a refactor). `crates/lantern/tests/tile_visibility.rs` passes on the parent and on the candidate. It compares every drawn tile, with its id, order, place, size and colour or sprite, with a slow look at the cells it touches. It does so for 90 maps of nine sizes, among them one cell wide, the largest allowed and wider than any config allows, with the light at the ends of the map and elsewhere.
+
+Results: the 2 new tests and all 57 tests of `lantern` pass. They fail when a tile forgets the cell to its left, when memory beats light, and when the last column is left dark. The original measurement, on the machine it was made on, was 32.4 to 87.5% less time for a draw list. It was not measured again here.
+
+Gate flags: `--refactor "tiles of a row share the look at their cells; the new test compares them with a slow look"`.

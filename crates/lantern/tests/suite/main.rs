@@ -20,6 +20,8 @@ mod setup;
 mod start_gap;
 #[path = "../start_gap_min.rs"]
 mod start_gap_min;
+#[path = "../tile_visibility.rs"]
+mod tile_visibility;
 #[path = "../visibility.rs"]
 mod visibility;
 #[path = "../wander_step.rs"]
