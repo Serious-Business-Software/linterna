@@ -372,6 +372,48 @@ impl FixedPhysics3d {
         if self.separated_runs() {
             return Vec::new();
         }
+        let mut pairs: BTreeSet<(Collider3dId, Collider3dId)> = BTreeSet::new();
+        let mut try_pair = |x: Collider3dId, y: Collider3dId| {
+            let (a, b) = if x < y { (x, y) } else { (y, x) };
+            if a == b {
+                return;
+            }
+            let (ca, cb) = (&self.colliders[&a], &self.colliders[&b]);
+            if ca.def.body == cb.def.body
+                || !ca.def.filter.allows(cb.def.filter)
+                || !ca.world_aabb.overlaps(cb.world_aabb)
+            {
+                return;
+            }
+            let (ba, bb) = (&self.bodies[&ca.def.body], &self.bodies[&cb.def.body]);
+            let any_dyn = matches!(ba.kind, BodyKind3d::Dynamic { .. })
+                || matches!(bb.kind, BodyKind3d::Dynamic { .. });
+            if any_dyn || ca.def.is_sensor || cb.def.is_sensor {
+                pairs.insert((a, b));
+            }
+        };
+        // A short sweep avoids a growable bucket per grid cell. Bound the
+        // worst case for overlapping X intervals by retaining the grid above
+        // 256 colliders. Only seek records for overlapping boxes.
+        if self.colliders.len() <= 256 {
+            let mut spans: Vec<_> = self
+                .colliders
+                .iter()
+                .map(|(&id, c)| (c.world_aabb, id))
+                .collect();
+            spans.sort_unstable_by_key(|s| s.0.min.x);
+            for (i, &(bounds, id)) in spans.iter().enumerate() {
+                for &(next, other) in &spans[i + 1..] {
+                    if next.min.x > bounds.max.x {
+                        break;
+                    }
+                    if bounds.overlaps(next) {
+                        try_pair(id, other);
+                    }
+                }
+            }
+            return pairs.into_iter().collect();
+        }
         let cell_raw = i64::from(Fx::from_int(4).0);
         let mut grid: BTreeMap<[i32; 3], Vec<Collider3dId>> = BTreeMap::new();
         let mut large: Vec<Collider3dId> = Vec::new();
@@ -396,26 +438,6 @@ impl FixedPhysics3d {
                 }
             }
         }
-        let mut pairs: BTreeSet<(Collider3dId, Collider3dId)> = BTreeSet::new();
-        let mut try_pair = |x: Collider3dId, y: Collider3dId| {
-            let (a, b) = if x < y { (x, y) } else { (y, x) };
-            if a == b {
-                return;
-            }
-            let (ca, cb) = (&self.colliders[&a], &self.colliders[&b]);
-            if ca.def.body == cb.def.body
-                || !ca.def.filter.allows(cb.def.filter)
-                || !ca.world_aabb.overlaps(cb.world_aabb)
-            {
-                return;
-            }
-            let (ba, bb) = (&self.bodies[&ca.def.body], &self.bodies[&cb.def.body]);
-            let any_dyn = matches!(ba.kind, BodyKind3d::Dynamic { .. })
-                || matches!(bb.kind, BodyKind3d::Dynamic { .. });
-            if any_dyn || ca.def.is_sensor || cb.def.is_sensor {
-                pairs.insert((a, b));
-            }
-        };
         for bucket in grid.values() {
             for i in 0..bucket.len() {
                 for j in (i + 1)..bucket.len() {

@@ -724,6 +724,16 @@ impl<'a> Visit<'a> for Engine<'_> {
 
     fn visit_expr_method_call(&mut self, e: &syn::ExprMethodCall) {
         self.memory_method(e);
+        if e.method == "push"
+            && self.loops.len() >= 2
+            && let Expr::MethodCall(default) = &*e.receiver
+            && (default.method == "or_default" || default.method == "or_insert_with")
+            && let Expr::MethodCall(entry) = &*default.receiver
+            && entry.method == "entry"
+        {
+            self.report(e.method.span(), "entry.push", "bucket-growth", 7,
+                "Nested bucket insertion can allocate per occupied cell. Measure shuffled and clustered inputs. Consider a bounded sweep, contiguous ranges or reusable buckets.");
+        }
         if e.method == "clone"
             && self.hot
             && let Expr::Field(f) = &*e.receiver
@@ -966,6 +976,17 @@ mod tests {
         .into_iter()
         .map(|f| f.rule)
         .collect()
+    }
+    #[test]
+    fn flags_nested_bucket_growth_only() {
+        let hits = |s| rules(s).contains(&"bucket-growth");
+        assert!(hits(
+            "for a in xs { for b in ys { grid.entry([a,b]).or_default().push(id); } }"
+        ));
+        assert!(!hits(
+            "for a in xs { grid.entry(a).or_default().push(id); }"
+        ));
+        assert!(!hits("for a in xs { for b in ys { output.push((a,b)); } }"));
     }
     #[test]
     fn active_contact_rules() {
