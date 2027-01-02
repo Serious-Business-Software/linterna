@@ -306,3 +306,195 @@ impl<'a> Lower<'a> {
         }
         Ok(())
     }
+
+    fn end_or_else(&mut self, op: &Operator<'_>) -> Result<()> {
+        if matches!(op, Operator::Else) {
+            return self.leave(Inst::Else);
+        }
+        if self.frames.is_empty() {
+            if self.dead == 0 {
+                let val = Some(self.pop()?);
+                self.insts.push(Inst::Return { val });
+            }
+            self.dead = 0;
+            return Ok(());
+        }
+        self.leave(Inst::End)?;
+        if let Some(var) = self.frames.pop().and_then(|f| f.result) {
+            let out = self.push();
+            self.insts.push(Inst::Get { out, var });
+        }
+        if self.frames.is_empty() && !self.returns {
+            self.insts.push(Inst::Return { val: None });
+        }
+        Ok(())
+    }
+
+    /// Adds `inst`, after which the code of the block is never reached.
+    fn stop(&mut self, inst: Inst) {
+        self.insts.push(inst);
+        self.dead = 1;
+    }
+
+    fn switch(&mut self, targets: &wasmparser::BrTable<'_>) -> Result<()> {
+        let index = self.pop()?;
+        let depths = targets.targets().collect::<Result<Vec<u32>, _>>()?;
+        let default = targets.default();
+        for depth in depths.iter().chain([&default]) {
+            let frame = self.frames.len().checked_sub(1 + *depth as usize);
+            let frame = frame.map(|at| &self.frames[at]);
+            ensure!(
+                frame.is_some_and(|f| f.result.is_none() || f.is_loop),
+                "br_table that gives a value or leaves the function is not supported"
+            );
+        }
+        self.stop(Inst::BrTable {
+            index,
+            depths,
+            default,
+        });
+        Ok(())
+    }
+
+    fn value_operator(&mut self, op: Operator<'_>) -> Result<()> {
+        use Operator as O;
+        if let Some((op, wide)) = bin_op(&op) {
+            return self.bin(op, wide);
+        }
+        match op {
+            O::I32Load { memarg } | O::F32Load { memarg } => self.load(memarg, 4, false, false),
+            O::I64Load { memarg } | O::F64Load { memarg } => self.load(memarg, 8, false, true),
+            O::I32Load8S { memarg } => self.load(memarg, 1, true, false),
+            O::I32Load8U { memarg } => self.load(memarg, 1, false, false),
+            O::I32Load16S { memarg } => self.load(memarg, 2, true, false),
+            O::I32Load16U { memarg } => self.load(memarg, 2, false, false),
+            O::I64Load8S { memarg } => self.load(memarg, 1, true, true),
+            O::I64Load8U { memarg } => self.load(memarg, 1, false, true),
+            O::I64Load16S { memarg } => self.load(memarg, 2, true, true),
+            O::I64Load16U { memarg } => self.load(memarg, 2, false, true),
+            O::I64Load32S { memarg } => self.load(memarg, 4, true, true),
+            O::I64Load32U { memarg } => self.load(memarg, 4, false, true),
+            O::I32Store { memarg } | O::F32Store { memarg } => self.store(memarg, 4),
+            O::I64Store { memarg } | O::F64Store { memarg } => self.store(memarg, 8),
+            O::I32Store8 { memarg } | O::I64Store8 { memarg } => self.store(memarg, 1),
+            O::I32Store16 { memarg } | O::I64Store16 { memarg } => self.store(memarg, 2),
+            O::I64Store32 { memarg } => self.store(memarg, 4),
+            O::I32Const { value } => {
+                self.constant(u64::from(value as u32));
+                Ok(())
+            }
+            O::I64Const { value } => {
+                self.constant(value as u64);
+                Ok(())
+            }
+            O::F32Const { value } => {
+                self.constant(u64::from(value.bits()));
+                Ok(())
+            }
+            O::F64Const { value } => {
+                self.constant(value.bits());
+                Ok(())
+            }
+            O::I32Eqz => self.un(UnOp::Eqz, false),
+            O::I64Eqz => self.un(UnOp::Eqz, true),
+            O::I32Clz => self.un(UnOp::Clz, false),
+            O::I64Clz => self.un(UnOp::Clz, true),
+            O::I32Ctz => self.un(UnOp::Ctz, false),
+            O::I64Ctz => self.un(UnOp::Ctz, true),
+            O::I32Popcnt => self.un(UnOp::Popcnt, false),
+            O::I64Popcnt => self.un(UnOp::Popcnt, true),
+            O::I32WrapI64 => self.un(UnOp::Wrap, true),
+            O::I64ExtendI32U => self.un(UnOp::Widen, false),
+            O::I64ExtendI32S | O::I64Extend32S => self.un(UnOp::Sign32, true),
+            O::I32Extend8S => self.un(UnOp::Sign8, false),
+            O::I64Extend8S => self.un(UnOp::Sign8, true),
+            O::I32Extend16S => self.un(UnOp::Sign16, false),
+            O::I64Extend16S => self.un(UnOp::Sign16, true),
+            // Floats can be moved, and their sign is a bit like any other. The CPU has nothing for the rest. A program
+            // that makes a float of bits, or looks at its bits, reads or writes one as text.
+            O::F32Neg => self.sign_bit(BinOp::Xor, 1 << 31, false),
+            O::F32Abs => self.sign_bit(BinOp::And, !0u32 as u64 >> 1, false),
+            O::F64Neg => self.sign_bit(BinOp::Xor, 1 << 63, true),
+            O::F64Abs => self.sign_bit(BinOp::And, !0 >> 1, true),
+            other if makes_float_work(&other) => {
+                self.stop(Inst::Trap(Trap::Float));
+                Ok(())
+            }
+            other => bail!("unsupported WebAssembly instruction for 65C816 AOT: {other:?}"),
+        }
+    }
+
+    fn sign_bit(&mut self, op: BinOp, bits: u64, wide: bool) -> Result<()> {
+        self.constant(bits);
+        self.bin(op, wide)
+    }
+}
+
+/// The offset of an access of `bytes`, and whether its address is a multiple of them.
+fn place(memarg: MemArg, bytes: u8) -> Result<(u32, bool)> {
+    let offset = u32::try_from(memarg.offset)?;
+    Ok((offset, 1 << memarg.align >= bytes))
+}
+
+/// Whether the operator calculates with floats: everything with an `F32` or `F64` in its name that is left.
+fn makes_float_work(op: &Operator<'_>) -> bool {
+    let name = format!("{op:?}");
+    name.contains("F32") || name.contains("F64")
+}
+
+fn bin_op(op: &Operator<'_>) -> Option<(BinOp, bool)> {
+    use Operator as O;
+    Some(match op {
+        O::I32Add => (BinOp::Add, false),
+        O::I32Sub => (BinOp::Sub, false),
+        O::I32Mul => (BinOp::Mul, false),
+        O::I32DivS => (BinOp::DivS, false),
+        O::I32DivU => (BinOp::DivU, false),
+        O::I32RemS => (BinOp::RemS, false),
+        O::I32RemU => (BinOp::RemU, false),
+        O::I32And => (BinOp::And, false),
+        O::I32Or => (BinOp::Or, false),
+        O::I32Xor => (BinOp::Xor, false),
+        O::I32Shl => (BinOp::Shl, false),
+        O::I32ShrS => (BinOp::ShrS, false),
+        O::I32ShrU => (BinOp::ShrU, false),
+        O::I32Rotl => (BinOp::Rotl, false),
+        O::I32Rotr => (BinOp::Rotr, false),
+        O::I32Eq => (BinOp::Eq, false),
+        O::I32Ne => (BinOp::Ne, false),
+        O::I32LtS => (BinOp::LtS, false),
+        O::I32LtU => (BinOp::LtU, false),
+        O::I32GtS => (BinOp::GtS, false),
+        O::I32GtU => (BinOp::GtU, false),
+        O::I32LeS => (BinOp::LeS, false),
+        O::I32LeU => (BinOp::LeU, false),
+        O::I32GeS => (BinOp::GeS, false),
+        O::I32GeU => (BinOp::GeU, false),
+        O::I64Add => (BinOp::Add, true),
+        O::I64Sub => (BinOp::Sub, true),
+        O::I64Mul => (BinOp::Mul, true),
+        O::I64DivS => (BinOp::DivS, true),
+        O::I64DivU => (BinOp::DivU, true),
+        O::I64RemS => (BinOp::RemS, true),
+        O::I64RemU => (BinOp::RemU, true),
+        O::I64And => (BinOp::And, true),
+        O::I64Or => (BinOp::Or, true),
+        O::I64Xor => (BinOp::Xor, true),
+        O::I64Shl => (BinOp::Shl, true),
+        O::I64ShrS => (BinOp::ShrS, true),
+        O::I64ShrU => (BinOp::ShrU, true),
+        O::I64Rotl => (BinOp::Rotl, true),
+        O::I64Rotr => (BinOp::Rotr, true),
+        O::I64Eq => (BinOp::Eq, true),
+        O::I64Ne => (BinOp::Ne, true),
+        O::I64LtS => (BinOp::LtS, true),
+        O::I64LtU => (BinOp::LtU, true),
+        O::I64GtS => (BinOp::GtS, true),
+        O::I64GtU => (BinOp::GtU, true),
+        O::I64LeS => (BinOp::LeS, true),
+        O::I64LeU => (BinOp::LeU, true),
+        O::I64GeS => (BinOp::GeS, true),
+        O::I64GeU => (BinOp::GeU, true),
+        _ => return None,
+    })
+}
