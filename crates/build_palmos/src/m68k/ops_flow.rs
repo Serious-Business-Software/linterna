@@ -2,7 +2,7 @@
 //! `Bcc`, `BRA`, `BSR`, `DBcc`, `Scc`, `JMP`, `JSR`, `RTS`, `RTE`, `LINK`, `UNLK`, `STOP`, `TRAP`,
 //! and Line-A (`0xAxxx` Palm OS SysTrap) / Line-F (`0xFxxx`) dispatch.
 
-use super::ea::{Size, Target};
+use super::ea::{Size, Target, is_data_alterable};
 use super::{
     ADDR_MASK, Bus, BusError, Cpu, SR_CARRY, SR_NEGATIVE, SR_OVERFLOW, SR_SUPERVISOR, SR_ZERO,
     VEC_LINE_A, VEC_LINE_F, VEC_PRIVILEGE, VEC_TRAP_BASE,
@@ -92,6 +92,9 @@ impl Cpu {
                 Ok(Some(14))
             }
         } else {
+            if !is_data_alterable(mode, reg) {
+                return Ok(None);
+            }
             let Some((dst, ea_cyc)) = self.resolve_ea(bus, mode, reg, Size::Byte)? else {
                 return Ok(None);
             };
@@ -125,8 +128,8 @@ impl Cpu {
             0x4E50..=0x4E57 => {
                 let reg = (op & 7) as usize;
                 let disp = self.fetch_u16(bus)? as i16 as i32;
-                let old = self.a[reg];
-                self.push_u32(bus, old)?;
+                self.a[7] = self.a[7].wrapping_sub(4);
+                bus.write_u32(self.a[7], self.a[reg])?;
                 self.a[reg] = self.a[7];
                 self.a[7] = self.a[7].wrapping_add(disp as u32);
                 Ok(Some(16))
@@ -180,7 +183,15 @@ impl Cpu {
                     self.push_u32(bus, ret_pc)?;
                 }
                 self.pc = addr & ADDR_MASK;
-                Ok(Some((if is_jmp { 4 } else { 12 }) + ea_cyc))
+                let cyc = match (mode, reg) {
+                    (2, _) => 8,
+                    (5, _) | (7, 0) | (7, 2) => 10,
+                    (6, _) | (7, 3) => 14,
+                    (7, 1) => 12,
+                    _ => return Ok(None),
+                };
+                let _ = ea_cyc;
+                Ok(Some(cyc + if is_jmp { 0 } else { 8 }))
             }
             _ => Ok(None),
         }

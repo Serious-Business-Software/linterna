@@ -2,7 +2,7 @@
 //! `AND`/`ANDI`, `OR`/`ORI`, `EOR`/`EORI`, `NOT`, `TST`, `CLR`, `LSL`/`LSR`, `ASL`/`ASR`,
 //! `ROL`/`ROR`, and `BTST`/`BSET`/`BCLR`/`BCHG`.
 
-use super::ea::{Size, Target};
+use super::ea::{Size, Target, is_data_alterable, is_mem_alterable};
 use super::ops_arith::decode_size;
 use super::{Bus, BusError, Cpu, SR_CARRY, SR_EXTEND, SR_OVERFLOW, SR_ZERO};
 
@@ -23,6 +23,9 @@ impl Cpu {
         };
         let mode = ((op >> 3) & 7) as u8;
         let reg = (op & 7) as usize;
+        if !is_data_alterable(mode, reg) {
+            return Ok(None);
+        }
         let Some((dst, ea_cyc)) = self.resolve_ea(bus, mode, reg, size)? else {
             return Ok(None);
         };
@@ -37,7 +40,13 @@ impl Cpu {
             return Ok(None);
         }
         self.set_nz_clear_vc(res, size);
-        Ok(Some((if size == Size::Long { 16 } else { 8 }) + ea_cyc))
+        let base = match (mode == 0, size == Size::Long) {
+            (true, false) => 8,
+            (true, true) => 16,
+            (false, false) => 12,
+            (false, true) => 20,
+        };
+        Ok(Some(base + ea_cyc))
     }
 
     /// Executes `OR` (`0x8xxx`), `AND` (`0xCxxx`), and `EOR` (`0xBxxx`, bit 8 == 1).
@@ -55,6 +64,14 @@ impl Cpu {
         let to_ea = (opmode & 4) != 0;
         let mode = ((op >> 3) & 7) as u8;
         let ea_reg = (op & 7) as usize;
+        let ea_ok = match (kind == 2, to_ea) {
+            (true, _) => is_data_alterable(mode, ea_reg),
+            (false, true) => is_mem_alterable(mode, ea_reg),
+            (false, false) => mode != 1,
+        };
+        if !ea_ok {
+            return Ok(None);
+        }
         let Some((ea, ea_cyc)) = self.resolve_ea(bus, mode, ea_reg, size)? else {
             return Ok(None);
         };
@@ -91,10 +108,14 @@ impl Cpu {
         };
         let mode = ((op >> 3) & 7) as u8;
         let reg = (op & 7) as usize;
+        let op_hi = (op >> 8) & 0xF;
+        if (op_hi == 0xA && mode == 1) || (op_hi != 0xA && !is_data_alterable(mode, reg)) {
+            return Ok(None);
+        }
         let Some((dst, ea_cyc)) = self.resolve_ea(bus, mode, reg, size)? else {
             return Ok(None);
         };
-        match (op >> 8) & 0xF {
+        match op_hi {
             0x2 => {
                 if !self.write_target(bus, dst, size, 0)? {
                     return Ok(None);
@@ -111,10 +132,17 @@ impl Cpu {
             0xA => {
                 let val = self.read_target(bus, dst, size)?;
                 self.set_nz_clear_vc(val, size);
+                return Ok(Some(4 + ea_cyc));
             }
             _ => return Ok(None),
         }
-        Ok(Some((if size == Size::Long { 6 } else { 4 }) + ea_cyc))
+        let base = match (mode == 0, size == Size::Long) {
+            (true, false) => 4,
+            (true, true) => 6,
+            (false, false) => 8,
+            (false, true) => 12,
+        };
+        Ok(Some(base + ea_cyc))
     }
 
     /// Executes `BTST`/`BCHG`/`BCLR`/`BSET` (static `#imm` `0x08xx` or dynamic `Dn` `0x01xx`).
@@ -126,6 +154,10 @@ impl Cpu {
     ) -> Result<Option<u64>, BusError> {
         let mode = ((op >> 3) & 7) as u8;
         let reg = (op & 7) as usize;
+        let sub = (op >> 6) & 3;
+        if (sub == 0 && mode == 1) || (sub != 0 && !is_data_alterable(mode, reg)) {
+            return Ok(None);
+        }
         let bit_raw = if dynamic {
             self.d[((op >> 9) & 7) as usize]
         } else {
@@ -143,7 +175,7 @@ impl Cpu {
         } else {
             self.sr &= !SR_ZERO;
         }
-        let next = match (op >> 6) & 3 {
+        let next = match sub {
             0 => None,
             1 => Some(cur ^ mask),
             2 => Some(cur & !mask),
@@ -154,7 +186,17 @@ impl Cpu {
         {
             return Ok(None);
         }
-        Ok(Some((if dynamic { 8 } else { 10 }) + ea_cyc))
+        let base = match (sub, dynamic, mode == 0) {
+            (0, true, true) => 6,
+            (0, true, false) => 4,
+            (0, false, true) => 10,
+            (0, false, false) => 8,
+            (2, true, true) => 10,
+            (2, false, true) => 14,
+            (_, true, _) => 8,
+            (_, false, _) => 12,
+        };
+        Ok(Some(base + ea_cyc))
     }
 
     /// Executes register shifts and rotates (`0xExxx`, bits 7..6 != `11`): `ASL/ASR`, `LSL/LSR`, `ROL/ROR`.
@@ -177,6 +219,7 @@ impl Cpu {
         let sign = size.sign_bit();
         let mut val = self.d[dst] & mask;
         let mut carry = false;
+        let mut x_bit = (self.sr & SR_EXTEND) != 0;
         let mut overflow = false;
 
         for _ in 0..count {
@@ -200,6 +243,18 @@ impl Cpu {
                 (1, false) => {
                     carry = (val & 1) != 0;
                     val >>= 1;
+                }
+                (2, true) => {
+                    let out = (val & sign) != 0;
+                    val = ((val << 1) | u32::from(x_bit)) & mask;
+                    carry = out;
+                    x_bit = out;
+                }
+                (2, false) => {
+                    let out = (val & 1) != 0;
+                    val = (val >> 1) | (u32::from(x_bit) << (bits - 1));
+                    carry = out;
+                    x_bit = out;
                 }
                 (3, true) => {
                     carry = (val & sign) != 0;
@@ -228,6 +283,8 @@ impl Cpu {
                     self.sr &= !SR_EXTEND;
                 }
             }
+        } else if kind == 2 && x_bit {
+            self.sr |= SR_CARRY;
         }
         let base = if size == Size::Long { 8 } else { 6 };
         Some(base + 2 * u64::from(count))
