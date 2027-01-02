@@ -21789,3 +21789,15 @@ First failing test: `crates/build_lynx/tests/video_timing.rs`, which fails to co
 Results: 2 new tests in `video_timing.rs` pass (13 total in `build_lynx`), verifying active-display front-buffer tear detection, safe back-buffer writes, VBlank-end `DISPADR` latching, 34,680-tick Display DMA across 102 lines including under `$FC00-$FDFF`, and RGB444 palette expansion; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-7] Suzy math coprocessor and SCB sprite engine
+
+Mode: DIRECT
+
+Plan: implement `emu::suzy::Suzy` with 16x16 unsigned/signed hardware multiply (including the documented `$8000` signed quirk), unsigned 32/16 divide (`$FFFFFFFF` + `MATH_WARNING` on divide-by-zero), SCB chain traversal, literal and packed 4bpp scaling/transparent blitting to physical DRAM, CPU bus-stall timing, and busy-write fault detection.
+
+First failing test: `crates/build_lynx/tests/suzy_sprites.rs`, which fails to compile on the parent where `emu::suzy` does not exist.
+
+Results: 2 new tests in `suzy_sprites.rs` pass (15 total in `build_lynx`), verifying 16x16 multiply, 32/16 divide, divide-by-zero `MATH_WARNING`, 4bpp transparent sprite blitting to the back buffer with zero tearing, and busy-write fault rejection; `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
+
+Gate flags: none.
