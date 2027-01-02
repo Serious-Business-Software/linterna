@@ -21983,3 +21983,15 @@ First failing test: none, as nothing may change beyond the last digits. `crates/
 Results: its 2 tests pass on the parent and here, and so do the other tests of `render_core`, where `a_posed_part_stays_in_its_box` tries 400 random poses. Two faults that were put in on purpose each fail one of the new tests: one end of each box left out, and a number that is not finite taken as a place.
 
 Gate flags: `--refactor "the box around a posed part is found in one pass"`.
+
+### [CR-step-5] A capture keeps the texture that it draws into
+
+Mode: DIRECT
+
+Plan: each capture made a texture and a buffer to read it back with, and threw both away. A `Capturer` now keeps the last pair and uses it again while the size and the format stay the same, which helps whoever takes many pictures in a row. Only one pair is kept, so the memory has a limit. It is taken out while a capture uses it and put back once the pixels are copied and the buffer is unmapped. An error in between drops both, so a buffer that is still mapped is never used again.
+
+First failing test: `crates/render/tests/capture_keeps_its_target.rs`, which does not compile on the parent, where `Capturer::targets_made` is missing. Nine captures of two sizes and three kinds make five textures, and each is equal to the picture of a new capturer, also when a box of the capture before has moved or is gone. A size that is refused leaves the texture that is kept.
+
+Results: its 2 tests and the other 859 of `render` pass. Two faults that were put in on purpose fail them: using a texture of another size, and never putting the texture back. How a failed mapping ends was read in the code and not tried, as no test can make one fail.
+
+Gate flags: none.

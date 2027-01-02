@@ -52,6 +52,11 @@ impl Readback {
 
     /// Waits for the submitted copy and returns the pixels with the row padding removed.
     pub fn finish(self, gpu: &Gpu) -> anyhow::Result<RgbaImage> {
+        self.read(gpu)
+    }
+
+    /// `finish` for a buffer that is used again. After an error it may still be mapped, and is not fit for that.
+    pub(crate) fn read(&self, gpu: &Gpu) -> anyhow::Result<RgbaImage> {
         let slice = self.buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
