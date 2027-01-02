@@ -1,0 +1,6 @@
+{
+  "playdate_device": {"frame_p99_ns": 20000000, "device_bytes": 524288, "heap_bytes": 180224, "stack_bytes": 18432},
+  "web_device": {"frame_p99_ns": 16666666, "linear_bytes": 2097152, "gzip_bytes": 573440},
+  "android_device": {"frame_p99_ns": 16666666, "sampled_live_max_bytes": 147456, "executable_bytes": 1572864, "allocations": 16800},
+  "ios_device": {"frame_p99_ns": 16666666, "sampled_live_max_bytes": 147456, "executable_bytes": 1572864, "allocations": 16800}
+}

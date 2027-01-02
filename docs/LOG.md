@@ -21555,3 +21555,9 @@ ios_sim 8192
 512 17771.0 23229.5 74536 0 -4096
 2048 69375.0 82521.0 260392 0 -16384
 8192 273583.0 316583.0 1003816 0 -65536
+
+### PERF · Hardware capture and energy budgets
+
+Plan: support explicit Android devices and metered hardware imports, reject incomplete records, and expose hardware readiness separately.
+
+Add an explicit device capture path and JSONL imports for device-specific energy budgets. Require eight observations and positive matched energy and frame counts. Display pending hardware goals separately. Seven tests pass, including simulated cleanup after a timeout. No physical devices connected, so ADB deployment and power have not been validated on hardware.

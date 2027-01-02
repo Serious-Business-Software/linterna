@@ -33,3 +33,34 @@ class Scaling(unittest.TestCase):
         self.assertEqual(ladder([rows])["highest_passing"], 512)
         with self.assertRaises(ValueError):
             ladder([rows[1:]])
+
+
+class Devices(unittest.TestCase):
+    def test_energy_per_frame(self):
+        from device import capture
+        rows = [dict(frame_p99_ns=100, energy_uj=3*(i+1), metered_frames=i+1) for i in range(8)]
+        data, errors = capture("web_device", rows, {"frame_p99_ns": 200}, 3)
+        self.assertFalse(errors)
+        self.assertEqual(data["web_device"]["metrics"]["frame_energy_uj"], 3)
+        self.assertTrue(capture("web_device", rows, {"frame_p99_ns": 200}, 2)[1])
+        rows[0]["metered_frames"] = 0
+        with self.assertRaises(ValueError):
+            capture("web_device", rows, {"frame_p99_ns": 200}, 3)
+
+    def test_incomplete_samples(self):
+        from device import capture
+        for runs in ([], [{} for _ in range(8)], [{"frame_p99_ns": -1} for _ in range(8)]):
+            with self.assertRaises(ValueError):
+                capture("web_device", runs, {"frame_p99_ns": 200}, None)
+
+    def test_android_failure_still_removes_probe(self):
+        from unittest.mock import patch
+        from device import android
+        with patch("device.subprocess.run") as invoke, patch(
+                "device.subprocess.check_output", side_effect=["0", TimeoutError()]):
+            with self.assertRaises(TimeoutError):
+                list(android("mock-device", 8))
+        push = invoke.call_args_list[0].args[0]
+        cleanup = invoke.call_args_list[-1].args[0]
+        self.assertEqual(push[:4], ["adb", "-s", "mock-device", "push"])
+        self.assertEqual(cleanup, ["adb", "-s", "mock-device", "shell", "rm", "-f", push[-1]])
