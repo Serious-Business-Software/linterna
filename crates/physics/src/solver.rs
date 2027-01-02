@@ -3111,6 +3111,11 @@ impl PhysicsBackend for FixedWorld {
         next.check_envelope()?;
         next.integrate_velocities(&moving)?;
         next.solve_contacts(&moving)?;
+        if commands.is_empty() && parked.is_none() {
+            // The broad-phase bounds still describe these poses. Consume
+            // one step of the window in the ordinary position pass below.
+            next.flight = next.flight_window().unwrap_or(0).saturating_sub(1);
+        }
         let stats = next.stats;
         let ccd_clamped = next.advance_positions()?;
         let joints = next.joint_list();
@@ -3126,9 +3131,6 @@ impl PhysicsBackend for FixedWorld {
             }
         }
         next.check_checkpoint_budget()?;
-        if commands.is_empty() {
-            next.flight = next.flight_window().unwrap_or(0);
-        }
         *self = next;
         let contacts = self.contact_events(&before);
         Ok(TickResult {

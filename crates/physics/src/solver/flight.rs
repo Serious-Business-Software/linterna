@@ -2,8 +2,22 @@
 //! A command, restore or ordinary solver pass always discards the proof.
 use super::*;
 
-// Only a prediction horizon. Reducing it cannot change the simulation.
-const HORIZON: i64 = 64;
+// Endpoints sort by position, then velocity. For two adjacent groups
+// with distinct positions the last and first entries are the fastest
+// possible closing pair. Preserving all these strict gaps also preserves
+// every nonadjacent gap by transitivity. Tied endpoints may reorder.
+fn separated_ticks(points: &mut [(i32, i32)], mut ticks: i64) -> i64 {
+    points.sort_unstable();
+    for pair in points.windows(2) {
+        let [(left, a), (right, b)] = [pair[0], pair[1]];
+        if left != right && a > b {
+            // Touching counts as a candidate, so keep one raw unit of gap.
+            let gap = i64::from(right) - i64::from(left);
+            ticks = ticks.min((gap - 1) / (i64::from(a) - i64::from(b)));
+        }
+    }
+    ticks
+}
 
 impl FixedWorld {
     pub(super) fn flight_window(&self) -> Option<u32> {
@@ -57,8 +71,13 @@ impl FixedWorld {
         if available == 0 {
             return None;
         }
-        let horizon = available.min(HORIZON);
-        let mut swept = Vec::new();
+        let mut axes: [Vec<_>; 2] = std::array::from_fn(|_| {
+            Vec::with_capacity(if uniform {
+                0
+            } else {
+                2 * self.topology.colliders.len()
+            })
+        });
         for def in self.topology.colliders.values() {
             let ColliderShape::Convex(shape) = &def.shape else {
                 return None;
@@ -70,38 +89,13 @@ impl FixedWorld {
             let pos = relative_vec(&self.config, b.pose.position).ok()?;
             let (lo, hi) = place_shape(shape, pos, b.pose.rotation, def.local_pose).bounds();
             let v = b.velocity.linear.scale(dt);
-            // Subtract a common translation to keep the swept boxes tight.
-            let axis = |lo: Fx, hi: Fx, speed: Fx, frame: Fx| {
-                let span = horizon * (i64::from(speed.raw()) - i64::from(frame.raw()));
-                (
-                    i64::from(lo.raw()) + span.min(0),
-                    i64::from(hi.raw()) + span.max(0),
-                )
-            };
-            swept.push((
-                axis(lo.x, hi.x, v.x, drift.x),
-                axis(lo.y, hi.y, v.y, drift.y),
-            ));
+            axes[0].extend([(lo.x.raw(), v.x.raw()), (hi.x.raw(), v.x.raw())]);
+            axes[1].extend([(lo.y.raw(), v.y.raw()), (hi.y.raw(), v.y.raw())]);
         }
-        if uniform {
-            return Some(available as u32);
+        for axis in &mut axes {
+            available = separated_ticks(axis, available);
         }
-        // Long vertical columns could otherwise make the speculative sweep
-        // quadratic. Give up and use the ordinary broad phase instead.
-        let mut budget = swept.len().saturating_mul(16);
-        swept.sort_unstable_by_key(|((left, _), _)| *left);
-        for (i, &((_, right), (bottom, top))) in swept.iter().enumerate() {
-            for &((left, _), (low, high)) in &swept[i + 1..] {
-                if left > right {
-                    break;
-                }
-                budget = budget.checked_sub(1)?;
-                if low <= top && bottom <= high {
-                    return None;
-                }
-            }
-        }
-        Some(horizon as u32)
+        Some(available as u32)
     }
 
     pub(super) fn fly(&mut self) -> Result<TickResult, PhysicsError> {
@@ -224,4 +218,26 @@ fn free_motion_matches_full_steps() {
             assert!(contact);
         }
     }
+}
+
+#[test]
+fn crossing_bound_matches_all_strict_pairs() {
+    for shift in -8..=8 {
+        let mut points = [(5, -1), (5, shift), (-3, 1), (-3, 4), (18, -2), (18, shift)];
+        let expected = (1..=60)
+            .find(|&t| {
+                points
+                    .iter()
+                    .any(|&(x, a)| points.iter().any(|&(y, b)| x < y && x + t * a >= y + t * b))
+            })
+            .unwrap_or(61)
+            - 1;
+        assert_eq!(separated_ticks(&mut points, 60), i64::from(expected));
+    }
+    assert_eq!(separated_ticks(&mut [(0, 1), (8, -1)], 12), 3);
+    assert_eq!(separated_ticks(&mut [(0, -1), (8, 1)], 12), 12);
+    assert_eq!(
+        separated_ticks(&mut [(i32::MIN, i32::MAX), (i32::MAX, i32::MIN)], 12),
+        0
+    );
 }
