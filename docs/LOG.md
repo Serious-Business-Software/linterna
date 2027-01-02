@@ -22139,3 +22139,19 @@ Parent E0422 for Driver3d. Both driving tests pass. Clippy passed with warnings 
 Plan. Provide a standard filtered chassis constructor and a runnable sample with side view captures of the same car driving on a flat, a ramp and a rolling height field. Run vehicle_course::crosses_each_road first. Document setup, tick order, drawing and saves.
 
 Parent E0599 for add_chassis. The course test passes, including the drop onto the height field. Inspected the sample SVG against the queried road profile.
+
+### [VEH-step-4] Keep downhill speed through the suspension
+
+Mode: correctness.
+
+Plan: separate motion along the road from impact speed. Check fast descents over ordinary road sections and a saved hard landing.
+
+Hypothesis: limiting world Y takes speed out of downhill travel and lifts all four wheels off the road.
+
+First failing test: `crates/physics3d/tests/vehicle_descent.rs` (`fast_descents_keep_contact`).
+
+Results: the parent lost all contacts on the first descent. The new tests pass for all descents, including the fastest run over successive road sections. The landing gives identical hashes, poses and spin after restoring at first contact. The existing drop and course tests also pass.
+
+Limits: the contact normals are averaged across touching wheels. In flight the limiter uses world Y.
+
+Gate flags: none.

@@ -96,23 +96,37 @@ impl Vehicle3d {
         velocity.linear = bounded(velocity.linear, Fx::from_int(90));
         // Leave enough stroke for a landing even after a long free fall.
         let fall = Fx::from_int(16).min(self.travel.div_sat(dt).mul_sat(Fx::ratio(2, 3)));
-        velocity.linear.y = velocity.linear.y.max(-fall);
+
         velocity.angular = bounded(velocity.angular, Fx::from_int(8));
         let mut delta = Velocity3::default();
         let reach = self.travel.add_sat(self.radius);
-        let wheels = std::array::from_fn(|i| {
-            let mount = self.mounts[i];
+        let contacts = self.mounts.map(|mount| {
             let arm = pose.rotation.rotate(mount);
+            let hit = w
+                .raycast(pose.position.offset(arm), -up, reach, self.road)
+                .filter(|h| h.body != id && h.normal.dot(up) >= Fx::ratio(1, 2));
+            (arm, hit)
+        });
+        // Match the road plane even at a join between sections. In flight
+        // keep the free-fall limit so the next ray cannot skip the ground.
+        let normal = contacts
+            .iter()
+            .filter_map(|(_, h)| h.map(|hit| hit.normal))
+            .reduce(Vec3Fx::add_sat)
+            .map_or(Vec3Fx::Y, Vec3Fx::normalize_or_zero);
+        let closing = -velocity.linear.dot(normal);
+        if closing > fall {
+            velocity.linear = velocity.linear.add_sat(normal.scale_sat(closing - fall));
+        }
+        let wheels = std::array::from_fn(|i| {
+            let (arm, hit) = contacts[i];
             let mut wheel = Wheel3d {
                 extension: self.travel,
                 ..Wheel3d::default()
             };
-            let Some(hit) = w.raycast(pose.position.offset(arm), -up, reach, self.road) else {
+            let Some(hit) = hit else {
                 return wheel;
             };
-            if hit.body == id || hit.normal.dot(up) < Fx::ratio(1, 2) {
-                return wheel;
-            }
             let point_speed = velocity.linear.add_sat(velocity.angular.cross(arm));
             let speed = point_speed.dot(hit.normal);
             let compression = reach - hit.distance;
