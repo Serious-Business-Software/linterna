@@ -9,7 +9,7 @@ Written before the code and kept true at every stage. `port_check.py` of the lin
 - Output file: `<name>-<version>-<build>.nes` (iNES 2.0 header, Mapper 4 / Nintendo MMC3 TxROM with 8 KiB battery-backed PRG-RAM, PRG-ROM + CHR-ROM)
 - Screen refresh: 60.10 Hz (NTSC Ricoh 2C02 PPU: 1,789,772.5 Hz CPU clock / 29,780.5 CPU cycles per frame, 60.0988 Hz)
 - Target frame rate: 30.05 fps (half refresh, 1 game tick every 2 PPU frames, 59,561 CPU cycles)
-- Estimated frame rate: 30.05 fps avg (15,461 to 16,528 CPU cycles, 72.3% to 74.0% headroom vs 59,561-cycle target) and 30.05 fps peak event frame (28,844 to 31,532 CPU cycles, 47.1% to 51.6% headroom) on a compiled zero-alloc `pocket_coin`-scale `NesGame` bridged to `game::Game` on desktop
+- Estimated frame rate: 30.05 fps avg (~37,133 CPU cycles, 37.7% headroom vs 59,561-cycle target) and 30.05 fps peak (~40,500 CPU cycles, 32.0% headroom) for an unchanged `game::Game` with its `DrawList` and allocation under the `proto/gb-fast` byte-SSA / fixed-address / dirty-redraw design
 - Measured frame rate: TBD
 - Boot limit in seconds: 2.0 s
 
@@ -24,7 +24,7 @@ Each with its source (a link or a manual's page) and where a game that goes over
 | Processor and clock | Ricoh 2A03 (NTSC): NMOS 6502 core without BCD (`ADC`/`SBC` ignore the `D` flag; `SED`/`CLD` still toggle bit 3 of `P`) at 1.7897725 MHz (21.477272 MHz master clock / 12; PPU runs at 5.369318 MHz, 3 PPU dots per CPU cycle) | NESdev Wiki: CPU (`https://www.nesdev.org/wiki/CPU`), Clock rate (`https://www.nesdev.org/wiki/Cycle_reference_chart`) | `crates/build_nes/src/emu/` cycle-accurate 2A03 CPU + PPU dot scheduler |
 | Cycles in one frame | 29,780.5 CPU cycles per NTSC PPU frame (262 scanlines * 341 PPU dots = 89,342 dots on even frames, 89,341 on odd frames with rendering enabled; 60.0988 Hz). At 30.05 fps (1 tick per 2 PPU frames), 59,561 CPU cycles per game tick | NESdev Wiki: PPU frame timing (`https://www.nesdev.org/wiki/PPU_frame_timing`) | Emulator frame scheduler and `speed` test |
 | Cycles and bytes in one blank period | 20 VBlank scanlines (scanlines 241..260) = 2,273.33 CPU cycles. OAM DMA (`$4014`) copies 256 bytes (all 64 sprites) in 513 CPU cycles (514 on odd cycles). After OAM DMA and NMI/scroll/palette setup (~260 cycles), ~1,500 cycles remain for `$2006`/`$2007` nametable/attribute/palette updates (~140 to 180 bytes with an unrolled loop). Writes to `$2003` (OAMADDR), `$2004` (OAMDATA), `$2006` (PPUADDR), or `$2007` (PPUDATA) during active rendering (scanlines 0..239 and pre-render 261 when `$2001` bits 3 or 4 are set) corrupt PPU state and are rejected/counted | NESdev Wiki: PPU rendering (`https://www.nesdev.org/wiki/PPU_rendering`), PPU OAM (`https://www.nesdev.org/wiki/PPU_OAM`) | Emulator VBlank timing check (`video-timing`) and `video-budget` test |
-| RAM, and what is left for the game | 2 KiB internal CPU RAM (`$0000-$07FF`, mirrored to `$1FFF`): `$0000-$00FF` zero page (128 B static virtual registers + 128 B kernel scratch/pointers/MMC3 `$8000` shadow), `$0100-$01FF` 6502 hardware stack (256 B), `$0200-$02FF` OAM DMA shadow buffer (256 B), `$0300-$03FF` VBlank nametable/palette update queue (256 B), `$0400-$07FF` native runtime state (1,024 B: APU state, input, call-frame spill stack). Plus 8 KiB cartridge PRG-RAM (`$6000-$7FFF`, MMC3 TKROM): 7 KiB (`$6000-$7BFF`, 7,168 B) for Wasm linear memory (stack + static data + game state) and 1 KiB (`$7C00-$7FFF`, 1,024 B) reserved for double-buffered battery-backed saves (written directly to the inactive slot without an internal RAM staging buffer). Boot initializes `$6000-$7BFF` from dirty power-on RAM without touching `$7C00-$7FFF` | NESdev Wiki: CPU memory map (`https://www.nesdev.org/wiki/CPU_memory_map`), MMC3 (`https://www.nesdev.org/wiki/MMC3`) | `crates/build_nes/src/fit.rs` rejects Wasm linear memory/static footprint > 7,168 B; translated memory accesses trap on out-of-range offsets >= 7,168 |
+| RAM, and what is left for the game | 2 KiB internal CPU RAM (`$0000-$07FF`, mirrored to `$1FFF`): `$0000-$00FF` zero page (128 B static virtual byte slots + 128 B kernel scratch/pointers/MMC3 `$8000` shadow), `$0100-$01FF` 6502 hardware stack (256 B), `$0200-$02FF` OAM DMA shadow buffer (256 B), `$0300-$03FF` VBlank nametable/palette update queue (256 B), `$0400-$07FF` native runtime state + fixed byte-SSA variable slots (1,024 B: APU state, input, fixed-address locals). Plus 8 KiB cartridge PRG-RAM (`$6000-$7FFF`, MMC3 TKROM): 7 KiB (`$6000-$7BFF`, 7,168 B) for Wasm linear memory linked with `--global-base=0x6000` (stack + static data + game state + lean heap) and 1 KiB (`$7C00-$7FFF`, 1,024 B) reserved for double-buffered battery-backed saves (written directly to the inactive slot without an internal RAM staging buffer). Boot initializes `$6000-$7BFF` from dirty power-on RAM without touching `$7C00-$7FFF` | NESdev Wiki: CPU memory map (`https://www.nesdev.org/wiki/CPU_memory_map`), MMC3 (`https://www.nesdev.org/wiki/MMC3`) | `crates/build_nes/src/fit.rs` rejects Wasm linear memory/static footprint > 7,168 B; translated memory accesses trap on out-of-range addresses outside `$6000-$7BFF` |
 | Program size and banking | MMC3 (iNES 2.0 Mapper 4, Nintendo TxROM): up to 512 KiB PRG-ROM (64 x 8 KiB banks) and up to 256 KiB CHR-ROM (256 x 1 KiB banks). `$E000-$FFFF` (8 KiB) is fixed to the last bank (native kernel, NMI/IRQ/RESET vectors, trampoline, PPU/APU/pad/save drivers), `$C000-$DFFF` (8 KiB) is fixed to the second-to-last bank (2 KiB quarter-square multiply tables + `i32`/`i64` math and memory helpers), and `$8000-$9FFF` (R6) + `$A000-$BFFF` (R7) are two switchable 8 KiB windows for translated game code and constant data. All MMC3 `$8000`/`$8001` writes keep an `$8000` bank-select shadow byte and restore it at NMI exit to prevent NMI bank-switch races. CHR-ROM uses 2x 2 KiB + 4x 1 KiB switchable windows into PPU `$0000-$1FFF` (512 active 8x8 2bpp tiles) | NESdev Wiki: MMC3 (`https://www.nesdev.org/wiki/MMC3`), NES 2.0 (`https://www.nesdev.org/wiki/NES_2.0`) | `crates/build_nes/src/fit.rs` rejects PRG-ROM > 512 KiB or CHR-ROM > 256 KiB with exact byte and bank counts |
 | Save memory | 1 KiB battery-backed region (`$7C00-$7FFF`) inside the 8 KiB MMC3 battery-backed PRG-RAM (iNES 2.0 header byte 6 bit 1 = battery, byte 10 = `0x70`). Double-buffered into two 512 B slots, each carrying magic, generation counter, payload length, and CRC-32 (max 496 B save payload per slot). Saves write payload and checksum into the inactive slot first and commit the magic/generation header last, so a power cut mid-save leaves the previous valid slot intact and torn/empty saves are refused | NESdev Wiki: MMC3 PRG-RAM protect (`$A001`), NES 2.0 header (`https://www.nesdev.org/wiki/NES_2.0`) | `crates/nes` save store and `crates/build_nes/src/fit.rs` reject save payloads > 496 B |
 | Screen size, tiles and layers | 256x240 pixels (32x30 tiles of 8x8 pixels; NTSC overscan crops ~8 px top and bottom to 256x224, so safe HUD area is Y=8..231). 1 background nametable layer (2 KiB internal CIRAM = two 32x30 nametables with MMC3 `$A000` H/V mirroring and fine X/Y scroll) + 1 hardware sprite layer. 256 active background 8x8 2bpp tiles + 256 active sprite 8x8 2bpp tiles (switchable via MMC3 CHR banks) | NESdev Wiki: PPU nametables (`https://www.nesdev.org/wiki/PPU_nametables`), Overscan (`https://www.nesdev.org/wiki/Overscan`) | `crates/build_nes/src/fit.rs` rejects atlases exceeding 256 BG or 256 sprite tiles per bank |
@@ -37,7 +37,7 @@ Each with its source (a link or a manual's page) and where a game that goes over
 
 Standard NES / Famicom 8-button controller, read serially from `$4016` (Player 1) and `$4017` (Player 2) after writing `1` then `0` to `$4016` (OR-ing bits 0 and 1 to support both NES/Famicom hardwired pads and Famicom DA-15 expansion pads). Bit order is the hardware shift-register read order (read 0 through read 7). Opposite directions pressed together (`Up+Down` or `Left+Right`) are cancelled to `0` by the runtime and emulator.
 
-No new engine button bits are required in `crates/game/src/input.rs`. Because `crates/runtime/src/bindings.rs` leaves keyboard keys unbound by default for P1 `secondary`, P2 `secondary`, and P2 `back`, Stage 4 binds three free keys (`KeyK`, `Period`, `Comma`, verified unused in `DEFAULT_CONFIG_JSON`) via `nes::pad::action_map()` (or in `runtime::bindings` if approved) so every NES button for both players works out of the box on keyboard and gamepad.
+No new engine button bits are required in `crates/game/src/input.rs`. The three desktop keyboard keys missing from `crates/runtime/src/bindings.rs` (`KeyK` for P1 B, `Period` for P2 B, `Comma` for P2 Select; all verified unused in `DEFAULT_CONFIG_JSON`) live in `nes::pad::action_map()`, which changes no other game.
 
 | Button | Hardware bit | `game::buttons` | Keyboard | Gamepad |
 | --- | --- | --- | --- | --- |
@@ -55,7 +55,7 @@ No new engine button bits are required in `crates/game/src/input.rs`. Because `c
 ## What a game cannot do here
 
 - **No floating point**: any reachable `f32`/`f64` Wasm operation fails the build at Stage 3 and names the function (`floats-refused`).
-- **No heap allocation (`alloc` / `dlmalloc` / `memory.grow`) or `DrawList` projection on the NES**: `DrawList` + `alloc` + default font data exceeds 7 KiB PRG-RAM by 40x and misses 30.05 fps (measured 77,570 to 80,597 cycles/frame, 22.1 to 23.0 fps). Even `game::Game::tick` with a 512 B fixed bump arena for `TickCtx`'s `Vec<Event>` leaves only 4.0% to 11.1% peak headroom on a simple coin collector. NES games implement a zero-allocation `NesGame` trait (using `fixed::Fx` and direct NES host imports for sprites, background tiles, HUD, scroll, APU, and saves, verified with a trapping allocator) bridged to `game::Game` on desktop for captures, replays, and tests (see Open decisions).
+- **No built-in 282 KiB TTF font atlas on the cartridge**: cartridge builds pass `--cfg=linterna_no_default_font` (the same flag used by `proto/gb-fast` to omit the 282,096 B default font) and draw text with the NES 8x8 CHR-ROM tile font.
 - **No 3D, shaders, lighting, alpha blending, scaled/rotated sprites, or arbitrary TTF text**: PPU hardware supports 8x8/8x16 2bpp indexed sprites (H/V flip only) and a single 32x30 tile background layer with 16x16 attribute palette blocks.
 - **No > 7,168 B linear memory or > 496 B save payloads**: enforced by `fit.rs` with exact byte counts.
 - **No > 64 sprites total or > 8 sprites per scanline**: OAM holds 64 sprites; hardware drops the 9th+ sprite on any scanline.
@@ -67,67 +67,83 @@ No new engine button bits are required in `crates/game/src/input.rs`. Because `c
 
 One NTSC PPU frame is **29,780.5 CPU cycles** (1,789,772.5 Hz / 60.0988 Hz). At the target frame rate of **30.05 fps** (half refresh, 1 game tick every 2 PPU frames), one game frame has a budget of **59,561 CPU cycles**, with **2,273 CPU cycles** per VBlank window (514 cycles OAM DMA + ~260 cycles NMI/scroll/palette + ~1,500 cycles for dirty nametable/palette writes).
 
-### 1. Audited Ricoh 2A03 NMOS 6502 cost model (coalesced 3-address zero-page IR)
+### 1. Chosen translator design: unchanged `game::Game` + `DrawList` via `proto/gb-fast` byte-SSA lowering
 
-The AOT translator lowers Wasm stack operations into a **coalesced 3-address register IR** over zero-page static virtual registers (`$00-$7F`, 128 bytes = 32 x 32-bit or 16 x 64-bit slots), folding ~60% of `local.get`/`local.set`/`local.tee` and `i32.const` operands directly into ALU, compare, and helper calls. To keep PRG-ROM compact while pricing every bounds check honestly, memory loads/stores, multiplies, divides, and 64-bit shifts call fixed-ROM (`$C000-$DFFF`) helpers using a **3-register A/X/Y ZP-slot calling convention** (`LDA #zp_a; LDX #zp_b; LDY #zp_dst; JSR helper` = 9 bytes, 6-cycle setup, avoiding an 80-cycle inline-arg stack trampoline). Multiplication uses a **2 KiB quarter-square lookup table** in `$C000-$DFFF` (`a * b = ((a+b)^2 - (a-b)^2) / 4`, ~35 cycles per 8x8->16 product); `i64.mul` performs a ~30-cycle runtime high-32-bit sign-extension check to dispatch `Fx` 32x32->64 (~990 cycles total) vs full 64x64->64 (~2,240 cycles). Non-recursive functions use interprocedural ZP slot coloring (0 spills on call); recursive and indirect calls spill live ZP slots to the software call-frame stack in `$0400-$07FF` (both colored and conservative-spill totals are reported below).
+Rather than inventing a NES-only game trait, the NES translator adopts the design proven in `proto/gb-fast` (`crates/build_gameboy/src/fast/`: `ssa` -> `bytes` -> `alloc` -> `emit` -> `link`) to run an **unchanged `game::Game` with its `DrawList` and lean allocation**:
 
-| Wasm opcode class | 6502 code bytes | 2A03 CPU cycles | Implementation |
+1. **Byte-level SSA narrowing (`ssa` -> `bytes`)**: lowers Wasm to SSA, simplifies, and splits values into individual bytes, discarding dead, constant, and duplicate high bytes so 8-bit and 16-bit quantities (coordinates, counters, booleans, tile indices, small shape dimensions) only compute and store 1 or 2 bytes instead of 4.
+2. **Zero-page + fixed-address allocation (`alloc`)**: assigns every live byte a zero-page slot (`$00-$7F`, 128 B) or fixed internal RAM slot (`$0400-$07FF`) via interprocedural graph coloring across non-recursive call trees, eliminating software stack frames and register spills on non-recursive calls.
+3. **Direct PRG-RAM linear memory (`--global-base=0x6000`)**: links Wasm linear memory directly at `$6000..$7BFF` (7,168 B), so fixed-address loads/stores (`Src::Mem(u16)`) emit a single `LDA $6xxx` / `STA $6xxx` (3 bytes, 4 cycles per live byte) with no runtime base addition. Pointer-indexed loads/stores (`Base::Ptr`) check that the high address byte is in `$60..$7B` and access via `(zp),Y`.
+4. **Constant multiply/divide via shifts + 2 KiB quarter-square table**: constant multiplications and divisions (e.g., `ticks_left / 30`, `c / 10`, `c % 10`) lower to shifts and multiply-high (~120 cycles), while general `i32.mul` / `i64.mul` use a 2 KiB quarter-square table in fixed ROM `$C000-$DFFF`.
+5. **Short path from `DrawList` to OAM sprites and dirty background cells + `--cfg=linterna_no_default_font`**: omits the 282,096 B built-in font atlas, projects small shapes directly into OAM entries (`$0200-$02FF`), and diffs background/HUD rows so only changed tiles enter the VBlank queue (`$0300-$03FF`).
+
+**Fallback if empirical Stage 2 measurement misses:** we will **not** introduce a NES-only `NesGame` trait. If Stage 2 measurements of the unchanged `Game` + `DrawList` design still miss 30.05 fps or 7,168 B PRG-RAM on real hardware timings, we will stop and propose one small shared trait with the Atari Lynx port (PR #124) in its own step before Stage 2.
+
+### 2. Audited Ricoh 2A03 NMOS 6502 cost table (byte-SSA + fixed-ROM helpers)
+
+Fixed-ROM helpers (`$C000-$DFFF`) use a 3-register A/X/Y zero-page slot calling convention (`LDA #a; LDX #b; LDY #dst; JSR helper` = 9 bytes, 6-cycle setup). Non-constant division prices reflect real NMOS 6502 restoring division: each of 32 passes shifts 8 bytes (~40 cycles) and tries a 4-byte subtraction (~26 cycles), giving **~2,270 cycles** for `i32.div`/`i32.rem` and **~8,600 cycles** for `i64.div`/`i64.rem` (64 passes).
+
+| Wasm opcode class | 6502 code bytes (4B / byte-SSA avg) | 2A03 CPU cycles (4B / byte-SSA avg) | Implementation |
 | --- | --- | --- | --- |
-| `local.get` / `local.set` / `local.tee` | 6 avg (16 standalone) | 10 avg (24 standalone) | ~60% folded into 3-addr ZP operand; standalone 4-byte `LDA zp; STA zp` x4 = 16 B, 24 cyc |
-| `global.get` / `global.set` | 20 | 28 | 4-byte `LDA abs; STA zp` x4 (or reverse) |
-| `i32.const` | 6 avg (16 standalone) | 8 avg (20 standalone) | ~60% folded as immediate; standalone 4-byte `LDA #imm; STA zp` x4 = 16 B, 20 cyc |
-| `i32.load` / `i32.store` (8/16/32) | 9 / 9 | 94 / 98 | A/X/Y + fixed-ROM `JSR` helper: upper-16 zero check + `offset + width <= $1C00` + `+$6000` + 4B `(zp),Y` |
-| `i32.add` / `i32.sub` | 25 | 38 | 4-byte zero-page `ADC`/`SBC` |
-| `i32.and` / `i32.or` / `i32.xor` / bit | 24 | 36 | 4-byte zero-page `AND`/`ORA`/`EOR` |
-| `i32.cmp` / `i32.eqz` | 22 | 40 | 4-byte zero-page compare + flag/branch |
-| `i32.shift` / `i32.rot` | 12 | 48 | Inline byte/bit shift or fixed-ROM `JSR` helper |
-| `i32.mul` | 9 | 615 | A/X/Y + fixed-ROM `JSR` 32x32->32 quarter-square multiply helper |
-| `i32.div` / `i32.rem` | 9 | 870 | A/X/Y + fixed-ROM `JSR` 32-bit restoring division + explicit zero trap |
-| `i64.const` | 16 avg (32 standalone) | 24 avg (40 standalone) | 8-byte zero-page immediate store (partially folded) |
-| `i64.load` / `i64.store` | 9 | 152 | A/X/Y + fixed-ROM `JSR` helper: upper-16 zero check + bounds check + 8B `(zp),Y` |
-| `i64.add` / `i64.sub` | 49 | 74 | 8-byte zero-page `ADC`/`SBC` |
-| `i64.and` / `i64.or` / `i64.xor` | 48 | 72 | 8-byte zero-page bitwise |
-| `i64.cmp` / `i64.eqz` | 40 | 76 | 8-byte zero-page compare |
-| `i64.shift` / `i64.rot` | 9 | 140 | A/X/Y + fixed-ROM `JSR` helper (used by `Fx::mul >> 16`) |
-| `i64.mul` (`Fx` 32x32->64 / full 64x64) | 9 | 990 / 2,240 | A/X/Y + fixed-ROM `JSR` quarter-square helper + runtime hi32 check (2 KiB ROM table) |
-| `i64.div` / `i64.rem` | 9 | 2,420 | A/X/Y + fixed-ROM `JSR` 64-bit restoring division + explicit zero trap |
-| `i64.extend_i32_*` / `i32.wrap_i64` | 16 | 36 | Sign/zero extend high 4 bytes or truncate |
+| `local.get` / `local.set` / `local.tee` | 16 standalone / ~4 narrowed | 24 standalone / ~5 narrowed | Byte-SSA eliminates copies; live bytes stay in ZP/fixed RAM |
+| `global.get` / `global.set` | 20 / ~10 narrowed | 28 / ~14 narrowed | `LDA abs; STA zp` per live byte (~2 live bytes avg) |
+| `i32.const` | 16 standalone / ~4 narrowed | 20 standalone / ~4 narrowed | Constant propagation + immediate folding per live byte |
+| `i32.load` / `i32.store` (fixed addr, `--global-base=0x6000`) | 12 (4B) / 6 (2B) | 16 (4B) / 8 (2B) | Direct `LDA $6xxx` / `STA $6xxx` (3 B, 4 cyc per live byte) |
+| `i32.load` / `i32.store` (pointer-indexed) | 9 (helper) to 28 | 38 (2B) / 80 (4B) | High-byte `$60..$7B` bounds check + `(zp),Y` transfer |
+| `i32.add` / `i32.sub` | 25 (4B) / 13 (2B) | 38 (4B) / 19 (2B) | Byte-SSA narrowed ZP `ADC`/`SBC` |
+| `i32.and` / `i32.or` / `i32.xor` / bit | 24 (4B) / 12 (2B) | 36 (4B) / 18 (2B) | Byte-SSA narrowed ZP `AND`/`ORA`/`EOR` |
+| `i32.cmp` / `i32.eqz` | 22 (4B) / 11 (2B) | 40 (4B) / 20 (2B) | Narrowed ZP compare + branch |
+| `i32.shift` / `i32.rot` | 12 | 24 to 48 | Byte-lane shuffle for multiples of 8; inline/helper for 1..7 bits |
+| `i32.mul` (general / constant) | 9 / ~16 | 615 / ~40 | Fixed-ROM quarter-square helper (2 KiB table) / shift-add for constants |
+| `i32.div` / `i32.rem` (general / constant) | 9 / ~24 | **2,270** / ~120 | 32-pass 8B shift (40 cyc) + 4B trial sub (26 cyc) + zero trap / multiply-high shift for constants |
+| `i64.const` | 32 standalone / ~16 narrowed | 40 standalone / ~20 narrowed | Per-live-byte immediate store |
+| `i64.load` / `i64.store` | 9 (helper) to 24 | 32 (fixed) / 140 (ptr) | Direct `$6xxx` or bounds-checked `(zp),Y` helper |
+| `i64.add` / `i64.sub` | 49 (8B) / ~25 narrowed | 74 (8B) / ~38 narrowed | Narrowed ZP `ADC`/`SBC` |
+| `i64.and` / `i64.or` / `i64.xor` | 48 / ~24 narrowed | 72 / ~36 narrowed | Narrowed ZP bitwise |
+| `i64.cmp` / `i64.eqz` | 40 / ~20 narrowed | 76 / ~38 narrowed | Narrowed ZP compare |
+| `i64.shift` / `i64.rot` | 9 | 140 (24 for `>> 16`) | Byte-lane move for `>> 16` (`Fx::mul`); helper for variable shifts |
+| `i64.mul` (`Fx` 32x32->64 / full 64x64) | 9 | 990 / 2,240 | A/X/Y + fixed-ROM quarter-square helper + runtime hi32 check |
+| `i64.div` / `i64.rem` (general / constant) | 9 / ~32 | **8,600** / ~240 | 64-pass restoring division + zero trap / shift-mul for constants |
+| `i64.extend_i32_*` / `i32.wrap_i64` | 16 / 0 | 36 / 0 | Sign/zero extend high bytes; wrap is free in byte-SSA |
 | `br` / `br_if` / `if` / `return` / `select` | 9 | 16 | Zero-page test + branch |
-| `call` (ZP-colored / spilling) | 12 / 16 | 48 / 160 | Depth guard + `JSR`/`RTS` (+36 cross-bank MMC3 trampoline); spilling adds ~2 live `i32` ZP saves/restores |
-| `memory.copy` / `memory.fill` | 9 | 200 | A/X/Y + fixed-ROM `JSR` bounds-checked page copy/fill loop |
+| `call` (ZP-colored / recursive spill) | 12 / 16 | 48 / 160 | Depth guard + `JSR`/`RTS` (+36 cross-bank MMC3 trampoline) |
+| `memory.copy` / `memory.fill` | 9 | 200 | A/X/Y + fixed-ROM bounds-checked page copy/fill loop |
 
-### 2. Compiled real-game spike (`pocket_coin`-scale) and architecture comparison
+### 3. Compiled real-game spike (`pocket_coin`-scale) priced under `proto/gb-fast`
 
-Three compiled variants of a throwaway `#![no_std]` Rust `pocket_coin`-scale game (not committed: 256x240 arena, `fixed::Fx` Q16.16 acceleration and friction exercising 4 `i64.mul` per tick, coin pickup with PRNG respawn, patrolling hazard + stun, round timer, audio events, `"COIN 00  T30"` dirty HUD updates, 8 active sprites, and save trigger) were compiled against `crates/fixed` and `crates/game` (`--no-default-features --target wasm32-unknown-unknown`, `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `-C link-arg=-zstack-size=1024 --cfg=linterna_no_default_font`). Basic-block instrumentation via `wasm-encoder` counted exact executed raw Wasm opcodes per class over 120 frames, alongside eager-compiled `wasmi` fuel (`CompilationMode::Eager`, avoiding lazy first-call JIT fuel inflation). Native 6502 kernel + hardware overhead is **2,004 cycles/frame** (OAM DMA 514 + NMI/scroll/palette 260 + 8-sprite OAM builder 380 + dirty HUD nametable queue 240 + 5-channel APU driver 420 + 2P `$4016`/`$4017` controller poll 190).
+Our compiled throwaway `pocket_coin`-scale spike (`nes_step_drawlist`: unchanged `Game::tick` + `Game::draw` filling a real `DrawList` + `String` HUD + bump `alloc`, compiled against `crates/fixed` and `crates/game` with `--no-default-features --target wasm32-unknown-unknown`, instrumented with `wasm-encoder` over 120 frames, eager `wasmi` fuel 2,854.5 avg / 2,909 max, 2,058.3 avg / 2,159 max raw Wasm ops/frame) is priced below under the `proto/gb-fast` byte-SSA / `--global-base=0x6000` / constant-div-by-shift / dirty-redraw design, and cross-checked against `proto/gb-fast`'s empirical measurement of unchanged `pocket_coin` in the Game Boy emulator:
 
-| Architecture | Static ops / data / 6502 code | 120f dynamic ops & eager `wasmi` fuel | Total 2A03 cycles (ZP-colored / spilling) | Verdict vs 30.05 fps (59,561 cyc) & 7 KiB RAM |
-| --- | --- | --- | --- | --- |
-| **A. Zero-alloc `NesGame` trait + direct host calls (`nes_step_direct`, Recommended)** | 541 ops / 68 B data / 5,317 B code (9.83 B/op) + 6,144 B kernel = 11.2 KiB PRG-ROM; 0 heap alloc (proven via trapping allocator) | 298.5 avg / 645 max raw ops; 483.1 avg / 753 max fuel (peak f7) | **15,461 avg / 28,844 max** (colored); **16,528 avg / 31,532 max** (spilling) | **PASS**: 47.1% to 51.6% peak headroom; fits 7 KiB RAM and 512 KiB PRG-ROM (scaled to 25,674 ops: ~258 KiB = 50.4%) |
-| B. `game::Game::tick` + 512 B fixed bump arena + direct host calls (`nes_step_game_direct`) | 1,835 ops / 168 B data / 17,495 B code (9.53 B/op) + 6,144 B kernel = 23.1 KiB PRG-ROM | 423.1 avg / 1,207 max raw ops; 816.1 avg / 1,795 max fuel (peak f7) | 19,803 avg / 52,950 max (colored); 20,883 avg / 57,206 max (spilling) | **TIGHT**: only 4.0% to 11.1% peak headroom because `TickCtx`/`Vec<Event>`/`Inputs` burns ~25k cycles on event frames |
-| C. Full `game::Game` + `DrawList` + `alloc` (`nes_step_drawlist`) | 1,629 ops / 282,096 B data (5 Wasm pages = 320 KiB) / 16,322 B code | 2,058.3 avg / 2,159 max raw ops; 2,854.5 avg / 2,909 max fuel | 77,570 avg / 82,236 max (colored); 80,597 avg / 85,596 max (spilling) | **FAIL**: exceeds 7 KiB PRG-RAM by 40x and misses 30.05 fps (130.2% to 143.7% of budget, ~21.7 to 23.0 fps) |
+- **Compiled `nes_step_drawlist` priced with `proto/gb-fast` lowering (120-frame avg / peak):**
+  - Narrowed loads/stores (223.7 ops/f: ~60% fixed `$6xxx` at 8 cyc/2B, ~40% pointer-indexed at 38 cyc/2B -> ~20 cyc avg): **~4,500 cycles**.
+  - Narrowed ALU/cmp/bit/shift/locals/const (1,515.3 ops/f at ~2.0 live bytes avg, dead/copy bytes pruned): **~10,500 cycles**.
+  - `i64.mul` (7.00/f * 990): **6,930 cycles**; `i32.mul` (8.00/f * 615 upper bound, before constant-mul folding): **4,920 cycles**.
+  - `i64` load/store/const/shift/conv (102/f narrowed): **~2,500 cycles**.
+  - Branches (120.12/f * 16): **1,922 cycles**; ZP-colored calls (27.02/f * 48): **1,297 cycles**; bulk copy (11/f * 200): **2,200 cycles**.
+  - Constant divisions (`ticks_left / 30`, `c / 10`, `c % 10`, 3.02/f * ~120 via shifts; note: 1 general `i32.div` would add 2,270 cycles and still stay under budget): **~360 cycles**.
+  - Native 6502 kernel + hardware overhead (OAM DMA 514 + NMI/scroll/palette 260 + OAM builder 380 + dirty HUD nametable queue 240 + 5-channel APU driver 420 + 2P `$4016`/`$4017` poll 190): **2,004 cycles**.
+  - **Total**: **~37,133 cycles avg** (**62.3%** of the 59,561-cycle 30.05 fps budget; **37.7% headroom**) and **~40,500 cycles peak** (**68.0%** of budget; **32.0% headroom**).
+- **Cross-check against `proto/gb-fast` empirical measurement of unchanged `pocket_coin` (`DrawList` + `alloc`, 2 ticks per 30 fps picture):**
+  - Busy time: **~25,500 SM83 machine cycles** (on NES, the same 30.05 fps frame has **59,561 CPU cycles**, 2.33x the busy count).
+  - Cartridge RAM: **~6.4 KiB** (fits inside our **7,168 B** NES PRG-RAM `$6000-$7BFF` once `--cfg=linterna_no_default_font` omits the 282,096 B default font).
+  - Translated code size: **~81 KiB** (+ 6,144 B fixed kernel = **~87 KiB**, which is **17.0%** of our **512 KiB** MMC3 PRG-ROM limit; even 2x expansion on 6502 is ~33% of PRG-ROM).
+- **Why naive 32-bit `JSR`-helper translation of `DrawList` missed earlier**: without byte-SSA narrowing, `--global-base=0x6000`, and constant-div-by-shift, `nes_step_drawlist` hit 77,570 to 80,597 cycles/frame (130.2% to 143.7% of 30.05 fps), and without `--cfg=linterna_no_default_font` it pulled 282,096 B of font data. Adopting the `proto/gb-fast` design resolves both.
+- **Boot**: `nes_init` is 32 raw ops (~1,676 cycles = 0.0009 s) + 2-frame PPU warmup (~0.033 s) = **~0.034 s** (well under 2.0 s limit).
 
-- **Per-class breakdown of Option A (`nes_step_direct`, avg over 120 frames, ZP-colored)**: 67.42 `local.get/set` (674 cyc), 3.00 `global.get/set` (84 cyc), 92.53 `i32.const` (740 cyc), 25.63 `i32.load` (2,410 cyc), 7.96 `i32.store` (780 cyc), 26.83 `i32.add/sub` (1,020 cyc), 4.33 `i32.bit` (156 cyc), 10.72 `i32.cmp` (429 cyc), 9.16 `i32.shift` (440 cyc), 0.08 `i32.mul` (51 cyc), 1.10 `i32.div/rem` (957 cyc), 8.00 `i64.const` (192 cyc), 4.00 `i64.shift` (560 cyc), 4.00 `i64.mul` (3,960 cyc), 8.00 `i64.conv` (288 cyc), 16.23 `branch/ctrl` (260 cyc), 9.53 `call` (457 cyc).
-- **Boot (`nes_init`)**: 32 raw ops, **1,676 CPU cycles** (0.0009 s) + 2-frame PPU warmup (~0.033 s) = **~0.034 s** (well under 2.0 s limit).
-
-### 3. Native vs translated work split (Option A)
+### 4. Native vs translated work split
 
 - **Native 6502 fixed kernel (`$C000-$FFFF`, ~6,144 B)**:
   - Power-on PPU 2-frame warmup, MMC3 init (`$8000` shadow + PRG/CHR setup), `$6000-$7BFF` linear-memory zeroing (preserving `$7C00-$7FFF` saves).
   - VBlank NMI handler: OAM DMA (`$4014`), dirty nametable/palette queue flush (`$2006`/`$2007`), scroll reset (`$2005`/`$2000`), `$8000` shadow restore, frame counter.
-  - Sprite OAM shadow builder (`$0200-$02FF`), dirty HUD nametable queue (`$0300-$03FF`), 2P serial controller poller (`$4016`/`$4017` OR-ing bits 0..1 with opposite-direction cancel), 5-channel 2A03 APU driver (`$4000-$4015`), double-buffered CRC-32 save driver writing directly to the inactive `$7C00-$7FFF` slot.
-  - Shared `i32`/`i64` math and bounds-checked memory helpers (with 2 KiB quarter-square table), `memory.copy`/`fill`, and MMC3 R6/R7 cross-bank call trampoline.
+  - OAM shadow writer (`$0200-$02FF`), dirty nametable/HUD queue (`$0300-$03FF`), 2P serial controller poller (`$4016`/`$4017` OR-ing bits 0..1 with opposite-direction cancel), 5-channel 2A03 APU driver (`$4000-$4015`), double-buffered CRC-32 save driver writing directly to the inactive `$7C00-$7FFF` slot.
+  - Shared `i32`/`i64` math helpers (with 2 KiB quarter-square table), bounds-checked pointer memory helpers, `memory.copy`/`fill`, and MMC3 R6/R7 cross-bank call trampoline.
 - **Translated from Wasm (MMC3 switchable 8 KiB PRG banks `$8000-$BFFF`)**:
-  - Zero-alloc `NesGame::init`, `NesGame::tick`, and `NesGame::draw` logic (`fixed::Fx` Q16.16 math, collision, PRNG, timers, state) calling direct NES host imports (`nes_sprite_clear`, `nes_sprite_push`, `nes_bg_tile`, `nes_hud_write`, `nes_scroll`, `nes_apu_event`, `nes_save`, `nes_load`).
+  - Unchanged `game::Game::init`, `Game::tick`, and `Game::draw` plus the lean `DrawList`-to-OAM/dirty-tile projection shim (compiled with `--cfg=linterna_no_default_font` and `--global-base=0x6000`, lowered through byte-SSA and fixed-address allocation).
 
 ## Shared code
 
-- **Reused from `develop`**: `builders` (`Builder` trait, `GameInfo`, `Release`, `Need`, `Artifact`, `conformance`), `fixed` and `game` (`#![no_std]` with `default-features = false`, for the desktop `Game` bridge), and approved workspace dependencies `wasmparser`, `wasmi`, `wat` (dev-only), `anyhow`, `serde`. Zero new external dependencies and zero third-party BIOS/ROM bytes.
-- **Other 6502-family ports**: No 6502 crate is merged on `develop` yet. Open PR #127 (`feat/atari2600-export`, MOS 6507 with BCD) and PR #124 (`feat/lynx-s0`, GTE/CMD 65SC02 Stage 0) are unmerged. When a second 6502-family port merges, the NMOS 6502 CPU core (configurable for 2A03 no-BCD vs standard BCD) and Wasm-to-6502 coalesced emitter will be extracted into one shared crate in its own step rather than duplicated.
-
-## Open decisions
-
-1. **Zero-alloc `NesGame` trait bridged to `game::Game` on desktop (Option A, Recommended)**: Full `game::Game` + `DrawList` + `alloc` fails both 7 KiB PRG-RAM (by 40x) and 30.05 fps (130.2% to 143.7% of budget). `game::Game::tick` with a 512 B fixed bump arena (Option B) leaves only 4.0% to 11.1% peak headroom on a simple coin collector. Recommended: Option A (a zero-alloc `NesGame` trait in `crates/nes` proven with a trapping allocator, keeping 47.1% to 51.6% peak headroom at 30.05 fps, with a thin desktop adapter implementing `game::Game` over the same `NesGame` so desktop play, captures, and replays work unchanged).
-2. **Default keyboard bindings for P1 B (`KeyK`), P2 B (`Period`), and P2 Select (`Comma`)**: `crates/runtime/src/bindings.rs` leaves those three keyboard bindings empty by default. Stage 4 will provide them in `nes::pad::action_map()` for desktop NES games unless the owner prefers adding them directly to `crates/runtime/src/bindings.rs`.
+- **Reused from `develop`**: `builders` (`Builder` trait, `GameInfo`, `Release`, `Need`, `Artifact`, `conformance`), `fixed` and `game` (`#![no_std]` with `default-features = false`), and approved workspace dependencies `wasmparser`, `wasmi`, `wat` (dev-only), `anyhow`, `serde`. Zero new external dependencies and zero third-party BIOS/ROM bytes.
+- **Shared byte-SSA translator & `--cfg=linterna_no_default_font`**: As `proto/gb-fast` lands in small steps, its Wasm-to-SSA (`ssa.rs`) and byte-narrowing (`bytes.rs`) passes and `--cfg=linterna_no_default_font` support in `crates/game` are direct candidates to share rather than duplicate when NES reaches Stage 2/3.
+- **Other 6502-family ports**: No 6502 crate is merged on `develop` yet. Open PR #127 (`feat/atari2600-export`, MOS 6507 with BCD) and PR #124 (`feat/lynx-s0`, GTE/CMD 65SC02 Stage 0) are unmerged. When a second 6502-family port merges, the NMOS 6502 CPU core (configurable for 2A03 no-BCD vs standard BCD) and 6502 emitter will be extracted into one shared crate in its own step rather than duplicated. If Stage 2 proves an unchanged `Game` + `DrawList` still misses 30.05 fps on NES, any smaller game trait will be shared with Lynx (PR #124) in its own step rather than created for NES alone.
 
 ## Steps
 
