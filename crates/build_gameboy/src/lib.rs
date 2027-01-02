@@ -11,6 +11,7 @@ pub mod sm83_ops;
 pub mod sm83_runtime;
 mod sm83_saves;
 mod sm83_screen;
+mod sm83_stack;
 pub mod wasm_aot;
 
 pub use settings::Settings;

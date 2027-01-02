@@ -3,6 +3,7 @@
 use crate::sm83_asm::{Cond, Label, Reg8, Reg16, Sm83Asm, StackReg16};
 use crate::sm83_saves::{SaveLabels, emit_saves};
 use crate::sm83_screen::{emit_present, emit_vblank_isr};
+use crate::sm83_stack::{StackLabels, emit_set_wsp, emit_top};
 use crate::wasm_aot::SAVE_BANK;
 use anyhow::Result;
 
@@ -53,91 +54,77 @@ pub const BANK1_FUNC_DIR_ADDR: u16 = 0x4000; // Up to 2048 x 4-byte `(bank_u16, 
 pub const BANK1_TABLE_DIR_ADDR: u16 = 0x6000; // Up to 2048 x 2-byte `func_id_u16` = 4 KiB
 pub const BANK1_DATA_DIR_ADDR: u16 = 0x7000; // `count_u16`, then 10-byte records `(ram_u32, bank_u16, addr_u16, len_u16)`
 
-/// Parameterless Wasm operator IDs dispatched via 2-byte `RST 28h; db op_id`.
+/// Operators without an immediate. The translator calls `Bank0Symbols::ops` of each. `x == y`, `x <= y` and `x >= y` are
+/// the opposite of one of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum VmOp {
-    Drop = 0,
-    Select = 1,
-    MemorySize = 2,
-    MemoryGrow = 3,
-    MemoryCopy = 4,
-    MemoryFill = 5,
+    Drop,
+    MemorySize,
+    MemoryGrow,
+    MemoryCopy,
+    MemoryFill,
 
-    I32Eqz = 6,
-    I32Eq = 7,
-    I32Ne = 8,
-    I32LtS = 9,
-    I32LtU = 10,
-    I32GtS = 11,
-    I32GtU = 12,
-    I32LeS = 13,
-    I32LeU = 14,
-    I32GeS = 15,
-    I32GeU = 16,
-
-    I64Eqz = 17,
-    I64Eq = 18,
-    I64Ne = 19,
-    I64LtS = 20,
-    I64LtU = 21,
-    I64GtS = 22,
-    I64GtU = 23,
-    I64LeS = 24,
-    I64LeU = 25,
-    I64GeS = 26,
-    I64GeU = 27,
-
-    I32Clz = 28,
-    I32Ctz = 29,
-    I32Popcnt = 30,
-    I32Add = 31,
-    I32Sub = 32,
-    I32Mul = 33,
-    I32DivS = 34,
-    I32DivU = 35,
-    I32RemS = 36,
-    I32RemU = 37,
-    I32And = 38,
-    I32Or = 39,
-    I32Xor = 40,
-    I32Shl = 41,
-    I32ShrS = 42,
-    I32ShrU = 43,
-    I32Rotl = 44,
-    I32Rotr = 45,
-
-    I64Clz = 46,
-    I64Ctz = 47,
-    I64Popcnt = 48,
-    I64Add = 49,
-    I64Sub = 50,
-    I64Mul = 51,
-    I64DivS = 52,
-    I64DivU = 53,
-    I64RemS = 54,
-    I64RemU = 55,
-    I64And = 56,
-    I64Or = 57,
-    I64Xor = 58,
-    I64Shl = 59,
-    I64ShrS = 60,
-    I64ShrU = 61,
-    I64Rotl = 62,
-    I64Rotr = 63,
-
-    I32WrapI64 = 64,
-    I64ExtendI32S = 65,
-    I64ExtendI32U = 66,
-    I32Extend8S = 67,
-    I32Extend16S = 68,
-    I64Extend8S = 69,
-    I64Extend16S = 70,
-    I64Extend32S = 71,
-    Trap = 72,
+    /// Whether the value is not zero, as a comparison.
+    I32Test,
+    I64Test,
+    I32Ne,
+    I32LtS,
+    I32LtU,
+    I32GtS,
+    I32GtU,
+    I64Ne,
+    I64LtS,
+    I64LtU,
+    I64GtS,
+    I64GtU,
+    I32Clz,
+    I32Ctz,
+    I32Popcnt,
+    I32Add,
+    I32Sub,
+    I32Mul,
+    I32DivS,
+    I32DivU,
+    I32RemS,
+    I32RemU,
+    I32And,
+    I32Or,
+    I32Xor,
+    I32Shl,
+    I32ShrS,
+    I32ShrU,
+    I32Rotl,
+    I32Rotr,
+    I64Clz,
+    I64Ctz,
+    I64Popcnt,
+    I64Add,
+    I64Sub,
+    I64Mul,
+    I64DivS,
+    I64DivU,
+    I64RemS,
+    I64RemU,
+    I64And,
+    I64Or,
+    I64Xor,
+    I64Shl,
+    I64ShrS,
+    I64ShrU,
+    I64Rotl,
+    I64Rotr,
+    I64ExtendI32S,
+    I64ExtendI32U,
+    I32Extend8S,
+    I32Extend16S,
+    I64Extend8S,
+    I64Extend16S,
+    I64Extend32S,
+    Trap,
 }
 
-pub const VM_OP_COUNT: usize = 73;
+pub const VM_OP_COUNT: usize = VmOp::Trap as usize + 1;
 
 /// Memory load/store operator IDs dispatched via 6-byte `RST 30h; db mem_op; dd offset`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,13 +162,25 @@ pub struct Bank0Symbols {
     pub far_jump: u16,
     /// Goes on at the start of the next ROM bank, with every register and flag as it was.
     pub next_bank: u16,
-    pub push_const32: u16,
-    pub push_const64: u16,
     pub global_get: u16,
     pub global_set: u16,
     pub call_indirect: u16,
-    pub pop_cond_z: u16,
     pub pop_u32_to_de_hl: u16,
+    /// Locals of 8 bytes, `BC` bytes into the frame.
+    pub get64: u16,
+    pub set64: u16,
+    pub tee64: u16,
+    /// See `sm83_stack::StackLabels` for these.
+    pub push_nz: u16,
+    pub push_z: u16,
+    pub select_nz: u16,
+    pub select_z: u16,
+    pub shl32: u16,
+    pub shr_u32: u16,
+    pub shr_s32: u16,
+    pub mem_op: u16,
+    /// The routine of each [`VmOp`].
+    pub ops: [u16; VM_OP_COUNT],
     pub done_pc: u16,
 }
 
@@ -226,28 +225,25 @@ pub struct RuntimeInit<'a> {
 pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     let mut a = Sm83Asm::new(0x0000);
 
-    let lbl_rst_local_get = a.label();
-    let lbl_rst_local_set = a.label();
-    let lbl_rst_local_tee = a.label();
     let lbl_rst_far_call = a.label();
-    let lbl_rst_vm_op = a.label();
     let lbl_rst_mem_op = a.label();
+    let stack = StackLabels::new(&mut a);
 
     // 0x0000: RST 00h -> Trap
     let lbl_trap = a.label();
     a.jp_label(lbl_trap);
     a.pad_to(0x0008);
-    a.jp_label(lbl_rst_local_get);
+    a.jp_label(stack.get32);
     a.pad_to(0x0010);
-    a.jp_label(lbl_rst_local_set);
+    a.jp_label(stack.set32);
     a.pad_to(0x0018);
-    a.jp_label(lbl_rst_local_tee);
+    a.jp_label(stack.tee32);
     a.pad_to(0x0020);
     a.jp_label(lbl_rst_far_call);
     a.pad_to(0x0028);
-    a.jp_label(lbl_rst_vm_op);
+    a.jp_label(stack.top);
     a.pad_to(0x0030);
-    a.jp_label(lbl_rst_mem_op);
+    a.jp_label(stack.push);
 
     // 0x0040: VBlank Interrupt Service Routine vector (3 bytes -> jumps to body)
     let lbl_vblank_isr = a.label();
@@ -273,11 +269,9 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     let lbl_next_bank = a.label();
     let lbl_far_ret = a.label();
     let lbl_push_const32 = a.label();
-    let lbl_push_const64 = a.label();
     let lbl_global_get = a.label();
     let lbl_global_set = a.label();
     let lbl_call_indirect = a.label();
-    let lbl_pop_cond_z = a.label();
     let lbl_pop_u32_to_de_hl = a.label();
     let lbl_push_hr_a = a.label();
     let lbl_push_hr_a_u32 = a.label();
@@ -722,17 +716,11 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
 
     // `push_hr_a`: pushes 8 bytes of `HR_A` onto `[WSP]` and advances `WSP += 8`
     a.bind(lbl_push_hr_a);
-    emit_load_hr_u16_to_hl(&mut a, HR_WSP);
-    a.ld_rr_imm16(Reg16::DE, 0xFF00 | u16::from(HR_A));
-    a.ld_r_imm8(Reg8::B, 8);
-    let push_lp = a.label();
-    a.bind(push_lp);
-    a.ld_a_ind_de();
-    a.ld_hli_a();
-    a.inc_rr(Reg16::DE);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, push_lp);
-    emit_store_hl_to_hr_u16(&mut a, HR_WSP);
+    a.call_label(stack.push);
+    for i in 0..8u8 {
+        a.ldh_a_imm8(HR_A + i);
+        a.ld_hli_a();
+    }
     a.ret();
 
     // `push_hr_a_u32`: zeroes `HR_A[4..8]`, then `JP push_hr_a`
@@ -743,53 +731,22 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     }
     a.jp_label(lbl_push_hr_a);
 
-    // `pop_hr_a`: `WSP -= 8`, copies 8 bytes `[WSP]` -> `HR_A`
-    a.bind(lbl_pop_hr_a);
-    emit_sub_hr_u16_by_8_to_hl(&mut a, HR_WSP);
-    a.ld_rr_imm16(Reg16::DE, 0xFF00 | u16::from(HR_A));
-    a.ld_r_imm8(Reg8::B, 8);
-    let pop_a_lp = a.label();
-    a.bind(pop_a_lp);
-    a.ld_a_hli();
-    a.ld_ind_de_a();
-    a.inc_rr(Reg16::DE);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, pop_a_lp);
-    a.ret();
-
-    // `pop_hr_b`: `WSP -= 8`, copies 8 bytes `[WSP]` -> `HR_B`
-    a.bind(lbl_pop_hr_b);
-    emit_sub_hr_u16_by_8_to_hl(&mut a, HR_WSP);
-    a.ld_rr_imm16(Reg16::DE, 0xFF00 | u16::from(HR_B));
-    a.ld_r_imm8(Reg8::B, 8);
-    let pop_b_lp = a.label();
-    a.bind(pop_b_lp);
-    a.ld_a_hli();
-    a.ld_ind_de_a();
-    a.inc_rr(Reg16::DE);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, pop_b_lp);
-    a.ret();
+    // `pop_hr_a` and `pop_hr_b`: `WSP -= 8`, copies 8 bytes `[WSP]` -> `HR_A` or `HR_B`
+    for (label, register) in [(lbl_pop_hr_a, HR_A), (lbl_pop_hr_b, HR_B)] {
+        a.bind(label);
+        emit_top(&mut a);
+        emit_set_wsp(&mut a, Reg8::H, Reg8::L);
+        for i in 0..8u8 {
+            a.ld_a_hli();
+            a.ldh_imm8_a(register + i);
+        }
+        a.ret();
+    }
 
     // `pop_ba`: pops RHS (top) into `HR_B`, then LHS (second) into `HR_A`
     a.bind(lbl_pop_ba);
     a.call_label(lbl_pop_hr_b);
     a.jp_label(lbl_pop_hr_a);
-
-    // `pop_cond_z`: pops `i32` condition into `HR_A`, sets SM83 `Z` flag iff `cond == 0`
-    a.bind(lbl_pop_cond_z);
-    a.call_label(lbl_pop_hr_a);
-    a.ldh_a_imm8(HR_A);
-    a.ld_r_r(Reg8::B, Reg8::A);
-    a.ldh_a_imm8(HR_A + 1);
-    a.or_a_r(Reg8::B);
-    a.ld_r_r(Reg8::B, Reg8::A);
-    a.ldh_a_imm8(HR_A + 2);
-    a.or_a_r(Reg8::B);
-    a.ld_r_r(Reg8::B, Reg8::A);
-    a.ldh_a_imm8(HR_A + 3);
-    a.or_a_r(Reg8::B);
-    a.ret();
 
     // `pop_u32_to_de_hl`: pops `u32` into `DE:HL` (`HL` = low 16 bits, `DE` = high 16 bits)
     a.bind(lbl_pop_u32_to_de_hl);
@@ -817,78 +774,6 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     }
     a.push(StackReg16::HL);
     a.jp_label(lbl_push_hr_a);
-
-    // `push_const64`: reads inline `u64` at `(SP)`, advances return PC by 8
-    a.bind(lbl_push_const64);
-    a.pop(StackReg16::HL);
-    for i in 0..8u8 {
-        a.ld_a_hli();
-        a.ldh_imm8_a(HR_A + i);
-    }
-    a.push(StackReg16::HL);
-    a.jp_label(lbl_push_hr_a);
-
-    // `RST 08h` (`local.get`): inline `u16` byte offset `idx * 8`
-    a.bind(lbl_rst_local_get);
-    a.pop(StackReg16::HL);
-    a.ld_a_hli();
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.ld_a_hli();
-    a.ld_r_r(Reg8::B, Reg8::A);
-    a.push(StackReg16::HL);
-    emit_load_hr_u16_to_hl(&mut a, HR_WFP);
-    a.add_hl_rr(Reg16::BC);
-    for i in 0..8u8 {
-        a.ld_a_hli();
-        a.ldh_imm8_a(HR_A + i);
-    }
-    a.jp_label(lbl_push_hr_a);
-
-    // `RST 10h` (`local.set`): inline `u16` byte offset `idx * 8`
-    a.bind(lbl_rst_local_set);
-    a.pop(StackReg16::HL);
-    a.ld_a_hli();
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.ld_a_hli();
-    a.ld_r_r(Reg8::B, Reg8::A);
-    a.push(StackReg16::HL);
-    a.push(StackReg16::BC);
-    a.call_label(lbl_pop_hr_a);
-    a.pop(StackReg16::BC);
-    emit_load_hr_u16_to_hl(&mut a, HR_WFP);
-    a.add_hl_rr(Reg16::BC);
-    for i in 0..8u8 {
-        a.ldh_a_imm8(HR_A + i);
-        a.ld_hli_a();
-    }
-    a.ret();
-
-    // `RST 18h` (`local.tee`): inline `u16` byte offset `idx * 8`
-    a.bind(lbl_rst_local_tee);
-    a.pop(StackReg16::HL);
-    a.ld_a_hli();
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.ld_a_hli();
-    a.ld_r_r(Reg8::B, Reg8::A);
-    a.push(StackReg16::HL);
-    // Peek top 8 bytes at `WSP - 8` into `HR_A` without popping
-    a.push(StackReg16::BC);
-    emit_load_hr_u16_to_hl(&mut a, HR_WSP);
-    for _ in 0..8 {
-        a.dec_rr(Reg16::HL);
-    }
-    for i in 0..8u8 {
-        a.ld_a_hli();
-        a.ldh_imm8_a(HR_A + i);
-    }
-    a.pop(StackReg16::BC);
-    emit_load_hr_u16_to_hl(&mut a, HR_WFP);
-    a.add_hl_rr(Reg16::BC);
-    for i in 0..8u8 {
-        a.ldh_a_imm8(HR_A + i);
-        a.ld_hli_a();
-    }
-    a.ret();
 
     // `global_get`: inline `u16` byte offset `idx * 8`
     a.bind(lbl_global_get);
@@ -1054,7 +939,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
     a.pop(StackReg16::AF);
     a.jp_imm16(0x4000);
 
-    // Emit frame prologue/epilogue/unwind and all 73 `VmOp` + 19 `MemOp` handlers
+    // Emit frame prologue/epilogue/unwind and the handlers of the operators
     let core_labels = crate::sm83_ops::CoreLabels {
         trap: lbl_trap,
         sram_read_byte: lbl_sram_read_byte,
@@ -1063,9 +948,8 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
         pop_hr_a: lbl_pop_hr_a,
         pop_hr_b: lbl_pop_hr_b,
         pop_ba: lbl_pop_ba,
-        pop_cond_z: lbl_pop_cond_z,
     };
-    crate::sm83_ops::emit_frame_and_vm_ops(
+    let op_labels = crate::sm83_ops::emit_frame_and_vm_ops(
         &mut a,
         &core_labels,
         lbl_enter_frame,
@@ -1073,7 +957,7 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
         lbl_leave_frame_1,
         lbl_unwind_0,
         lbl_unwind_1,
-        lbl_rst_vm_op,
+        &stack,
         lbl_rst_mem_op,
         init.max_pages,
     );
@@ -1089,13 +973,22 @@ pub fn build_bank0(init: &RuntimeInit<'_>) -> Result<(Vec<u8>, Bank0Symbols)> {
         unwind_1: sym_addr(&a, lbl_unwind_1),
         far_jump: sym_addr(&a, lbl_far_jump),
         next_bank: sym_addr(&a, lbl_next_bank),
-        push_const32: sym_addr(&a, lbl_push_const32),
-        push_const64: sym_addr(&a, lbl_push_const64),
         global_get: sym_addr(&a, lbl_global_get),
         global_set: sym_addr(&a, lbl_global_set),
         call_indirect: sym_addr(&a, lbl_call_indirect),
-        pop_cond_z: sym_addr(&a, lbl_pop_cond_z),
         pop_u32_to_de_hl: sym_addr(&a, lbl_pop_u32_to_de_hl),
+        get64: sym_addr(&a, stack.get64),
+        set64: sym_addr(&a, stack.set64),
+        tee64: sym_addr(&a, stack.tee64),
+        push_nz: sym_addr(&a, stack.push_nz),
+        push_z: sym_addr(&a, stack.push_z),
+        select_nz: sym_addr(&a, stack.select_nz),
+        select_z: sym_addr(&a, stack.select_z),
+        shl32: sym_addr(&a, stack.shl32),
+        shr_u32: sym_addr(&a, stack.shr_u32),
+        shr_s32: sym_addr(&a, stack.shr_s32),
+        mem_op: sym_addr(&a, lbl_rst_mem_op),
+        ops: std::array::from_fn(|op| sym_addr(&a, op_labels[op])),
         done_pc: sym_addr(&a, lbl_done),
     };
     let mut bank0 = a.finish()?;
@@ -1118,30 +1011,5 @@ fn emit_store_hr_u16(a: &mut Sm83Asm, hr: u8, val: u16) {
     a.ld_a_imm8(lo);
     a.ldh_imm8_a(hr);
     a.ld_a_imm8(hi);
-    a.ldh_imm8_a(hr + 1);
-}
-
-fn emit_load_hr_u16_to_hl(a: &mut Sm83Asm, hr: u8) {
-    a.ldh_a_imm8(hr);
-    a.ld_r_r(Reg8::L, Reg8::A);
-    a.ldh_a_imm8(hr + 1);
-    a.ld_r_r(Reg8::H, Reg8::A);
-}
-
-fn emit_store_hl_to_hr_u16(a: &mut Sm83Asm, hr: u8) {
-    a.ld_r_r(Reg8::A, Reg8::L);
-    a.ldh_imm8_a(hr);
-    a.ld_r_r(Reg8::A, Reg8::H);
-    a.ldh_imm8_a(hr + 1);
-}
-
-fn emit_sub_hr_u16_by_8_to_hl(a: &mut Sm83Asm, hr: u8) {
-    a.ldh_a_imm8(hr);
-    a.sub_a_imm8(8);
-    a.ld_r_r(Reg8::L, Reg8::A);
-    a.ldh_imm8_a(hr);
-    a.ldh_a_imm8(hr + 1);
-    a.sbc_a_imm8(0);
-    a.ld_r_r(Reg8::H, Reg8::A);
     a.ldh_imm8_a(hr + 1);
 }

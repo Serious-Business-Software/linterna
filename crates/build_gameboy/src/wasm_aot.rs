@@ -1,7 +1,7 @@
 //! WebAssembly-to-Sharp-SM83 native Ahead-Of-Time compiler and MBC5 `.gb` cartridge linker.
 
 use crate::header::{CgbMode, HeaderSpec, RAM_BANK_BYTES, RAM_BYTES, stamp_cartridge_header};
-use crate::sm83_asm::{Reg16, Sm83Asm};
+use crate::sm83_asm::{Cond, Reg16, Sm83Asm};
 use crate::sm83_runtime::{
     BANK1_DATA_DIR_ADDR, BANK1_FUNC_DIR_ADDR, BANK1_TABLE_DIR_ADDR, Bank0Symbols, BootMode, MemOp,
     RuntimeInit, SaveFns, VmOp, WRAM_TEST_RESULT, build_bank0,
@@ -21,9 +21,11 @@ const MAX_PAGES: u8 = (RAM_BYTES / PAGE_BYTES) as u8;
 /// memory: above its data and stack, which `link_saves` checks, and below the pages that its allocator asks for.
 pub const SAVE_BANK: usize = PAGE_BYTES / RAM_BANK_BYTES - 1;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct FuncSig {
     params: u16,
+    /// Which parameters are 8 bytes.
+    wide_params: Vec<bool>,
     results: u16,
 }
 
@@ -270,6 +272,11 @@ fn parse_wasm(wasm: &[u8]) -> Result<ParsedModule<'_>> {
                                 );
                                 types.push(FuncSig {
                                     params: f.params().len() as u16,
+                                    wide_params: f
+                                        .params()
+                                        .iter()
+                                        .map(|&ty| ty == ValType::I64)
+                                        .collect(),
                                     results: f.results().len() as u16,
                                 });
                             }
@@ -491,7 +498,7 @@ fn link_cartridge(
     let mut func_entries: Vec<(u16, u16)> = Vec::with_capacity(module.bodies.len());
 
     for (func_idx, body) in module.bodies.iter().enumerate() {
-        let sig = module.types[module.func_types[func_idx] as usize];
+        let sig = &module.types[module.func_types[func_idx] as usize];
         // Ensure prologue fits cleanly at start of function entry
         code.ensure_room(16)?;
         let entry = (code.cur_rom_bank(), code.cur_addr());
@@ -586,12 +593,14 @@ fn link_cartridge(
 #[allow(clippy::too_many_lines)]
 fn compile_function(
     func_idx: usize,
-    sig: FuncSig,
+    sig: &FuncSig,
     body: &FunctionBody<'_>,
     module: &ParsedModule<'_>,
     syms: &Bank0Symbols,
     code: &mut CodeStream,
 ) -> Result<()> {
+    let params = &module.types[module.func_types[func_idx] as usize].wide_params;
+    let mut wide_locals = params.clone();
     let mut extra_locals = 0u32;
     for decl in body.get_locals_reader()? {
         let (count, ty) = decl?;
@@ -600,6 +609,11 @@ fn compile_function(
             "function #{func_idx} uses non-integer local {ty:?}"
         );
         extra_locals = extra_locals.saturating_add(count);
+        ensure!(
+            extra_locals <= 512,
+            "function #{func_idx} declares {extra_locals} locals (max 512)"
+        );
+        wide_locals.resize(wide_locals.len() + count as usize, ty == ValType::I64);
     }
     let total_locals = u32::from(sig.params) + extra_locals;
     ensure!(
@@ -649,10 +663,27 @@ fn compile_function(
         })
     };
 
-    let mut reader = body.get_operators_reader()?;
-    while !reader.eof() {
-        let op = reader.read()?;
+    // A condition that is in the `Z` flag and not on the stack. It holds when the flag is as given.
+    let mut flag: Option<Cond> = None;
+    let mut ops = body
+        .get_operators_reader()?
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .peekable();
+    while let Some(op) = ops.next() {
         let is_unreach = ctrl_stack.last().is_some_and(|f| f.unreachable);
+        let takes_flag = matches!(
+            op,
+            Operator::I32Eqz | Operator::If { .. } | Operator::BrIf { .. } | Operator::Select
+        );
+        if let Some(holds) = flag.take_if(|_| !takes_flag) {
+            let push = match holds {
+                Cond::Z => syms.push_z,
+                _ => syms.push_nz,
+            };
+            emit_call(code, push)?;
+        }
 
         match op {
             Operator::Block { blockty } => {
@@ -701,15 +732,9 @@ fn compile_function(
                     let entry_h = height
                         .checked_sub(params)
                         .context("if params stack underflow")?;
-                    // Emit cleanly: `CALL pop_cond_z; JR NZ, +9` (`20 09`), followed by 9-byte jump to `else_lbl`!
-                    code.ensure_room(14)?;
-                    code.push_bytes(&[
-                        0xCD,
-                        (syms.pop_cond_z & 0xFF) as u8,
-                        (syms.pop_cond_z >> 8) as u8,
-                        0x20,
-                        0x09,
-                    ]);
+                    let holds = take_condition(code, syms, &mut flag)?;
+                    code.ensure_room(11)?;
+                    code.push_bytes(&[jr(holds), 9]);
                     code.emit_jump(else_lbl)?;
                     ctrl_stack.push(CtrlFrame {
                         kind: CtrlKind::If {
@@ -793,7 +818,7 @@ fn compile_function(
             }
             Operator::Nop => {}
             Operator::Unreachable => {
-                emit_vm_op(code, VmOp::Trap)?;
+                emit_vm_op(code, syms, VmOp::Trap)?;
                 ctrl_stack.last_mut().unwrap().unreachable = true;
             }
             Operator::Return => {
@@ -828,15 +853,9 @@ fn compile_function(
                 let arity = target.branch_arity();
                 let need_unwind = height != target.entry_height + arity;
                 let branch_body_len: u8 = if need_unwind { 6 + 9 } else { 9 };
-                code.ensure_room(5 + usize::from(branch_body_len))?;
-                // `CALL pop_cond_z; JR Z, +branch_body_len`
-                code.push_bytes(&[
-                    0xCD,
-                    (syms.pop_cond_z & 0xFF) as u8,
-                    (syms.pop_cond_z >> 8) as u8,
-                    0x28, // JR Z, e8
-                    branch_body_len,
-                ]);
+                let holds = take_condition(code, syms, &mut flag)?;
+                code.ensure_room(2 + usize::from(branch_body_len))?;
+                code.push_bytes(&[jr(opposite(holds)), branch_body_len]);
                 if need_unwind {
                     emit_unwind_fixed6(code, syms, target.entry_height, arity);
                 }
@@ -910,7 +929,7 @@ fn compile_function(
                 ctrl_stack.last_mut().unwrap().unreachable = true;
             }
             Operator::Call { function_index } => {
-                let sig = *module
+                let sig = module
                     .func_types
                     .get(function_index as usize)
                     .and_then(|&t| module.types.get(t as usize))
@@ -925,7 +944,7 @@ fn compile_function(
                 code.push_bytes(&buf);
             }
             Operator::CallIndirect { type_index, .. } => {
-                let sig = *module
+                let sig = module
                     .types
                     .get(type_index as usize)
                     .context("call_indirect type_index out of bounds")?;
@@ -943,31 +962,29 @@ fn compile_function(
             }
             Operator::Drop => {
                 height = height.checked_sub(1).context("drop underflow")?;
-                emit_vm_op(code, VmOp::Drop)?;
+                emit_vm_op(code, syms, VmOp::Drop)?;
             }
             Operator::Select => {
                 height = height.checked_sub(2).context("select underflow")?;
-                emit_vm_op(code, VmOp::Select)?;
+                let select = match take_condition(code, syms, &mut flag)? {
+                    Cond::Z => syms.select_z,
+                    _ => syms.select_nz,
+                };
+                emit_call(code, select)?;
             }
             Operator::LocalGet { local_index } => {
                 height += 1;
-                let off = (local_index as u16) * 8;
-                code.ensure_room(3)?;
-                let [lo, hi] = off.to_le_bytes();
-                code.push_bytes(&[0xCF, lo, hi]); // RST 08h
+                let wide = wide_locals[local_index as usize].then_some(syms.get64);
+                emit_local(code, local_index, 0xCF, wide)?; // RST 08h
             }
             Operator::LocalSet { local_index } => {
                 height = height.checked_sub(1).context("local.set underflow")?;
-                let off = (local_index as u16) * 8;
-                code.ensure_room(3)?;
-                let [lo, hi] = off.to_le_bytes();
-                code.push_bytes(&[0xD7, lo, hi]); // RST 10h
+                let wide = wide_locals[local_index as usize].then_some(syms.set64);
+                emit_local(code, local_index, 0xD7, wide)?; // RST 10h
             }
             Operator::LocalTee { local_index } => {
-                let off = (local_index as u16) * 8;
-                code.ensure_room(3)?;
-                let [lo, hi] = off.to_le_bytes();
-                code.push_bytes(&[0xDF, lo, hi]); // RST 18h
+                let wide = wide_locals[local_index as usize].then_some(syms.tee64);
+                emit_local(code, local_index, 0xDF, wide)?; // RST 18h
             }
             Operator::GlobalGet { global_index } => {
                 height += 1;
@@ -996,129 +1013,130 @@ fn compile_function(
                 ]);
             }
             Operator::I32Const { value } => {
-                height += 1;
-                code.ensure_room(7)?;
-                let mut buf = [
-                    0xCD,
-                    (syms.push_const32 & 0xFF) as u8,
-                    (syms.push_const32 >> 8) as u8,
-                    0,
-                    0,
-                    0,
-                    0,
-                ];
-                buf[3..7].copy_from_slice(&(value as u32).to_le_bytes());
-                code.push_bytes(&buf);
+                if let Some(next) = ops.next_if(|next| takes_constant(next)) {
+                    emit_with_constant(code, syms, &next, value as u32)?;
+                } else {
+                    height += 1;
+                    emit_push_bytes(code, &(value as u32).to_le_bytes())?;
+                }
             }
             Operator::I64Const { value } => {
                 height += 1;
-                code.ensure_room(11)?;
-                let mut buf = [0u8; 11];
-                buf[0] = 0xCD;
-                buf[1..3].copy_from_slice(&syms.push_const64.to_le_bytes());
-                buf[3..11].copy_from_slice(&(value as u64).to_le_bytes());
-                code.push_bytes(&buf);
+                emit_push_bytes(code, &(value as u64).to_le_bytes())?;
             }
 
             // Memory Loads (pop 1, push 1 -> height unchanged)
-            Operator::I32Load { memarg } => emit_mem_op(code, MemOp::I32Load, memarg.offset)?,
-            Operator::I64Load { memarg } => emit_mem_op(code, MemOp::I64Load, memarg.offset)?,
-            Operator::I32Load8S { memarg } => emit_mem_op(code, MemOp::I32Load8S, memarg.offset)?,
-            Operator::I32Load8U { memarg } => emit_mem_op(code, MemOp::I32Load8U, memarg.offset)?,
-            Operator::I32Load16S { memarg } => emit_mem_op(code, MemOp::I32Load16S, memarg.offset)?,
-            Operator::I32Load16U { memarg } => emit_mem_op(code, MemOp::I32Load16U, memarg.offset)?,
-            Operator::I64Load8S { memarg } => emit_mem_op(code, MemOp::I64Load8S, memarg.offset)?,
-            Operator::I64Load8U { memarg } => emit_mem_op(code, MemOp::I64Load8U, memarg.offset)?,
-            Operator::I64Load16S { memarg } => emit_mem_op(code, MemOp::I64Load16S, memarg.offset)?,
-            Operator::I64Load16U { memarg } => emit_mem_op(code, MemOp::I64Load16U, memarg.offset)?,
-            Operator::I64Load32S { memarg } => emit_mem_op(code, MemOp::I64Load32S, memarg.offset)?,
-            Operator::I64Load32U { memarg } => emit_mem_op(code, MemOp::I64Load32U, memarg.offset)?,
+            Operator::I32Load { memarg } => emit_mem_op(code, syms, MemOp::I32Load, memarg.offset)?,
+            Operator::I64Load { memarg } => emit_mem_op(code, syms, MemOp::I64Load, memarg.offset)?,
+            Operator::I32Load8S { memarg } => {
+                emit_mem_op(code, syms, MemOp::I32Load8S, memarg.offset)?
+            }
+            Operator::I32Load8U { memarg } => {
+                emit_mem_op(code, syms, MemOp::I32Load8U, memarg.offset)?
+            }
+            Operator::I32Load16S { memarg } => {
+                emit_mem_op(code, syms, MemOp::I32Load16S, memarg.offset)?
+            }
+            Operator::I32Load16U { memarg } => {
+                emit_mem_op(code, syms, MemOp::I32Load16U, memarg.offset)?
+            }
+            Operator::I64Load8S { memarg } => {
+                emit_mem_op(code, syms, MemOp::I64Load8S, memarg.offset)?
+            }
+            Operator::I64Load8U { memarg } => {
+                emit_mem_op(code, syms, MemOp::I64Load8U, memarg.offset)?
+            }
+            Operator::I64Load16S { memarg } => {
+                emit_mem_op(code, syms, MemOp::I64Load16S, memarg.offset)?
+            }
+            Operator::I64Load16U { memarg } => {
+                emit_mem_op(code, syms, MemOp::I64Load16U, memarg.offset)?
+            }
+            Operator::I64Load32S { memarg } => {
+                emit_mem_op(code, syms, MemOp::I64Load32S, memarg.offset)?
+            }
+            Operator::I64Load32U { memarg } => {
+                emit_mem_op(code, syms, MemOp::I64Load32U, memarg.offset)?
+            }
 
             // Memory Stores (pop 2 -> height -= 2)
             Operator::I32Store { memarg } => {
                 height = height.checked_sub(2).context("store underflow")?;
-                emit_mem_op(code, MemOp::I32Store, memarg.offset)?;
+                emit_mem_op(code, syms, MemOp::I32Store, memarg.offset)?;
             }
             Operator::I64Store { memarg } => {
                 height = height.checked_sub(2).context("store underflow")?;
-                emit_mem_op(code, MemOp::I64Store, memarg.offset)?;
+                emit_mem_op(code, syms, MemOp::I64Store, memarg.offset)?;
             }
             Operator::I32Store8 { memarg } => {
                 height = height.checked_sub(2).context("store underflow")?;
-                emit_mem_op(code, MemOp::I32Store8, memarg.offset)?;
+                emit_mem_op(code, syms, MemOp::I32Store8, memarg.offset)?;
             }
             Operator::I32Store16 { memarg } => {
                 height = height.checked_sub(2).context("store underflow")?;
-                emit_mem_op(code, MemOp::I32Store16, memarg.offset)?;
+                emit_mem_op(code, syms, MemOp::I32Store16, memarg.offset)?;
             }
             Operator::I64Store8 { memarg } => {
                 height = height.checked_sub(2).context("store underflow")?;
-                emit_mem_op(code, MemOp::I64Store8, memarg.offset)?;
+                emit_mem_op(code, syms, MemOp::I64Store8, memarg.offset)?;
             }
             Operator::I64Store16 { memarg } => {
                 height = height.checked_sub(2).context("store underflow")?;
-                emit_mem_op(code, MemOp::I64Store16, memarg.offset)?;
+                emit_mem_op(code, syms, MemOp::I64Store16, memarg.offset)?;
             }
             Operator::I64Store32 { memarg } => {
                 height = height.checked_sub(2).context("store underflow")?;
-                emit_mem_op(code, MemOp::I64Store32, memarg.offset)?;
+                emit_mem_op(code, syms, MemOp::I64Store32, memarg.offset)?;
             }
 
             Operator::MemorySize { .. } => {
                 height += 1;
-                emit_vm_op(code, VmOp::MemorySize)?;
+                emit_vm_op(code, syms, VmOp::MemorySize)?;
             }
-            Operator::MemoryGrow { .. } => emit_vm_op(code, VmOp::MemoryGrow)?,
+            Operator::MemoryGrow { .. } => emit_vm_op(code, syms, VmOp::MemoryGrow)?,
             Operator::MemoryCopy { .. } => {
                 height = height.checked_sub(3).context("memory.copy underflow")?;
-                emit_vm_op(code, VmOp::MemoryCopy)?;
+                emit_vm_op(code, syms, VmOp::MemoryCopy)?;
             }
             Operator::MemoryFill { .. } => {
                 height = height.checked_sub(3).context("memory.fill underflow")?;
-                emit_vm_op(code, VmOp::MemoryFill)?;
+                emit_vm_op(code, syms, VmOp::MemoryFill)?;
             }
 
             // Unary integer operators (pop 1, push 1 -> height unchanged)
-            Operator::I32Eqz => emit_vm_op(code, VmOp::I32Eqz)?,
-            Operator::I64Eqz => emit_vm_op(code, VmOp::I64Eqz)?,
-            Operator::I32Clz => emit_vm_op(code, VmOp::I32Clz)?,
-            Operator::I32Ctz => emit_vm_op(code, VmOp::I32Ctz)?,
-            Operator::I32Popcnt => emit_vm_op(code, VmOp::I32Popcnt)?,
-            Operator::I64Clz => emit_vm_op(code, VmOp::I64Clz)?,
-            Operator::I64Ctz => emit_vm_op(code, VmOp::I64Ctz)?,
-            Operator::I64Popcnt => emit_vm_op(code, VmOp::I64Popcnt)?,
-            Operator::I32WrapI64 => emit_vm_op(code, VmOp::I32WrapI64)?,
-            Operator::I64ExtendI32S => emit_vm_op(code, VmOp::I64ExtendI32S)?,
-            Operator::I64ExtendI32U => emit_vm_op(code, VmOp::I64ExtendI32U)?,
-            Operator::I32Extend8S => emit_vm_op(code, VmOp::I32Extend8S)?,
-            Operator::I32Extend16S => emit_vm_op(code, VmOp::I32Extend16S)?,
-            Operator::I64Extend8S => emit_vm_op(code, VmOp::I64Extend8S)?,
-            Operator::I64Extend16S => emit_vm_op(code, VmOp::I64Extend16S)?,
-            Operator::I64Extend32S => emit_vm_op(code, VmOp::I64Extend32S)?,
+            Operator::I32Eqz => {
+                let holds = take_condition(code, syms, &mut flag)?;
+                flag = Some(opposite(holds));
+            }
+            Operator::I64Eqz => {
+                emit_vm_op(code, syms, VmOp::I64Test)?;
+                flag = Some(Cond::Z);
+            }
+            Operator::I32Clz => emit_vm_op(code, syms, VmOp::I32Clz)?,
+            Operator::I32Ctz => emit_vm_op(code, syms, VmOp::I32Ctz)?,
+            Operator::I32Popcnt => emit_vm_op(code, syms, VmOp::I32Popcnt)?,
+            Operator::I64Clz => emit_vm_op(code, syms, VmOp::I64Clz)?,
+            Operator::I64Ctz => emit_vm_op(code, syms, VmOp::I64Ctz)?,
+            Operator::I64Popcnt => emit_vm_op(code, syms, VmOp::I64Popcnt)?,
+            // The low half of the slot stays where it is.
+            Operator::I32WrapI64 => {}
+            Operator::I64ExtendI32S => emit_vm_op(code, syms, VmOp::I64ExtendI32S)?,
+            Operator::I64ExtendI32U => emit_vm_op(code, syms, VmOp::I64ExtendI32U)?,
+            Operator::I32Extend8S => emit_vm_op(code, syms, VmOp::I32Extend8S)?,
+            Operator::I32Extend16S => emit_vm_op(code, syms, VmOp::I32Extend16S)?,
+            Operator::I64Extend8S => emit_vm_op(code, syms, VmOp::I64Extend8S)?,
+            Operator::I64Extend16S => emit_vm_op(code, syms, VmOp::I64Extend16S)?,
+            Operator::I64Extend32S => emit_vm_op(code, syms, VmOp::I64Extend32S)?,
 
             // Binary integer operators (pop 2, push 1 -> height -= 1)
             other => {
+                if let Some((test, holds)) = comparison(&other) {
+                    height = height.checked_sub(1).context("comparison underflow")?;
+                    emit_vm_op(code, syms, test)?;
+                    flag = Some(holds);
+                    continue;
+                }
                 let vm_op = match other {
-                    Operator::I32Eq => VmOp::I32Eq,
-                    Operator::I32Ne => VmOp::I32Ne,
-                    Operator::I32LtS => VmOp::I32LtS,
-                    Operator::I32LtU => VmOp::I32LtU,
-                    Operator::I32GtS => VmOp::I32GtS,
-                    Operator::I32GtU => VmOp::I32GtU,
-                    Operator::I32LeS => VmOp::I32LeS,
-                    Operator::I32LeU => VmOp::I32LeU,
-                    Operator::I32GeS => VmOp::I32GeS,
-                    Operator::I32GeU => VmOp::I32GeU,
-                    Operator::I64Eq => VmOp::I64Eq,
-                    Operator::I64Ne => VmOp::I64Ne,
-                    Operator::I64LtS => VmOp::I64LtS,
-                    Operator::I64LtU => VmOp::I64LtU,
-                    Operator::I64GtS => VmOp::I64GtS,
-                    Operator::I64GtU => VmOp::I64GtU,
-                    Operator::I64LeS => VmOp::I64LeS,
-                    Operator::I64LeU => VmOp::I64LeU,
-                    Operator::I64GeS => VmOp::I64GeS,
-                    Operator::I64GeU => VmOp::I64GeU,
                     Operator::I32Add => VmOp::I32Add,
                     Operator::I32Sub => VmOp::I32Sub,
                     Operator::I32Mul => VmOp::I32Mul,
@@ -1154,25 +1172,171 @@ fn compile_function(
                     ),
                 };
                 height = height.checked_sub(1).context("binary op stack underflow")?;
-                emit_vm_op(code, vm_op)?;
+                emit_vm_op(code, syms, vm_op)?;
             }
         }
     }
     Ok(())
 }
 
-fn emit_vm_op(code: &mut CodeStream, op: VmOp) -> Result<()> {
-    code.ensure_room(2)?;
-    code.push_bytes(&[0xEF, op as u8]); // RST 28h; db op
+fn emit_call(code: &mut CodeStream, addr: u16) -> Result<()> {
+    code.ensure_room(3)?;
+    let [lo, hi] = addr.to_le_bytes();
+    code.push_bytes(&[0xCD, lo, hi]);
     Ok(())
 }
 
-fn emit_mem_op(code: &mut CodeStream, op: MemOp, offset: u64) -> Result<()> {
-    let off32 = u32::try_from(offset).context("memory offset exceeds 32-bit Game Boy address")?;
+fn emit_vm_op(code: &mut CodeStream, syms: &Bank0Symbols, op: VmOp) -> Result<()> {
+    emit_call(code, syms.ops[op as usize])
+}
+
+/// `LD BC, offset`, and the one byte call for a local of 4 bytes, or else a call of `wide`.
+fn emit_local(code: &mut CodeStream, index: u32, rst: u8, wide: Option<u16>) -> Result<()> {
     code.ensure_room(6)?;
-    let mut buf = [0xF7u8, op as u8, 0, 0, 0, 0]; // RST 30h; db op; dd offset
-    buf[2..6].copy_from_slice(&off32.to_le_bytes());
-    code.push_bytes(&buf);
+    let [lo, hi] = (index as u16 * 8).to_le_bytes();
+    code.push_bytes(&[0x01, lo, hi]);
+    match wide {
+        Some(addr) => emit_call(code, addr),
+        None => {
+            code.push_bytes(&[rst]);
+            Ok(())
+        }
+    }
+}
+
+/// Pushes a slot that starts with `bytes`.
+fn emit_push_bytes(code: &mut CodeStream, bytes: &[u8]) -> Result<()> {
+    code.ensure_room(3 * bytes.len())?;
+    code.push_bytes(&[0xF7]); // RST 30h
+    for (i, &byte) in bytes.iter().enumerate() {
+        if i > 0 {
+            code.push_bytes(&[0x2C]); // INC L
+        }
+        code.push_bytes(&[0x36, byte]); // LD (HL), byte
+    }
+    Ok(())
+}
+
+/// The comparison to call for an operator, and what the `Z` flag is when the operator holds.
+fn comparison(op: &Operator<'_>) -> Option<(VmOp, Cond)> {
+    Some(match op {
+        Operator::I32Eq => (VmOp::I32Ne, Cond::Z),
+        Operator::I32Ne => (VmOp::I32Ne, Cond::NZ),
+        Operator::I32LtS => (VmOp::I32LtS, Cond::NZ),
+        Operator::I32LtU => (VmOp::I32LtU, Cond::NZ),
+        Operator::I32GtS => (VmOp::I32GtS, Cond::NZ),
+        Operator::I32GtU => (VmOp::I32GtU, Cond::NZ),
+        Operator::I32LeS => (VmOp::I32GtS, Cond::Z),
+        Operator::I32LeU => (VmOp::I32GtU, Cond::Z),
+        Operator::I32GeS => (VmOp::I32LtS, Cond::Z),
+        Operator::I32GeU => (VmOp::I32LtU, Cond::Z),
+        Operator::I64Eq => (VmOp::I64Ne, Cond::Z),
+        Operator::I64Ne => (VmOp::I64Ne, Cond::NZ),
+        Operator::I64LtS => (VmOp::I64LtS, Cond::NZ),
+        Operator::I64LtU => (VmOp::I64LtU, Cond::NZ),
+        Operator::I64GtS => (VmOp::I64GtS, Cond::NZ),
+        Operator::I64GtU => (VmOp::I64GtU, Cond::NZ),
+        Operator::I64LeS => (VmOp::I64GtS, Cond::Z),
+        Operator::I64LeU => (VmOp::I64GtU, Cond::Z),
+        Operator::I64GeS => (VmOp::I64LtS, Cond::Z),
+        Operator::I64GeU => (VmOp::I64LtU, Cond::Z),
+        _ => return None,
+    })
+}
+
+/// Takes a condition from the flag that a comparison left, or else from the stack. It holds when the `Z` flag is as
+/// returned.
+fn take_condition(
+    code: &mut CodeStream,
+    syms: &Bank0Symbols,
+    flag: &mut Option<Cond>,
+) -> Result<Cond> {
+    if let Some(holds) = flag.take() {
+        return Ok(holds);
+    }
+    emit_vm_op(code, syms, VmOp::I32Test)?;
+    Ok(Cond::NZ)
+}
+
+fn opposite(cond: Cond) -> Cond {
+    match cond {
+        Cond::Z => Cond::NZ,
+        Cond::NZ => Cond::Z,
+        Cond::C => Cond::NC,
+        Cond::NC => Cond::C,
+    }
+}
+
+/// The opcode of `JR cond, e8`.
+fn jr(cond: Cond) -> u8 {
+    0x20 | ((cond as u8) << 3)
+}
+
+fn takes_constant(op: &Operator<'_>) -> bool {
+    matches!(
+        op,
+        Operator::I32Add
+            | Operator::I32Sub
+            | Operator::I32And
+            | Operator::I32Or
+            | Operator::I32Xor
+            | Operator::I32Shl
+            | Operator::I32ShrU
+            | Operator::I32ShrS
+    )
+}
+
+/// An operator of [`takes_constant`] with `value` on the right, which works in place on the top slot.
+fn emit_with_constant(
+    code: &mut CodeStream,
+    syms: &Bank0Symbols,
+    op: &Operator<'_>,
+    value: u32,
+) -> Result<()> {
+    let (opcode, value) = match op {
+        Operator::I32Add => (0xC6, value),
+        Operator::I32Sub => (0xC6, value.wrapping_neg()),
+        Operator::I32And => (0xE6, value),
+        Operator::I32Or => (0xF6, value),
+        Operator::I32Xor => (0xEE, value),
+        shift => {
+            code.ensure_room(5)?;
+            code.push_bytes(&[0x06, value as u8 & 31]); // LD B, bits
+            return emit_call(
+                code,
+                match shift {
+                    Operator::I32Shl => syms.shl32,
+                    Operator::I32ShrU => syms.shr_u32,
+                    _ => syms.shr_s32,
+                },
+            );
+        }
+    };
+    code.ensure_room(17)?;
+    code.push_bytes(&[0xEF]); // RST 28h
+    let mut carry = false;
+    for byte in value.to_le_bytes() {
+        match (opcode, byte) {
+            (0xC6, 0) if !carry => code.push_bytes(&[0x2C]), // INC L
+            (0xC6, _) => {
+                // LD A, (HL); ADD or ADC byte; LD (HL+), A
+                code.push_bytes(&[0x7E, if carry { 0xCE } else { 0xC6 }, byte, 0x22]);
+                carry = true;
+            }
+            (0xE6, 0xFF) | (0xF6 | 0xEE, 0) => code.push_bytes(&[0x2C]),
+            (0xE6, 0) => code.push_bytes(&[0x36, 0, 0x2C]), // LD (HL), 0; INC L
+            _ => code.push_bytes(&[0x7E, opcode, byte, 0x22]),
+        }
+    }
+    Ok(())
+}
+
+fn emit_mem_op(code: &mut CodeStream, syms: &Bank0Symbols, op: MemOp, offset: u64) -> Result<()> {
+    let off32 = u32::try_from(offset).context("memory offset exceeds 32-bit Game Boy address")?;
+    code.ensure_room(8)?;
+    emit_call(code, syms.mem_op)?;
+    code.push_bytes(&[op as u8]);
+    code.push_bytes(&off32.to_le_bytes());
     Ok(())
 }
 

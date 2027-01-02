@@ -21251,3 +21251,15 @@ First failing test: none, as nothing was wrong. `operators.rs` passes on the par
 Results: pocket_coin takes 13.8 million cycles a game frame instead of 29.4 million, and starts in 103 s instead of 251 s. The cartridge is still 256 KiB.
 
 Gate flags: `--no-test-reason "speed only; operators.rs pins the results"`.
+
+### [GB-step-12] Fast locals, constants, sums, shifts and conditions
+
+Mode: DIRECT
+
+Plan: these are most of what a game runs. Each went through a table, copied 8 bytes per operand to HRAM and back in a loop, and a condition went to the stack as a number. They now work in place on the stack (`src/sm83_stack.rs`), on 4 bytes for an `i32`. The translator calls them directly, puts a constant on the right of an `i32` operator into the code, and lets a comparison leave its result in the `Z` flag for the branch that follows.
+
+First failing test: none, as nothing was wrong. `tests/operators.rs` of step 11 compares all of them with `wasmi`.
+
+Results: 7.3 million cycles a game frame instead of 13.8 million, and a start of 30 s instead of 103 s.
+
+Gate flags: `--no-test-reason "speed only; operators.rs pins the results"`. More than 300 source lines change, most of them the replaced operators.

@@ -1,10 +1,11 @@
-//! Sharp SM83 Bank-0 implementations of all 73 WebAssembly `VmOp`s and 19 `MemOp`s.
+//! Sharp SM83 Bank-0 implementations of the less common `VmOp`s (see `sm83_stack` for the others) and of all `MemOp`s.
 
 use crate::sm83_asm::{Cond, Label, Reg8, Reg16, Sm83Asm, StackReg16};
 use crate::sm83_runtime::{
     HR_A, HR_ADDR, HR_B, HR_CNT, HR_MEM_OP, HR_Q, HR_R, HR_SIGN_Q, HR_SIGN_R, HR_TMP0, HR_TMP1,
     HR_WFP, HR_WLP, HR_WSB, HR_WSP, VM_OP_COUNT, VmOp, WRAM_LOCALS_STACK_END, WRAM_MEM_PAGES,
 };
+use crate::sm83_stack::{StackLabels, emit_stack_ops};
 
 pub struct CoreLabels {
     pub trap: Label,
@@ -14,7 +15,6 @@ pub struct CoreLabels {
     pub pop_hr_a: Label,
     pub pop_hr_b: Label,
     pub pop_ba: Label,
-    pub pop_cond_z: Label,
 }
 
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
@@ -26,10 +26,10 @@ pub fn emit_frame_and_vm_ops(
     lbl_leave_frame_1: Label,
     lbl_unwind_0: Label,
     lbl_unwind_1: Label,
-    lbl_rst_vm_op: Label,
+    stack: &StackLabels,
     lbl_rst_mem_op: Label,
     max_pages: u8,
-) {
+) -> Vec<Label> {
     // -------------------------------------------------------------------------
     // Frame Prologue / Epilogue / Unwind
     // -------------------------------------------------------------------------
@@ -215,41 +215,6 @@ pub fn emit_frame_and_vm_ops(
     a.ld_hli_a();
     a.dec_r(Reg8::B);
     a.jr_cc(Cond::NZ, inc_lp);
-    a.ret();
-
-    // `add64`: `HR_A += HR_B`
-    let lbl_add64 = a.label();
-    a.bind(lbl_add64);
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_A));
-    a.ld_rr_imm16(Reg16::DE, 0xFF00 | u16::from(HR_B));
-    a.ld_r_imm8(Reg8::B, 8);
-    a.and_a_r(Reg8::A);
-    let add_lp = a.label();
-    a.bind(add_lp);
-    a.ld_a_ind_de();
-    a.adc_a_ind_hl();
-    a.ld_hli_a();
-    a.inc_rr(Reg16::DE);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, add_lp);
-    a.ret();
-
-    // `sub64`: `HR_A -= HR_B`
-    let lbl_sub64 = a.label();
-    a.bind(lbl_sub64);
-    a.ld_rr_imm16(Reg16::DE, 0xFF00 | u16::from(HR_A));
-    a.ld_rr_imm16(Reg16::HL, 0xFF00 | u16::from(HR_B));
-    a.ld_r_imm8(Reg8::B, 8);
-    a.and_a_r(Reg8::A);
-    let sub_lp = a.label();
-    a.bind(sub_lp);
-    a.ld_a_ind_de();
-    a.sbc_a_ind_hl();
-    a.ld_ind_de_a();
-    a.inc_rr(Reg16::DE);
-    a.inc_rr(Reg16::HL);
-    a.dec_r(Reg8::B);
-    a.jr_cc(Cond::NZ, sub_lp);
     a.ret();
 
     // `shl64_c`: shifts `HR_A` left by `C` bits
@@ -534,67 +499,8 @@ pub fn emit_frame_and_vm_ops(
     a.ld_a_imm8(2); // 2 (>)
     a.ret();
 
-    // `cmp_s64`: flips bit 7 of `HR_A[7]` and `HR_B[7]`, then runs `cmp_u64`
-    let lbl_cmp_s64 = a.label();
-    a.bind(lbl_cmp_s64);
-    a.ldh_a_imm8(HR_A + 7);
-    a.xor_a_imm8(0x80);
-    a.ldh_imm8_a(HR_A + 7);
-    a.ldh_a_imm8(HR_B + 7);
-    a.xor_a_imm8(0x80);
-    a.ldh_imm8_a(HR_B + 7);
-    a.jp_label(lbl_cmp_u64);
-
-    // -------------------------------------------------------------------------
-    // `RST 28h` (`VmOp` table dispatcher)
-    // -------------------------------------------------------------------------
-    let op_table_label = a.label();
-    let mut op_labels = Vec::with_capacity(VM_OP_COUNT);
-    for _ in 0..VM_OP_COUNT {
-        op_labels.push(a.label());
-    }
-
-    a.bind(lbl_rst_vm_op);
-    a.pop(StackReg16::HL);
-    a.ld_a_hli();
-    a.push(StackReg16::HL); // push updated return PC
-    a.ld_r_r(Reg8::L, Reg8::A);
-    a.ld_r_imm8(Reg8::H, 0);
-    a.add_hl_rr(Reg16::HL); // * 2
-    a.ld_rr_label(Reg16::DE, op_table_label);
-    a.add_hl_rr(Reg16::DE);
-    a.ld_a_hli();
-    a.ld_r_r(Reg8::E, Reg8::A);
-    a.ld_r_ind_hl(Reg8::H);
-    a.ld_r_r(Reg8::L, Reg8::E);
-    a.jp_hl();
-
-    a.bind(op_table_label);
-    for &lbl in &op_labels {
-        a.emit_label_abs16(lbl);
-    }
-
-    // --- Implement all 73 `VmOp` handlers ---
-    // 0: Drop
-    a.bind(op_labels[VmOp::Drop as usize]);
-    a.jp_label(core.pop_hr_a);
-
-    // 1: Select (`val1`, `val2`, `cond`: returns `val1` if `cond != 0`, else `val2`)
-    a.bind(op_labels[VmOp::Select as usize]);
-    a.call_label(core.pop_cond_z);
-    let sel_false = a.label();
-    a.jr_cc(Cond::Z, sel_false);
-    // `cond != 0`: pop `val2` (discard), leave `val1` on stack!
-    a.jp_label(core.pop_hr_b);
-    a.bind(sel_false);
-    // `cond == 0`: pop `val2` into `HR_B`, pop `val1` into `HR_A`, push `HR_B`!
-    a.call_label(core.pop_hr_b);
-    a.call_label(core.pop_hr_a);
-    for i in 0..8u8 {
-        a.ldh_a_imm8(HR_B + i);
-        a.ldh_imm8_a(HR_A + i);
-    }
-    a.jp_label(core.push_hr_a);
+    let op_labels: Vec<Label> = (0..VM_OP_COUNT).map(|_| a.label()).collect();
+    emit_stack_ops(a, stack, &op_labels);
 
     // 2: MemorySize
     a.bind(op_labels[VmOp::MemorySize as usize]);
@@ -719,96 +625,6 @@ pub fn emit_frame_and_vm_ops(
     a.bind(mfill_done);
     a.ret();
 
-    // 6: I32Eqz
-    a.bind(op_labels[VmOp::I32Eqz as usize]);
-    a.call_label(core.pop_hr_a);
-    a.xor_a_r(Reg8::A);
-    for i in 0..4u8 {
-        a.ld_r_r(Reg8::B, Reg8::A);
-        a.ldh_a_imm8(HR_A + i);
-        a.or_a_r(Reg8::B);
-    }
-    let i32_eqz_true = a.label();
-    a.jr_cc(Cond::Z, i32_eqz_true);
-    a.xor_a_r(Reg8::A);
-    a.jp_label(lbl_push_bool_a);
-    a.bind(i32_eqz_true);
-    a.ld_a_imm8(1);
-    a.jp_label(lbl_push_bool_a);
-
-    // 17: I64Eqz
-    a.bind(op_labels[VmOp::I64Eqz as usize]);
-    a.call_label(core.pop_hr_a);
-    a.xor_a_r(Reg8::A);
-    for i in 0..8u8 {
-        a.ld_r_r(Reg8::B, Reg8::A);
-        a.ldh_a_imm8(HR_A + i);
-        a.or_a_r(Reg8::B);
-    }
-    let i64_eqz_true = a.label();
-    a.jr_cc(Cond::Z, i64_eqz_true);
-    a.xor_a_r(Reg8::A);
-    a.jp_label(lbl_push_bool_a);
-    a.bind(i64_eqz_true);
-    a.ld_a_imm8(1);
-    a.jp_label(lbl_push_bool_a);
-
-    // Helper closure for all 20 i32/i64 relational comparisons
-    for (op, is_64, signed, accept_mask) in [
-        (VmOp::I32Eq, false, false, 0b010u8),
-        (VmOp::I32Ne, false, false, 0b101),
-        (VmOp::I32LtS, false, true, 0b001),
-        (VmOp::I32LtU, false, false, 0b001),
-        (VmOp::I32GtS, false, true, 0b100),
-        (VmOp::I32GtU, false, false, 0b100),
-        (VmOp::I32LeS, false, true, 0b011),
-        (VmOp::I32LeU, false, false, 0b011),
-        (VmOp::I32GeS, false, true, 0b110),
-        (VmOp::I32GeU, false, false, 0b110),
-        (VmOp::I64Eq, true, false, 0b010),
-        (VmOp::I64Ne, true, false, 0b101),
-        (VmOp::I64LtS, true, true, 0b001),
-        (VmOp::I64LtU, true, false, 0b001),
-        (VmOp::I64GtS, true, true, 0b100),
-        (VmOp::I64GtU, true, false, 0b100),
-        (VmOp::I64LeS, true, true, 0b011),
-        (VmOp::I64LeU, true, false, 0b011),
-        (VmOp::I64GeS, true, true, 0b110),
-        (VmOp::I64GeU, true, false, 0b110),
-    ] {
-        a.bind(op_labels[op as usize]);
-        a.call_label(core.pop_ba);
-        if !is_64 {
-            if signed {
-                a.call_label(lbl_sign_ext_ab32);
-            } else {
-                a.call_label(lbl_zero_ext_ab32);
-            }
-        }
-        if signed {
-            a.call_label(lbl_cmp_s64);
-        } else {
-            a.call_label(lbl_cmp_u64);
-        }
-        // `A` is 0 (<), 1 (==), or 2 (>). Convert `1 << A` and test against `accept_mask`!
-        let check1 = a.label();
-        let check2 = a.label();
-        let map_done = a.label();
-        a.or_a_r(Reg8::A);
-        a.jr_cc(Cond::NZ, check1);
-        a.ld_a_imm8(u8::from((accept_mask & 0b001) != 0));
-        a.jr(map_done);
-        a.bind(check1);
-        a.cp_a_imm8(1);
-        a.jr_cc(Cond::NZ, check2);
-        a.ld_a_imm8(u8::from((accept_mask & 0b010) != 0));
-        a.jr(map_done);
-        a.bind(check2);
-        a.ld_a_imm8(u8::from((accept_mask & 0b100) != 0));
-        a.bind(map_done);
-        a.jp_label(lbl_push_bool_a);
-    }
-
     // Clz / Ctz / Popcnt (i32 & i64)
     for (op, bytes) in [(VmOp::I32Clz, 4u8), (VmOp::I64Clz, 8u8)] {
         a.bind(op_labels[op as usize]);
@@ -885,27 +701,6 @@ pub fn emit_frame_and_vm_ops(
         a.jp_label(lbl_push_bool_a);
     }
 
-    // Add / Sub
-    a.bind(op_labels[VmOp::I32Add as usize]);
-    a.call_label(core.pop_ba);
-    a.call_label(lbl_add64);
-    a.jp_label(core.push_hr_a_u32);
-
-    a.bind(op_labels[VmOp::I64Add as usize]);
-    a.call_label(core.pop_ba);
-    a.call_label(lbl_add64);
-    a.jp_label(core.push_hr_a);
-
-    a.bind(op_labels[VmOp::I32Sub as usize]);
-    a.call_label(core.pop_ba);
-    a.call_label(lbl_sub64);
-    a.jp_label(core.push_hr_a_u32);
-
-    a.bind(op_labels[VmOp::I64Sub as usize]);
-    a.call_label(core.pop_ba);
-    a.call_label(lbl_sub64);
-    a.jp_label(core.push_hr_a);
-
     // Mul
     a.bind(op_labels[VmOp::I32Mul as usize]);
     a.call_label(core.pop_ba);
@@ -958,52 +753,7 @@ pub fn emit_frame_and_vm_ops(
         }
     }
 
-    // Bitwise And / Or / Xor
-    for (op32, op64, kind) in [
-        (VmOp::I32And, VmOp::I64And, 0u8),
-        (VmOp::I32Or, VmOp::I64Or, 1),
-        (VmOp::I32Xor, VmOp::I64Xor, 2),
-    ] {
-        a.bind(op_labels[op64 as usize]);
-        a.call_label(core.pop_ba);
-        for i in 0..8u8 {
-            a.ldh_a_imm8(HR_B + i);
-            a.ld_r_r(Reg8::B, Reg8::A);
-            a.ldh_a_imm8(HR_A + i);
-            match kind {
-                0 => a.and_a_r(Reg8::B),
-                1 => a.or_a_r(Reg8::B),
-                _ => a.xor_a_r(Reg8::B),
-            }
-            a.ldh_imm8_a(HR_A + i);
-        }
-        a.jp_label(core.push_hr_a);
-
-        a.bind(op_labels[op32 as usize]);
-        a.call_label(core.pop_ba);
-        for i in 0..4u8 {
-            a.ldh_a_imm8(HR_B + i);
-            a.ld_r_r(Reg8::B, Reg8::A);
-            a.ldh_a_imm8(HR_A + i);
-            match kind {
-                0 => a.and_a_r(Reg8::B),
-                1 => a.or_a_r(Reg8::B),
-                _ => a.xor_a_r(Reg8::B),
-            }
-            a.ldh_imm8_a(HR_A + i);
-        }
-        a.jp_label(core.push_hr_a_u32);
-    }
-
     // Shifts
-    a.bind(op_labels[VmOp::I32Shl as usize]);
-    a.call_label(core.pop_ba);
-    a.ldh_a_imm8(HR_B);
-    a.and_a_imm8(31);
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.call_label(lbl_shl64_c);
-    a.jp_label(core.push_hr_a_u32);
-
     a.bind(op_labels[VmOp::I64Shl as usize]);
     a.call_label(core.pop_ba);
     a.ldh_a_imm8(HR_B);
@@ -1012,15 +762,6 @@ pub fn emit_frame_and_vm_ops(
     a.call_label(lbl_shl64_c);
     a.jp_label(core.push_hr_a);
 
-    a.bind(op_labels[VmOp::I32ShrU as usize]);
-    a.call_label(core.pop_ba);
-    a.call_label(lbl_zero_ext_ab32);
-    a.ldh_a_imm8(HR_B);
-    a.and_a_imm8(31);
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.call_label(lbl_shr_u64_c);
-    a.jp_label(core.push_hr_a_u32);
-
     a.bind(op_labels[VmOp::I64ShrU as usize]);
     a.call_label(core.pop_ba);
     a.ldh_a_imm8(HR_B);
@@ -1028,15 +769,6 @@ pub fn emit_frame_and_vm_ops(
     a.ld_r_r(Reg8::C, Reg8::A);
     a.call_label(lbl_shr_u64_c);
     a.jp_label(core.push_hr_a);
-
-    a.bind(op_labels[VmOp::I32ShrS as usize]);
-    a.call_label(core.pop_ba);
-    a.call_label(lbl_sign_ext_a32);
-    a.ldh_a_imm8(HR_B);
-    a.and_a_imm8(31);
-    a.ld_r_r(Reg8::C, Reg8::A);
-    a.call_label(lbl_shr_s64_c);
-    a.jp_label(core.push_hr_a_u32);
 
     a.bind(op_labels[VmOp::I64ShrS as usize]);
     a.call_label(core.pop_ba);
@@ -1092,19 +824,6 @@ pub fn emit_frame_and_vm_ops(
     }
 
     // Conversions & Sign-Extensions
-    a.bind(op_labels[VmOp::I32WrapI64 as usize]);
-    a.call_label(core.pop_hr_a);
-    a.jp_label(core.push_hr_a_u32);
-
-    a.bind(op_labels[VmOp::I64ExtendI32U as usize]);
-    a.call_label(core.pop_hr_a);
-    a.jp_label(core.push_hr_a_u32);
-
-    a.bind(op_labels[VmOp::I64ExtendI32S as usize]);
-    a.call_label(core.pop_hr_a);
-    a.call_label(lbl_sign_ext_a32);
-    a.jp_label(core.push_hr_a);
-
     a.bind(op_labels[VmOp::I64Extend32S as usize]);
     a.call_label(core.pop_hr_a);
     a.call_label(lbl_sign_ext_a32);
@@ -1278,6 +997,7 @@ pub fn emit_frame_and_vm_ops(
     a.dec_r(Reg8::B);
     a.jr_cc(Cond::NZ, st_byte_lp);
     a.ret();
+    op_labels
 }
 
 fn emit_check_hr_q_u32_zero(a: &mut Sm83Asm, target_if_zero: Label) {
