@@ -60,3 +60,14 @@ Shader analysis inspects parsed WGSL expressions and control flow. The linker ap
 ### Long tail checks
 
 Use the same release example with `--tail` in place of `--profile` on both revisions. This runs the visible 1,000-actor control and two hidden crowds (1,000 independent poses and 10,000 actors sharing eight poses). Redirect stdout to JSONL and stderr to a separate CSV per run. The headerless CSV columns are actors, poses, sample index, capture µs, packing µs, readback wait µs and allocation count. Each scene warms up for 24 frames before measuring 401 frames. Alternate executable order across pairs and aggregate each revision separately with median.py. Compare like sample counts. The 401-frame p99 is the fifth slowest observation, while the 41-frame p99 is the maximum.
+
+## Track workspace coverage
+
+Build the release linter above and run `python3 tools/perf-lint/coverage.py` from the repository root. This scans working copies of Git-indexed paths, including the analyzer, platform glue, tests and examples. Stage new files before running. It refreshes the coverage table in docs/performance/summary.html and coverage.csv. Other benchmark panels are preserved.
+
+- `target/perf-coverage/files.csv` inventories every indexed file, including zero-hit and unsupported paths.
+- `interfaces.csv` indexes declarations by source and line with candidate counts for Rust routine spans. It includes private routines, foreign declarations, trait defaults and required methods. A span can include nested functions. Visibility is syntactic and does not resolve exports.
+- `inventory.jsonl` is the per-file output of `--inventory=FILE`. `findings.jsonl` holds unweighted Rust and WGSL leads. No macro expansion, generated artifacts or dynamic call tracing is performed.
+- `platform.csv` contains lexical review prompts for web, mobile, support scripts and templates. Patterns can match comments, skip multiline constructs or miss language-specific declarations. No Rust scores are applied to those prompts.
+
+Benchmark hints are filename matches only. Check actual runtime coverage independently. A file with zero findings can still be expensive.

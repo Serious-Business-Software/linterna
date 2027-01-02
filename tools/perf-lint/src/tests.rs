@@ -76,3 +76,21 @@ fn distinguishes_queue_and_skin_submit() {
     let source = "fn render(){bones.submit(&mut skins); gpu.queue.submit(commands); queue.submit(commands);}";
     assert_eq!(rules(source), ["gpu-sync", "gpu-sync"]);
 }
+
+#[test]
+fn inventory_keeps_private_and_required_methods() {
+    let ast = syn::parse_file(
+        "mod inner { trait Api { fn required(&self); } pub struct T; impl T { fn local() {} } }",
+    )
+    .unwrap();
+    let rows = crate::inventory::items(&ast);
+    assert!(
+        rows.iter()
+            .any(|r| r["name"] == "required" && r["kind"] == "trait method" && r["body"] == false)
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r["name"] == "local" && r["body"] == true)
+    );
+    assert!(rows.iter().any(|r| r["name"] == "inner"));
+}

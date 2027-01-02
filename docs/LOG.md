@@ -21178,3 +21178,9 @@ The sequence test first failed with E0599 and then passed alongside all 12 exist
 Terrain changes the pipeline and binds two geometry buffers on every material part. Expect at least 10% lower median capture time across 256 chunks with 16 parts each by retaining unchanged state. First require terrain_bindings_follow_chunk_and_culling_changes to count 256 geometry bindings and one pipeline selection in the uniform-culling case. Compare a one-part control and alternating double-sided materials with the same geometry.
 
 The initial fixture reused a revision after changing materials, so the terrain cache reused the first geometry. Give each variant a different revision and assert the exact draw count. The binding test failed first with E0609 then passed for one-part, 16-part and alternating culling cases. With 16 parts per chunk, geometry bindings fell from 4,096 to 256. Uniform-culling median improved 8.4%, short of the 10% hypothesis. Alternating culling improved 18.0%. See [runs](performance/terrain-runs.csv).
+
+## Engine-wide performance coverage
+
+Inventory the tracked workspace including modules and interface declarations, tests, shaders and platform glue. Use the same Rust parse as the performance linter. Preserve zero-finding files and distinguish declarations, heuristic checks and runtime verification. First test inventory_keeps_private_and_required_methods. Compare the inventory against git ls-files and time the additional pass.
+
+The declaration test failed with E0433 then passed with the other 24 linter tests. Three alternating release scans of all Rust and WGSL files took [0.758, 0.458, 0.472] seconds normally and [0.751, 0.584, 0.604] seconds with inventory enabled. All 64 crate directories appear in the area report. See [coverage](performance/coverage.csv) and tools/perf-lint/README.md for scope.
