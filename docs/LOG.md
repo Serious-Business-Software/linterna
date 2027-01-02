@@ -21815,3 +21815,17 @@ Results: the new test and the other tests of `physics` pass. The new test fails 
 What does not gain: any body that is fixed, may sleep under gravity or sweeps, and bodies under gravity with different speeds. So a world with a floor gains nothing from this step. The code is that of pull requests 150 and 151, with the tests outside the source.
 
 Gate flags: `--refactor "bodies that fall or turn together only move; the new test compares them with solved ticks"`.
+
+### [PF-step-21] Removing many bodies looks up their colliders
+
+Mode: DIRECT
+
+Plan: each removed body searched all colliders for its own. A batch that removes two or more bodies now sorts the colliders by owner once, with those the batch brings in, and checks the owner again at each removal, because a keyed collider may have moved. After a batch only the bodies that it names are brought in line, in place of all. Without a contact in the tick before, a removal wakes nobody and looks for nobody. Hypothesis: the same bodies, events and owners after every batch, and less time in worlds where bodies come and go.
+
+First failing test: none (a refactor). `crates/physics/tests/fixed_batch_removal.rs` passes on the parent and on the candidate. Its two hashes, one for each solver revision, were recorded on the parent from 30 worlds in which bodies and colliders come, go, move to another body and come back, also within one batch, and in which refused batches leave the world alone.
+
+Results: the new test and the other tests of `physics` pass. The new test fails when the owner is not checked again, when colliders of the same batch are not found, when a keyed body that comes back loses its state, and when nobody is woken. From the pull requests (release build, one Mac, 1,024 boxes of which some are replaced in each tick): 655 to 605 microseconds a tick, then 647 to 598, then 555 to 520.
+
+What does not gain: a batch that removes one body still searches all colliders. The code is that of pull requests 153, 154 and 155, with the test outside the source.
+
+Gate flags: `--refactor "removals look up colliders instead of searching; the new test compares them with results recorded before"`.

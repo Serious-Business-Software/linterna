@@ -78,6 +78,30 @@ impl CommandState {
             commands.len() <= config.limits.max_commands as usize,
             "commands per tick",
         )?;
+        // A single removal is cheaper as a scan. Multiple removals should
+        // not each traverse the full collider table. Include planned inserts
+        // and check live ownership during removal for reused keyed IDs.
+        let ownership = if commands
+            .iter()
+            .filter(|c| matches!(c, PhysicsCommand::RemoveBody(_)))
+            .nth(1)
+            .is_some()
+        {
+            let mut owners: Vec<_> = self
+                .colliders
+                .iter()
+                .map(|(&id, def)| (def.body, id))
+                .collect();
+            owners.extend(commands.iter().filter_map(|c| match c {
+                PhysicsCommand::InsertCollider(id, def) => Some((def.body, *id)),
+                _ => None,
+            }));
+            owners.sort_unstable();
+            owners.dedup();
+            Some(owners)
+        } else {
+            None
+        };
         let mut staged = self.clone();
         let mut regular = Vec::with_capacity(commands.len());
         let mut characters = Vec::new();
@@ -87,7 +111,7 @@ impl CommandState {
                 PhysicsCommand::MoveCharacter(request) => characters.push(*request),
                 other => {
                     let mut canonical = other.clone();
-                    staged.apply(config, &mut canonical)?;
+                    staged.apply(config, &mut canonical, ownership.as_deref())?;
                     if let PhysicsCommand::SetKinematicTarget(id, _) = canonical {
                         targets.insert(id);
                     }
@@ -120,6 +144,7 @@ impl CommandState {
         &mut self,
         config: &PhysicsConfig,
         command: &mut PhysicsCommand,
+        ownership: Option<&[(BodyId, ColliderId)]>,
     ) -> Result<(), PhysicsError> {
         use PhysicsCommand::*;
         match command {
@@ -172,7 +197,19 @@ impl CommandState {
                 self.bodies
                     .remove(id)
                     .ok_or(PhysicsError::MissingBody(*id))?;
-                self.colliders.retain(|_, def| def.body != *id);
+                if let Some(owners) = ownership {
+                    let start = owners.partition_point(|&(body, _)| body < *id);
+                    for &(body, collider) in &owners[start..] {
+                        if body != *id {
+                            break;
+                        }
+                        if self.collider(collider).is_some_and(|def| def.body == *id) {
+                            self.colliders.remove(&collider);
+                        }
+                    }
+                } else {
+                    self.colliders.retain(|_, def| def.body != *id);
+                }
                 self.joints.retain(|_, def| !def.bodies.contains(id));
                 self.parked.remove(id);
             }

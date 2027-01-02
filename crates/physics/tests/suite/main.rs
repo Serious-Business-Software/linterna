@@ -54,6 +54,8 @@ mod edge_chain_definitions;
 mod extended_encodings;
 #[path = "../filter_sensors.rs"]
 mod filter_sensors;
+#[path = "../fixed_batch_removal.rs"]
+mod fixed_batch_removal;
 #[path = "../fixed_ccd_budget_hold.rs"]
 mod fixed_ccd_budget_hold;
 #[path = "../fixed_ccd_capability.rs"]
