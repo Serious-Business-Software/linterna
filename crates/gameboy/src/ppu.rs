@@ -344,12 +344,9 @@ impl PpuState {
         out[ABI_OFFSET_APU..ABI_OFFSET_APU + ApuState::WIRE_BYTES]
             .copy_from_slice(&self.apu.to_bytes());
         out[ABI_OFFSET_BG_MAP..ABI_OFFSET_BG_MAP + BG_MAP_LEN].copy_from_slice(&self.bg_map);
-        for (i, sp) in self.oam.iter().enumerate() {
-            let base = ABI_OFFSET_OAM + i * 4;
-            out[base] = sp.y;
-            out[base + 1] = sp.x;
-            out[base + 2] = sp.tile;
-            out[base + 3] = sp.flags;
+        let entries = out[ABI_OFFSET_OAM..ABI_OFFSET_TILES].chunks_exact_mut(4);
+        for (entry, sp) in entries.zip(&self.oam) {
+            entry.copy_from_slice(&[sp.y, sp.x, sp.tile, sp.flags]);
         }
         let first = if *prev_tiles_gen == self.tiles_generation {
             sent
@@ -484,185 +481,165 @@ pub fn project_draw_list_with_screen(
     let mut oam_used = 0usize;
 
     // Preserve Linterna draw order: World items first (by layer, then order), then Screen items.
-    for target_space in [Space::World, Space::Screen] {
-        let mut indices: Vec<(i8, usize)> = list
-            .items()
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| list.space(*i) == target_space)
-            .map(|(i, (_, _, item))| (item_layer(item), i))
-            .collect();
-        indices.sort_by_key(|&(layer, i)| (layer, i));
-
-        for (_, idx) in indices {
-            let item = &list.items()[idx].2;
-            match item {
-                DrawItem::Fill {
-                    center,
-                    half,
-                    shape,
-                    color,
-                    ..
-                } => {
-                    let Some(shade) = Shade::from_rgba(*color) else {
-                        continue;
-                    };
-                    let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
-                    let [w, h] = extent_px(*half, target_space, virtual_screen, view);
-                    if *shape == FillShape::Ellipse
-                        && w <= 16
-                        && h <= 16
-                        && oam_used < MAX_OAM_SPRITES
-                    {
-                        emit_shape_oam(ppu, &mut oam_used, cx, cy, w, h, shade, true);
-                    } else {
-                        stamp_bg_rect(ppu, cx - w / 2, cy - h / 2, w, h, shade);
-                    }
+    let mut order: Vec<(bool, i8, usize)> = Vec::with_capacity(list.items().len());
+    for (i, (_, _, item)) in list.items().iter().enumerate() {
+        let entry = (list.space(i) == Space::Screen, item_layer(item), i);
+        // Most lists are in order already, or nearly.
+        let place = order.iter().rposition(|other| *other < entry);
+        order.insert(place.map_or(0, |at| at + 1), entry);
+    }
+    for (on_screen, _, idx) in order {
+        let target_space = if on_screen {
+            Space::Screen
+        } else {
+            Space::World
+        };
+        let item = &list.items()[idx].2;
+        match item {
+            DrawItem::Fill {
+                center,
+                half,
+                shape,
+                color,
+                ..
+            } => {
+                let Some(shade) = Shade::from_rgba(*color) else {
+                    continue;
+                };
+                let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
+                let [w, h] = extent_px(*half, target_space, virtual_screen, view);
+                if *shape == FillShape::Ellipse && w <= 16 && h <= 16 && oam_used < MAX_OAM_SPRITES
+                {
+                    emit_shape_oam(ppu, &mut oam_used, cx, cy, w, h, shade, true);
+                } else {
+                    stamp_bg_rect(ppu, cx - w / 2, cy - h / 2, w, h, shade);
                 }
-                DrawItem::Rect {
-                    center,
-                    half,
-                    color,
-                }
-                | DrawItem::RectEx {
-                    center,
-                    half,
-                    color,
-                    ..
-                } => {
-                    let Some(shade) = Shade::from_color(*color) else {
-                        continue;
-                    };
-                    let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
-                    let [w, h] = extent_px(*half, target_space, virtual_screen, view);
-                    if w <= 16 && h <= 16 && oam_used < MAX_OAM_SPRITES {
-                        emit_shape_oam(
-                            ppu,
-                            &mut oam_used,
-                            cx,
-                            cy,
-                            w.max(4),
-                            h.max(4),
-                            shade,
-                            false,
-                        );
-                    } else {
-                        stamp_bg_rect(ppu, cx - w / 2, cy - h / 2, w, h, shade);
-                    }
-                }
-                DrawItem::Circle {
-                    center,
-                    radius,
-                    color,
-                } => {
-                    let Some(shade) = Shade::from_color(*color) else {
-                        continue;
-                    };
-                    let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
-                    let half = Vec2Fx::new(*radius, *radius);
-                    let [w, h] = extent_px(half, target_space, virtual_screen, view);
-                    if w <= 16 && h <= 16 && oam_used < MAX_OAM_SPRITES {
-                        emit_shape_oam(ppu, &mut oam_used, cx, cy, w.max(4), h.max(4), shade, true);
-                    } else {
-                        stamp_bg_rect(ppu, cx - w / 2, cy - h / 2, w, h, shade);
-                    }
-                }
-                DrawItem::Sprite {
-                    center,
-                    half,
-                    sprite,
-                    frame,
-                    flip_x,
-                    tint,
-                    ..
-                } => {
-                    let Some(shade) = Shade::from_color(*tint) else {
-                        continue;
-                    };
-                    let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
-                    let [w, h] = extent_px(*half, target_space, virtual_screen, view);
-                    emit_atlas_or_box_oam(
-                        ppu,
-                        &mut oam_used,
-                        *sprite,
-                        *frame,
-                        cx,
-                        cy,
-                        w.max(8),
-                        h.max(8),
-                        *flip_x,
-                        false,
-                        shade,
-                    );
-                }
-                DrawItem::SpriteEx {
-                    center,
-                    half,
-                    sprite,
-                    frame,
-                    flip_x,
-                    flip_y,
-                    tint,
-                    ..
-                } => {
-                    let Some(shade) = Shade::from_color(*tint) else {
-                        continue;
-                    };
-                    let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
-                    let [w, h] = extent_px(*half, target_space, virtual_screen, view);
-                    emit_atlas_or_box_oam(
-                        ppu,
-                        &mut oam_used,
-                        *sprite,
-                        *frame,
-                        cx,
-                        cy,
-                        w.max(8),
-                        h.max(8),
-                        *flip_x,
-                        *flip_y,
-                        shade,
-                    );
-                }
-                DrawItem::SpriteRect {
-                    center, half, tint, ..
-                } => {
-                    let Some(shade) = Shade::from_color(*tint) else {
-                        continue;
-                    };
-                    let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
-                    let [w, h] = extent_px(*half, target_space, virtual_screen, view);
-                    if w <= 16 && h <= 16 && oam_used < MAX_OAM_SPRITES {
-                        emit_shape_oam(
-                            ppu,
-                            &mut oam_used,
-                            cx,
-                            cy,
-                            w.max(4),
-                            h.max(4),
-                            shade,
-                            false,
-                        );
-                    } else {
-                        stamp_bg_rect(ppu, cx - w / 2, cy - h / 2, w, h, shade);
-                    }
-                }
-                DrawItem::Number { pos, value, .. } => {
-                    let [px, py] = pos_px(*pos, target_space, virtual_screen, view);
-                    let digits = format_u32(*value);
-                    stamp_bg_text(ppu, px, py - 4, &digits, Align::Center);
-                }
-                DrawItem::Text {
-                    pos, text, align, ..
-                }
-                | DrawItem::StyledText {
-                    pos, text, align, ..
-                } => {
-                    let [px, py] = pos_px(*pos, target_space, virtual_screen, view);
-                    stamp_bg_text(ppu, px, py, text, *align);
-                }
-                _ => {}
             }
+            DrawItem::Rect {
+                center,
+                half,
+                color,
+            }
+            | DrawItem::RectEx {
+                center,
+                half,
+                color,
+                ..
+            } => {
+                let Some(shade) = Shade::from_color(*color) else {
+                    continue;
+                };
+                let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
+                let [w, h] = extent_px(*half, target_space, virtual_screen, view);
+                if w <= 16 && h <= 16 && oam_used < MAX_OAM_SPRITES {
+                    emit_shape_oam(ppu, &mut oam_used, cx, cy, w.max(4), h.max(4), shade, false);
+                } else {
+                    stamp_bg_rect(ppu, cx - w / 2, cy - h / 2, w, h, shade);
+                }
+            }
+            DrawItem::Circle {
+                center,
+                radius,
+                color,
+            } => {
+                let Some(shade) = Shade::from_color(*color) else {
+                    continue;
+                };
+                let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
+                let half = Vec2Fx::new(*radius, *radius);
+                let [w, h] = extent_px(half, target_space, virtual_screen, view);
+                if w <= 16 && h <= 16 && oam_used < MAX_OAM_SPRITES {
+                    emit_shape_oam(ppu, &mut oam_used, cx, cy, w.max(4), h.max(4), shade, true);
+                } else {
+                    stamp_bg_rect(ppu, cx - w / 2, cy - h / 2, w, h, shade);
+                }
+            }
+            DrawItem::Sprite {
+                center,
+                half,
+                sprite,
+                frame,
+                flip_x,
+                tint,
+                ..
+            } => {
+                let Some(shade) = Shade::from_color(*tint) else {
+                    continue;
+                };
+                let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
+                let [w, h] = extent_px(*half, target_space, virtual_screen, view);
+                emit_atlas_or_box_oam(
+                    ppu,
+                    &mut oam_used,
+                    *sprite,
+                    *frame,
+                    cx,
+                    cy,
+                    w.max(8),
+                    h.max(8),
+                    *flip_x,
+                    false,
+                    shade,
+                );
+            }
+            DrawItem::SpriteEx {
+                center,
+                half,
+                sprite,
+                frame,
+                flip_x,
+                flip_y,
+                tint,
+                ..
+            } => {
+                let Some(shade) = Shade::from_color(*tint) else {
+                    continue;
+                };
+                let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
+                let [w, h] = extent_px(*half, target_space, virtual_screen, view);
+                emit_atlas_or_box_oam(
+                    ppu,
+                    &mut oam_used,
+                    *sprite,
+                    *frame,
+                    cx,
+                    cy,
+                    w.max(8),
+                    h.max(8),
+                    *flip_x,
+                    *flip_y,
+                    shade,
+                );
+            }
+            DrawItem::SpriteRect {
+                center, half, tint, ..
+            } => {
+                let Some(shade) = Shade::from_color(*tint) else {
+                    continue;
+                };
+                let [cx, cy] = pos_px(*center, target_space, virtual_screen, view);
+                let [w, h] = extent_px(*half, target_space, virtual_screen, view);
+                if w <= 16 && h <= 16 && oam_used < MAX_OAM_SPRITES {
+                    emit_shape_oam(ppu, &mut oam_used, cx, cy, w.max(4), h.max(4), shade, false);
+                } else {
+                    stamp_bg_rect(ppu, cx - w / 2, cy - h / 2, w, h, shade);
+                }
+            }
+            DrawItem::Number { pos, value, .. } => {
+                let [px, py] = pos_px(*pos, target_space, virtual_screen, view);
+                let digits = format_u32(*value);
+                stamp_bg_text(ppu, px, py - 4, &digits, Align::Center);
+            }
+            DrawItem::Text {
+                pos, text, align, ..
+            }
+            | DrawItem::StyledText {
+                pos, text, align, ..
+            } => {
+                let [px, py] = pos_px(*pos, target_space, virtual_screen, view);
+                stamp_bg_text(ppu, px, py, text, *align);
+            }
+            _ => {}
         }
     }
 }
@@ -684,6 +661,17 @@ fn item_layer(item: &DrawItem) -> i8 {
     }
 }
 
+/// `raw * pixels / units`. A view with one unit or half a unit to a pixel needs no division.
+fn scaled(raw: i32, pixels: i64, units: i64) -> i32 {
+    if units == pixels << 16 {
+        raw / (1 << 16)
+    } else if units == pixels << 15 {
+        raw / (1 << 15)
+    } else {
+        ((i64::from(raw) * pixels) / units) as i32
+    }
+}
+
 fn pos_px(pos: WorldPos, space: Space, virtual_screen: [u16; 2], view: View) -> [i32; 2] {
     let origin = WorldPos::from_units(Fx::ZERO, Fx::ZERO);
     match space {
@@ -691,8 +679,8 @@ fn pos_px(pos: WorldPos, space: Space, virtual_screen: [u16; 2], view: View) -> 
             let rel = pos - view.center;
             let hh = view.half_height.raw().max(1) as i64;
             let half_h_px = i64::from(SCREEN_HEIGHT) / 2;
-            let dx = ((i64::from(rel.x.raw()) * half_h_px) / hh) as i32;
-            let dy = ((i64::from(rel.y.raw()) * half_h_px) / hh) as i32;
+            let dx = scaled(rel.x.raw(), half_h_px, hh);
+            let dy = scaled(rel.y.raw(), half_h_px, hh);
             [
                 i32::from(SCREEN_WIDTH) / 2 + dx,
                 i32::from(SCREEN_HEIGHT) / 2 - dy,
@@ -724,8 +712,8 @@ fn extent_px(half: Vec2Fx, space: Space, virtual_screen: [u16; 2], view: View) -
         Space::World => {
             let hh = view.half_height.raw().max(1) as i64;
             let full_h = i64::from(SCREEN_HEIGHT);
-            let w = ((i64::from(half.x.raw().abs()) * full_h) / hh) as i32;
-            let h = ((i64::from(half.y.raw().abs()) * full_h) / hh) as i32;
+            let w = scaled(half.x.raw().abs(), full_h, hh);
+            let h = scaled(half.y.raw().abs(), full_h, hh);
             [w.max(1), h.max(1)]
         }
         Space::Screen => {
@@ -754,8 +742,8 @@ fn stamp_bg_rect(ppu: &mut PpuState, x0: i32, y0: i32, w: i32, h: i32, shade: Sh
     let r1 = ((y0 + h + 7).max(0) / 8).clamp(0, 18) as usize;
     let tile = shade as u8;
     for r in r0..r1 {
-        for c in c0..c1 {
-            ppu.bg_map[r * BG_MAP_COLS + c] = tile;
+        if c0 < c1 {
+            ppu.bg_map[r * BG_MAP_COLS + c0..r * BG_MAP_COLS + c1].fill(tile);
         }
     }
 }
@@ -767,15 +755,14 @@ fn stamp_bg_text(ppu: &mut PpuState, px: i32, py: i32, text: &str, align: Align)
         if r >= 18 {
             break;
         }
-        let chars: Vec<char> = line.chars().collect();
-        let width_px = (chars.len() as i32) * 8;
+        let width_px = (line.chars().count() as i32) * 8;
         let start_x = match align {
             Align::Left => px,
             Align::Center => px - width_px / 2,
             Align::Right => px - width_px,
         };
         let start_col = start_x.div_euclid(8);
-        for (i, ch) in chars.into_iter().enumerate() {
+        for (i, ch) in line.chars().enumerate() {
             let col = start_col + (i as i32);
             if !(0..20).contains(&col) {
                 continue;

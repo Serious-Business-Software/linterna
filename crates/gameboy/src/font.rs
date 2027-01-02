@@ -1,6 +1,6 @@
 //! Built-in 8x8 bitmap ASCII font (`' '..='~'`) and geometric 2bpp tiles for the DMG PPU.
 
-use crate::ppu::{Shade, Tile2bpp};
+use crate::ppu::{Shade, TILE_BYTES, Tile2bpp};
 
 /// Returns an 8-row 1bpp glyph mask (MSB = leftmost pixel `x = 0`) for printable ASCII.
 pub const fn ascii_glyph(ch: char) -> [u8; 8] {
@@ -81,36 +81,33 @@ pub const fn ascii_glyph(ch: char) -> [u8; 8] {
 
 /// Builds a 2bpp tile for an ASCII character with `fg` ink pixels over `bg` background pixels.
 pub fn glyph_tile(ch: char, fg: Shade, bg: Shade) -> Tile2bpp {
-    let rows = ascii_glyph(ch);
-    let fg_val = fg as u8;
-    let bg_val = bg as u8;
-    let mut pixels = [[bg_val; 8]; 8];
-    for (y, &mask) in rows.iter().enumerate() {
-        for (x, cell) in pixels[y].iter_mut().enumerate() {
-            if (mask & (0x80 >> x)) != 0 {
-                *cell = fg_val;
-            }
-        }
-    }
-    Tile2bpp::from_pixels(&pixels)
+    masked_tile(&ascii_glyph(ch), fg as u8, bg as u8)
 }
 
 /// Builds a solid 8x8 2bpp tile filled entirely with `color_index` (`0..=3`).
 pub fn solid_tile(color_index: u8) -> Tile2bpp {
-    Tile2bpp::from_pixels(&[[color_index & 0b11; 8]; 8])
+    masked_tile(&[0xFF; 8], color_index, 0)
 }
 
 /// Builds a rounded 8x8 2bpp circle sprite tile (`0` transparent outside, `color_index` inside).
 pub fn circle_sprite_tile(color_index: u8) -> Tile2bpp {
-    const MASK: [u8; 8] = [0x3C, 0x7E, 0xFF, 0xFF, 0xFF, 0xFF, 0x7E, 0x3C];
-    let idx = color_index & 0b11;
-    let mut pixels = [[0u8; 8]; 8];
-    for (y, &row) in MASK.iter().enumerate() {
-        for (x, cell) in pixels[y].iter_mut().enumerate() {
-            if (row & (0x80 >> x)) != 0 {
-                *cell = idx;
-            }
+    masked_tile(
+        &[0x3C, 0x7E, 0xFF, 0xFF, 0xFF, 0xFF, 0x7E, 0x3C],
+        color_index,
+        0,
+    )
+}
+
+/// A tile with color `set` where a bit of `rows` is set and `clear` elsewhere. It works on whole rows, as the console
+/// makes its font when it starts.
+fn masked_tile(rows: &[u8; 8], set: u8, clear: u8) -> Tile2bpp {
+    let spread = |color: u8, plane: u8| 0u8.wrapping_sub((color >> plane) & 1);
+    let mut bytes = [0u8; TILE_BYTES];
+    for plane in 0..2 {
+        let (set, clear) = (spread(set, plane), spread(clear, plane));
+        for (y, &row) in rows.iter().enumerate() {
+            bytes[y * 2 + usize::from(plane)] = (row & set) | (!row & clear);
         }
     }
-    Tile2bpp::from_pixels(&pixels)
+    Tile2bpp(bytes)
 }

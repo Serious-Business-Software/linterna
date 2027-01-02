@@ -21299,3 +21299,15 @@ First failing test: `crates/gameboy/tests/tiles_stay.rs`; on the parent the gene
 Results: the 3 new tests pass. pocket_coin has no such sprites, so its numbers are the same.
 
 Gate flags: none.
+
+### [GB-step-16] A cheaper picture
+
+Mode: DIRECT
+
+Plan: the font was made pixel by pixel when the console starts, and the background cell by cell in every frame. Tiles are now made from whole rows, and a rectangle fills whole runs of the map. Putting the draw list in order takes one allocation instead of two per space, text takes none, and a view with a whole or half unit to a pixel needs no 64 bit division.
+
+First failing test: none, as nothing was wrong. The tests of pictures, pixels and the sample pass before and after.
+
+Results: 2.0 million cycles a game frame instead of 2.4 million, and a start of 3.5 s instead of 17 s.
+
+Gate flags: `--no-test-reason "speed only; ppu_and_apu.rs pins the picture"`.
