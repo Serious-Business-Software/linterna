@@ -1,0 +1,29 @@
+[package]
+name = "astro_disc"
+description = "Astro Disc: a 16-color arcade space game built for Mattel Intellivision and desktop."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+default-run = "astro_disc"
+
+[package.metadata.linterna]
+intellivision_title = "ASTRO DISC"
+intellivision_year = 2026
+
+[lints]
+workspace = true
+
+[features]
+default = ["desktop"]
+# Desktop window support; disabled when compiling `#![no_std]` for Intellivision cartridges.
+desktop = ["std", "dep:anyhow", "dep:linterna"]
+std = ["intellivision/std", "serde/std", "schemars/std"]
+
+[dependencies]
+intellivision = { path = "../intellivision", default-features = false }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+schemars = { version = "1", default-features = false, features = ["derive"] }
+anyhow = { version = "1", optional = true }
+linterna = { path = "../linterna", default-features = false, features = ["audio", "window"], optional = true }
