@@ -21849,3 +21849,15 @@ First failing test: `crates/build_lynx/tests/mikey_oneshot.rs`, which failed on 
 Results: 2 new tests in `mikey_oneshot.rs` pass (25 total in `build_lynx`); `cargo fmt`, `cargo clippy`, and `port_check.py steps` pass cleanly.
 
 Gate flags: none.
+
+### [LYNX-s1-12] Fix Suzy low-byte high-clear, math busy/div timing, and wrapping_sub
+
+Mode: DIRECT
+
+Plan: clear high byte on low-byte writes to 16-bit Suzy registers (fault #2), use `wrapping_sub` for `hpos - hoff` / `vpos - voff` (fault #5), block/count reads of math results while `MATHWORKING` is set, and charge `176 + 14 * divisor.leading_zeros()` ticks for Suzy division (fault #7). Update `suzy_sprites.rs` divide wait from 200 to 400 ticks (needs reviewer `--allow-protected-edits crates/build_lynx/tests/suzy_sprites.rs` at merge gate).
+
+First failing test: `crates/build_lynx/tests/suzy_math_and_bounds.rs`, where all 4 tests failed on the parent.
+
+Results: all 4 new tests in `suzy_math_and_bounds.rs` pass (29 total in `build_lynx`); `cargo fmt` and `cargo clippy` pass cleanly.
+
+Gate flags: none.

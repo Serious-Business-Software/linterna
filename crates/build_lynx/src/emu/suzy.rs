@@ -4,10 +4,11 @@ use super::display::{BYTES_PER_LINE, Display, SCREEN_H, SCREEN_W};
 use super::memory::Memory;
 
 fn set_u16_byte(reg: &mut u16, hi: bool, value: u8) {
+    // On Suzy, writing the low byte of a 16-bit register clears the high byte (Epyx manual / Handy).
     *reg = if hi {
         (*reg & 0x00FF) | (u16::from(value) << 8)
     } else {
-        (*reg & 0xFF00) | u16::from(value)
+        u16::from(value)
     };
 }
 
@@ -35,6 +36,7 @@ pub struct Suzy {
     pub total_blit_ticks: u64,
     pub sprites_drawn: u64,
     pub busy_write_faults: u64,
+    pub busy_read_faults: u64,
     pub joystick: u8, // $FCB0 (active high)
     pub switches: u8, // $FCB1 (bit 0 = Pause, active high)
 }
@@ -53,6 +55,11 @@ impl Suzy {
     }
 
     pub fn read_reg(&self, addr: u16) -> u8 {
+        if self.math_busy_ticks > 0
+            && matches!(addr, 0xFC52..=0xFC55 | 0xFC60..=0xFC63 | 0xFC6C..=0xFC6D)
+        {
+            return 0xFF;
+        }
         let hi = (addr & 1) != 0;
         let get16 = |r: u16| if hi { (r >> 8) as u8 } else { r as u8 };
         match addr {
@@ -73,6 +80,17 @@ impl Suzy {
             0xFCB1 => self.switches,
             _ => 0xFF,
         }
+    }
+
+    /// Reads a Suzy register on the CPU bus, counting reads of math results while `MATHWORKING` is set.
+    pub fn read_reg_bus(&mut self, addr: u16) -> u8 {
+        if self.math_busy_ticks > 0
+            && matches!(addr, 0xFC52..=0xFC55 | 0xFC60..=0xFC63 | 0xFC6C..=0xFC6D)
+        {
+            self.busy_read_faults += 1;
+            return 0xFF;
+        }
+        self.read_reg(addr)
     }
 
     /// Writes a Suzy register (`$FC00-$FCFF`). Returns `true` if `SPRGO` (`$FC91`) triggered blitting.
@@ -146,7 +164,8 @@ impl Suzy {
             self.math_rem = (self.math_e_h % u32::from(self.math_m)) as u16;
             (self.math_warning, self.math_carry) = (false, false);
         }
-        self.math_busy_ticks += 176;
+        let leading_zeros = u64::from(self.math_m.leading_zeros());
+        self.math_busy_ticks += 176 + 14 * leading_zeros;
     }
 
     /// Walks the linked SCB chain from `scbnext`, blitting 4bpp literal or packed sprites into DRAM.
@@ -166,8 +185,8 @@ impl Suzy {
             let (ctl0, ctl1) = (mem.read_dram(ptr), mem.read_dram(ptr.wrapping_add(1)));
             let next = mem.read_dram_u16(ptr.wrapping_add(3));
             let data = mem.read_dram_u16(ptr.wrapping_add(5));
-            let hpos = mem.read_dram_u16(ptr.wrapping_add(7)) as i16 - self.hoff;
-            let vpos = mem.read_dram_u16(ptr.wrapping_add(9)) as i16 - self.voff;
+            let hpos = (mem.read_dram_u16(ptr.wrapping_add(7)) as i16).wrapping_sub(self.hoff);
+            let vpos = (mem.read_dram_u16(ptr.wrapping_add(9)) as i16).wrapping_sub(self.voff);
             let reload = (ctl1 >> 4) & 0x03;
             let mut off = 11u16;
             if reload >= 1 {

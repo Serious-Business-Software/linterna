@@ -159,7 +159,7 @@ impl Bus for MachineBus<'_> {
             BusRegion::MapCtl => self.mem.mapctl(),
             BusRegion::Suzy => match addr {
                 0xFCB2 => self.cart.read_rcart0(),
-                _ => self.suzy.read_reg(addr),
+                _ => self.suzy.read_reg_bus(addr),
             },
             BusRegion::Mikey => match addr {
                 0xFD87 => *self.sysctl1,
