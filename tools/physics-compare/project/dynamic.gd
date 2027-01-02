@@ -21,14 +21,14 @@ func spawn(i: int) -> RID:
     if not floor_body:
         PhysicsServer2D.body_set_param(b, PhysicsServer2D.BODY_PARAM_INERTIA, 1.0)
         PhysicsServer2D.body_set_param(b, PhysicsServer2D.BODY_PARAM_FRICTION, 0.0)
-        PhysicsServer2D.body_set_param(b, PhysicsServer2D.BODY_PARAM_GRAVITY_SCALE, 1.0 if mode in ["contacts","gravity"] else 0.0)
+        PhysicsServer2D.body_set_param(b, PhysicsServer2D.BODY_PARAM_GRAVITY_SCALE, 1.0 if mode in ["contacts","gravity","slide"] else 0.0)
         PhysicsServer2D.body_set_param(b, PhysicsServer2D.BODY_PARAM_LINEAR_DAMP_MODE, PhysicsServer2D.BODY_DAMP_MODE_REPLACE)
         PhysicsServer2D.body_set_param(b, PhysicsServer2D.BODY_PARAM_LINEAR_DAMP, 0.0)
         PhysicsServer2D.body_set_param(b, PhysicsServer2D.BODY_PARAM_ANGULAR_DAMP_MODE, PhysicsServer2D.BODY_DAMP_MODE_REPLACE)
         PhysicsServer2D.body_set_param(b, PhysicsServer2D.BODY_PARAM_ANGULAR_DAMP, 0.0)
         PhysicsServer2D.body_set_state(b, PhysicsServer2D.BODY_STATE_CAN_SLEEP, false)
         if mode != "contacts":
-            PhysicsServer2D.body_set_state(b, PhysicsServer2D.BODY_STATE_LINEAR_VELOCITY, Vector2.RIGHT)
+            PhysicsServer2D.body_set_state(b, PhysicsServer2D.BODY_STATE_LINEAR_VELOCITY, Vector2.RIGHT * (0.25 if mode == "slide" else 1.0))
         if mode == "rotate":
             PhysicsServer2D.body_set_state(b, PhysicsServer2D.BODY_STATE_ANGULAR_VELOCITY, TAU/8)
     return b
@@ -39,7 +39,7 @@ func _ready():
     platform = PhysicsServer2D.rectangle_shape_create()
     PhysicsServer2D.shape_set_data(box, Vector2.ONE)
     PhysicsServer2D.shape_set_data(platform, Vector2(128,1))
-    for i in COUNT + (16 if mode == "contacts" else 0):
+    for i in COUNT + (16 if mode in ["contacts","slide"] else 0):
         bodies.append(spawn(i))
 
 func _physics_process(_delta):
@@ -56,6 +56,7 @@ func _physics_process(_delta):
             var d := pose.origin - Vector2(i%64*4, i/64*6)
             var expected := 151.0/60
             if mode == "contacts": expected = 0
+            if mode == "slide": expected /= 4.0
             if mode == "churn": expected = ((149+64-i/16)%64+1)/60.0
             if abs(d.x-expected)>0.005 or abs(d.y-(151.0*152*5/3600 if mode == "gravity" else 0.0))>0.1:
                 print("ERROR position ",i," ",d)

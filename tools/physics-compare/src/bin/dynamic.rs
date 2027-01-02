@@ -13,7 +13,14 @@ fn insert(batch: &mut Vec<PhysicsCommand>, id: u64, slot: usize, mode: &str) {
         linear: if floor || mode == "contacts" {
             Vec2Fx::ZERO
         } else {
-            Vec2Fx::new(Fx::ONE, Fx::ZERO)
+            Vec2Fx::new(
+                if mode == "slide" {
+                    Fx::ratio(1, 4)
+                } else {
+                    Fx::ONE
+                },
+                Fx::ZERO,
+            )
         },
         angular: if mode == "rotate" {
             Fx::ratio(1, 8)
@@ -63,14 +70,18 @@ fn main() {
         gravity: Vec2Fx::ZERO,
         ..Default::default()
     };
-    if matches!(mode.as_str(), "gravity" | "contacts") {
+    if matches!(mode.as_str(), "gravity" | "contacts" | "slide") {
         config.gravity.y = Fx::from_int(10);
     }
     let factory = FixedFactory::default();
     let mut w = factory.create(factory.id(), &config).unwrap();
     let mut batch = Vec::new();
     let mut ids: Vec<_> = (1..=N as u64).collect();
-    for i in 0..N + if mode == "contacts" { 16 } else { 0 } {
+    for i in 0..N + if matches!(mode.as_str(), "contacts" | "slide") {
+        16
+    } else {
+        0
+    } {
         insert(&mut batch, i as u64 + 1, i, &mode);
     }
     w.step(&batch).unwrap();
@@ -111,13 +122,14 @@ fn main() {
         let y = d.y.raw() as f64 / 65536.;
         let expected = match mode.as_str() {
             "contacts" => 0.,
+            "slide" => 151. / 240.,
             "churn" => (((149 + 64 - i / 16) % 64) + 1) as f64 / 60.,
             _ => 151. / 60.,
         };
         assert!((x - expected).abs() < 0.005, "{i} x {x} wanted {expected}");
         match mode.as_str() {
             "gravity" => assert!((y - 151. * 152. * 5. / 3600.).abs() < 0.03, "y {y}"),
-            "contacts" => assert!(y.abs() < 0.1, "y {y}"),
+            "contacts" | "slide" => assert!(y.abs() < 0.1, "y {y}"),
             "rotate" => {
                 assert!((s.pose.rotation.0 as f64 / 4294967296. - 151. / 480.).abs() < 0.0001)
             }

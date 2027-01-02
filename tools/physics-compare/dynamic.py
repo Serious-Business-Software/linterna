@@ -83,7 +83,7 @@ def compare(out, old, new, cases):
                             "dynamic",
                         ]
                     ticks, activity, rss = run(cmd + [case])
-                    if case == "contacts" and activity < 1024:
+                    if case in ("contacts", "slide") and activity < 1024:
                         raise ValueError((name, activity))
                     ts = sorted(ticks[30:])
                     writer.writerow(

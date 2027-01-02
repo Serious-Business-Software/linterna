@@ -21337,3 +21337,11 @@ Eight paired macOS release runs for each case verified final poses. Sustained co
 Check whether a command-free contact solve produced exactly the same body and impulse rows. Reuse only proven fixed points with no clamping, invalidating the proof for commands and restores. Compare all events and snapshots against full solves.
 
 All 270 release tests passed, including rollback and removal after restoring a fixed point. Linterna dumps matched for all 150 steps. The warmed contact median fell below the individual timer resolution. Supplemental contacts --batch totals in ns for 100,000 cached steps each were 644042, 582584, 588292, 637375, 588583, 586792, 647875 and 570875 (5.88 ns per tick median). No claim about moving contacts. See equilibrium-runs.csv.
+
+## Converged contact islands
+
+Add moving contact coverage with 1,024 frictionless boxes sliding over platforms. Check whether stable impulses make subsequent velocity iterations redundant. Keep the logical row count and compare snapshots and events.
+
+A complete contact pass with zero impulse deltas and no joints leaves independent islands at a fixed point. Preserve public solver statistics. Moving platform contacts fell 7459.80 → 4444.55 µs vs Godot 876 µs. Peak RSS +0.13 MiB and unchanged executable size. All 270 tests, Clippy and formatting passed. Both 150-tick snapshot and event dumps matched.
+slide 8971adc453f3f868dc2ed964e829bb9b170ae53e34788d9698229de3f2ff8a4d
+contacts 040169055b71980ad35a0eee4efb3be397f83d7bfb9f7244e0d1aabe268e5d14
