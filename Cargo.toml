@@ -14,6 +14,8 @@ categories = ["game-engines", "game-development"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+# Set for a build that never draws the default font, such as a Game Boy cartridge (`game::text`).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(linterna_no_default_font)"] }
 
 # A merged test harness (PROCESS.md 6.1i) loads a shared support module once per test file that declares it.
 [workspace.lints.clippy]

@@ -21159,3 +21159,15 @@ First failing test: none (a change of speed only). The new test pins the results
 Results: the new test passes with and without the change, so results stay the same. The gain is part of the numbers in [SNES-31].
 
 Gate flags: `--coverage-only` and `--allow-protected-edits crates/fixed/tests/suite/main.rs`.
+
+### [SNES-4] A game for a console leaves out the default font, and loads a save in less memory
+
+Mode: DIRECT
+
+Plan: `--cfg linterna_no_default_font` leaves the 280 KB of the default font out of a build that draws text with a font of its own (the Game Boy branch has the same change). `SaveFile::from_json` drops the parsed document before it reads the text again.
+
+First failing test: none (behaviour stays the same). The save over a power cycle in [SNES-31] needs both.
+
+Results: all tests of `game` pass. Loading needs about 5 KB less at its peak, without which Star Knight ran out of memory.
+
+Gate flags: `--no-test-reason "no change of behaviour in an ordinary build"` and `--allow-protected-edits Cargo.toml` (the lint knows the new `cfg`).

@@ -15,12 +15,27 @@ pub use layout::{Align, LayoutRoom, Line, PlacedGlyph, TextLayout, layout, layou
 
 /// The engine's default font (Atkinson Hyperlegible, SIL OFL 1.1) at 12, 16, 20, 24, 32, 40, 48 and 64 px: the
 /// metrics table.
+///
+/// A build with `--cfg linterna_no_default_font` leaves the table and both atlases empty, because every text item
+/// names this font and so links 280 KB of it. It is for hosts that draw text with a font of their own. Measuring text
+/// with the default font panics in such a build (a game that does so cannot be translated for a Game Boy anyway, as it
+/// reads the table with floats).
+#[cfg(not(linterna_no_default_font))]
 pub const DEFAULT_FONT_JSON: &str = include_str!("../fonts/default.json");
 /// The default font's glyph atlas: an 8-bit grayscale PNG of coverage.
+#[cfg(not(linterna_no_default_font))]
 pub const DEFAULT_FONT_ATLAS: &[u8] = include_bytes!("../fonts/default.png");
 /// The same atlas as ink or no ink, which a one-bit renderer draws from without unpacking anything: rows from the top, a
 /// bit a pixel, set from half its coverage up, the leftmost in the top bit of a byte, each row padded to 32 pixels.
+#[cfg(not(linterna_no_default_font))]
 pub const DEFAULT_FONT_BITS: &[u8] = include_bytes!("../fonts/default.bits");
+
+#[cfg(linterna_no_default_font)]
+pub const DEFAULT_FONT_JSON: &str = "";
+#[cfg(linterna_no_default_font)]
+pub const DEFAULT_FONT_ATLAS: &[u8] = &[];
+#[cfg(linterna_no_default_font)]
+pub const DEFAULT_FONT_BITS: &[u8] = &[];
 
 /// One glyph at one size. `left` and `top` place the bitmap's top-left corner relative to the pen on the baseline
 /// (`top` counts up from the baseline); `atlas` is that corner in the atlas. A glyph with no pixels (a space) has
