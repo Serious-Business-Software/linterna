@@ -3,6 +3,8 @@
 //! in-tree 68000 emulator for verification.
 #![forbid(unsafe_code)]
 
+pub mod prc;
+
 use anyhow::{Result, bail};
 use builders::{Artifact, Builder, GameInfo, Need, Release};
 use std::path::Path;

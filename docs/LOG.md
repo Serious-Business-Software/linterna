@@ -21162,3 +21162,15 @@ First failing test: `crates/build_palmos/tests/conformance.rs`, which does not c
 Results: 3 new tests in `crates/build_palmos/tests/conformance.rs` pass; `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
 
 Gate flags: --allow-new-member build_palmos.
+
+### [PALMOS-s1a-2] Parse and write Palm PRC resource databases
+
+Mode: DIRECT
+
+Plan: implement deterministic Palm `.prc` resource database encoding and parsing in `crates/build_palmos/src/prc.rs`, enforcing the 78-byte big-endian header, `dmHdrAttrResDB` flag, 65,500-byte resource chunk cap, and monotonic resource offsets.
+
+First failing test: `crates/build_palmos/tests/prc_format.rs`, which fails to compile on the parent (`E0432`: unresolved import `build_palmos::prc`).
+
+Results: all 4 new tests in `crates/build_palmos/tests/prc_format.rs` pass (7 total in `build_palmos`); `cargo fmt --all --check` and `cargo clippy -p build_palmos --all-targets -- -D warnings` pass cleanly.
+
+Gate flags: none.
