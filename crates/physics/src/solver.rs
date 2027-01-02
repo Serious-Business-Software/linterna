@@ -498,6 +498,7 @@ impl FixedWorld {
         let mut clamped = BTreeSet::new();
         let mut ccd_bodies = 0;
         let mut skip_translation = None;
+        let mut convoy_targets = None;
         let mut rotation_targets = None;
         // Every cast sees the same static maps in collider ID order.
         // Keep the common zero- and one-map cases on the stack.
@@ -569,8 +570,27 @@ impl FixedWorld {
                             || self.clear_translations(&deltas).is_some()
                     })
                 {
-                    let (limited, convex_walls) =
-                        self.clamp_convex_motion(id, delta, &deltas, &disabled)?;
+                    // If all awake movers share one translation, only bodies
+                    // outside the snapshot have relative motion. Keep their
+                    // original collider order for equal-time hits.
+                    let targets = convoy_targets.get_or_insert_with(|| {
+                        (deltas.len() >= 8 && deltas.iter().all(|d| d.1 == delta)).then(|| {
+                            self.topology
+                                .colliders
+                                .iter()
+                                .filter(|(_, def)| {
+                                    deltas.binary_search_by_key(&def.body, |d| d.0).is_err()
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                    });
+                    let (limited, convex_walls) = self.clamp_convex_motion(
+                        id,
+                        delta,
+                        &deltas,
+                        &disabled,
+                        targets.as_deref(),
+                    )?;
                     if limited != delta {
                         clamped.insert(id);
                     }
@@ -674,16 +694,23 @@ impl FixedWorld {
         delta: Vec2Fx,
         deltas: &[(BodyId, Vec2Fx, bool)],
         disabled: &BTreeSet<(BodyId, BodyId)>,
+        targets: Option<&[(&ColliderId, &ColliderDef)]>,
     ) -> Result<(Vec2Fx, Vec<(Vec2Fx, Fx)>), PhysicsError> {
+        let initial = delta;
         let mut delta = delta;
         let mut walls = Vec::new();
         for _ in 0..3 {
             if delta == Vec2Fx::ZERO {
                 break;
             }
-            let Some((toi, normal, restitution, target_delta)) =
+            // Sliding changes relative motion, so subsequent casts must
+            // consider the other movers again.
+            let hit = if let Some(targets) = targets.filter(|_| delta == initial) {
+                self.convex_hit_in(id, delta, &[], disabled, Some(targets))?
+            } else {
                 self.first_convex_hit(id, delta, deltas, disabled)?
-            else {
+            };
+            let Some((toi, normal, restitution, target_delta)) = hit else {
                 break;
             };
             if toi > Fx::ZERO {
@@ -711,6 +738,17 @@ impl FixedWorld {
         deltas: &[(BodyId, Vec2Fx, bool)],
         disabled: &BTreeSet<(BodyId, BodyId)>,
     ) -> Result<Option<(Fx, Vec2Fx, Fx, Vec2Fx)>, PhysicsError> {
+        self.convex_hit_in(id, delta, deltas, disabled, None)
+    }
+
+    fn convex_hit_in(
+        &self,
+        id: BodyId,
+        delta: Vec2Fx,
+        deltas: &[(BodyId, Vec2Fx, bool)],
+        disabled: &BTreeSet<(BodyId, BodyId)>,
+        targets: Option<&[(&ColliderId, &ColliderDef)]>,
+    ) -> Result<Option<(Fx, Vec2Fx, Fx, Vec2Fx)>, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
         let mut best: Option<(Fx, Vec2Fx, Fx, Vec2Fx)> = None;
         for (&collider, def) in &self.topology.colliders {
@@ -731,7 +769,13 @@ impl FixedWorld {
                 filter: def.filter,
                 kind: def.kind,
             };
-            for (&target_id, target_def) in &self.topology.colliders {
+            let mut all = self.topology.colliders.iter();
+            let mut selected = targets.unwrap_or_default().iter().copied();
+            while let Some((&target_id, target_def)) = if targets.is_some() {
+                selected.next()
+            } else {
+                all.next()
+            } {
                 if target_def.body == id || disabled.contains(&ordered_pair(id, target_def.body)) {
                     continue;
                 }

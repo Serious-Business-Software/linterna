@@ -62,6 +62,8 @@ enum Motion {
     Turn,
     TurnWithWall,
     TileMap,
+    ConvoyWithWall,
+    Platform,
 }
 fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
     let factory = FixedFactory::default();
@@ -122,19 +124,52 @@ fn sample(count: usize, ccd: bool, motion: Motion) -> serde_json::Value {
             }
         }
     }
+    let platform = matches!(motion, Motion::Platform);
+    if platform || matches!(motion, Motion::ConvoyWithWall) {
+        for command in &mut batch {
+            if let PhysicsCommand::InsertBody(id, body) = command {
+                if id.0 == count as u64 {
+                    body.kind = if platform {
+                        BodyKind::Kinematic
+                    } else {
+                        BodyKind::Static
+                    };
+                    body.pose.position = WorldPos::from_units(Fx::ZERO, Fx::from_int(12));
+                } else if !platform {
+                    body.velocity.linear.x = Fx::ONE;
+                }
+            }
+        }
+    }
     world.step(&batch).unwrap();
     // Commands bypass cached flight. Sleep-enabled drifters also bypass separate_batch.
-    let commands = [PhysicsCommand::ApplyImpulse {
-        body: BodyId(1),
-        linear: Vec2Fx::ZERO,
-        angular: Fx::ZERO,
-    }];
+    let commands = |tick: usize| {
+        if platform {
+            [PhysicsCommand::SetKinematicTarget(
+                BodyId(count as u64),
+                Pose {
+                    position: WorldPos::from_units(
+                        Fx::ratio((tick % 2) as i32, 16),
+                        Fx::from_int(12),
+                    ),
+                    rotation: Angle(0),
+                },
+            )]
+        } else {
+            [PhysicsCommand::ApplyImpulse {
+                body: BodyId(1),
+                linear: Vec2Fx::ZERO,
+                angular: Fx::ZERO,
+            }]
+        }
+    };
     let mut times = [0u64; 100];
-    for _ in 0..10 {
-        world.step(&commands).unwrap();
+    for tick in 0..10 {
+        world.step(&commands(tick)).unwrap();
     }
     let start = ALLOC.stats();
-    for t in &mut times {
+    for (tick, t) in times.iter_mut().enumerate() {
+        let commands = commands(tick);
         #[cfg(target_arch = "wasm32")]
         let timer = now();
         #[cfg(not(target_arch = "wasm32"))]
@@ -161,6 +196,8 @@ pub fn measure() -> String {
     let [gravity, fall] = first::first(false);
     let [rotation, spin] = first::first(true);
     serde_json::json!({
+        "wall_convoy": sample(65, true, Motion::ConvoyWithWall),
+        "platform": sample(65, true, Motion::Platform),
         "tile": sample(64, false, Motion::TileMap),
         "turn_wall": sample(33, true, Motion::TurnWithWall),
         "turn_ccd": sample(32, true, Motion::Turn),
