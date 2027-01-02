@@ -4,7 +4,7 @@ use crate::peer::{Peer, STALL_WAITING_TICKS};
 use crate::wire::{InputsDatagram, MAX_ECHOES, PingEcho};
 use crate::{MatchStart, PeerId};
 use game::Game;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 /// Number of recent advantage samples averaged per remote peer (rule 19).
 pub(crate) const ADVANTAGE_WINDOW: usize = 32;
@@ -216,17 +216,21 @@ impl<G: Game> Peer<G> {
             .and_then(|tl| tl.confirmed())
             .map_or(0, |c| c.saturating_add(1));
         let present = ms.roster.present_at(next_unconfirmed);
-        let mut waiting = BTreeSet::new();
+        // Reuse the status buffer throughout the stall. A peer can own
+        // multiple slots, and slot order need not match peer order.
+        let waiting = &mut self.status.waiting_for;
+        waiting.clear();
         for (slot, owner) in ms.roster.slots.iter().enumerate() {
             if let Some(peer) = *owner
                 && peer != self.me
                 && (present & (1 << slot)) != 0
                 && self.inputs.recv_contiguous[slot].is_none_or(|c| c < next_unconfirmed)
             {
-                waiting.insert(peer);
+                waiting.push(peer);
             }
         }
-        self.status.waiting_for = waiting.iter().copied().collect();
+        waiting.sort_unstable();
+        waiting.dedup();
         for (&peer, link) in &mut self.status.links {
             link.waiting = waiting.contains(&peer);
         }
