@@ -22177,3 +22177,17 @@ First failing test: `crates/physics3d/tests/ragdoll_pose.rs` (`read_pose_roundtr
 Results: both tests in `crates/physics3d/tests/ragdoll_pose.rs` and all prior ragdoll tests pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, `cargo run -p physics3d --example ball_swing_limit` fails as expected on `JointKind3d::Ball` (`dot Fx(38088) < cos 45 deg`), and changed engine source lines are 197 (limit 300).
 
 Gate flags: none.
+
+### [RAG-step-5] Blend ragdolls back to animation and support partial ragdolls
+
+Mode: DIRECT
+
+Plan: add `blend_poses`, `subtree_bones`, snapshot and live recovery blending (`begin_blend_back`, `begin_blend_from_snapshot`, `step_blend`, `blend_alpha`, `is_blending`, `evaluate_pose`) and partial ragdoll lifecycle (`start_partial`, `sync_kinematic`) in `crates/physics3d/src/ragdoll/blend.rs`, updating `RagdollState` serialization and hashing.
+
+Hypothesis: a fallen ragdoll blends monotonically back to its target animation pose and cleans up its physics bodies on completion, while a partial ragdoll on an arm subtree drives the arm dynamically from a moving kinematic torso anchor without disturbing animated torso and leg bones.
+
+First failing test: `crates/physics3d/tests/ragdoll_blend_partial.rs` (`blend_back_moves_smoothly_from_fallen_ragdoll_to_animation_and_cleans_up`). On the parent `fa6237eeb` it fails to compile with `E0432` and `E0599`.
+
+Results: both tests in `crates/physics3d/tests/ragdoll_blend_partial.rs` and all 9 prior ragdoll tests pass, `cargo clippy -p physics3d --all-targets -- -D warnings` is clean, and changed engine source lines are 268 (limit 300).
+
+Gate flags: none.

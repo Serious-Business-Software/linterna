@@ -25,6 +25,12 @@ pub struct RagdollState {
     pub(crate) entries: Vec<RagdollBodyEntry>,
     pub(crate) joints: Vec<Joint3dId>,
     pub(crate) tick_hz: u32,
+    #[serde(default)]
+    pub(crate) blend_elapsed: u32,
+    #[serde(default)]
+    pub(crate) blend_duration: u32,
+    #[serde(default)]
+    pub(crate) blend_snapshot: Option<Pose3dEval>,
 }
 
 impl RagdollState {
@@ -63,6 +69,9 @@ impl RagdollState {
             entries,
             joints,
             tick_hz,
+            blend_elapsed: 0,
+            blend_duration: 0,
+            blend_snapshot: None,
         })
     }
 
@@ -100,6 +109,12 @@ impl RagdollState {
         for j in &self.joints {
             h.write_u32((j.0 >> 32) as u32);
             h.write_u32(j.0 as u32);
+        }
+        h.write_u32(self.blend_elapsed);
+        h.write_u32(self.blend_duration);
+        h.write_u32(u32::from(self.blend_snapshot.is_some()));
+        if let Some(ref snap) = self.blend_snapshot {
+            super::blend::hash_pose(h, snap);
         }
     }
 }

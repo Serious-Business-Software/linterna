@@ -1,9 +1,11 @@
 //! Deterministic 3D ragdolls linking [`skel3d`] rigs and [`crate::FixedPhysics3d`] bodies.
 
+mod blend;
 mod pose;
 mod propose;
 mod runtime;
 
+pub use blend::{blend_poses, subtree_bones};
 pub use propose::{propose_ragdoll, propose_ragdoll_with};
 pub use runtime::{RagdollBodyEntry, RagdollState};
 
