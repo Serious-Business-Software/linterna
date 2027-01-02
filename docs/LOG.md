@@ -21214,3 +21214,15 @@ First failing test: none (a refactor). `crates/audio/tests/video_caption_storage
 Results: the 3 new tests and all 153 tests of `audio` pass. They fail when a line that still shows is told twice, when the newest sounds go instead of the oldest, and when a reused string keeps its old text. The original measurement, on the machine it was made on, was 60.5 to 77.5% less time to replace one or three lines. It was not measured again here.
 
 Gate flags: `--refactor "video captions keep their strings; the new tests compare them with a plain model"`.
+
+### [PF-step-7] Tweens look at widgets only when they change
+
+Mode: DIRECT
+
+Plan: on every frame `UiView::advance` gathered the ids of all widgets into a new set and looked for each in the old one, also when the menu had not changed. The tree already keeps its ids in order, and `UiTree::widget_ids` is new and lists them. Compare that list with the ids of the frame before, and go on to the sets only when they differ. Hypothesis: the same widgets appear and leave at the same time, and frames of a menu that stays get cheaper.
+
+First failing test: none (a refactor). `crates/ui/tests/membership_starts_tweens.rs` passes on the parent and on the candidate. It plays 40 runs of 120 frames beside a plain model that compares whole sets on every frame: new trees, one widget for another at the same count, the same widgets in another order, ids that come twice, widgets without a name, frames without a tick, and reduced motion now and then.
+
+Results: the 2 new tests, all 225 tests of `ui` and all 778 of `game` pass. They fail when only the counts are compared, when finished tweens stay while nothing changes, and when reduced motion does not note the widgets. The original measurement, on the machine it was made on, was 88.6% less time to advance a menu of 256 widgets that stays. It was not measured again here.
+
+Gate flags: `--refactor "tweens compare widgets only when they change; the new test plays them beside a plain model"`.

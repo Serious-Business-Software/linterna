@@ -44,6 +44,8 @@ mod host_runs_a_frame_like_its_parts;
 mod hover_press_and_scroll_keep_focus_visible;
 #[path = "../layouts_describe_stably.rs"]
 mod layouts_describe_stably;
+#[path = "../membership_starts_tweens.rs"]
+mod membership_starts_tweens;
 #[path = "../menu_buttons_share_widths_and_bars_keep_room.rs"]
 mod menu_buttons_share_widths_and_bars_keep_room;
 #[path = "../menus_replay_seek_fork_and_verify.rs"]

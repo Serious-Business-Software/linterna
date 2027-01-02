@@ -91,13 +91,28 @@ impl UiView {
     pub fn advance(&mut self, tree: &UiTree, dt_ms: u32, env: &UiEnv) {
         self.clock += u64::from(dt_ms);
         self.taken = false;
-        let widgets = tree.widgets();
-        let now: BTreeSet<WidgetId> = widgets.iter().filter_map(|w| w.id).collect();
+        // Only membership changes start tweens. Compare the two sorted
+        // indexes exactly, including when a widget was replaced in place.
+        let unchanged = self.seen.len() == tree.widget_ids().len()
+            && self.seen.iter().copied().eq(tree.widget_ids());
         if env.reduce_motion {
             (self.appear, self.leaving, self.last) = Default::default();
-            self.seen = now;
+            if !unchanged {
+                self.seen = tree.widget_ids().collect();
+            }
             return;
         }
+        if !unchanged {
+            self.membership_changed(tree);
+        }
+        let clock = self.clock;
+        self.appear.retain(|_, &mut s| !APPEAR.done(clock - s));
+        self.leaving.retain(|l| !DISAPPEAR.done(clock - l.start));
+    }
+
+    fn membership_changed(&mut self, tree: &UiTree) {
+        let widgets = tree.widgets();
+        let now: BTreeSet<WidgetId> = tree.widget_ids().collect();
         let new = |id: Option<WidgetId>| id.filter(|id| !self.seen.contains(id));
         let entered: Vec<WidgetId> = widgets
             .iter()
@@ -126,9 +141,6 @@ impl UiView {
                 }
             }
         }
-        let clock = self.clock;
-        self.appear.retain(|_, &mut s| !APPEAR.done(clock - s));
-        self.leaving.retain(|l| !DISAPPEAR.done(clock - l.start));
         self.seen = now;
     }
 
