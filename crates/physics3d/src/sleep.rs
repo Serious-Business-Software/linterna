@@ -194,6 +194,30 @@ impl FixedPhysics3d {
     }
 
     fn update_sleeping(&mut self) {
+        // After the first tick a world with no sleepable dynamics often
+        // has exactly one zero counter per body. Check both keys and values
+        // so a newly inserted body or a restored counter still gets updated.
+        if self.joints.is_empty()
+            && self.manifolds.is_empty()
+            && self.sleep_ticks.len() == self.bodies.len()
+            && self
+                .bodies
+                .iter()
+                .zip(&self.sleep_ticks)
+                .all(|((id, b), (key, ticks))| {
+                    id == key
+                        && *ticks == 0
+                        && !matches!(
+                            b.kind,
+                            BodyKind3d::Dynamic {
+                                can_sleep: true,
+                                ..
+                            }
+                        )
+                })
+        {
+            return;
+        }
         let (sl, sa, st) = (
             self.cfg.sleep_linear,
             self.cfg.sleep_angular,
